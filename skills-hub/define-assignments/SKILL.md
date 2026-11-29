@@ -114,12 +114,16 @@ consequential product gaps with CoS before handing affected execution to a worke
 Do not require workers to discover project context or infer the requested outcome.
 
 If any deliverable is an artifact (an HTML page, report, deck, website, or anything
-to be published or shared), the brief must name the `artifacts` skill and its steps:
-init with a vendor, author in the returned draft, artifact-review, publish only if the
-owner has authorised that artifact, then verify local_url. It must not ask for a
-standalone or self-contained HTML file as the deliverable, and must not copy a file
-over a generated index.html. Verification items must say: verify local_url; report
-the public URL.
+to be published or shared), use the `impeccable` skill to translate CoS's
+aesthetic direction, design language, and visitor mode into concrete visual-system
+rules plus experience flow, information architecture, and key states in the brief.
+The brief must name the `artifacts`, `frontend-design`, and `emil-design-eng`
+skills and the artifact lifecycle steps: init with a vendor, author in the
+returned draft, artifact-review, publish only if the owner has authorised that
+artifact, then verify local_url. It must not ask for a standalone or
+self-contained HTML file as the deliverable, and must not copy a file over a
+generated index.html. Verification items must say: verify local_url; report the
+public URL.
 
 Allow multiple open assignments, but sequence conflicting workspace changes through immutable dependencies. Workers claim whole assignments and execute their TODOs sequentially; do not plan per-TODO ownership or a TODO graph. Manager remains available for asynchronous results and evidence assessment. Keep product scope/authority decisions with CoS; use explicit blocked-work recovery rather than routine execution-status edits.
 

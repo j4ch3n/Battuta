@@ -58,11 +58,16 @@ into the catalog.
 ## Maintaining skills
 
 The Worker profile selects `artifacts` for commissioned creation and authorized
-publication; Manager selects `artifact-review` for independent editorial judgment.
-CoS retains final owner communication and intent/authority, not production tooling.
-Its dedicated instructions own everyday voice and Telegram message-form judgment;
-the Telegram extension's bundled `telegram-bridge` skill owns bridge syntax and
-delivery mechanics. Neither location grants transport permissions.
+publication, paired with `frontend-design` and `emil-design-eng` (all three also
+shared via `[claude] skills` for delegated Claude Code execution). Manager selects
+`artifact-review` for independent editorial judgment and `impeccable` to translate
+design languages into UX flow, states, and structured critique. CoS selects
+`design-principles` and `impeccable` to set creative direction, feel, visitor mode,
+and visual dislikes in briefs to Manager while retaining final owner communication
+and intent/authority, not production tooling. The `worker-influencer` profile omits
+these aesthetic skills. CoS's dedicated instructions own everyday voice and Telegram
+message-form judgment; the Telegram extension's bundled `telegram-bridge` skill owns
+bridge syntax and delivery mechanics. Neither location grants transport permissions.
 
 CoS and Manager select `project-management` for the project lifecycle and managed
 document operations within their respective authority. Workers select

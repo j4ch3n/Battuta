@@ -73,4 +73,6 @@ include = [
   "owner-coaching",
   "technical-brainstorming",
   "project-management",
+  "design-principles",
+  "impeccable",
 ]

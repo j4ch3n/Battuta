@@ -1,0 +1,9 @@
+Third-party notices for the impeccable skill
+
+Adapted from pbakaus/impeccable (https://github.com/pbakaus/impeccable)
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This adaptation retains pure-Markdown design-director guidance, visitor modes,
+UX shaping, layout principles, cognitive-load/heuristic/persona critique rubric,
+and craft-floor guardrails; CLI binaries, browser extensions, and platform
+detector scripts are omitted.
