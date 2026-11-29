@@ -1,6 +1,6 @@
 # Claude DirectSDK setup
 
-Manager and Workers (including Influencer) run their default model through
+Workers (including Influencer) run their default model through
 `pi-claude-directsdk@1.0.2`, which uses the Claude Agent SDK and the host's Claude Code
 login instead of Pi's `anthropic` provider. Models use the `claude-directsdk/<model-id>`
 form in each manifest's `[defaults] model`. The package is installed by the normal bot

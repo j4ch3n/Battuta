@@ -129,7 +129,7 @@ Current initial defaults:
 | Role    | Model                               | Thinking |
 | ------- | ----------------------------------- | -------- |
 | CoS     | `antigravity-acp/gemini-4-neon`     | medium   |
-| Manager | `claude-directsdk/claude-opus-5-5`  | medium   |
+| Manager | `antigravity-acp/gemini-4-neon`     | medium   |
 | Worker  | `claude-directsdk/claude-haiku-5-5` | medium   |
 
 The `antigravity-acp` provider comes from the pinned `pi-agy-acp` package; see
