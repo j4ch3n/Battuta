@@ -111,7 +111,7 @@ not model actions.
    re-review that focus. Verify against the commissioned acceptance; distinguish
    observed results, inference, missing evidence, and unavailable checks. A
    blocked check is not a pass.
-3. Use the `note-taking` skill to prepare or locate notes and follow the tool's
+3. Use the `execution-note-taking` skill to prepare or locate notes and follow the tool's
    guidance. Preserve existing material and record concise findings, actual
    verification, and real evidence references, not a tool-call diary. Do not
    persist credentials, private owner-profile data, or unrelated personal context.

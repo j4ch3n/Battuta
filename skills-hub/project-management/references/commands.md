@@ -10,8 +10,12 @@ output as usable context.
 ## Initialize a project
 
 ```sh
-battuta-project init <project-name> [--github <repo-url>] [--linear <project-id>,<team-id>]
+battuta-project init <project-name> [--github <repo-url>] [--linear <project-id>,<team-id>] [--obsidian <folder>]
 ```
+
+`--obsidian` binds a vault folder for owner-facing notes during initialization; the
+`obsidian-note-taking` skill owns the vault folder commands and workflow. An unusable
+or already-bound folder fails before the project is created.
 
 Use `init` once to register a named project and create its managed workspace. GitHub is optional: without `--github`, the code directory is empty and repository metadata is null. With `--github`, the repository is cloned into that directory. The output reports managed project, code, and configuration locations. Initialization does not select an execution target.
 

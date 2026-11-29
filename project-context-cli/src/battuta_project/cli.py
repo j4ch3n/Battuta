@@ -4,10 +4,10 @@ import click
 import json
 import shlex
 
-from . import memory, worktrees
+from . import memory, obsidian as vault, worktrees
 from .explain import explain_project
 from .linear import LinearClient, require_linear_token
-from .models import LinearConfig, LinearResult, ProjectList
+from .models import LinearConfig, LinearResult, ObsidianResult, ProjectContext, ProjectList
 from .presentation import render
 from .registry import ProjectRegistry
 
@@ -52,10 +52,20 @@ def main(ctx):
 @click.argument("project_name")
 @click.option("--github", help="GitHub repository URL to clone into the workspace.")
 @click.option("--linear", callback=_linear_pair, metavar="<project-id>,<team-id>", help="Existing Linear IDs to record locally.")
-def init(project_name: str, github: str | None, linear: LinearConfig | None):
-    """Create a named project and optionally clone GitHub."""
-    project = ProjectRegistry().init(project_name, github=github, linear=linear)
+@click.option("--obsidian", "obsidian_folder", callback=_trimmed, metavar="<folder>",
+              help="Vault folder (relative to OBSIDIAN_FOLDER) to bind; created if missing.")
+def init(project_name: str, github: str | None, linear: LinearConfig | None, obsidian_folder: str | None):
+    """Create a named project and optionally clone GitHub or bind an Obsidian folder."""
+    project = ProjectRegistry().init(project_name, github=github, linear=linear, obsidian=obsidian_folder)
     click.echo(render("init.md.j2", project))
+    if obsidian_folder is not None:
+        click.echo(_obsidian_status(project))
+
+
+def _obsidian_status(project: ProjectContext) -> str:
+    path = vault.project_folder(project)
+    missing = len(vault.unsummarised(vault.notes(path)))
+    return render("obsidian.md.j2", ObsidianResult(project=project.name, path=path, unsummarised=missing))
 
 
 @main.command("list")
@@ -188,3 +198,45 @@ def create(token: str, project_name: str, name: str, team_id: str):
             f"After fixing the local error, recover with:\n{recovery}"
         ) from error
     click.echo(render("linear.md.j2", LinearResult(operation="create", project=linked, remote=remote)))
+
+
+@main.group()
+def obsidian():
+    """Bind a project to one Obsidian vault folder and index its notes."""
+
+
+@obsidian.command("bind")
+@click.argument("project_name")
+@click.argument("folder", callback=_trimmed)
+def obsidian_bind(project_name: str, folder: str):
+    """Bind (or rebind) the project's vault folder, creating it if missing; files are never moved."""
+    registry = ProjectRegistry()
+    click.echo(_obsidian_status(registry.bind_obsidian(registry.load(project_name), folder)))
+
+
+@obsidian.command("path")
+@click.argument("project_name")
+def obsidian_path(project_name: str):
+    """Print the absolute path of the project's bound vault folder."""
+    click.echo(vault.project_folder(ProjectRegistry().load(project_name)))
+
+
+@obsidian.command("notes")
+@click.argument("project_name")
+@click.option("--missing", is_flag=True, help="Only Markdown notes without a frontmatter summary.")
+@click.option("--json", "as_json", is_flag=True, help="Return the index as JSON.")
+def obsidian_notes(project_name: str, missing: bool, as_json: bool):
+    """List files in the bound folder with each note's type, updated date, and summary."""
+    folder = vault.project_folder(ProjectRegistry().load(project_name))
+    entries = vault.notes(folder)
+    if missing:
+        entries = vault.unsummarised(entries)
+    if as_json:
+        click.echo(json.dumps({"folder": str(folder), "notes": [entry.model_dump() for entry in entries]}, ensure_ascii=False))
+        return
+    for entry in entries:
+        note = entry.path.lower().endswith(".md")
+        summary = entry.summary or ("(no summary)" if note else "(attachment)")
+        click.echo("\t".join([entry.path, entry.type or "-", entry.updated or "-", summary]))
+    if not entries:
+        click.echo(f"No {'unsummarised notes' if missing else 'files'} in {folder}")

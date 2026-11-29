@@ -259,6 +259,11 @@ remote backend. Use literal shell-compatible values, quoted when needed; do not
 use command substitution or variable expansion. Keep optional service overrides
 here too.
 
+For owner-facing project notes on `main`, set the optional `OBSIDIAN_FOLDER` to the
+absolute path of an Obsidian vault the host already syncs. The release neither
+installs Obsidian nor configures sync; CoS and Manager only edit files in each
+project's bound folder.
+
 For `main`, select instances with `BATTUTA_WORKER_1_TYPE=general` and additional
 numbered entries as needed; no entries selects no workers. For `influencer`, set
 exactly one entry, for example `BATTUTA_WORKER_1_TYPE=influencer`. Types are declared in the worker
@@ -446,5 +451,6 @@ the owner confirms it.
 | Google CLI                             | [Google setup](docs/gogcli-setup.md)                                            |
 | Luma                                   | [Luma setup](docs/luma-setup.md)                                                |
 | CoS scheduler                          | [Scheduler](docs/scheduler.md)                                                  |
+| Obsidian project notes (main only)     | `OBSIDIAN_FOLDER` in [private configuration](#4-create-private-configuration)   |
 | Per-role skills                        | [Skill management](docs/skill-management.md)                                    |
 | Source extensions/contributor tools    | [Pi extensions](docs/pi-extensions.md), [OpenCode](docs/opencode.md)            |

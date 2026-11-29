@@ -12,7 +12,7 @@ overwriting shared material or implying publication.
 
 ## Capabilities and boundaries
 
-Use note-taking to prepare/locate the shared assignment note file and check whether
+Use execution-note-taking to prepare/locate the shared assignment note file and check whether
 editing is allowed. Every draft belongs to that project assignment. CoS, Manager,
 and workers have equal access; there is no role-owned notebook or draft registry.
 

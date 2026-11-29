@@ -35,10 +35,15 @@ class GithubConfig(Model):
     repository: Text | None = None
 
 
+class ObsidianConfig(Model):
+    folder: Text | None = None  # POSIX path relative to OBSIDIAN_FOLDER
+
+
 class ProjectConfig(Model):
     version: Literal[1] = 1
     linear: LinearConfig = Field(default_factory=LinearConfig)
     github: GithubConfig = Field(default_factory=GithubConfig)
+    obsidian: ObsidianConfig = Field(default_factory=ObsidianConfig)
 
     @field_validator("version", mode="before")
     @classmethod
@@ -90,6 +95,19 @@ class LinearResult(Model):
     operation: Literal["link", "create"]
     project: ProjectContext
     remote: LinearProject | None = None
+
+
+class ObsidianNote(Model):
+    path: str
+    type: str | None = None
+    updated: str | None = None
+    summary: str | None = None
+
+
+class ObsidianResult(Model):
+    project: str
+    path: Path
+    unsummarised: int
 
 
 class CheckoutEntry(Model):

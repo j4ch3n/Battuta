@@ -1,5 +1,5 @@
 ---
-name: note-taking
+name: execution-note-taking
 description: Use when retaining, finding, reading, or revising shared findings and working notes for a project assignment.
 ---
 

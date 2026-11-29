@@ -98,7 +98,7 @@ skills = ["research", "read-documents", "artifacts", "frontend-design", "emil-de
 include = [
   "access-remote-files",
   "todo",
-  "note-taking",
+  "execution-note-taking",
   "draft-writing",
   "execute-assignment",
   "research",

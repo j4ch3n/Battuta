@@ -11,7 +11,7 @@ Each profile declares an ordered selection in `bots/<profile>/bot.toml`:
 
 ```toml
 [skills]
-include = ["project-management", "note-taking"]
+include = ["project-management", "execution-note-taking"]
 ```
 
 Other sections declare setup and private runtime defaults; see
@@ -70,7 +70,11 @@ message-form judgment; the Telegram extension's bundled `telegram-bridge` skill 
 bridge syntax and delivery mechanics. Neither location grants transport permissions.
 
 CoS and Manager select `project-management` for the project lifecycle and managed
-document operations within their respective authority. Workers select
+document operations within their respective authority. Both also select
+`obsidian-note-taking` for owner-facing findings, conclusions, and meeting records
+in the project's bound vault folder, with the vendored `obsidian-markdown` and
+`obsidian-bases` skills for syntax and views; workers do not. Assignment working
+notes stay with `execution-note-taking` for Manager and workers. Workers select
 `execute-assignment` for commissioned project orientation and verified execution,
 not project administration. Selections do not transfer document permissions.
 
