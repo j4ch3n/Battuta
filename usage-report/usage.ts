@@ -23,8 +23,10 @@ const FUTURE_LIMIT_MS = 8 * 24 * 60 * MINUTE;
 const PAST_GRACE_MS = 60 * MINUTE;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const CLAUDE_LINE = /^(Current [^:]+): (\d{1,3})% used(?: · resets (.+))?$/;
-// Observed forms: "Nov 29, 10:09pm (UTC)" (2.1.332) and "Nov 29 at 10:09pm (Europe/London)" (2.1.326).
-const CLAUDE_RESET = /^([A-Z][a-z]{2}) (\d{1,2})(?:,| at) (\d{1,2}):(\d{2})(am|pm) \(([^()\s]+)\)$/;
+// Observed forms: "Nov 29, 10:09pm (UTC)" (2.1.332), "Nov 29 at 10:09pm (Europe/London)" (2.1.326);
+// both drop ":00" on the hour ("Dec 2, 4am (UTC)").
+const CLAUDE_RESET =
+  /^([A-Z][a-z]{2}) (\d{1,2})(?:,| at) (\d{1,2})(?::(\d{2}))?(am|pm) \(([^()\s]+)\)$/;
 const AGY_WINDOWS: Record<string, string> = { "5h": "5-hour", weekly: "Weekly" };
 const UTC_FORMAT = new Intl.DateTimeFormat("en-GB", {
   timeZone: "UTC",
@@ -65,7 +67,7 @@ export function parseClaudeReset(text: string, now: Date): Reset {
   for (const candidate of [year, year + 1, year - 1]) {
     try {
       const ms = Temporal.PlainDateTime.from(
-        { year: candidate, month, day: Number(match[2]), hour, minute: Number(match[4]) },
+        { year: candidate, month, day: Number(match[2]), hour, minute: Number(match[4] ?? "0") },
         { overflow: "reject" },
       ).toZonedDateTime(match[6], { disambiguation: "reject" }).epochMilliseconds;
       const ahead = ms - now.getTime();

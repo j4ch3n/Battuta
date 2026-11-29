@@ -56,6 +56,8 @@ const AGY_GROUPS = [
 describe("parseClaudeReset", () => {
   it.each([
     ["2.1.332 form in UTC", "Nov 29, 10:09pm (UTC)", NOW, "2026-11-29T22:09:00.000Z"],
+    ["2.1.332 form on the hour", "Dec 2, 4am (UTC)", NOW, "2026-12-02T04:00:00.000Z"],
+    ["2.1.326 form on the hour", "Dec 2 at 4am (Europe/London)", NOW, "2026-12-02T04:00:00.000Z"],
     [
       "2.1.326 form in a named zone",
       "Nov 29 at 10:09pm (Europe/London)",
@@ -92,6 +94,7 @@ describe("parseClaudeReset", () => {
     ["an unknown zone", "Nov 30, 1:00am (Mars/Base)", NOW],
     ["a date outside the reset horizon", "Jan 5, 3:00am (UTC)", NOW],
     ["a time-only form", "10pm (UTC)", NOW],
+    ["one-digit minutes", "Nov 30, 1:5am (UTC)", NOW],
     ["an invalid hour", "Nov 30, 13:00pm (UTC)", NOW],
     ["an invalid day", "Feb 30, 1:00am (UTC)", new Date("2026-02-27T00:00:00Z")],
     ["an unknown month", "Foo 30, 1:00am (UTC)", NOW],
