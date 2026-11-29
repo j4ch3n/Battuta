@@ -12,10 +12,16 @@ battuta-packaging install-speech
 battuta-packaging verify-speech
 ```
 
-Every command must succeed. Packaging downloads pinned model archives and a
-reference voice, validates SHA-256, and installs the required files under
+Every command must succeed. Packaging downloads pinned model archives (no
+reference voice), validates SHA-256, and installs the required files under
 `~/.battuta/speech-service/`. It reuses a verified installation and refuses to
-overwrite unknown or damaged data. Runtime never downloads weights. The
+overwrite unknown or damaged data. An installation from an earlier release is
+upgraded in place: the new models are downloaded and checked in a temporary
+directory first, so a failed download leaves the old installation intact, then
+copied in, and `manifest.json` is replaced last. Files from earlier releases,
+such as the Pocket TTS folder `sherpa-onnx-pocket-tts-int8-2026-01-26/` and
+`voice.wav`, are kept, not deleted; verification checks only the files listed in
+the manifest. Runtime never downloads weights. The
 directory is persistent and must not be removed when replacing a release.
 
 `battuta-packaging install-services` writes the user unit without activating it.

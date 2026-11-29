@@ -334,6 +334,9 @@ fi
 ```
 
 These provision the selected memory model/data, artifact schema, and (main only) speech assets without starting bots.
+When a release changes the pinned speech models, `verify-speech` fails until
+`install-speech` runs again; it upgrades `~/.battuta/speech-service/` in place
+and keeps files from earlier releases (see [speech setup](docs/speech-service-setup.md)).
 Every command must succeed. Optional offline model input and detailed native
 prerequisites belong to the component guides below. Do not invoke a model provider,
 authenticate Pi, or message bots as a setup check.

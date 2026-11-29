@@ -4,6 +4,7 @@ import asyncio
 import base64
 from contextlib import asynccontextmanager
 import json
+import os
 from pathlib import Path
 
 import click
@@ -38,7 +39,7 @@ def create_mcp_app(engine_factory):
         return [
             types.Tool(name="transcribe_audio", description="Transcribe base64-encoded audio.", inputSchema={
                 "type": "object", "properties": {"audio": {"type": "string", "description": "Base64-encoded audio"}}, "required": ["audio"], "additionalProperties": False}),
-            types.Tool(name="synthesize_speech", description="Synthesize English text as base64 OGG/Opus.", inputSchema={
+            types.Tool(name="synthesize_speech", description="Synthesize Chinese or English text as base64 OGG/Opus.", inputSchema={
                 "type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"], "additionalProperties": False}),
         ]
 
@@ -96,4 +97,4 @@ def main():
     from .engines import SpeechEngine
 
     root = Path.home() / ".battuta/speech-service"
-    uvicorn.run(create_mcp_app(lambda: SpeechEngine(root)), host="127.0.0.1", port=8902, access_log=False)
+    uvicorn.run(create_mcp_app(lambda: SpeechEngine(root, os.environ.get("BATTUTA_SPEECH_TTS_SPEAKER"))), host="127.0.0.1", port=8902, access_log=False)

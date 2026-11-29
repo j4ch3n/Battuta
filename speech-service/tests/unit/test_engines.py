@@ -73,3 +73,88 @@ def test_transcription_keeps_chunk_order_when_chunks_finish_out_of_order(monkeyp
     monkeypatch.setattr(engines, "decode_audio", lambda data: audio.tobytes())
     assert engine.transcribe(b"audio") == "chunk0 chunk1 chunk2 chunk3"
     engine.chunks.shutdown()
+
+
+def test_tts_config_builds_kokoro_on_cpu_with_zh_and_en_frontends(tmp_path):
+    tts = tmp_path / engines.KOKORO
+    config = engines.tts_config(tts)
+    kokoro = config.model.kokoro
+    assert (config.model.num_threads, config.model.provider) == (2, "cpu")
+    assert (kokoro.model, kokoro.voices, kokoro.tokens) == (str(tts / "model.onnx"), str(tts / "voices.bin"), str(tts / "tokens.txt"))
+    assert kokoro.lexicon == f"{tts / 'lexicon-us-en.txt'},{tts / 'lexicon-zh.txt'}"
+    assert config.rule_fsts == ",".join(str(tts / name) for name in ("phone-zh.fst", "date-zh.fst", "number-zh.fst"))
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [(None, 45), ("", 45), ("  ", 45), ("zf_xiaobei", 45), ("af_heart", 3), ("em_santa", 53), ("0", 0), ("47", 47), ("53", 53)],
+    ids=["unset", "empty", "blank", "default-name", "english-name", "last-name", "first-id", "numeric-id", "last-id"],
+)
+def test_speaker_resolves_names_and_ids(value, expected, caplog):
+    assert engines.resolve_speaker(value) == expected
+    assert not caplog.records
+
+
+@pytest.mark.parametrize("value", ["54", "-1", "nobody", "ZF_XIAOBEI", "4.5"])
+def test_invalid_speaker_warns_and_uses_default(value, caplog):
+    assert engines.resolve_speaker(value) == 45
+    assert "BATTUTA_SPEECH_TTS_SPEAKER" in caplog.text and "zf_xiaobei" in caplog.text
+
+
+def test_speaker_table_matches_model_metadata():
+    assert len(engines.SPEAKERS) == 54 and len(set(engines.SPEAKERS)) == 54
+    assert engines.SPEAKERS.index("zf_xiaobei") == 45 and engines.SPEAKERS[20] == "bf_alice"
+
+
+def write_lexicon(root, *words):
+    (root / engines.KOKORO).mkdir(parents=True, exist_ok=True)
+    lines = [*words, *"abcdefghijklmnopqrstuvwxyz"]
+    (root / engines.KOKORO / "lexicon-us-en.txt").write_text("".join(f"{word} x\n" for word in lines), encoding="utf-8")
+
+
+def test_engine_synthesizes_with_resolved_speaker(monkeypatch, tmp_path):
+    calls = {}
+
+    class Tts:
+        def __init__(self, config):
+            calls["config"] = config
+
+        def generate(self, text, sid=0, speed=1.0):
+            calls["generate"] = (text, sid, speed)
+            return type("Result", (), {"samples": [0.0, 0.5], "sample_rate": 24000})()
+
+    monkeypatch.setattr(engines, "RECOGNIZERS", 1)
+    monkeypatch.setattr(engines.sherpa_onnx.OfflineRecognizer, "from_sense_voice", lambda **kwargs: object())
+    monkeypatch.setattr(engines.sherpa_onnx.OfflineTtsConfig, "validate", lambda self: True)
+    monkeypatch.setattr(engines.sherpa_onnx, "OfflineTts", Tts)
+    monkeypatch.setattr(engines, "encode_audio", lambda pcm, rate: (len(pcm), rate))
+    write_lexicon(tmp_path, "你好", "hello")
+    engine = engines.SpeechEngine(tmp_path, "zf_xiaoni")
+    assert calls["config"].model.kokoro.model == str(tmp_path / engines.KOKORO / "model.onnx")
+    assert engine.synthesize("你好 hello") == (8, 24000)
+    assert calls["generate"] == ("你好 hello", 46, 1.0)
+    assert not (tmp_path / "voice.wav").exists()
+    engine.chunks.shutdown()
+
+
+def test_engine_normalizes_text_before_generate(monkeypatch, tmp_path):
+    texts = []
+
+    class Tts:
+        def __init__(self, config):
+            pass
+
+        def generate(self, text, sid=0, speed=1.0):
+            texts.append(text)
+            return type("Result", (), {"samples": [0.0], "sample_rate": 24000})()
+
+    monkeypatch.setattr(engines, "RECOGNIZERS", 1)
+    monkeypatch.setattr(engines.sherpa_onnx.OfflineRecognizer, "from_sense_voice", lambda **kwargs: object())
+    monkeypatch.setattr(engines.sherpa_onnx.OfflineTtsConfig, "validate", lambda self: True)
+    monkeypatch.setattr(engines.sherpa_onnx, "OfflineTts", Tts)
+    monkeypatch.setattr(engines, "encode_audio", lambda pcm, rate: b"wav")
+    write_lexicon(tmp_path, "hello", "dollars")
+    engine = engines.SpeechEngine(tmp_path)
+    engine.synthesize("你好 hello onnx $5")
+    assert texts == ["你好 hello o n n x five dollars"]
+    engine.chunks.shutdown()
