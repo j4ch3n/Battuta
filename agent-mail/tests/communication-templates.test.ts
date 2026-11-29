@@ -14,6 +14,8 @@ const collections = [
     skill: "communicate-with-manager",
     files: [
       "request-assessment.md",
+      "commission-work.md",
+      "commission-report-or-artifact.md",
       "clarify-product-scope.md",
       "provide-updated-context.md",
       "request-reassessment.md",
