@@ -27,12 +27,18 @@ ASSETS = [
     ),
     Asset(
         "kokoro",
-        "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-multi-lang-v1_0.tar.bz2",
-        "60703707bc05ccd48d60e1eb723f38b07d6e474795a0b6a588d7220400e0f7a4",
-        tuple(f"kokoro-multi-lang-v1_0/{name}" for name in (
-            "model.onnx", "voices.bin", "tokens.txt", "lexicon-us-en.txt", "lexicon-zh.txt",
-            "date-zh.fst", "phone-zh.fst", "number-zh.fst", "LICENSE",
+        "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-multi-lang-v1_1.tar.bz2",
+        "b78e1ac42b852e839cceaafbe88f66806bf5860992d1d7b9a3f2ad1198427aed",
+        tuple(f"kokoro-multi-lang-v1_1/{name}" for name in (
+            "model.onnx", "voices.bin", "tokens.txt", "lexicon-us-en.txt", "lexicon-zh.txt", "LICENSE",
         )),
+    ),
+    # g2p_en's model weights for guessing English words missing from the lexicon; PKG-INFO records its Apache-2.0 licence.
+    Asset(
+        "g2p_en",
+        "https://files.pythonhosted.org/packages/5f/22/2c7acbe6164ed6cfd4301e9ad2dbde69c68d22268a0f9b5b0ee6052ed3ab/g2p_en-2.1.0.tar.gz",
+        "32ecb119827a3b10ea8c1197276f4ea4f44070ae56cbbd01f0f261875f556a58",
+        ("g2p_en-2.1.0/g2p_en/checkpoint20.npz", "g2p_en-2.1.0/PKG-INFO"),
     ),
 ]
 
@@ -96,7 +102,7 @@ def stage_assets(temporary: Path, stage: Path, assets: list[Asset]) -> dict:
         if digest(archive) != asset.sha256:
             raise ValueError(f"Checksum mismatch: {asset.name}")
         found = {}
-        with tarfile.open(archive, "r:bz2") as tar:
+        with tarfile.open(archive, "r:*") as tar:
             for member in tar:
                 path = PurePosixPath(member.name)
                 if path.is_absolute() or ".." in path.parts or member.issym() or member.islnk() or not (member.isfile() or member.isdir()):

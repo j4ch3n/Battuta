@@ -9,9 +9,9 @@ import pytest
 from battuta_packaging import speech_models as models
 
 
-def archive(name, content=b"weights", kind=tarfile.REGTYPE):
+def archive(name, content=b"weights", kind=tarfile.REGTYPE, mode="w:bz2"):
     result = io.BytesIO()
-    with tarfile.open(fileobj=result, mode="w:bz2") as tar:
+    with tarfile.open(fileobj=result, mode=mode) as tar:
         entry = tarfile.TarInfo(name)
         entry.type = kind
         if kind in (tarfile.SYMTYPE, tarfile.LNKTYPE):
@@ -22,8 +22,9 @@ def archive(name, content=b"weights", kind=tarfile.REGTYPE):
     return result.getvalue()
 
 
-def test_install_reuses_verified_assets(tmp_path, monkeypatch):
-    data = archive("model/model.onnx")
+@pytest.mark.parametrize("mode", ["w:bz2", "w:gz"], ids=["bz2", "gzip"])
+def test_install_reuses_verified_assets(tmp_path, monkeypatch, mode):
+    data = archive("model/model.onnx", mode=mode)
     assets = [models.Asset("model", "https://example.test/model", hashlib.sha256(data).hexdigest(), ("model/model.onnx",))]
     monkeypatch.setattr(models, "ASSETS", assets)
     monkeypatch.setattr(models, "download", lambda url, target: target.write_bytes(data))

@@ -5,8 +5,8 @@ One local server at `http://127.0.0.1:8902` serves CoS and Workers through MCP a
 Manager's speech connection is disabled. `transcribe_audio` accepts a base64
 audio file and returns a transcript. `synthesize_speech` accepts Chinese, English
 or mixed text and returns base64 OGG/Opus audio. The tools do not send Telegram messages.
-The service loads SenseVoice Small INT8 and Kokoro multi-lang v1.0 TTS once per
-process. It
+The service loads SenseVoice Small INT8 (through sherpa-onnx) and Kokoro
+multi-lang v1.1 TTS (through onnxruntime) once per process. It
 accepts at most 10 MB and 300 seconds of audio or 4,000 text characters.
 Transcription splits audio into 30-second chunks that advance 25 seconds, so
 neighbouring chunks overlap by 5 seconds. Each chunk carries its index. Chunks
@@ -22,18 +22,36 @@ to loopback and bot configuration is not a security boundary between processes
 under the same OS user. Logs must not contain audio or transcriptions.
 
 SenseVoice model licensing is described by [FunASR](https://github.com/modelscope/FunASR#license).
-Kokoro multi-lang v1.0 is [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M)
-in the sherpa-onnx export (`kokoro-multi-lang-v1_0`, archive about 350 MB). The
+Kokoro multi-lang v1.1 is [Kokoro-82M-v1.1-zh](https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh)
+in the sherpa-onnx export (`kokoro-multi-lang-v1_1`, archive about 365 MB). The
 `LICENSE` file shipped in the archive is the Apache License, Version 2.0.
-Review applicable model terms before use.
+English words missing from Kokoro's lexicon are guessed with the model weights
+of [g2p_en](https://github.com/Kyubyong/g2p) 2.1.0 (Apache-2.0, recorded in its
+`PKG-INFO`), taken from its PyPI source archive. Review applicable model terms
+before use.
 
 ## Voice
 
-Kokoro reads Chinese and English with its Chinese frontend and the US English
-lexicon. `BATTUTA_SPEECH_TTS_SPEAKER` in the service environment selects one of
-the model's 54 built-in speakers by name (for example `zf_xiaobei`) or by id
-(0-53). Unset or empty uses the default, the Chinese female voice `zf_xiaobei`
-(id 45). An unknown value logs a warning and uses the default; it never stops the
+Kokoro takes phonemes, which the service produces itself before each
+synthesis. The text is first normalised by [wetext](https://github.com/pengzhendong/wetext)
+(Apache-2.0): numbers, dates, clock times, money, units and symbols become words,
+in English or Chinese depending on the text. Dates are read best in ISO form
+(`2024-03-15`). An all-caps word of two to five letters is then spelled letter by
+letter (`GPU`, and `GPUs` with a plural ending), except a few acronyms said as
+words (NASA, SQL, REST, CRUD, JSON). Other English words are looked up in the US
+English lexicon, then in -s/-es, -ed and -ing forms derived from their base words,
+and otherwise guessed from the spelling by the g2p_en model. Chinese is matched
+longest-word-first against the Chinese lexicon. Text longer than Kokoro's
+510-phoneme window is generated in chunks, cut at the last punctuation mark that
+fits, and joined. A character with no pronunciation is skipped with a warning.
+wetext installs about 293 MB of rule files with the service, because its wheel
+ships every language it supports.
+
+`BATTUTA_SPEECH_TTS_SPEAKER` in the service environment selects one of
+the model's 103 built-in speakers by name (for example `zf_001`) or by id
+(0-102): three English voices (`af_maple`, `af_sol`, `bf_vale`) and 100 Chinese
+voices. Unset or empty uses the default, the British English female voice
+`bf_vale` (id 2). An unknown value logs a warning and uses the default; it never stops the
 service. No reference voice file is used.
 
 Actual ARM64 compatibility, concurrency, speech quality, and CPU/RAM usage must
