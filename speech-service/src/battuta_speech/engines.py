@@ -46,7 +46,7 @@ def resolve_speaker(value: str | None) -> int:
         return SPEAKERS.index(DEFAULT_SPEAKER)
     if value in SPEAKERS:
         return SPEAKERS.index(value)
-    if value.isdigit() and int(value) < len(SPEAKERS):
+    if value.isascii() and value.isdigit() and int(value) < len(SPEAKERS):
         return int(value)
     logger.warning("Unknown BATTUTA_SPEECH_TTS_SPEAKER %r; using default speaker %s", value, DEFAULT_SPEAKER)
     return SPEAKERS.index(DEFAULT_SPEAKER)

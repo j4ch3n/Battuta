@@ -19,6 +19,18 @@ lexicon-us-en.txt. This module rewrites the text so nothing is dropped:
    run with a leading zero
    or above 999,999,999 is read digit by digit ("0142" -> "zero one four two").
    Otherwise Kokoro's Chinese number rules read the digits.
+4. Two or three digit groups joined by "/" are a date when the groups are
+   M/D or M/D/Y (M 1-12, D 1-31, Y 2 or 4 digits); calendar validity such as
+   2/30 is not checked. In English context a date is spoken as
+   "11/28" -> "November twenty eighth" ("11/28/2024" adds "two thousand twenty
+   four"), and any other slash run as number words joined by "slash"
+   ("24/7" -> "twenty four slash seven"). In Chinese context a date becomes
+   "11月28日" ("2024年11月28日" with a year); other slash runs are unchanged.
+5. Control characters and format characters (Unicode Cc and Cf) are stripped
+   first. Space, tab, newline and carriage return are kept. Joiners and
+   invisible marks inside words (soft hyphen, ZWJ, ZWNJ, BOM, bidi marks) are
+   deleted; every other Cc or Cf character becomes a space, and the spaces this
+   inserts are collapsed into one.
 
 Rewrites are logged at DEBUG; a part that still cannot be spoken is kept as-is
 and logged as a WARNING, never dropped silently.
@@ -26,6 +38,7 @@ and logged as a WARNING, never dropped silently.
 
 import logging
 import re
+import unicodedata
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -45,11 +58,23 @@ EQUALS = re.compile(r"(?<=\w)\s*=\s*(?=\w)")
 TOKEN = re.compile(r"[A-Za-z0-9]+(?:['-][A-Za-z0-9]+)*")
 THOUSANDS = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")
 NUMBER = re.compile(r"(?<![\d.])\d+(?:\.\d+)?(?![\d.]*\d)")
+SLASH = re.compile(r"(?<![\d./])([0-9]+)/([0-9]+)(?:/([0-9]+))?(?![\d/]|\.\d)")
+SLASH_OR_NUMBER = re.compile(f"{SLASH.pattern}|{NUMBER.pattern}")
 CJK = re.compile(r"[\u4e00-\u9fff]")
 LATIN_BEFORE = re.compile(r"[A-Za-z][^\S\n]*$")
 DIGITS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]
 TEENS = ["ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"]
 TENS = ["_", "_", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"]
+MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+ORDINALS = ["_", "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth",
+            "tenth", "eleventh", "twelfth", "thirteenth", "fourteenth", "fifteenth", "sixteenth",
+            "seventeenth", "eighteenth", "nineteenth"]
+# Kept as-is: whitespace the rest of the normaliser relies on.
+KEEP_CONTROLS = {" ", "\t", "\n", "\r"}
+# Deleted: joiners and invisible marks that sit inside words.
+INVISIBLE = {"\u00ad", "\u200c", "\u200d", "\ufeff", "\u061c", "\u200e", "\u200f",
+             *map(chr, range(0x202a, 0x202f)), *map(chr, range(0x2066, 0x206a))}
+SEPARATOR_RUN = re.compile(" *\x00[ \x00]*")
 PART = re.compile(r"[A-Z]+(?=[A-Z][a-z])|[A-Z]?[a-z]+(?:'[a-z]+)*|[A-Z]+(?:'[A-Za-z]+)*|\d+")
 
 
@@ -88,7 +113,7 @@ def _below_thousand(n: int) -> list[str]:
 def number_words(number: str) -> str:
     """Speak "1250.50" as English words; leading-zero or oversized runs digit by digit."""
     whole, _, fraction = number.partition(".")
-    if (len(whole) > 1 and whole.startswith("0")) or int(whole) > 999_999_999:
+    if (len(whole) > 1 and whole.startswith("0")) or len(whole) > 9:
         words = [DIGITS[int(d)] for d in whole]
     else:
         n, words = int(whole), []
@@ -102,15 +127,51 @@ def number_words(number: str) -> str:
     return " ".join(words)
 
 
+def _ordinal(day: int) -> str:
+    if day < 20:
+        return ORDINALS[day]
+    tens, ones = divmod(day, 10)
+    return f"{TENS[tens]} {ORDINALS[ones]}" if ones else TENS[tens][:-1] + "ieth"
+
+
+def _is_date(month: str, day: str, year: str | None) -> bool:
+    return (len(month) <= 2 and len(day) <= 2 and 1 <= int(month) <= 12 and 1 <= int(day) <= 31
+            and (year is None or len(year) in (2, 4)))
+
+
+def _slash(match: re.Match, english: bool) -> str:
+    month, day, year = match.groups()
+    if _is_date(month, day, year):
+        if english:
+            words = f"{MONTHS[int(month) - 1]} {_ordinal(int(day))}"
+            return f"{words} {number_words(year)}" if year else words
+        return f"{year + '年' if year else ''}{int(month)}月{int(day)}日"
+    if english:
+        return " slash ".join(number_words(group) for group in match.groups() if group)
+    return match.group()
+
+
 def _english_numbers(text: str) -> str:
     english = not CJK.search(text)
 
     def speak(match: re.Match) -> str:
-        if english or LATIN_BEFORE.search(text[:match.start()]):
-            return number_words(match.group())
-        return match.group()
+        in_english = english or bool(LATIN_BEFORE.search(text[:match.start()]))
+        if match.group(1) is not None:
+            return _slash(match, in_english)
+        return number_words(match.group()) if in_english else match.group()
 
-    return NUMBER.sub(speak, text)
+    return SLASH_OR_NUMBER.sub(speak, text)
+
+
+def _strip_controls(text: str) -> str:
+    """Delete in-word joiners and marks; turn other Cc/Cf characters into one space."""
+    kept = []
+    for ch in text:
+        if ch in KEEP_CONTROLS or unicodedata.category(ch) not in ("Cc", "Cf"):
+            kept.append(ch)
+        elif ch not in INVISIBLE:
+            kept.append("\x00")
+    return SEPARATOR_RUN.sub(" ", "".join(kept))
 
 
 class Normalizer:
@@ -118,7 +179,7 @@ class Normalizer:
         self.lexicon = {word.lower() for word in lexicon}
 
     def normalize(self, text: str) -> str:
-        result = DOLLAR.sub(_dollar, THOUSANDS.sub("", text))
+        result = DOLLAR.sub(_dollar, THOUSANDS.sub("", _strip_controls(text)))
         result = SYMBOL.sub(lambda match: _padded(match, SYMBOLS[match.group()]), result)
         result = EQUALS.sub(" equals ", result)
         result = _english_numbers(TOKEN.sub(self._token, result))

@@ -15,7 +15,7 @@ class Asset:
     name: str
     url: str
     sha256: str
-    files: tuple[str, ...]  # names ending in "/" are folders: every file below them is installed
+    files: tuple[str, ...]
 
 
 ASSETS = [
@@ -45,14 +45,6 @@ def download(url: str, target: Path) -> None:
 def digest(path: Path) -> str:
     with path.open("rb") as source:
         return hashlib.file_digest(source, "sha256").hexdigest()
-
-
-def wanted(asset: Asset, name: str) -> bool:
-    return any(name == entry or (entry.endswith("/") and name.startswith(entry)) for entry in asset.files)
-
-
-def complete(asset: Asset, names) -> bool:
-    return all(any(name == entry or (entry.endswith("/") and name.startswith(entry)) for name in names) for entry in asset.files)
 
 
 def safe_path(root: Path, name: str) -> Path:
@@ -88,7 +80,7 @@ def verify_models(home: Path) -> None:
         if metadata["sources"] != {asset.name: asset.sha256 for asset in ASSETS}:
             raise ValueError("Installed speech assets belong to a different release")
         manifest = metadata["files"]
-        if not all(complete(asset, manifest) for asset in ASSETS) or not all(any(wanted(asset, name) for asset in ASSETS) for name in manifest):
+        if set(manifest) != {name for asset in ASSETS for name in asset.files}:
             raise ValueError("Model manifest does not match configured assets")
         # Only the manifest's files are checked; files left by earlier releases are ignored, never removed.
         check_files(root, manifest)
@@ -109,7 +101,9 @@ def stage_assets(temporary: Path, stage: Path, assets: list[Asset]) -> dict:
                 path = PurePosixPath(member.name)
                 if path.is_absolute() or ".." in path.parts or member.issym() or member.islnk() or not (member.isfile() or member.isdir()):
                     raise ValueError("Unsafe model archive")
-                if member.isfile() and wanted(asset, member.name):
+                if member.name in asset.files:
+                    if not member.isfile():
+                        raise ValueError("Invalid model asset")
                     target = stage / member.name
                     target.parent.mkdir(parents=True, exist_ok=True)
                     source = tar.extractfile(member)
@@ -118,9 +112,7 @@ def stage_assets(temporary: Path, stage: Path, assets: list[Asset]) -> dict:
                     with source, target.open("xb") as output:
                         shutil.copyfileobj(source, output)
                     found[member.name] = digest(target)
-                elif member.name in asset.files:
-                    raise ValueError("Invalid model asset")
-        if not complete(asset, found):
+        if not set(asset.files).issubset(found):
             raise ValueError(f"Missing files in {asset.name}")
         manifest.update(found)
     return manifest
@@ -133,14 +125,17 @@ def write_manifest(directory: Path, files: dict) -> None:
 
 
 def upgrade_models(root: Path) -> None:
-    """Add this release's assets beside a verified earlier install; nothing is deleted."""
+    """Add this release's assets beside an earlier install; nothing is deleted.
+
+    Only files of assets this release keeps are checked; leftovers are neither checked nor removed.
+    """
     try:
         previous = read_manifest(root)
-        check_files(root, previous["files"])
+        kept = [asset for asset in ASSETS if previous["sources"].get(asset.name) == asset.sha256 and set(asset.files).issubset(previous["files"])]
+        files = {name: value for name, value in previous["files"].items() if any(name in asset.files for asset in kept)}
+        check_files(root, files)
     except (OSError, TypeError, KeyError, AttributeError, ValueError) as error:
         raise ValueError("Speech directory holds unknown or damaged data; refusing to overwrite it") from error
-    kept = [asset for asset in ASSETS if previous["sources"].get(asset.name) == asset.sha256 and complete(asset, previous["files"])]
-    files = {name: value for name, value in previous["files"].items() if any(wanted(asset, name) for asset in kept)}
     with tempfile.TemporaryDirectory(prefix=".speech-", dir=root.parent) as temporary:
         stage = Path(temporary) / "assets"
         stage.mkdir(mode=0o700)

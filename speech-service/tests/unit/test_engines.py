@@ -95,7 +95,7 @@ def test_speaker_resolves_names_and_ids(value, expected, caplog):
     assert not caplog.records
 
 
-@pytest.mark.parametrize("value", ["54", "-1", "nobody", "ZF_XIAOBEI", "4.5"])
+@pytest.mark.parametrize("value", ["54", "-1", "nobody", "ZF_XIAOBEI", "4.5", "²", "٣", "４５"])
 def test_invalid_speaker_warns_and_uses_default(value, caplog):
     assert engines.resolve_speaker(value) == 45
     assert "BATTUTA_SPEECH_TTS_SPEAKER" in caplog.text and "zf_xiaobei" in caplog.text

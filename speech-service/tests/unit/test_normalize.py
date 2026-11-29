@@ -84,10 +84,86 @@ def test_thousands_separators_are_removed_everywhere(normalizer):
         ("2024", "two thousand twenty four"),
         ("999999999", "nine hundred ninety nine million nine hundred ninety nine thousand nine hundred ninety nine"),
         ("1000000", "one million"), ("0142", "zero one four two"), ("1234567890", "one two three four five six seven eight nine zero"),
+        ("1" * 16, " ".join(["one"] * 16)),
+        ("1" * 5000, " ".join(["one"] * 5000)),
+        ("1" * 5000 + ".5", " ".join(["one"] * 5000) + " point five"),
     ],
 )
 def test_number_words(number, expected):
     assert number_words(number) == expected
+
+
+def test_very_long_digit_run_is_read_without_error():
+    assert Normalizer(LETTERS | {"call"}).normalize("Call " + "1" * 5000) == "Call " + " ".join(["one"] * 5000)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("The deadline is 11/28.", "The deadline is November twenty eighth."),
+        ("11/28/2024", "November twenty eighth two thousand twenty four"),
+        ("1/1", "January first"),
+        ("12/31/24", "December thirty first twenty four"),
+        ("3/20", "March twentieth"),
+        ("10/13", "October thirteenth"),
+    ],
+)
+def test_slash_dates_in_english_context(text, expected):
+    assert Normalizer(LETTERS | {"the", "deadline", "is"}).normalize(text) == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("24/7", "twenty four slash seven"),
+        ("13/5", "thirteen slash five"),
+        ("2024/11/28", "two thousand twenty four slash eleven slash twenty eight"),
+        ("11/28/123", "eleven slash twenty eight slash one hundred twenty three"),
+    ],
+)
+def test_slash_between_non_date_numbers_is_spoken_as_a_word(normalizer, text, expected):
+    result = normalizer.normalize(text)
+    assert result == expected
+    assert not [token for token in result.split() if "/" in token]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("截止 11/28", "截止 11月28日"),
+        ("截止 11/28/2024", "截止 2024年11月28日"),
+        ("比例 24/7", "比例 24/7"),
+    ],
+)
+def test_slash_date_in_chinese_context(normalizer, text, expected):
+    assert normalizer.normalize(text) == expected
+
+
+def test_slash_next_to_latin_word_in_chinese_text():
+    assert Normalizer(LETTERS | {"deadline"}).normalize("会议 deadline 11/28") == "会议 deadline November twenty eighth"
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("a\x00b\x07c", "a b c"),
+        ("hello\u200bhello", "hello hello"),
+        ("hello \u200b hello", "hello hello"),
+        ("hello\u2060hello", "hello hello"),
+        ("\ufeffhello", "hello"),
+        ("hel\u00adlo", "hello"),
+        ("hel\u200dlo\u200c", "hello"),
+        ("\u202ehello\u202c", "hello"),
+        ("你\u200b好", "你 好"),
+        ("hello\x85hello\x1fhello", "hello hello hello"),
+        ("hello\nhello\thello\r\n", "hello\nhello\thello\r\n"),
+        ("hello  hello", "hello  hello"),
+    ],
+)
+def test_control_and_format_characters_are_stripped(normalizer, text, expected, caplog):
+    caplog.set_level(logging.DEBUG)
+    assert normalizer.normalize(text) == expected
+    assert any(r.levelno == logging.DEBUG for r in caplog.records) == (text != expected)
 
 
 def test_english_context_numbers_become_words():

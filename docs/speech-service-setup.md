@@ -20,8 +20,9 @@ upgraded in place: the new models are downloaded and checked in a temporary
 directory first, so a failed download leaves the old installation intact, then
 copied in, and `manifest.json` is replaced last. Files from earlier releases,
 such as the Pocket TTS folder `sherpa-onnx-pocket-tts-int8-2026-01-26/` and
-`voice.wav`, are kept, not deleted; verification checks only the files listed in
-the manifest. Runtime never downloads weights. The
+`voice.wav`, are kept, not deleted. The upgrade does not check these leftover
+files, so a missing or edited leftover does not block it; verification checks
+only the files listed in the manifest. Runtime never downloads weights. The
 directory is persistent and must not be removed when replacing a release.
 
 `battuta-packaging install-services` writes the user unit without activating it.
