@@ -25,9 +25,17 @@ github:
 linear:
   project_id: your-linear-project-id
   team_id: your-linear-team-id
+obsidian:
+  folder: Projects/Atlas
 ```
 
-Associations are optional; omitted GitHub/Linear sections default to null values.
+Associations are optional; omitted GitHub/Linear/Obsidian sections default to null values.
+`obsidian.folder` is a POSIX path relative to the vault named by `OBSIDIAN_FOLDER`;
+`battuta-project obsidian bind` and `init --obsidian` reject hidden or escaping
+paths and any folder equal to, inside, or containing another project's folder.
+Binding creates a missing folder and never moves notes. `obsidian notes` reads each
+Markdown note's leading YAML frontmatter (`summary`, `type`, `updated`) as the
+folder index, skipping hidden entries; malformed frontmatter counts as no summary.
 Unknown configuration fields and unsupported versions are rejected. CLI discovery
 validates registered configurations and checkouts before returning a catalog;
 broken projects cause an error, not a partial successful list. Spec tools require

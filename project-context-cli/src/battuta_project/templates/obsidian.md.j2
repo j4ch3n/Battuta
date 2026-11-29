@@ -1,0 +1,6 @@
+Bound Obsidian folder for project: {{ project }}
+Path: {{ path }}
+{% if unsummarised %}
+Notes without a summary: {{ unsummarised }}
+List them: battuta-project obsidian notes --missing -- {{ project | shell_quote }}
+{% endif %}

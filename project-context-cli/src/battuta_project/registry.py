@@ -10,7 +10,8 @@ import click
 from pydantic import ValidationError
 import yaml
 
-from .models import GithubConfig, LinearConfig, ProjectConfig, ProjectContext, Repository, project_name
+from . import obsidian as vault
+from .models import GithubConfig, LinearConfig, ObsidianConfig, ProjectConfig, ProjectContext, Repository, project_name
 from .discovery import ProjectDiscovery
 from .storage import atomic_write, check_registry_root, file_errors, regular_file
 
@@ -116,7 +117,30 @@ class ProjectRegistry:
             self._write_project(project.root, config)
             return project.model_copy(update={"config": config})
 
-    def init(self, name: str, *, github: str | None = None, linear: LinearConfig | None = None) -> ProjectContext:
+    def _obsidian_folder(self, name: str, folder: str) -> tuple[str, Path]:
+        """Validate a vault folder that no other project's folder contains or is contained by."""
+        root = vault.vault_root()
+        relative = vault.relative_folder(root, folder)
+        for other in self.list_projects():
+            bound = other.config.obsidian.folder
+            if other.name != name and bound is not None and vault.overlaps(bound, relative):
+                raise click.ClickException(f"Obsidian folder {relative} overlaps {bound}, bound to project {other.name}")
+        path = root / relative
+        if path.exists() and not path.is_dir():
+            raise click.ClickException(f"Expected an Obsidian folder, not a file: {path}")
+        return relative, path
+
+    def bind_obsidian(self, project: ProjectContext, folder: str) -> ProjectContext:
+        with file_errors():
+            project = self.load(project.name)
+            relative, path = self._obsidian_folder(project.name, folder)
+            path.mkdir(parents=True, exist_ok=True)
+            config = project.config.model_copy(update={"obsidian": ObsidianConfig(folder=relative)})
+            self._write_project(project.root, config)
+            return project.model_copy(update={"config": config})
+
+    def init(self, name: str, *, github: str | None = None, linear: LinearConfig | None = None,
+             obsidian: str | None = None) -> ProjectContext:
         try:
             repository = Repository.from_url(github) if github is not None else None
         except ValueError as error:
@@ -125,6 +149,7 @@ class ProjectRegistry:
             directory = self._directory(name)
             if directory.exists():
                 raise click.ClickException(f"Project directory already exists: {directory}")
+            relative, folder = self._obsidian_folder(name, obsidian) if obsidian is not None else (None, None)
             self.root.mkdir(parents=True, exist_ok=True)
             directory.mkdir()
             code = directory / "code"
@@ -136,7 +161,10 @@ class ProjectRegistry:
                 config = ProjectConfig(
                     github=GithubConfig(repository=f"{repository.owner}/{repository.name}" if repository else None),
                     linear=linear or LinearConfig(),
+                    obsidian=ObsidianConfig(folder=relative),
                 )
+                if folder is not None:
+                    folder.mkdir(parents=True, exist_ok=True)
                 self._write_project(directory, config)
                 return self.load(name)
             except (OSError, subprocess.CalledProcessError, click.ClickException) as error:

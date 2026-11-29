@@ -22,7 +22,7 @@ mandate cannot establish the answer. These are authority and recipient roles,
 not invoker restrictions; loading this skill grants no tools or permissions.
 
 `battuta-project` owns project metadata, discovery, checkout context, summaries,
-repository guidance, and GitHub/Linear association. Project-spec tools own managed
+repository guidance, GitHub/Linear association, and Obsidian folder binding. Project-spec tools own managed
 document inventory, immutable versions, canonical reviews, and decisions. Linear
 tools own issues/cycles; assignment tools own commissioned work. The lifecycle
 connects these operations without turning the CLI into a task runner or granting
@@ -161,7 +161,7 @@ For bounded issue authoring, use ticket-writing when doing the commissioned work
 or commission Manager to prepare it. Route technical assessment requests to
 `manager` and results/product questions to `cos` using the corresponding
 communication skill. TODO completion is not acceptance of a delivery milestone.
-Bound execution uses execute-assignment; note-taking and artifact production use
+Bound execution uses execute-assignment; execution-note-taking and artifact production use
 their respective skills. Return outcomes through the originating conversation;
 CoS's owner-facing summaries should not dump document templates.
 

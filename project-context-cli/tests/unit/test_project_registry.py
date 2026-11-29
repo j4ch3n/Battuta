@@ -82,6 +82,7 @@ def test_project_identity_is_derived_from_directory(registry, clone, root):
         "version": 1,
         "linear": {"project_id": None, "team_id": None},
         "github": {"repository": "team/atlas-api"},
+        "obsidian": {"folder": None},
     }
     assert registry.load("atlas-api") == project
 

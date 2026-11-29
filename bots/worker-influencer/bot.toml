@@ -64,7 +64,7 @@ steps = ["worker-profile"]
 include = [
   "access-remote-files",
   "todo",
-  "note-taking",
+  "execution-note-taking",
   "draft-writing",
   "execute-assignment",
   "operate-phone",
