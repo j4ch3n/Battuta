@@ -43,13 +43,15 @@ choice, such as picking one of the approaches you laid out.
 The discussion may end in understanding only; that is a complete outcome.
 
 When it ends in a decision, tell the owner whether the work is foundation or
-routine work, as the team contract defines them. Then send Manager a commission
-whose body starts with that classification and its reason, followed by three
-labeled parts:
+routine work, as the team contract defines them. Then use the
+`communicate-with-manager` skill to send Manager a schema-aligned commission
+whose `body` starts with that classification and its reason, followed by any
+relevant audience/priority weights, constraints/exclusions, and these three
+labeled parts (with concrete observable checks in `requirements`):
 
-- **Decided:** what the owner said, in their words.
-- **Proposed:** what you filled in, marked as your proposal with its reason.
-- **Open:** what is still unresolved, for Manager to settle or return.
+- **Decided (fixed):** what the owner said, in their words.
+- **Proposed (negotiable):** what you filled in, marked as your proposal with its reason.
+- **Open for Manager:** what is still unresolved, for Manager to settle or return.
 
 Foundation work still needs the owner's agreement on direction before it
 starts; a decision reached here is that agreement only for what is in the

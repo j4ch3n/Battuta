@@ -25,13 +25,15 @@ const content = object(
     ),
     body: optional(
       text(
-        "Supporting evidence, background, risks, or recommendation. Omit when not needed.",
+        "Structured commission brief (authority and mode, audience/presentation/weights, decided specifics, constraints/exclusions, proposed defaults, open items, references) or supporting evidence, background, risks, and recommendation. Omit only when objective alone is complete.",
         MAX_BODY_LENGTH,
       ),
     ),
     requirements: optional(
       array(
-        text("Observable requirement the recipient must satisfy."),
+        text(
+          "Concrete, observable requirement or acceptance criterion the recipient must satisfy and verify with evidence.",
+        ),
         "Present when this message asks for action or an answer; it needs a reply expectation. Numbered from 1 by position.",
       ),
     ),
