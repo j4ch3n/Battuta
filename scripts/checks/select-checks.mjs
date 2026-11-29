@@ -36,7 +36,7 @@ const all =
       ].includes(file),
   );
 const worker = "assignment-worker";
-const node = ["agent-mail", "project-spec", "memory-client", worker];
+const node = ["agent-mail", "project-spec", "memory-client", "usage-report", worker];
 const python = [
   "memory-service",
   "speech-service",
