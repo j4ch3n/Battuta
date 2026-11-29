@@ -146,6 +146,13 @@ synthesis mechanics.
   website, or memo), tone, length/density, language, and explicit priority
   weights (e.g., *"executive scannability and narrative clarity > raw data
   completeness"*).
+- **Aesthetic direction & feel** *(use `design-principles` and `impeccable`)*:
+  intended emotional feel, visitor mode (`Persuade`, `Operate`, `Read`, or
+  `Experience`), chosen design language or visual muse (and whether to extend
+  the default `theme.css` paint-chip baseline or establish a distinct visual
+  world), what should lead the first viewport, and explicit visual dislikes
+  (e.g., *"no purple gradients, glassmorphism, eyebrow tags, or equal 3-column
+  icon cards"*).
 - **Content boundaries:** core thesis and key takeaways decided with the owner,
   mandatory sections/figures/assets to include, and private or sensitive data to
   exclude.
@@ -156,12 +163,16 @@ synthesis mechanics.
 **Put in `requirements[]`:**
 - Deliverable matches the requested format, audience level, and stated priority
   weights.
+- Visual execution honors the stated aesthetic direction, visitor mode, and
+  visual dislikes.
 - Required thesis, sections, and takeaways are covered without excluded content.
 - Publish-authority boundary is respected and verified preview/URL check status
   is returned.
 
-**Leave in `Open for Manager`:** artifact vendor/library selection, authoring
-workflow, and independent review assignments.
+**Leave in `Open for Manager`:** UX flow and information-architecture
+breakdown, component/state design, artifact vendor/library selection, CSS and
+implementation mechanics, authoring workflow, and independent review
+assignments.
 
 ---
 

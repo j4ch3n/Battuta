@@ -2,8 +2,11 @@
 
 Check the actual current render at narrow/desktop widths, every slide, and print
 where applicable. Inspect reading order, hierarchy, overflow, labels/units, sources,
-contrast, image credits and text alternatives. Do figures explain mechanisms or
-merely name boxes? Does the caption state a supported takeaway?
+contrast, image credits and text alternatives. Apply the `impeccable` skill's
+critique rubric and craft floor to judge design-language fidelity, visitor-mode
+fit, cognitive load, experience/flow clarity, and anti-slop craft against the
+commission. Do figures explain mechanisms or merely name boxes? Does the caption
+state a supported takeaway?
 
 Exercise real keyboard controls, focus return, reduced motion, pause/reset and
 forward/backward replay. State, captions and badges must agree on one event model.

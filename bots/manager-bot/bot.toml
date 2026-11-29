@@ -60,6 +60,7 @@ include = [
   "ticket-writing",
   "research",
   "artifact-review",
+  "impeccable",
   "problem-framing",
   "prd",
 ]
