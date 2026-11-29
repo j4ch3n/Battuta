@@ -69,6 +69,7 @@ done
 [[ -d "$repo_dir/agent-mail/node_modules" ]] || { printf 'Install agent-mail dependencies with pnpm --dir agent-mail install\n' >&2; exit 1; }
 [[ -d "$repo_dir/project-spec/node_modules" ]] || { printf 'Install project-spec dependencies with pnpm --dir project-spec install --frozen-lockfile\n' >&2; exit 1; }
 [[ -d "$repo_dir/memory-client/node_modules" ]] || { printf 'Install memory client dependencies with pnpm --dir memory-client install --frozen-lockfile\n' >&2; exit 1; }
+[[ -d "$repo_dir/usage-report/node_modules" ]] || { printf 'Install usage report dependencies with pnpm --dir usage-report install --frozen-lockfile\n' >&2; exit 1; }
 if [[ -f "$repo_dir/artifact-service/pyproject.toml" ]]; then
   export PATH="$repo_dir/artifact-service/.venv/bin:$PATH"
 fi

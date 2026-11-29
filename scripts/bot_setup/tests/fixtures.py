@@ -104,6 +104,7 @@ class LauncherEnv(ConfigEnv):
         self.executable("chromium-browser", "raise RuntimeError('Do not launch Chromium in tests')\n")
         (self.root / "agent-mail/node_modules").mkdir(parents=True)
         (self.root / "project-spec/node_modules").mkdir(parents=True)
+        (self.root / "usage-report/node_modules").mkdir(parents=True)
         copy_scheduler_runtime(self.root)
         self.scheduler = self.root / "stable schedules/schedule-prompts.json"
         self.scheduler.parent.mkdir()

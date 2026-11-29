@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 const root = resolve(import.meta.dirname, "../..");
 const component = process.argv[2];
 const worker = "assignment-worker";
-if (!["agent-mail", "project-spec", "memory-client", worker].includes(component))
+if (!["agent-mail", "project-spec", "memory-client", "usage-report", worker].includes(component))
   throw new Error("Expected a Node component directory");
 function run(args) {
   const result = spawnSync("pnpm", args, { cwd: root, stdio: "inherit" });
