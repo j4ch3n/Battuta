@@ -6,6 +6,8 @@ from agent_memory.core.locking import store_lock
 from agent_memory.core.sessions import count, session_path
 from agent_memory.core.watermark import Watermark
 
+from .triggers import is_scheduler_trigger
+
 ROLES = {"owner": "user", "cos": "assistant"}
 REQUIRED = ("entry_id", "conversation_id", "speaker", "text", "timestamp")
 MAX_TEXT = 100_000
@@ -55,10 +57,16 @@ def ingest(store, body: bytes) -> dict:
             seen = _existing_ids(path)
             index = count(path)
             fresh = []
+            duplicates = filtered = 0
             for item in items:
                 if item["entry_id"] in seen:
+                    duplicates += 1
                     continue
                 seen.add(item["entry_id"])
+                # A scheduler trigger is never archived, so it takes no index and indices stay contiguous.
+                if ROLES[item["speaker"]] == "user" and is_scheduler_trigger(item["text"]):
+                    filtered += 1
+                    continue
                 fresh.append(json.dumps({"index": index, "role": ROLES[item["speaker"]], "text": item["text"], "at": item["timestamp"],
                     "entry_id": item["entry_id"], "conversation_id": item["conversation_id"], "speaker": item["speaker"]}, ensure_ascii=False))
                 index += 1
@@ -66,5 +74,5 @@ def ingest(store, body: bytes) -> dict:
                 with path.open("a", encoding="utf-8") as handle:
                     handle.write("\n".join(fresh) + "\n")
                 watermark.advance(key, index, source="battuta-archive")
-            days[key] = {"received": len(items), "appended": len(fresh), "duplicates": len(items) - len(fresh)}
+            days[key] = {"received": len(items), "appended": len(fresh), "duplicates": duplicates, "filtered": filtered}
     return {"days": days}
