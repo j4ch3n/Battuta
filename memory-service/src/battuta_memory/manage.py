@@ -19,6 +19,7 @@ from pathlib import Path
 from agent_memory.core import reasoning, timestamp
 from agent_memory.core.ledger import VERDICT_ACCEPTED
 from agent_memory.core.manage import ACTION_DUPLICATE_MERGED, PROPOSAL_ID_LENGTH, Manage, Proposal
+from agent_memory.core.watermark import Watermark
 
 from .layout import OVERVIEW
 from .store import project_of
@@ -79,7 +80,9 @@ def _group(proposal):
 
 
 class BattutaManage(Manage):
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, distill_skipped=None, **kwargs):
+        # Battuta-only: the core constructor rejects unknown keywords, so this one never reaches it.
+        self._distill_skipped: dict[str, dict] = dict(distill_skipped or {})
         super().__init__(*args, **kwargs)
         # Every proposal handed out, by id, so the report can name the reason behind a decision.
         self._drafted: dict[str, Proposal] = {}
@@ -167,7 +170,8 @@ class BattutaManage(Manage):
 
     def _write_report(self, report):
         path = super()._write_report(report)
-        lines = ["", "## retired", ""]
+        lines = [*self._skipped_lines(), "", "## retired", ""]
+        heading = len(lines)
         for decision in report.decisions:
             if decision.verdict != VERDICT_ACCEPTED or one_line(decision.detail).startswith(NO_CHANGE):
                 continue
@@ -183,7 +187,7 @@ class BattutaManage(Manage):
         for action in report.actions:
             if action.kind == ACTION_DUPLICATE_MERGED:
                 lines.append(f"- {ACTION_DUPLICATE_MERGED} {action.target} — exact duplicate of {action.detail}")
-        if len(lines) == 3:
+        if len(lines) == heading:
             lines.append("- none")
         target = Path(path)
         rendered = target.read_text(encoding="utf-8") + "\n".join(lines) + "\n"
@@ -195,6 +199,17 @@ class BattutaManage(Manage):
         finally:
             staged.unlink(missing_ok=True)
         return path
+
+    def _skipped_lines(self):
+        """Sessions the dream left undistilled after an empty submission; they retry on the next dream."""
+        watermark = Watermark(self._store.layout)
+        lines = ["", "## distill skipped", ""]
+        for session, entry in sorted(self._distill_skipped.items()):
+            consumed = watermark.read(session).consumed
+            lines.append(f"- {session}: {one_line(entry['error'])} (distilled {entry['distilled']} of {consumed})")
+        if len(lines) == 3:
+            lines.append("- none")
+        return lines
 
     # Unscoped recall returns several projects together; linking per project keeps every link inside one.
     def _add_cooccurrence_links(self, records):

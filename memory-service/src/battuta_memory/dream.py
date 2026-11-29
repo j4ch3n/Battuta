@@ -1,6 +1,7 @@
 """The nightly dream: distill archived days, consolidate, refresh overviews, purge long-retired memories. Runs in its own process."""
 import datetime as dt
 import json
+import logging
 import os
 import subprocess
 import sys
@@ -9,15 +10,20 @@ from pathlib import Path
 
 from agent_memory.core import sessions
 from agent_memory.core.distill import distill
+from agent_memory.core.errors import ValidationError
+from agent_memory.core.locking import file_lock
 from agent_memory.core.watermark import Watermark
 
 from .housekeeping import purge_retired
 from .manage import BattutaManage
 from .overview import refresh_overviews
 from .store import write_catalog
+from .triggers import is_scheduler_trigger
 
 STATE_FILE = ".state/battuta-dream.json"
 CATALOG_TIMEOUT = 30
+# The core's error when the executor ends a distill batch without submitting; one such session is skipped, not fatal.
+EMPTY_SUBMISSION = "executor submitted no operations"
 
 
 def _now() -> str:
@@ -86,17 +92,35 @@ def catalog_from_cli() -> list[str] | None:
         return None
 
 
-def distill_backlog(store, ask) -> dict:
+def _empty_submission(error: ValidationError) -> bool:
+    return len(error.errors) == 1 and error.errors[0].field == "response" and error.errors[0].reason == EMPTY_SUBMISSION
+
+
+def distill_backlog(store, ask) -> tuple[dict, dict]:
+    """Distill each session's backlog; returns the per-session reports and the sessions skipped after an empty submission."""
     watermark = Watermark(store.layout, store.clock)
-    report = {}
+    report, skipped = {}, {}
     for key in watermark.sessions():
         mark = watermark.read(key)
         if mark.backlog() <= 0:
             continue
-        messages = [message for message in sessions.read(store.layout, key) if message.index >= mark.distilled]
+        rows = [message for message in sessions.read(store.layout, key) if message.index >= mark.distilled]
+        messages = [message for message in rows if not (message.role == "user" and is_scheduler_trigger(message.text))]
         if messages:
-            report[key] = distill(store, key, messages, ask).as_dict()
-    return report
+            try:
+                report[key] = distill(store, key, messages, ask).as_dict()
+            except ValidationError as error:
+                if not _empty_submission(error):
+                    raise
+                logging.warning("dream: skipped distilling %s: %s", key, error)
+                # No settle here, so the session retries on the next dream.
+                skipped[key] = {"error": str(error), "distilled": watermark.read(key).distilled}
+                continue
+        if rows:
+            # A filtered trigger at the end is never in a batch; settling past it keeps the backlog from stalling.
+            with file_lock(store.layout.capture_lock, timeout=store.config.storage.lock_timeout_seconds):
+                watermark.settle(key, rows[-1].index + 1)
+    return report, skipped
 
 
 def run_dream(store, state: DreamState, *, write_reasoner, manage_reasoner, ask, catalog=catalog_from_cli, today=None) -> dict:
@@ -107,9 +131,12 @@ def run_dream(store, state: DreamState, *, write_reasoner, manage_reasoner, ask,
         if projects is not None:
             write_catalog(store.root, [name for name in projects if name != "global"])
         state.step("distill")
-        report["distill"] = distill_backlog(store, write_reasoner)
+        report["distill"], skipped = distill_backlog(store, write_reasoner)
+        if skipped:
+            report["distill_skipped"] = skipped
+            report["warnings"] = [f"distill skipped {key}: {entry['error']}" for key, entry in skipped.items()]
         state.step("consolidate")
-        dream = BattutaManage(store).sleep(reasoner=manage_reasoner)
+        dream = BattutaManage(store, distill_skipped=skipped).sleep(reasoner=manage_reasoner)
         report["consolidate"] = {"actions": len(dream.actions), "decisions": [decision.detail for decision in dream.decisions],
                                  "open_proposals": len(dream.proposals), "report": dream.path}
         state.step("overview")
