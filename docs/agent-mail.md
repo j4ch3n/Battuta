@@ -16,7 +16,7 @@ Sender's Pi tool → Supabase Edge Function → PostgreSQL
 - **Supabase** provides transport, durable storage, reply linking, and response deadlines. It stores content as a JSON object without duplicating the business schema.
 - **Delivery and recovery** combine Realtime with periodic reconciliation. A message becomes read when Pi accepts it into its conversation. Unanswered requests survive restarts, and missing replies receive bounded correction prompts.
 
-Agent mail is for internal coordination; use the connected Telegram tool when a human decision or escalation is needed. See the shared [command reference](commands.md) for setup and launch entry points.
+Agent mail is for internal coordination; CoS uses the owner-facing Telegram conversation when a human decision or escalation is needed. See the shared [command reference](commands.md) for setup and launch entry points.
 
 ## Send a request
 

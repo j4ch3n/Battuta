@@ -412,6 +412,10 @@ export default function (pi: ExtensionAPI) {
       }
     }
     if (!reminders.length) return;
+    const cosGuidance =
+      role === "cos"
+        ? ' If answering requires an owner decision that has not yet arrived, reply with result.state "in_progress" instead of "complete". When no owner-facing Telegram message is needed after replying, end your turn with only <!-- internal --> so nothing is sent to Telegram.'
+        : "";
     return {
       continue: true,
       entries: [
@@ -419,7 +423,7 @@ export default function (pi: ExtensionAPI) {
           type: "custom_message" as const,
           customType: "agent-mail-reply-required",
           display: true,
-          content: `These accepted messages require a stored reply. Use reply_agent_message with each message_ref as parent and the shared content schema. Ordinary assistant text does not send mail. Give a supported answer, focused clarification, or honest progress; do not fabricate work or evidence.\n${JSON.stringify(reminders.map(envelope))}`,
+          content: `These accepted messages require a stored reply. Use reply_agent_message with each message_ref as parent and the shared content schema. Ordinary assistant text does not send mail. Give a supported answer, focused clarification, or honest progress; do not fabricate work, evidence, or decisions.${cosGuidance}\n${JSON.stringify(reminders.map(envelope))}`,
           details: { message_refs: reminders.map(reference) },
         },
       ],
