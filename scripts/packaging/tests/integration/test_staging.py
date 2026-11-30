@@ -9,8 +9,6 @@ import click
 import pytest
 
 from battuta_packaging import bundle
-from bot_setup.extensions import profile_settings
-from bot_setup.manifest import load_manifest
 from skill_fixtures import manifest_text, write_delegate_templates
 
 pytestmark = pytest.mark.integration
@@ -116,14 +114,7 @@ def test_staged_archive_separates_documentation_and_bots(source, tmp_path):
         assert not (bot / ".pi/skills/research").is_symlink()
         assert (bot / ".pi/skills/research/SKILL.md").read_text() == "SKILL.md"
         assert not any("pi-subagents" in package for package in settings["packages"])
-        if profile in ("worker", "worker-influencer"):
-            manifest = load_manifest(source / "bots" / profile / "bot.toml")
-            expected = profile_settings(manifest)["battutaClaudeInactivity"]
-            assert expected == {"timeoutMs": 480_000}
-            assert settings["battutaClaudeInactivity"] == expected
-            assert tomllib.loads((bot / "bot.toml").read_text())["worker"]["claude_inactivity_timeout_ms"] == 480_000
-        else:
-            assert "battutaClaudeInactivity" not in settings
+        assert "battutaClaudeInactivity" not in settings
         if profile == "worker":
             assert json.loads((bot / "abilities.json").read_text()) == json.loads(
                 (source / "supabase/functions/assignments/abilities.json").read_text()

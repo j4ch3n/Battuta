@@ -1,11 +1,15 @@
+import { Type } from "typebox";
+import { Value } from "typebox/value";
 import { expect, test } from "vitest";
 import {
+  LifecycleSettingsSchema,
   fill,
   messageText,
   parseAbilities,
   parseBinding,
   parseExecutionResult,
 } from "../contracts.ts";
+import { settings } from "./fixtures.ts";
 
 test.each(["completed", "blocked"] as const)(
   "accepts truthful %s with exact nonblank evidence",
@@ -138,3 +142,23 @@ test.each([
 test("messageText puts a blank line between objective and body", () => {
   expect(messageText({ objective: "Stop", body: "Reason" })).toBe("Stop\n\nReason");
 });
+
+// Rollout compatibility between stored settings rows and the worker's settings schema. The pre-FIS-216 schema is
+// rebuilt here from the current one without claude_inactivity, since the old code is not importable.
+const OldLifecycleSettingsSchema = Type.Omit(LifecycleSettingsSchema, ["claude_inactivity"], {
+  additionalProperties: false,
+});
+const newRow = settings();
+const oldRow: Record<string, unknown> = { ...newRow };
+delete oldRow.claude_inactivity;
+test.each([
+  ["old schema", "old row", true, OldLifecycleSettingsSchema, oldRow],
+  ["old schema", "new row", false, OldLifecycleSettingsSchema, newRow],
+  ["new schema", "old row", false, LifecycleSettingsSchema, oldRow],
+  ["new schema", "new row", true, LifecycleSettingsSchema, newRow],
+] as const)(
+  "lifecycle settings compatibility: %s with %s accepted=%s",
+  (_s, _r, accepted, schema, row) => {
+    expect(Value.Check(schema, row)).toBe(accepted);
+  },
+);

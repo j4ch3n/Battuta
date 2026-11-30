@@ -29,6 +29,17 @@ for (const [duration, seconds] of [
   });
 }
 
+for (const [timeout, stored] of [
+  ["120s", 120],
+  ["2m", 120],
+]) {
+  test(`a ${timeout} Claude inactivity timeout is stored as ${stored} seconds`, () => {
+    const settings = loadSettings(edit((v) => (v.claude_inactivity.timeout = timeout)));
+    assert.equal(settings.claude_inactivity.timeout, stored);
+    assert.match(statement(settings), new RegExp(`"claude_inactivity":\\{"timeout":${stored}\\}`));
+  });
+}
+
 test("the Claude inactivity timeout is stored in seconds", () => {
   assert.equal(
     loadSettings(edit((v) => (v.claude_inactivity.timeout = "8m"))).claude_inactivity.timeout,
@@ -51,6 +62,11 @@ const invalid = {
   "zero Claude inactivity timeout": (v) => (v.claude_inactivity.timeout = "0m"),
   "malformed Claude inactivity timeout": (v) => (v.claude_inactivity.timeout = "8 minutes"),
   "unknown claude_inactivity key": (v) => (v.claude_inactivity.extra = "1m"),
+  "negative Claude inactivity timeout": (v) => (v.claude_inactivity.timeout = "-1m"),
+  "fractional Claude inactivity timeout": (v) => (v.claude_inactivity.timeout = "1.5m"),
+  "unitless numeric Claude inactivity timeout": (v) => (v.claude_inactivity.timeout = 480),
+  "null Claude inactivity timeout": (v) => (v.claude_inactivity.timeout = null),
+  "missing Claude inactivity timeout": (v) => delete v.claude_inactivity.timeout,
 };
 for (const [name, change] of Object.entries(invalid)) {
   test(`rejects ${name}`, () => assert.throws(() => loadSettings(edit(change))));

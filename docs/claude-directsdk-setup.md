@@ -6,9 +6,10 @@ login instead of Pi's `anthropic` provider. Models use the `claude-directsdk/<mo
 form in each manifest's `[defaults] model`. The package is installed by the normal bot
 setup because it is listed in each manifest's `[packages] pi`.
 
-Workers stop a Claude model call that produces no output for the inactivity limit, set
-per profile in `bot.toml` as `[worker] claude_inactivity_timeout_ms` (milliseconds,
-default `480000`). See [Bot setup manifests](bot-setup.md).
+Workers stop a Claude model call that produces no output for the inactivity limit,
+`claude_inactivity.timeout` in `config/assignment-lifecycle.yaml` (stored as whole
+seconds), synced by `scripts/supabase/sync-lifecycle-settings.mjs`. See
+[Assignments](assignments.md#lease-lifecycle).
 
 ## Prerequisites
 

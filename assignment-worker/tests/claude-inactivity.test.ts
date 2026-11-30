@@ -2,8 +2,6 @@ import { promises as fs } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
-  DEFAULT_CLAUDE_INACTIVITY_TIMEOUT_MS,
-  INACTIVITY_SETTING,
   INTERRUPT_WINDOW_MS,
   UPSTREAM_INTERRUPT_GRACE_MS,
   backstopTimeoutMs,
@@ -16,8 +14,10 @@ import {
   type StreamEvent,
 } from "../claude-inactivity.ts";
 import { FakeStream } from "./fake-stream.ts";
+import { settings } from "./fixtures.ts";
 
-const TIMEOUT = DEFAULT_CLAUDE_INACTIVITY_TIMEOUT_MS;
+/** The 480 s limit in config/assignment-lifecycle.yaml. */
+const TIMEOUT = 480_000;
 const model = { id: "claude-haiku-5-5", api: "claude-directsdk", provider: "claude-directsdk" };
 
 const message = (stopReason: string, extra: Partial<Message> = {}): Message => ({
@@ -128,37 +128,27 @@ afterEach(() => {
 
 // A1: configuration.
 
-test("the inactivity limit defaults to 8 minutes and accepts a positive whole number of milliseconds", () => {
-  expect(DEFAULT_CLAUDE_INACTIVITY_TIMEOUT_MS).toBe(480_000);
-  expect(INACTIVITY_SETTING).toBe("battutaClaudeInactivity.timeoutMs");
-  expect(claudeInactivityTimeoutMs(600_000)).toBe(600_000);
-});
-
-test("the default limit equals the [worker] value in bots/worker/bot.toml", async () => {
-  const manifest = await fs.readFile(
-    join(import.meta.dirname, "../../bots/worker/bot.toml"),
-    "utf8",
-  );
-  const match = /^claude_inactivity_timeout_ms = (\d+)$/m.exec(manifest);
-  expect(match).not.toBeNull();
-  expect(Number(match![1])).toBe(DEFAULT_CLAUDE_INACTIVITY_TIMEOUT_MS);
-  expect(DEFAULT_CLAUDE_INACTIVITY_TIMEOUT_MS).toBe(480_000);
-});
-
 test.each([
-  0,
-  -1,
-  1.5,
-  Number.NaN,
-  Number.MAX_SAFE_INTEGER + 1,
-  "600000",
-  true,
-  null,
-  undefined,
-  {},
-])("an invalid inactivity limit %j is refused", (value) => {
-  expect(() => claudeInactivityTimeoutMs(value)).toThrow(
-    "battutaClaudeInactivity.timeoutMs must be a positive whole number of milliseconds",
+  [480, 480_000],
+  [120, 120_000],
+])("a stored claude_inactivity.timeout of %i seconds is a %i ms limit", (timeout, ms) => {
+  expect(claudeInactivityTimeoutMs({ ...settings(), claude_inactivity: { timeout } })).toBe(ms);
+});
+
+test.each<[string, unknown]>([
+  ["no claude_inactivity section", { lease: { duration: 600 } }],
+  ["claude_inactivity without timeout", { claude_inactivity: {} }],
+  ...[0, -1, 1.5, Number.NaN, Number.MAX_SAFE_INTEGER, "480", "8m", true, null, {}].map(
+    (timeout): [string, unknown] => [
+      `timeout ${JSON.stringify(timeout)}`,
+      { claude_inactivity: { timeout } },
+    ],
+  ),
+  ["a claude_inactivity that is not an object", { claude_inactivity: 480 }],
+  ["settings that are not an object", null],
+])("%s is refused with no default", (_name, value) => {
+  expect(() => claudeInactivityTimeoutMs(value as never)).toThrow(
+    "claude_inactivity.timeout must be a positive whole number of seconds",
   );
 });
 
@@ -196,8 +186,8 @@ test("the limit is not a delegate template timeout nor the permission-wait limit
   const outer = stream(model, { messages: [] });
   calls[0].finish();
   await outer.result();
-  expect(calls[0].options.timeoutMs).toBe(backstopTimeoutMs(DEFAULT_CLAUDE_INACTIVITY_TIMEOUT_MS));
-  expect([...wallClocks, unanswered]).not.toContain(DEFAULT_CLAUDE_INACTIVITY_TIMEOUT_MS);
+  expect(calls[0].options.timeoutMs).toBe(backstopTimeoutMs(TIMEOUT));
+  expect([...wallClocks, unanswered]).not.toContain(TIMEOUT);
 });
 
 // A2: inactivity, not total duration; Pi tool execution is not counted.

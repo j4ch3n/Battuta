@@ -408,6 +408,7 @@ const settings = {
   expiry: { check_interval: 60 },
   progress: { report_after: 600 },
   ask: { chase_after: 1800 },
+  claude_inactivity: { timeout: 480 },
   roles: { manager: "manager" },
   messages: Object.fromEntries(
     [

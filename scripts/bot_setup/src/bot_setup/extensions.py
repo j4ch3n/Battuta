@@ -20,8 +20,6 @@ def profile_settings(manifest: BotManifest, *, browser: bool = False) -> dict:
         ],
         "battutaMemoryCapture": {"enabled": manifest.bot.role == "cos", "batchMessages": 6},
     }
-    if manifest.worker is not None:
-        settings["battutaClaudeInactivity"] = {"timeoutMs": manifest.worker.claude_inactivity_timeout_ms}
     if browser:
         from .browser import browser_defaults
         browser_defaults(settings)

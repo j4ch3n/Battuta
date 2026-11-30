@@ -215,3 +215,28 @@ test("settings are read and validated", async () => {
   expect(callTool).toHaveBeenCalledWith({ name: "get_lifecycle_settings", arguments: {} });
   await expect(client.settings()).rejects.not.toBeInstanceOf(UncertainAssignmentWriteError);
 });
+test("settings keep the stored claude_inactivity.timeout", async () => {
+  const callTool = vi
+    .fn<Client["callTool"]>()
+    .mockResolvedValue({ content: [], structuredContent: { ok: true, settings: settings() } });
+  const client = new AssignmentService({ callTool, close: vi.fn() });
+  expect((await client.settings()).claude_inactivity).toEqual({ timeout: 480 });
+});
+test.each<[string, unknown]>([
+  ["no claude_inactivity section", undefined],
+  ["claude_inactivity without timeout", {}],
+  ...[0, -1, 1.5, "480", null].map((timeout): [string, unknown] => [
+    `timeout ${JSON.stringify(timeout)}`,
+    { timeout },
+  ]),
+])("settings with %s are refused", async (_name, claude_inactivity) => {
+  const stored: Record<string, unknown> = { ...settings(), claude_inactivity };
+  if (claude_inactivity === undefined) delete stored.claude_inactivity;
+  const callTool = vi
+    .fn<Client["callTool"]>()
+    .mockResolvedValue({ content: [], structuredContent: { ok: true, settings: stored } });
+  const client = new AssignmentService({ callTool, close: vi.fn() });
+  await expect(client.settings()).rejects.toThrow(
+    "Assignment read failed; no work state could be confirmed",
+  );
+});

@@ -10,10 +10,13 @@
  * executing tools is never counted; the next call, carrying the tool results, starts a new clock.
  */
 
-/** The profile settings key that carries the limit, generated from bot.toml `[worker] claude_inactivity_timeout_ms`. */
-export const INACTIVITY_SETTING = "battutaClaudeInactivity.timeoutMs";
-/** Eight minutes; matches the bot.toml default in scripts/bot_setup/src/bot_setup/manifest.py. */
-export const DEFAULT_CLAUDE_INACTIVITY_TIMEOUT_MS = 480_000;
+import type { LifecycleSettings } from "./types.ts";
+
+/**
+ * The assignment settings key that carries the limit, in whole seconds. It is synced from
+ * config/assignment-lifecycle.yaml into assignment_settings and read through get_lifecycle_settings.
+ */
+export const INACTIVITY_SETTING = "claude_inactivity.timeout";
 /** pi-claude-directsdk@1.0.2 `INTERRUPT_GRACE_MS` (src/sdk/session.ts); the package hard-codes it. */
 export const UPSTREAM_INTERRUPT_GRACE_MS = 3_000;
 /** Time beyond the package's grace for the interrupted call to report back. */
@@ -39,11 +42,23 @@ export function backstopTimeoutMs(
   return timeoutMs + interruptWindowMs + BACKSTOP_MARGIN_MS;
 }
 
-/** A configured inactivity limit in milliseconds: it must be a positive safe integer. */
-export function claudeInactivityTimeoutMs(value: unknown): number {
-  if (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0)
-    throw new Error(`${INACTIVITY_SETTING} must be a positive whole number of milliseconds`);
-  return value;
+/**
+ * The inactivity limit in milliseconds from the validated lifecycle settings (`claude_inactivity.timeout`, whole
+ * seconds). The setting is required: a missing or non-positive-integer value throws; there is no default.
+ */
+export function claudeInactivityTimeoutMs(
+  settings: Pick<LifecycleSettings, "claude_inactivity">,
+): number {
+  const value: unknown = (settings as { claude_inactivity?: { timeout?: unknown } } | null)
+    ?.claude_inactivity?.timeout;
+  if (
+    typeof value !== "number" ||
+    !Number.isSafeInteger(value) ||
+    value <= 0 ||
+    !Number.isSafeInteger(value * 1000)
+  )
+    throw new Error(`${INACTIVITY_SETTING} must be a positive whole number of seconds`);
+  return value * 1000;
 }
 
 /** The parts of a pi-ai assistant message this wrapper reads or writes. */

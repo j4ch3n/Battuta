@@ -214,3 +214,43 @@ Deno.test("execution requires exact bound tokens and actionable refusal metadata
     false,
   );
 });
+
+const lifecycleSettings = {
+  lease: { duration: 600 },
+  heartbeat: { interval: 60 },
+  expiry: { check_interval: 60 },
+  progress: { report_after: 600 },
+  ask: { chase_after: 1800 },
+  claude_inactivity: { timeout: 480 },
+  roles: { manager: "manager" },
+  messages: Object.fromEntries(
+    [
+      "expiry_blocker",
+      "manager_expiry_notice",
+      "progress_request",
+      "idle_reminder",
+      "no_report_blocker",
+      "ask_chase",
+    ].map((name) => [name, { objective: `${name} objective`, body: `${name} body` }]),
+  ),
+};
+const settingsOutput = toolContracts.get_lifecycle_settings.output;
+Deno.test("lifecycle settings keep claude_inactivity.timeout", () => {
+  assert.deepEqual(settingsOutput.parse({ ok: true, settings: lifecycleSettings }), {
+    ok: true,
+    settings: lifecycleSettings,
+  });
+});
+Deno.test("lifecycle settings require a positive whole-second claude_inactivity.timeout", () => {
+  const { claude_inactivity: _omitted, ...withoutSection } = lifecycleSettings;
+  const invalid = [
+    withoutSection,
+    { ...lifecycleSettings, claude_inactivity: {} },
+    ...[0, -1, 1.5, "480", null].map((timeout) => ({
+      ...lifecycleSettings,
+      claude_inactivity: { timeout },
+    })),
+  ];
+  for (const settings of invalid)
+    assert.equal(settingsOutput.safeParse({ ok: true, settings }).success, false);
+});

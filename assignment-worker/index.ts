@@ -374,7 +374,12 @@ export default async function worker(pi: ExtensionAPI) {
     await client?.close();
   });
   // Last: everything above registers synchronously, and loading the packages awaits.
-  await registerClaudeInactivity(pi, { profileDir: join(process.cwd(), ".pi"), log: diagnostic });
+  // The limit comes from the lifecycle settings the session_start handler above loads and validates.
+  await registerClaudeInactivity(pi, {
+    profileDir: join(process.cwd(), ".pi"),
+    log: diagnostic,
+    settings: () => settings,
+  });
   delegation.runs = await registerProjectDelegate(pi, {
     // Pi runs in the bot profile and installs its project packages under <cwd>/.pi/npm; this file's own path is
     // no guide, since a source profile links it from the checkout.

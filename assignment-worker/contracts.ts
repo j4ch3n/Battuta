@@ -180,6 +180,7 @@ export const LifecycleSettingsSchema = strict({
   expiry: strict({ check_interval: seconds }),
   progress: strict({ report_after: seconds }),
   ask: strict({ chase_after: seconds }),
+  claude_inactivity: strict({ timeout: seconds }),
   roles: strict({ manager: text }),
   messages: strict({
     expiry_blocker: LifecycleMessageSchema,
