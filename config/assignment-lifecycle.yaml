@@ -8,6 +8,8 @@ progress:
   report_after: 10m # ask a worker to report after this long with no report or mail
 ask:
   chase_after: 30m # chase the Manager when a question has no answer
+claude_inactivity:
+  timeout: 8m # direct Claude SDK inactivity timeout; synced to assignment_settings
 roles:
   manager: manager # mail role for expiry notices and questions
 messages:

@@ -29,6 +29,13 @@ for (const [duration, seconds] of [
   });
 }
 
+test("the Claude inactivity timeout is stored in seconds", () => {
+  assert.equal(
+    loadSettings(edit((v) => (v.claude_inactivity.timeout = "8m"))).claude_inactivity.timeout,
+    480,
+  );
+});
+
 const invalid = {
   "missing key": (v) => delete v.ask,
   "unknown top-level key": (v) => (v.extra = 1),
@@ -40,6 +47,10 @@ const invalid = {
   "check interval over 59 minutes": (v) => (v.expiry.check_interval = "1h"),
   "report_after not above check interval": (v) => (v.progress.report_after = "1m"),
   "invalid manager role": (v) => (v.roles.manager = "the manager"),
+  "missing claude_inactivity": (v) => delete v.claude_inactivity,
+  "zero Claude inactivity timeout": (v) => (v.claude_inactivity.timeout = "0m"),
+  "malformed Claude inactivity timeout": (v) => (v.claude_inactivity.timeout = "8 minutes"),
+  "unknown claude_inactivity key": (v) => (v.claude_inactivity.extra = "1m"),
 };
 for (const [name, change] of Object.entries(invalid)) {
   test(`rejects ${name}`, () => assert.throws(() => loadSettings(edit(change))));

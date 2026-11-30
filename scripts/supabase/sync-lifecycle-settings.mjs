@@ -11,6 +11,7 @@ const DURATIONS = {
   expiry: ["check_interval"],
   progress: ["report_after"],
   ask: ["chase_after"],
+  claude_inactivity: ["timeout"],
 };
 const MESSAGES = [
   "expiry_blocker",
