@@ -14,7 +14,6 @@ export type Transition = "complete" | "blocked";
 export type OwnerUpdate = "report" | "already_reported" | "none";
 export type Ledger = Map<string, string>;
 export const OWNER_UPDATE_ENTRY = "agent-mail-owner-update";
-const INTERNAL_MARKER = "<!-- internal -->";
 
 // Structural subset of Pi session entries, so callers and tests need no runtime types.
 export type BranchEntry = {
@@ -97,15 +96,49 @@ export function turnHasOwnerText(
   if (start < 0) return false;
   return entries.slice(start + 1).some((entry) => {
     if (entry.type !== "message") return false;
-    const message = entry.message as { role?: unknown; content?: unknown } | undefined;
+    const message = entry.message as
+      { role?: unknown; content?: unknown; stopReason?: unknown } | undefined;
     if (message?.role !== "assistant" || !Array.isArray(message.content)) return false;
+    // pi-telegram does not deliver failed or aborted turns as replies.
+    if (message.stopReason === "error" || message.stopReason === "aborted") return false;
+    // Any text block counts, including pre-tool text, which pi-telegram sends as its own segment.
     return message.content.some(
       (block: unknown) =>
         typeof block === "object" &&
         block !== null &&
         (block as { type?: unknown }).type === "text" &&
         typeof (block as { text?: unknown }).text === "string" &&
-        (block as { text: string }).text.split(INTERNAL_MARKER).join("").trim() !== "",
+        ownerVisible((block as { text: string }).text) !== "",
     );
   });
+}
+
+// Mirrors stripTelegramCommentMarkupForDelivery in @llblab/pi-telegram@0.60.1: closed HTML
+// comments are removed everywhere (no fenced-code exception), a comment alone on a line takes
+// its list or quote prefix with it, and text from an unclosed or partial "<!--" is dropped.
+function ownerVisible(markdown: string): string {
+  let result = "";
+  let offset = 0;
+  while (offset < markdown.length) {
+    const start = markdown.indexOf("<!--", offset);
+    if (start === -1) {
+      result += markdown.slice(offset);
+      break;
+    }
+    const close = markdown.indexOf("-->", start + 4);
+    const lineStart = markdown.lastIndexOf("\n", start - 1) + 1;
+    const afterComment = close === -1 ? markdown.length : close + 3;
+    const newlineAfter = markdown.indexOf("\n", afterComment);
+    const lineEnd = newlineAfter === -1 ? markdown.length : newlineAfter;
+    const ownsLine =
+      /^[ \t]*(?:(?:>[ \t]*)+)?(?:(?:[-+*]|\d+[.)])[ \t]+)?$/u.test(
+        markdown.slice(lineStart, start),
+      ) && markdown.slice(afterComment, lineEnd).trim() === "";
+    result += markdown.slice(offset, ownsLine ? lineStart : start);
+    if (close === -1) break;
+    offset = ownsLine ? (newlineAfter === -1 ? markdown.length : newlineAfter + 1) : afterComment;
+  }
+  const open = result.indexOf("<!--");
+  const cut = open >= 0 ? open : (result.match(/<(?:!-?)?$/u)?.index ?? -1);
+  return (cut >= 0 ? result.slice(0, cut) : result).trim();
 }

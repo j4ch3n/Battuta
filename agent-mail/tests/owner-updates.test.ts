@@ -153,6 +153,12 @@ describe("turnHasOwnerText", () => {
     type: "message",
     message: { role, content: [{ type: "text", text }] },
   });
+  const reply = (stopReason: string | undefined, ...content: unknown[]): BranchEntry => ({
+    type: "message",
+    message: { role: "assistant", content, stopReason },
+  });
+  const text = (value: string) => ({ type: "text", text: value });
+  const toolCall = { type: "toolCall", id: "call-1", name: "bash", arguments: {} };
 
   test.each([
     ["no text", [mail()], false],
@@ -168,6 +174,73 @@ describe("turnHasOwnerText", () => {
       false,
     ],
     ["text with no matching mail entry", [said("Hi")], false],
+  ] as const)("%s -> %s", (_name, entries, expected) => {
+    assert.equal(turnHasOwnerText(entries, ref), expected);
+  });
+
+  // Comment handling follows pi-telegram 0.60.1 delivery: closed comments are stripped
+  // everywhere, including inside fenced code blocks, and text from an unclosed "<!--" is dropped.
+  test.each([
+    ["any comment alone", "<!-- note to self -->", false],
+    ["comment plus outside text", "<!-- internal -->\nShipped the fix.", true],
+    ["text entirely inside a comment", "<!-- Shipped the fix. -->", false],
+    ["text between two comments", "<!-- a --> Hi <!-- b -->", true],
+    ["only whitespace between two comments", "<!-- a --> <!-- b -->", false],
+    ["text before an unclosed comment", "Use <!-- to start", true],
+    ["unclosed comment only", "<!-- never closed", false],
+    // The comment is stripped, but the bare fence markers are still non-empty, and pi-telegram
+    // sends any non-empty stripped markdown.
+    ["fenced code block holding only a comment", "```\n<!-- x -->\n```", true],
+    ["text before a trailing partial comment", "Done <!", true],
+    ["partial comment only", "<!-", false],
+    ["list marker owned by a comment line", "- <!-- internal -->", false],
+  ] as const)("%s -> %s", (_name, body, expected) => {
+    assert.equal(turnHasOwnerText([mail(), said(body)], ref), expected);
+  });
+
+  test.each([
+    ["error", false],
+    ["aborted", false],
+    ["stop", true],
+    ["toolUse", true],
+  ] as const)("text with stopReason %s -> %s", (stopReason, expected) => {
+    assert.equal(turnHasOwnerText([mail(), reply(stopReason, text("Status"))], ref), expected);
+  });
+
+  test.each([
+    [
+      "intermediate text then final text",
+      [
+        mail(),
+        reply("toolUse", text("Checking the build."), toolCall),
+        reply("stop", text("Build is green.")),
+      ],
+      true,
+    ],
+    [
+      "intermediate text with a tool call only",
+      [mail(), reply("toolUse", text("Checking the build."), toolCall)],
+      true,
+    ],
+    [
+      "internal-only intermediate and final text",
+      [
+        mail(),
+        reply("toolUse", text("<!-- internal -->"), toolCall),
+        reply("stop", text("<!-- internal -->")),
+      ],
+      false,
+    ],
+    [
+      "thinking only",
+      [mail(), reply("stop", { type: "thinking", thinking: "Owner should hear this." })],
+      false,
+    ],
+    [
+      "visible text in an errored message only",
+      [mail(), reply("error", text("Partial reply")), reply("stop", text("<!-- internal -->"))],
+      false,
+    ],
   ] as const)("%s -> %s", (_name, entries, expected) => {
     assert.equal(turnHasOwnerText(entries, ref), expected);
   });
