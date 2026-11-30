@@ -17,6 +17,15 @@ Pi consumes the prepared settings/resources, not the manifest itself.
 | `[runtime]`      | Private `pi_coding_agent_dir`, relative to the fixed private base          |
 | `[claude]`       | Catalog skills copied to Claude Code's user skills directory (workers)     |
 | `[defaults]`     | Pi model (`provider/model-id`) and initial thinking preference             |
+| `[worker]`       | Worker capabilities and `claude_inactivity_timeout_ms` (workers only)      |
+
+`[worker] claude_inactivity_timeout_ms` is the Claude SDK inactivity limit in
+milliseconds (default `480000`, 8 minutes). It must be a positive whole number.
+Setup writes it to the generated profile `settings.json` as
+`battutaClaudeInactivity.timeoutMs`. It applies per profile: `worker` and
+`worker-influencer` are set independently, and it is not per-instance. A change
+takes effect after setup is rerun (source installs) or a new release is built
+(release installs).
 
 Node dependency versions remain in `package.json` and lockfiles. Secrets stay in
 environment files and private state, never TOML. Browser/MCP configuration and

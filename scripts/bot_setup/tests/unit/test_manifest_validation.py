@@ -7,6 +7,7 @@ import click
 import pytest
 
 from bot_setup import skills
+from bot_setup.manifest import load_profile, parse_manifest
 from skill_fixtures import manifest_catalog
 
 
@@ -58,3 +59,48 @@ def test_communication_profiles_select_only_their_outbound_skill(role, outbound,
     selected = skills.load_selection(root / f"bots/{role}-bot/bot.toml", root / "skills-hub")
     assert outbound in selected
     assert peer not in selected
+
+
+WORKER_HEAD = '[bot]\nrole="worker"\nenv_prefix="WORKER"\n[skills]\ninclude=[]\n[worker]\ncapabilities=[]\n'
+WORKER_TYPES = "[worker.types.general]\ncapabilities=[]\n"
+
+
+def test_worker_inactivity_limit_defaults_to_eight_minutes():
+    manifest = parse_manifest(WORKER_HEAD + WORKER_TYPES, Path("bot.toml"))
+    assert manifest.worker.claude_inactivity_timeout_ms == 480_000
+
+
+@pytest.mark.parametrize("value", [1, 90_000, 600_000])
+def test_worker_inactivity_limit_accepts_positive_integers(value):
+    manifest = parse_manifest(WORKER_HEAD + f"claude_inactivity_timeout_ms = {value}\n" + WORKER_TYPES, Path("bot.toml"))
+    assert manifest.worker.claude_inactivity_timeout_ms == value
+
+
+@pytest.mark.parametrize("value", ["0", "-1", '"480000"', "480000.5", "true"], ids=["zero", "negative", "string", "float", "boolean"])
+def test_worker_inactivity_limit_rejects_non_positive_or_non_integer_values(value):
+    with pytest.raises(click.ClickException):
+        parse_manifest(WORKER_HEAD + f"claude_inactivity_timeout_ms = {value}\n" + WORKER_TYPES, Path("bot.toml"))
+
+
+@pytest.mark.parametrize("text", [
+    'claude_inactivity_timeout_ms = 480000\n[bot]\nrole="cos"\nenv_prefix="COS"\n[skills]\ninclude=[]\n',
+    '[bot]\nrole="manager"\nenv_prefix="MANAGER"\nclaude_inactivity_timeout_ms = 480000\n[skills]\ninclude=[]\n',
+    WORKER_HEAD + "[worker.types.general]\ncapabilities=[]\nclaude_inactivity_timeout_ms = 480000\n",
+], ids=["top-level", "bot-section", "worker-type"])
+def test_inactivity_limit_outside_worker_section_is_rejected(text):
+    with pytest.raises(click.ClickException):
+        parse_manifest(text, Path("bot.toml"))
+
+
+@pytest.mark.parametrize("role,step", [("cos", "telegram"), ("manager", "github")])
+def test_worker_section_is_rejected_outside_worker_profiles(tmp_path, role, step):
+    manifest = tmp_path / "bot.toml"
+    manifest.write_text(f'[bot]\nrole="{role}"\nenv_prefix="X"\n[setup]\nsteps=["{step}"]\n[skills]\ninclude=[]\n[worker]\ncapabilities=[]\n' + WORKER_TYPES)
+    with pytest.raises(click.ClickException, match=r"\[worker\]"):
+        load_profile(manifest, role)
+
+
+def test_worker_section_is_accepted_in_worker_profiles(tmp_path):
+    manifest = tmp_path / "bot.toml"
+    manifest.write_text(WORKER_HEAD.replace("[skills]", '[setup]\nsteps=["worker-profile"]\n[skills]') + "claude_inactivity_timeout_ms = 5\n" + WORKER_TYPES)
+    assert load_profile(manifest, "worker").worker.claude_inactivity_timeout_ms == 5

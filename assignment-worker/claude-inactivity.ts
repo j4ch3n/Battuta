@@ -10,9 +10,9 @@
  * executing tools is never counted; the next call, carrying the tool results, starts a new clock.
  */
 
-/** The worker setting, in the bot's `WORKER` environment prefix (bots/worker/bot.toml). */
-export const INACTIVITY_ENV = "WORKER_CLAUDE_INACTIVITY_TIMEOUT_MS";
-/** Eight minutes. */
+/** The profile settings key that carries the limit, generated from bot.toml `[worker] claude_inactivity_timeout_ms`. */
+export const INACTIVITY_SETTING = "battutaClaudeInactivity.timeoutMs";
+/** Eight minutes; matches the bot.toml default in scripts/bot_setup/src/bot_setup/manifest.py. */
 export const DEFAULT_CLAUDE_INACTIVITY_TIMEOUT_MS = 480_000;
 /** pi-claude-directsdk@1.0.2 `INTERRUPT_GRACE_MS` (src/sdk/session.ts); the package hard-codes it. */
 export const UPSTREAM_INTERRUPT_GRACE_MS = 3_000;
@@ -39,13 +39,10 @@ export function backstopTimeoutMs(
   return timeoutMs + interruptWindowMs + BACKSTOP_MARGIN_MS;
 }
 
-/** The configured inactivity limit in milliseconds: a positive integer, or the default when unset. */
-export function claudeInactivityTimeoutMs(env: Record<string, string | undefined>): number {
-  const raw = env[INACTIVITY_ENV]?.trim();
-  if (!raw) return DEFAULT_CLAUDE_INACTIVITY_TIMEOUT_MS;
-  const value = Number(raw);
-  if (!/^[1-9][0-9]*$/.test(raw) || !Number.isSafeInteger(value))
-    throw new Error(`${INACTIVITY_ENV} must be a positive whole number of milliseconds`);
+/** A configured inactivity limit in milliseconds: it must be a positive safe integer. */
+export function claudeInactivityTimeoutMs(value: unknown): number {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0)
+    throw new Error(`${INACTIVITY_SETTING} must be a positive whole number of milliseconds`);
   return value;
 }
 

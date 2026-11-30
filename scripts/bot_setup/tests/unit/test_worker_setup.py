@@ -214,3 +214,13 @@ def test_reconfiguration_replaces_only_previous_installation_owned_resources(wor
     assert "/private/custom.ts" in configured["extensions"]
     configure_worker(second, bot_dir=worker.bot)
     assert json.loads(settings_path.read_text()) == configured
+
+
+def test_source_configuration_writes_the_inactivity_limit_and_follows_changes(worker):
+    worker.prepare()
+    assert worker.settings()["battutaClaudeInactivity"] == {"timeoutMs": 480_000}
+    manifest = worker.profile / "bot.toml"
+    manifest.write_text(manifest.read_text().replace("claude_inactivity_timeout_ms = 480000", "claude_inactivity_timeout_ms = 600000"))
+    assert "claude_inactivity_timeout_ms = 600000" in manifest.read_text()
+    worker.prepare()
+    assert worker.settings()["battutaClaudeInactivity"] == {"timeoutMs": 600_000}

@@ -127,6 +127,28 @@ def test_generated_settings_use_only_manifest_and_role_defaults(role):
     assert not {"extensions", "defaultModel", "deviceId"} & settings.keys()
 
 
+ROOT = Path(__file__).parents[4]
+
+
+@pytest.mark.parametrize("profile", ["worker", "worker-influencer"])
+def test_worker_profile_settings_carry_the_inactivity_limit(profile):
+    manifest = load_profile(ROOT / f"bots/{profile}/bot.toml", "worker")
+    assert profile_settings(manifest)["battutaClaudeInactivity"] == {"timeoutMs": 480_000}
+
+
+def test_configured_inactivity_limit_reaches_profile_settings():
+    text = (ROOT / "bots/worker/bot.toml").read_text().replace(
+        "claude_inactivity_timeout_ms = 480000", "claude_inactivity_timeout_ms = 600000")
+    assert "claude_inactivity_timeout_ms = 600000" in text
+    assert profile_settings(parse_manifest(text, Path("bot.toml")))["battutaClaudeInactivity"] == {"timeoutMs": 600_000}
+
+
+@pytest.mark.parametrize("profile,role", [("cos-bot", "cos"), ("manager-bot", "manager")])
+def test_non_worker_profile_settings_have_no_inactivity_limit(profile, role):
+    manifest = load_profile(ROOT / f"bots/{profile}/bot.toml", role)
+    assert "battutaClaudeInactivity" not in profile_settings(manifest, browser=role == "cos")
+
+
 def test_cos_manifest_selects_only_existing_non_cos_extensions():
     root = Path(__file__).parents[4]
     manifest = load_profile(root / "bots/cos-bot/bot.toml", "cos")

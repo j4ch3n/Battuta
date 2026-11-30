@@ -11,6 +11,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import {
+  DEFAULT_CLAUDE_INACTIVITY_TIMEOUT_MS,
   INTERRUPT_WINDOW_MS,
   claudeInactivityTimeoutMs,
   withInactivityTimeout,
@@ -279,26 +280,67 @@ export async function loadDirectSdk(profileDir: string): Promise<DirectSdkModule
   };
 }
 
+/** The profile settings file's text, or undefined when it does not exist. */
+async function readProfileSettings(path: string): Promise<string | undefined> {
+  try {
+    return await fs.readFile(path, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+}
+
+/** The inactivity limit from the profile settings file: the default when the file or key is absent. */
+export async function configuredInactivityTimeoutMs(
+  path: string,
+  readSettings: (path: string) => Promise<string | undefined> = readProfileSettings,
+): Promise<number> {
+  const text = await readSettings(path);
+  if (text === undefined) return DEFAULT_CLAUDE_INACTIVITY_TIMEOUT_MS;
+  let settings: unknown;
+  try {
+    settings = JSON.parse(text);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(`Profile settings ${path} is not valid JSON (${reason})`, { cause: error });
+  }
+  const section =
+    settings !== null && typeof settings === "object"
+      ? (settings as Record<string, unknown>).battutaClaudeInactivity
+      : undefined;
+  if (section === undefined) return DEFAULT_CLAUDE_INACTIVITY_TIMEOUT_MS;
+  if (section === null || typeof section !== "object" || Array.isArray(section))
+    return claudeInactivityTimeoutMs(section);
+  const value = (section as Record<string, unknown>).timeoutMs;
+  if (value === undefined) return DEFAULT_CLAUDE_INACTIVITY_TIMEOUT_MS;
+  return claudeInactivityTimeoutMs(value);
+}
+
 /**
  * Register the direct-SDK provider with the inactivity clock. Returns false, with an error-level log, when the
  * package cannot be loaded; Pi then keeps the package's own provider and its 180 s per-frame timeout.
- * An invalid WORKER_CLAUDE_INACTIVITY_TIMEOUT_MS throws.
+ * The limit comes from the profile's settings.json (`battutaClaudeInactivity.timeoutMs`, generated from bot.toml);
+ * a missing file or key means the default. An unreadable settings file or an invalid value throws.
  */
 export async function registerClaudeInactivity(
   pi: ExtensionAPI,
   {
     profileDir,
-    env = process.env,
     log = (message) => console.error(`[assignment-worker] ${message}`),
     load = loadDirectSdk,
+    readSettings = readProfileSettings,
   }: {
     profileDir: string;
-    env?: Record<string, string | undefined>;
     log?: (message: string) => void;
     load?: (profileDir: string) => Promise<DirectSdkModules>;
+    /** Returns the settings file's text, or undefined when the file does not exist. */
+    readSettings?: (path: string) => Promise<string | undefined>;
   },
 ): Promise<boolean> {
-  const timeoutMs = claudeInactivityTimeoutMs(env);
+  const timeoutMs = await configuredInactivityTimeoutMs(
+    join(profileDir, "settings.json"),
+    readSettings,
+  );
   let modules: DirectSdkModules;
   try {
     modules = await load(profileDir);

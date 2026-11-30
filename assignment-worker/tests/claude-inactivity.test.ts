@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
   DEFAULT_CLAUDE_INACTIVITY_TIMEOUT_MS,
-  INACTIVITY_ENV,
+  INACTIVITY_SETTING,
   INTERRUPT_WINDOW_MS,
   UPSTREAM_INTERRUPT_GRACE_MS,
   backstopTimeoutMs,
@@ -128,22 +128,39 @@ afterEach(() => {
 
 // A1: configuration.
 
-test("the inactivity limit defaults to 8 minutes and reads WORKER_CLAUDE_INACTIVITY_TIMEOUT_MS", () => {
+test("the inactivity limit defaults to 8 minutes and accepts a positive whole number of milliseconds", () => {
   expect(DEFAULT_CLAUDE_INACTIVITY_TIMEOUT_MS).toBe(480_000);
-  expect(INACTIVITY_ENV).toBe("WORKER_CLAUDE_INACTIVITY_TIMEOUT_MS");
-  expect(claudeInactivityTimeoutMs({})).toBe(480_000);
-  expect(claudeInactivityTimeoutMs({ [INACTIVITY_ENV]: " " })).toBe(480_000);
-  expect(claudeInactivityTimeoutMs({ [INACTIVITY_ENV]: "600000" })).toBe(600_000);
+  expect(INACTIVITY_SETTING).toBe("battutaClaudeInactivity.timeoutMs");
+  expect(claudeInactivityTimeoutMs(600_000)).toBe(600_000);
 });
 
-test.each(["0", "-1", "1.5", "abc", "1e3", "007", "99999999999999999999"])(
-  "an invalid inactivity limit %j is refused",
-  (value) => {
-    expect(() => claudeInactivityTimeoutMs({ [INACTIVITY_ENV]: value })).toThrow(
-      `${INACTIVITY_ENV} must be a positive whole number of milliseconds`,
-    );
-  },
-);
+test("the default limit equals the [worker] value in bots/worker/bot.toml", async () => {
+  const manifest = await fs.readFile(
+    join(import.meta.dirname, "../../bots/worker/bot.toml"),
+    "utf8",
+  );
+  const match = /^claude_inactivity_timeout_ms = (\d+)$/m.exec(manifest);
+  expect(match).not.toBeNull();
+  expect(Number(match![1])).toBe(DEFAULT_CLAUDE_INACTIVITY_TIMEOUT_MS);
+  expect(DEFAULT_CLAUDE_INACTIVITY_TIMEOUT_MS).toBe(480_000);
+});
+
+test.each([
+  0,
+  -1,
+  1.5,
+  Number.NaN,
+  Number.MAX_SAFE_INTEGER + 1,
+  "600000",
+  true,
+  null,
+  undefined,
+  {},
+])("an invalid inactivity limit %j is refused", (value) => {
+  expect(() => claudeInactivityTimeoutMs(value)).toThrow(
+    "battutaClaudeInactivity.timeoutMs must be a positive whole number of milliseconds",
+  );
+});
 
 test("the wrapper clock stalls at the configured limit, overriding the caller's, and the package gets a later backstop", async () => {
   const { calls, stream } = harness();

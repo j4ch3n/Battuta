@@ -1,11 +1,12 @@
 import { promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import {
   PINNED_VERSION,
   PROVIDER_ID,
+  configuredInactivityTimeoutMs,
   directSdkCalls,
   fencedSessions,
   loadDirectSdk,
@@ -15,7 +16,6 @@ import {
   type SessionRegistryLike,
 } from "../claude-directsdk.ts";
 import {
-  INACTIVITY_ENV,
   INTERRUPT_WINDOW_MS,
   UPSTREAM_INTERRUPT_GRACE_MS,
   backstopTimeoutMs,
@@ -162,9 +162,11 @@ test("session start registers the package's provider again with the wrapped stre
   const { modules, stream, shared } = fakeModules();
   const { pi, registerProvider, emit } = fakePi();
   const load = vi.fn(() => Promise.resolve(modules));
-  expect(await registerClaudeInactivity(pi, { profileDir: "/profile/.pi", env: {}, load })).toBe(
-    true,
-  );
+  const readSettings = vi.fn(() => Promise.resolve(undefined));
+  expect(
+    await registerClaudeInactivity(pi, { profileDir: "/profile/.pi", load, readSettings }),
+  ).toBe(true);
+  expect(readSettings).toHaveBeenCalledWith("/profile/.pi/settings.json");
   expect(load).toHaveBeenCalledWith("/profile/.pi");
   // Not during loading: pi applies the package's own queued registration first.
   expect(registerProvider).not.toHaveBeenCalled();
@@ -203,12 +205,13 @@ test("session start registers the package's provider again with the wrapped stre
   expect(live.session.close).toHaveBeenCalledTimes(1);
 });
 
-test("the configured limit from the environment reaches the package", async () => {
+test("the configured limit from the profile settings reaches the package", async () => {
   const { modules, stream } = fakeModules();
   const { pi, registerProvider, emit } = fakePi();
   await registerClaudeInactivity(pi, {
     profileDir: "/p",
-    env: { [INACTIVITY_ENV]: "90000" },
+    readSettings: () =>
+      Promise.resolve(JSON.stringify({ battutaClaudeInactivity: { timeoutMs: 90_000 } })),
     load: () => Promise.resolve(modules),
   });
   await emit("session_start");
@@ -224,8 +227,98 @@ test("the configured limit from the environment reaches the package", async () =
 test("an invalid configured limit stops the worker from loading", async () => {
   const { pi } = fakePi();
   await expect(
-    registerClaudeInactivity(pi, { profileDir: "/p", env: { [INACTIVITY_ENV]: "0" } }),
-  ).rejects.toThrow(INACTIVITY_ENV);
+    registerClaudeInactivity(pi, {
+      profileDir: "/p",
+      readSettings: () =>
+        Promise.resolve(JSON.stringify({ battutaClaudeInactivity: { timeoutMs: 0 } })),
+    }),
+  ).rejects.toThrow("battutaClaudeInactivity.timeoutMs");
+});
+
+describe("the limit from the profile settings file", () => {
+  let dir: string;
+  let path: string;
+  beforeEach(async () => {
+    dir = await fs.mkdtemp(join(tmpdir(), "claude-inactivity-settings-"));
+    path = join(dir, "settings.json");
+  });
+  afterEach(async () => {
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+
+  test.each([
+    ["no settings file", undefined],
+    ["no battutaClaudeInactivity", { packages: [] }],
+    ["battutaClaudeInactivity without timeoutMs", { battutaClaudeInactivity: {} }],
+  ])("%s means the 8-minute default", async (_name, settings) => {
+    if (settings !== undefined) await fs.writeFile(path, JSON.stringify(settings));
+    expect(await configuredInactivityTimeoutMs(path)).toBe(480_000);
+  });
+
+  test("a configured timeoutMs is used", async () => {
+    await fs.writeFile(path, JSON.stringify({ battutaClaudeInactivity: { timeoutMs: 90_000 } }));
+    expect(await configuredInactivityTimeoutMs(path)).toBe(90_000);
+  });
+
+  test("malformed JSON is refused, naming the file", async () => {
+    await fs.writeFile(path, "{not json");
+    await expect(configuredInactivityTimeoutMs(path)).rejects.toThrow(path);
+  });
+
+  test.each([0, "600000", 1.5, null])("an invalid timeoutMs %j is refused", async (value) => {
+    await fs.writeFile(path, JSON.stringify({ battutaClaudeInactivity: { timeoutMs: value } }));
+    await expect(configuredInactivityTimeoutMs(path)).rejects.toThrow(
+      "battutaClaudeInactivity.timeoutMs",
+    );
+  });
+
+  test("registration with no settings file passes the 8-minute backstop to the package", async () => {
+    const { modules, stream } = fakeModules();
+    const { pi, registerProvider, emit } = fakePi();
+    expect(
+      await registerClaudeInactivity(pi, { profileDir: dir, load: () => Promise.resolve(modules) }),
+    ).toBe(true);
+    await emit("session_start");
+    const provider = registerProvider.mock.calls[0][0] as {
+      streamSimple: (m: unknown, c: unknown, o: unknown) => EventStreamLike;
+    };
+    provider.streamSimple(model, { messages: [] }, {});
+    expect((stream.mock.calls[0][2] as { timeoutMs: number }).timeoutMs).toBe(
+      backstopTimeoutMs(480_000),
+    );
+  });
+
+  test(
+    "real timers: the settings file value drives the wrapper clock",
+    { timeout: 15_000 },
+    async () => {
+      await fs.writeFile(path, JSON.stringify({ battutaClaudeInactivity: { timeoutMs: 200 } }));
+      const { modules, stream } = fakeModules();
+      const { pi, registerProvider, emit } = fakePi();
+      expect(
+        await registerClaudeInactivity(pi, {
+          profileDir: dir,
+          log: () => {},
+          load: () => Promise.resolve(modules),
+        }),
+      ).toBe(true);
+      await emit("session_start");
+      const provider = registerProvider.mock.calls[0][0] as {
+        streamSimple: (m: unknown, c: unknown, o: unknown) => EventStreamLike;
+      };
+      const started = Date.now();
+      // The package's stream never emits.
+      const result = await provider
+        .streamSimple(model, { messages: [] }, { sessionId: "s1" })
+        .result();
+      expect(result.errorMessage).toContain("no progress for 0.2s (inactivity limit)");
+      expect((stream.mock.calls[0][2] as { timeoutMs: number }).timeoutMs).toBe(
+        backstopTimeoutMs(200),
+      );
+      expect(Date.now() - started).toBeLessThan(10_000);
+      await emit("session_shutdown");
+    },
+  );
 });
 
 test("a package that cannot be loaded logs at error level and leaves the package's provider in place", async () => {
@@ -233,7 +326,6 @@ test("a package that cannot be loaded logs at error level and leaves the package
   const log = vi.fn();
   const result = await registerClaudeInactivity(pi, {
     profileDir: "/missing/.pi",
-    env: {},
     log,
     load: () => Promise.reject(new Error("ENOENT")),
   });
@@ -339,7 +431,12 @@ describe.skipIf(!profile)("pi-claude-directsdk@1.0.2 contract", () => {
     const { pi, registerProvider, emit } = fakePi();
     await registerClaudeInactivity(pi, {
       profileDir: profile!,
-      env: realLimitMs ? { [INACTIVITY_ENV]: String(realLimitMs) } : {},
+      readSettings: () =>
+        Promise.resolve(
+          realLimitMs
+            ? JSON.stringify({ battutaClaudeInactivity: { timeoutMs: realLimitMs } })
+            : undefined,
+        ),
       load: () => Promise.resolve(modules),
     });
     await emit("session_start");

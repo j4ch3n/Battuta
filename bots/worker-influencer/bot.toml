@@ -4,6 +4,7 @@ env_prefix = "WORKER"
 
 [worker]
 capabilities = []
+claude_inactivity_timeout_ms = 480000
 
 [worker.types.influencer]
 capabilities = ["mobile-control"]

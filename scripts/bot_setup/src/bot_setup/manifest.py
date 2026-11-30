@@ -5,7 +5,7 @@ import tomllib
 from typing import Annotated, Literal
 
 import click
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, StringConstraints, ValidationError, field_validator, model_validator
 
 
 class Section(BaseModel):
@@ -97,6 +97,8 @@ class WorkerType(Section):
 
 class Worker(WorkerType):
     types: dict[Annotated[str, StringConstraints(pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$")], WorkerType]
+    # Claude SDK inactivity limit, written to the generated profile settings.json (battutaClaudeInactivity).
+    claude_inactivity_timeout_ms: StrictInt = Field(default=480_000, gt=0)
 
 
 class BotManifest(Section):
@@ -139,6 +141,8 @@ def load_profile(path: Path, role: str) -> BotManifest:
     manifest = load_manifest(path)
     if manifest.bot is None or manifest.bot.role != role or manifest.setup is None:
         raise click.ClickException(f"Missing or conflicting bot/setup sections: {path}")
+    if manifest.worker is not None and role != "worker":
+        raise click.ClickException(f"A [worker] section is only allowed in worker profiles, not {role}: {path}")
     allowed = {
         "cos": {"telegram", "mcp", "browser", "dream"},
         "manager": {"mcp", "github"},
