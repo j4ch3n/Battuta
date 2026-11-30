@@ -18,6 +18,7 @@ import { ExecutionResultParameters, currentBinding, parseAbilities } from "./con
 import { guardWorktreeCommand } from "./worktree-guard.ts";
 import { LONG_SLEEP, isLongSleep } from "./sleep-guard.ts";
 import { registerProjectDelegate } from "./project-delegate.ts";
+import { registerClaudeInactivity } from "./claude-directsdk.ts";
 import { createNotifier } from "./notify.ts";
 import { ensureAssignmentWorkspace } from "./workspace.ts";
 import type {
@@ -372,7 +373,8 @@ export default async function worker(pi: ExtensionAPI) {
     await db?.removeAllChannels();
     await client?.close();
   });
-  // Last: everything above registers synchronously, and loading the delegate package awaits.
+  // Last: everything above registers synchronously, and loading the packages awaits.
+  await registerClaudeInactivity(pi, { profileDir: join(process.cwd(), ".pi"), log: diagnostic });
   delegation.runs = await registerProjectDelegate(pi, {
     // Pi runs in the bot profile and installs its project packages under <cwd>/.pi/npm; this file's own path is
     // no guide, since a source profile links it from the checkout.

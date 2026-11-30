@@ -63,6 +63,9 @@ vi.mock("../project-delegate.ts", () => ({
     Promise.resolve({ isRunActive: () => delegate.active, stop: () => Promise.resolve() }),
   ),
 }));
+vi.mock("../claude-directsdk.ts", () => ({
+  registerClaudeInactivity: vi.fn(() => Promise.resolve(true)),
+}));
 vi.mock("../workspace.ts", () => ({
   ensureAssignmentWorkspace: vi.fn(() =>
     Promise.resolve({
