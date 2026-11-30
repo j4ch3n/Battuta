@@ -17,6 +17,8 @@ import {
 import {
   INACTIVITY_ENV,
   INTERRUPT_WINDOW_MS,
+  UPSTREAM_INTERRUPT_GRACE_MS,
+  backstopTimeoutMs,
   type EventStreamLike,
   type Message,
 } from "../claude-inactivity.ts";
@@ -183,7 +185,9 @@ test("session start registers the package's provider again with the wrapped stre
     { timeoutMs: number },
     { sessions: unknown },
   ];
-  expect(options.timeoutMs).toBe(480_000);
+  // The wrapper clock is 480000 ms (stall behaviour is covered below); the package only gets the later backstop.
+  expect(options.timeoutMs).toBe(backstopTimeoutMs(480_000));
+  expect(options.timeoutMs).toBeGreaterThan(480_000 + INTERRUPT_WINDOW_MS);
   expect(deps.sessions).not.toBe(modules.defaultDeps.sessions);
   const inner = stream.mock.results[0].value as FakeStream;
   const done: Message = { stopReason: "stop" };
@@ -212,7 +216,9 @@ test("the configured limit from the environment reaches the package", async () =
     streamSimple: (m: unknown, c: unknown, o: unknown) => EventStreamLike;
   };
   provider.streamSimple(model, { messages: [] }, {});
-  expect((stream.mock.calls[0][2] as { timeoutMs: number }).timeoutMs).toBe(90_000);
+  expect((stream.mock.calls[0][2] as { timeoutMs: number }).timeoutMs).toBe(
+    backstopTimeoutMs(90_000),
+  );
 });
 
 test("an invalid configured limit stops the worker from loading", async () => {
@@ -317,7 +323,8 @@ describe.skipIf(!profile)("pi-claude-directsdk@1.0.2 contract", () => {
     return { runtime, queries };
   }
 
-  async function wrapped(modes: Mode[]) {
+  /** `realLimitMs`: run on real timers with that inactivity limit instead of fake timers and the default. */
+  async function wrapped(modes: Mode[], realLimitMs?: number) {
     const real = await loadDirectSdk(profile!);
     const { runtime, queries } = fakeRuntime(modes);
     const modules: DirectSdkModules = {
@@ -332,25 +339,53 @@ describe.skipIf(!profile)("pi-claude-directsdk@1.0.2 contract", () => {
     const { pi, registerProvider, emit } = fakePi();
     await registerClaudeInactivity(pi, {
       profileDir: profile!,
-      env: {},
+      env: realLimitMs ? { [INACTIVITY_ENV]: String(realLimitMs) } : {},
       load: () => Promise.resolve(modules),
     });
     await emit("session_start");
     const provider = registerProvider.mock.calls[0][0] as {
       streamSimple: (m: unknown, c: unknown, o: unknown) => EventStreamLike;
     };
-    vi.useFakeTimers();
-    const outer = provider.streamSimple(
-      { ...model, contextWindow: 200_000, maxTokens: 64_000 },
-      { messages: [{ role: "user", content: "hi", timestamp: 0 }] },
-      {
-        sessionId: "contract",
-        // Disables the package's log file and its subscription-conflict refusal.
-        env: { CLAUDE_DIRECTSDK_LOG: "", ANTHROPIC_API_KEY: "", ANTHROPIC_AUTH_TOKEN: "" },
-      },
-    );
-    return { outer, queries, emit };
+    if (!realLimitMs) vi.useFakeTimers();
+    const call = (content: string, signal?: AbortSignal) =>
+      provider.streamSimple(
+        { ...model, contextWindow: 200_000, maxTokens: 64_000 },
+        { messages: [{ role: "user", content, timestamp: 0 }] },
+        {
+          sessionId: "contract",
+          signal,
+          // Disables the package's log file and its subscription-conflict refusal.
+          env: { CLAUDE_DIRECTSDK_LOG: "", ANTHROPIC_API_KEY: "", ANTHROPIC_AUTH_TOKEN: "" },
+        },
+      );
+    const external = new AbortController();
+    const outer = call("hi", external.signal);
+    return { outer, queries, emit, call, external };
   }
+
+  test("a call after an external abort waits until the package has settled the interrupted turn", async () => {
+    // "nack": the interrupt is never acknowledged, so the package closes the session after its 3 s grace.
+    const { outer, queries, emit, call, external } = await wrapped(["nack"]);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(queries).toHaveLength(1);
+    external.abort();
+    expect((await outer.result()).stopReason).toBe("aborted");
+    let settled = false;
+    void call("again")
+      .result()
+      .then(() => (settled = true));
+    // Until managed.ready settles, the next call neither reuses the interrupted session nor opens a new one.
+    await vi.advanceTimersByTimeAsync(UPSTREAM_INTERRUPT_GRACE_MS - 10);
+    expect(queries).toHaveLength(1);
+    expect(queries[0].closed).toBe(false);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(20);
+    // Then the dropped session is closed and the next call runs in a fresh process.
+    expect(queries[0].closed).toBe(true);
+    expect(queries).toHaveLength(2);
+    expect(settled).toBe(false);
+    await emit("session_shutdown");
+  });
 
   test("an acknowledged interrupt keeps the Claude process and fails the step with a timeout", async () => {
     const { outer, queries, emit } = await wrapped(["ack"]);
@@ -385,4 +420,33 @@ describe.skipIf(!profile)("pi-claude-directsdk@1.0.2 contract", () => {
     expect(queries[1].options.allowedTools).toEqual(queries[0].options.allowedTools);
     expect(vi.getTimerCount()).toBe(0);
   });
+
+  // The same ordering on real timers: a short limit, the real 3.5 s interrupt window and the package's real 3 s grace.
+  test(
+    "real timers: an acknowledged interrupt keeps the process",
+    { timeout: 20_000 },
+    async () => {
+      const { outer, queries, emit } = await wrapped(["ack"], 200);
+      const result = await outer.result();
+      expect(result.errorMessage).toBe(
+        "Claude stalled: no progress for 0.2s (inactivity limit); the turn was interrupted and the Claude session kept",
+      );
+      expect(queries).toHaveLength(1);
+      expect(queries[0].interrupts).toBe(1);
+      expect(queries[0].closed).toBe(false);
+      await emit("session_shutdown");
+    },
+  );
+
+  test(
+    "real timers: unacknowledged interrupts respawn once, then fail on the second stall",
+    { timeout: 30_000 },
+    async () => {
+      const { outer, queries } = await wrapped(["nack", "nack"], 200);
+      const result = await outer.result();
+      expect(result.errorMessage).toContain("Claude stalled twice (second stall)");
+      expect(queries).toHaveLength(2);
+      expect(queries.every((query) => query.closed && query.interrupts === 1)).toBe(true);
+    },
+  );
 });

@@ -5,6 +5,8 @@ import {
   DEFAULT_CLAUDE_INACTIVITY_TIMEOUT_MS,
   INACTIVITY_ENV,
   INTERRUPT_WINDOW_MS,
+  UPSTREAM_INTERRUPT_GRACE_MS,
+  backstopTimeoutMs,
   claudeInactivityTimeoutMs,
   withInactivityTimeout,
   type CallOptions,
@@ -68,7 +70,7 @@ function harness(modes: Mode[] = [], timeoutMs = TIMEOUT) {
             kept = true;
             endAborted();
           }, 100);
-        if (mode === "nack") setTimeout(endAborted, 3_000);
+        if (mode === "nack") setTimeout(endAborted, UPSTREAM_INTERRUPT_GRACE_MS);
       });
       const emit = (event: StreamEvent) => {
         // The production adapter reports activity synchronously from the package's push.
@@ -143,13 +145,21 @@ test.each(["0", "-1", "1.5", "abc", "1e3", "007", "99999999999999999999"])(
   },
 );
 
-test("the configured limit reaches the direct-SDK call as options.timeoutMs, overriding the caller's", async () => {
+test("the wrapper clock stalls at the configured limit, overriding the caller's, and the package gets a later backstop", async () => {
   const { calls, stream } = harness();
   const outer = stream(model, { messages: [] }, { sessionId: "s1", timeoutMs: 1_800_000 });
-  calls[0].finish();
-  await outer.result();
-  expect(calls[0].options.timeoutMs).toBe(480_000);
+  const signal = calls[0].options.signal!;
+  await vi.advanceTimersByTimeAsync(480_000 - 1);
+  expect(signal.aborted).toBe(false);
+  await vi.advanceTimersByTimeAsync(1);
+  // The wrapper clock governs at exactly 480000 ms.
+  expect(signal.aborted).toBe(true);
+  // The package's own deadline is a backstop strictly after the clock plus the interrupt window.
+  expect(calls[0].options.timeoutMs).toBe(backstopTimeoutMs(480_000));
+  expect(calls[0].options.timeoutMs).toBeGreaterThan(480_000 + INTERRUPT_WINDOW_MS);
   expect(calls[0].options.sessionId).toBe("s1");
+  await vi.advanceTimersByTimeAsync(INTERRUPT_WINDOW_MS);
+  expect((await outer.result()).errorMessage).toMatch(/^Claude stalled: .*session kept$/);
 });
 
 test("the limit is not a delegate template timeout nor the permission-wait limit", async () => {
@@ -169,14 +179,14 @@ test("the limit is not a delegate template timeout nor the permission-wait limit
   const outer = stream(model, { messages: [] });
   calls[0].finish();
   await outer.result();
-  expect(calls[0].options.timeoutMs).toBe(DEFAULT_CLAUDE_INACTIVITY_TIMEOUT_MS);
-  expect([...wallClocks, unanswered]).not.toContain(calls[0].options.timeoutMs);
+  expect(calls[0].options.timeoutMs).toBe(backstopTimeoutMs(DEFAULT_CLAUDE_INACTIVITY_TIMEOUT_MS));
+  expect([...wallClocks, unanswered]).not.toContain(DEFAULT_CLAUDE_INACTIVITY_TIMEOUT_MS);
 });
 
 // A2: inactivity, not total duration; Pi tool execution is not counted.
 
-test("a long turn that keeps emitting events completes past 8 minutes without a timeout", async () => {
-  const { calls, start, stream } = harness();
+test("a long turn that keeps emitting events runs past 8 minutes, and stalls only after the last event", async () => {
+  const { calls, start, stream } = harness(["ack"]);
   const outer = stream(model, { messages: [] });
   const seen = drain(outer);
   calls[0].emit({ type: "start", partial: message("pending") });
@@ -187,9 +197,12 @@ test("a long turn that keeps emitting events completes past 8 minutes without a 
   // Just under the limit after the last event.
   await vi.advanceTimersByTimeAsync(TIMEOUT - 1);
   expect(calls[0].options.signal!.aborted).toBe(false);
-  calls[0].finish();
+  // 28 minutes in, the turn is still live; silence for the full limit after the last event is a stall.
+  await vi.advanceTimersByTimeAsync(1);
+  expect(calls[0].options.signal!.aborted).toBe(true);
+  await vi.advanceTimersByTimeAsync(INTERRUPT_WINDOW_MS);
   const result = await outer.result();
-  expect(result.stopReason).toBe("stop");
+  expect(result.errorMessage).toMatch(/^Claude stalled: .*session kept$/);
   expect(start).toHaveBeenCalledTimes(1);
   expect(seen.filter((event) => event.type === "text_delta")).toHaveLength(20);
   expect(vi.getTimerCount()).toBe(0);
@@ -376,6 +389,10 @@ test("an external abort during the interrupt window ends the step without recove
   const external = new AbortController();
   const outer = stream(model, { messages: [] }, { signal: external.signal });
   await vi.advanceTimersByTimeAsync(TIMEOUT + 1_000);
+  // The stall interrupt has fired and the window is still open: nothing is closed and no respawn has started.
+  expect(calls[0].options.signal!.aborted).toBe(true);
+  expect(calls[0].terminate).not.toHaveBeenCalled();
+  expect(start).toHaveBeenCalledTimes(1);
   external.abort();
   expect((await outer.result()).stopReason).toBe("aborted");
   expect(vi.getTimerCount()).toBe(0);
@@ -427,6 +444,51 @@ test("recovery never re-runs a Pi tool that already returned a result", async ()
   calls[1].finish();
   expect((await outer.result()).stopReason).toBe("stop");
   expect(executed).toHaveBeenCalledTimes(1);
+});
+
+test("a tool call issued before a stall is executed once by Pi, counted across both attempts", async () => {
+  // A fake Pi tool and the part of Pi's agent loop that runs it: tool calls of a toolUse result with no result yet.
+  let executions = 0;
+  const context: { messages: Record<string, unknown>[] } = {
+    messages: [{ role: "user", content: "go" }],
+  };
+  const runTools = (result: Message): void => {
+    context.messages.push(result);
+    if (result.stopReason !== "toolUse") return;
+    for (const block of result.content as { type: string; id?: string }[]) {
+      if (block.type !== "toolCall") continue;
+      if (context.messages.some((m) => m.role === "toolResult" && m.toolCallId === block.id))
+        continue;
+      executions++;
+      context.messages.push({ role: "toolResult", toolCallId: block.id, content: [] });
+    }
+  };
+  const toolUse = (id: string) =>
+    message("toolUse", { content: [{ type: "toolCall", id, name: "bash", arguments: {} }] });
+  // Like Claude in a fresh process, an attempt asks for the tool again unless the transcript holds its result.
+  const ask = (call: FakeCall, id: string) => {
+    call.emit({ type: "start", partial: message("pending") });
+    call.emit({ type: "toolcall_end", partial: toolUse(id) });
+  };
+  const { calls, start, stream } = harness(["ack", "nack", "nack"]);
+  // Step 1 issues t1; Pi runs it once.
+  const first = stream(model, context, { sessionId: "s1" });
+  ask(calls[0], "t1");
+  calls[0].finish("toolUse", toolUse("t1"));
+  runTools(await first.result());
+  expect(executions).toBe(1);
+  // Step 2 issues t2, then stalls with an unacknowledged interrupt.
+  const second = stream(model, context, { sessionId: "s1" });
+  ask(calls[1], "t2");
+  await vi.advanceTimersByTimeAsync(TIMEOUT + INTERRUPT_WINDOW_MS);
+  // A fresh process would issue t2 again and Pi would run it; the wrapper must not start one.
+  if (calls[2]) {
+    ask(calls[2], "t2");
+    calls[2].finish("toolUse", toolUse("t2"));
+  }
+  runTools(await second.result());
+  expect(start).toHaveBeenCalledTimes(2);
+  expect(executions).toBe(1);
 });
 
 test("a stall after Claude issued a tool call closes the process and is not retried", async () => {

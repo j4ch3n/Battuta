@@ -20,6 +20,24 @@ export const UPSTREAM_INTERRUPT_GRACE_MS = 3_000;
 export const INTERRUPT_MARGIN_MS = 500;
 /** How long a stalled call may take to settle after the interrupt before its process is closed. */
 export const INTERRUPT_WINDOW_MS = UPSTREAM_INTERRUPT_GRACE_MS + INTERRUPT_MARGIN_MS;
+/**
+ * How much later than the wrapper clock plus the interrupt window the package's own per-frame deadline fires.
+ * The package's deadline is only a backstop: the wrapper clock governs at exactly the configured limit, and the
+ * backstop is strictly later, so no equal-length timer tie decides which fires first (design-revision.md).
+ */
+export const BACKSTOP_MARGIN_MS = 1_000;
+/** How long a closed call's Claude session may take to report its end before the step fails without a respawn. */
+export const EXIT_WAIT_MS = 5_000;
+/** The package's own per-frame timeout error (pi-claude-directsdk@1.0.2 src/sdk/channel.ts). */
+const PACKAGE_TIMEOUT = /no output from Claude Code within/i;
+
+/** The package deadline the wrapper passes down for a configured inactivity limit. */
+export function backstopTimeoutMs(
+  timeoutMs: number,
+  interruptWindowMs = INTERRUPT_WINDOW_MS,
+): number {
+  return timeoutMs + interruptWindowMs + BACKSTOP_MARGIN_MS;
+}
 
 /** The configured inactivity limit in milliseconds: a positive integer, or the default when unset. */
 export function claudeInactivityTimeoutMs(env: Record<string, string | undefined>): number {
@@ -76,13 +94,23 @@ export interface InnerCall {
   interruptOutcome: () => Promise<boolean>;
   /** Close this call's Claude process and detach the call from the shared sessions. Idempotent. */
   terminate: () => void;
+  /**
+   * Resolves once the closed call's Claude session reports that its query has ended. Optional: when absent the
+   * call is treated as ended at once.
+   */
+  exited?: (signal: AbortSignal) => Promise<void>;
 }
 
 export interface InactivityConfig<M extends ModelLike, C, O extends CallOptions> {
   timeoutMs: number;
   /** Defaults to INTERRUPT_WINDOW_MS. */
   interruptWindowMs?: number;
-  /** Starts one call. `onActivity` must be called synchronously whenever the call emits an event. */
+  /** Defaults to EXIT_WAIT_MS. */
+  exitWaitMs?: number;
+  /**
+   * Starts one call. `onActivity` must be called synchronously whenever the call emits an event or consumes an
+   * SDK frame. `options.timeoutMs` is the package's backstop deadline, not the inactivity limit.
+   */
   start: (model: M, context: C, options: O, onActivity: () => void) => InnerCall;
   createStream: () => EventStreamLike;
   log?: (message: string) => void;
@@ -94,7 +122,7 @@ type Outcome =
   /** Claude acknowledged the interrupt; the session was kept. */
   | { kind: "interrupted" }
   /** The interrupt failed or stalled; the call's process was closed. */
-  | { kind: "terminated"; detail: string };
+  | { kind: "terminated"; detail: string; call?: InnerCall | undefined };
 
 const ZERO_USAGE = {
   input: 0,
@@ -107,12 +135,21 @@ const ZERO_USAGE = {
 
 const seconds = (ms: number) => `${Math.round(ms / 100) / 10}s`;
 
+/** True when a call ended with the package's own per-frame timeout. */
+function isPackageTimeout(event: StreamEvent | undefined, result: Message): boolean {
+  const text = [event?.error?.errorMessage, result.errorMessage]
+    .filter((t) => typeof t === "string")
+    .join(" ");
+  return result.stopReason === "error" && PACKAGE_TIMEOUT.test(text);
+}
+
 /** Wrap a direct-SDK `streamSimple` with the inactivity clock and bounded recovery. */
 export function withInactivityTimeout<M extends ModelLike, C, O extends CallOptions>(
   config: InactivityConfig<M, C, O>,
 ): (model: M, context: C, options?: O) => EventStreamLike {
   const { timeoutMs, start, createStream } = config;
   const windowMs = config.interruptWindowMs ?? INTERRUPT_WINDOW_MS;
+  const exitWaitMs = config.exitWaitMs ?? EXIT_WAIT_MS;
   const log = config.log ?? (() => {});
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0)
     throw new Error("timeoutMs must be a positive whole number of milliseconds");
@@ -138,6 +175,11 @@ export function withInactivityTimeout<M extends ModelLike, C, O extends CallOpti
         stopReason: reason,
         errorMessage: text,
       };
+      // A tool call Pi will never run must not be stored: it would be an orphan with no result.
+      if (toolCallIssued && Array.isArray(message.content))
+        message.content = (message.content as { type?: unknown }[]).filter(
+          (block) => block?.type !== "toolCall",
+        );
       outer.push({ type: "error", reason, error: message });
       outer.end(message);
     };
@@ -160,8 +202,14 @@ export function withInactivityTimeout<M extends ModelLike, C, O extends CallOpti
           resolve(outcome);
         };
         const terminate = (detail: string): void => {
-          call?.terminate();
-          settle({ kind: "terminated", detail });
+          try {
+            call?.terminate();
+          } catch (error) {
+            log(
+              `Closing the stalled Claude call failed: ${error instanceof Error ? error.message : String(error)}`,
+            );
+          }
+          settle({ kind: "terminated", detail, call });
         };
         const arm = (): void => {
           if (state !== "streaming") return;
@@ -186,6 +234,16 @@ export function withInactivityTimeout<M extends ModelLike, C, O extends CallOpti
           );
           controller.abort();
         }
+        /**
+         * The package's backstop deadline fired before the wrapper clock (it should not: it is strictly later).
+         * Its message ("timed out") must never reach Pi, whose retry would repeat the step, so it takes the stall
+         * path: one interrupt attempt, then the process is closed and the step is retried once.
+         */
+        const backstopFired = (): void => {
+          clearTimeout(clock);
+          onStall();
+          interruptSettled();
+        };
         const interruptSettled = (): void => {
           if (!call) return;
           const settled = call;
@@ -210,7 +268,11 @@ export function withInactivityTimeout<M extends ModelLike, C, O extends CallOpti
           call = start(
             model,
             context,
-            { ...options, timeoutMs, signal: controller.signal } as O,
+            {
+              ...options,
+              timeoutMs: backstopTimeoutMs(timeoutMs, windowMs),
+              signal: controller.signal,
+            } as O,
             arm,
           );
           if (cancelled) return settle({ kind: "aborted" });
@@ -237,11 +299,14 @@ export function withInactivityTimeout<M extends ModelLike, C, O extends CallOpti
                 if (terminal) break;
                 continue;
               }
-              arm();
               if (terminal) {
-                settle({ kind: "finished", event, result: await stream.result() });
+                const result = await stream.result();
+                if (state !== "streaming") return;
+                if (isPackageTimeout(event, result)) return backstopFired();
+                settle({ kind: "finished", event, result });
                 return;
               }
+              arm();
               if (event.type === "toolcall_end") toolCallIssued = true;
               if (event.partial) partial = event.partial;
               // The recovery attempt continues the step Pi already started.
@@ -252,6 +317,8 @@ export function withInactivityTimeout<M extends ModelLike, C, O extends CallOpti
             if (state === "interrupting") interruptSettled();
             else if (state === "streaming") {
               const result = await stream.result();
+              if (state !== "streaming") return;
+              if (isPackageTimeout(undefined, result)) return backstopFired();
               settle({
                 kind: "finished",
                 event:
@@ -263,6 +330,12 @@ export function withInactivityTimeout<M extends ModelLike, C, O extends CallOpti
             }
           } catch (error) {
             if (state === "interrupting") interruptSettled();
+            else if (
+              state === "streaming" &&
+              error instanceof Error &&
+              PACKAGE_TIMEOUT.test(error.message)
+            )
+              backstopFired();
             else
               settle({
                 kind: "finished",
@@ -275,6 +348,29 @@ export function withInactivityTimeout<M extends ModelLike, C, O extends CallOpti
           }
         })();
       });
+
+    /** Waits, bounded, for a closed call's Claude session to report its end; false when it did not. */
+    const exited = async (call: InnerCall | undefined): Promise<boolean> => {
+      if (!call?.exited) return true;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      // Abandoning the wait stops the call's own polling, so nothing keeps the event loop alive.
+      const abandon = new AbortController();
+      const deadline = new Promise<boolean>((resolve) => {
+        timer = setTimeout(() => resolve(false), exitWaitMs);
+      });
+      try {
+        return await Promise.race([
+          call.exited(abandon.signal).then(
+            () => true,
+            () => true,
+          ),
+          deadline,
+        ]);
+      } finally {
+        clearTimeout(timer);
+        abandon.abort();
+      }
+    };
 
     const forward = (outcome: Extract<Outcome, { kind: "finished" }>, prefix?: string): void => {
       const { event, result } = outcome;
@@ -306,6 +402,13 @@ export function withInactivityTimeout<M extends ModelLike, C, O extends CallOpti
         return failure(
           "error",
           `${stalled}, ${first.detail}; the Claude process was closed and the step is not retried because Claude had already issued a tool call`,
+        );
+      if (external?.aborted) return failure("aborted", "Claude request cancelled");
+      // Only one Claude process per step: respawn only once the closed one has reported its end.
+      if (!(await exited(first.call)))
+        return failure(
+          "error",
+          `${stalled}, ${first.detail}; the Claude process did not exit within ${seconds(exitWaitMs)} of being closed, so the step is not retried`,
         );
       if (external?.aborted) return failure("aborted", "Claude request cancelled");
       log(`${stalled}, ${first.detail}; closed its process and retrying once in a fresh one`);

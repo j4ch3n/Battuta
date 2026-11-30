@@ -11,6 +11,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import {
+  INTERRUPT_WINDOW_MS,
   claudeInactivityTimeoutMs,
   withInactivityTimeout,
   type CallOptions,
@@ -36,7 +37,12 @@ type NativeProvider = ExtensionAPI["registerProvider"] extends {
 
 /** pi-claude-directsdk's `ManagedSession`, reduced to what the wrapper reads. */
 export interface ManagedSessionLike {
-  session: { readonly ended: boolean; close: () => void };
+  session: {
+    readonly ended: boolean;
+    close: () => void;
+    /** The package consumes every SDK frame through this (src/sdk/stream.ts, the step's frame loop). */
+    nextFrame?: (timeoutMs: number) => Promise<unknown>;
+  };
   ready?: Promise<void> | undefined;
 }
 
@@ -69,17 +75,29 @@ export interface DirectSdkModules {
  * shared session, and a session it opens late is closed at once. A call abandoned after a stall then cannot
  * close the process of the recovery attempt that replaced it.
  */
-export function fencedSessions(shared: SessionRegistryLike): {
+export function fencedSessions(
+  shared: SessionRegistryLike,
+  /** Called with every session the unfenced call reads or opens. */
+  onSession: (managed: ManagedSessionLike) => void = () => {},
+): {
   view: SessionRegistryLike;
   fence: () => void;
 } {
   let fenced = false;
   return {
     view: {
-      get: (key) => (fenced ? undefined : shared.get(key)),
+      get: (key) => {
+        if (fenced) return undefined;
+        const managed = shared.get(key);
+        if (managed) onSession(managed);
+        return managed;
+      },
       set: (key, managed) => {
         if (fenced) managed.session.close();
-        else shared.set(key, managed);
+        else {
+          onSession(managed);
+          shared.set(key, managed);
+        }
       },
       drop: (key) => {
         if (!fenced) shared.drop(key);
@@ -94,6 +112,37 @@ export function fencedSessions(shared: SessionRegistryLike): {
   };
 }
 
+/** Polling interval for a closed session's `ended` flag; the package exposes no end event. */
+const ENDED_POLL_MS = 50;
+
+/** Per Claude session: the activity callback of the call currently reading its frames. */
+const frameHooks = new WeakMap<object, { current: (() => void) | undefined }>();
+
+/**
+ * Routes every SDK frame the package consumes from `managed` to `onActivity`, including frames that produce no Pi
+ * event (assistant, system, rate_limit_event, and stream events such as input_json_delta). The session is shared
+ * across calls, so its `nextFrame` is wrapped once and dispatches to the call that last claimed it.
+ */
+function claimFrames(managed: ManagedSessionLike, onActivity: () => void): () => void {
+  const session = managed.session;
+  let hook = frameHooks.get(session);
+  if (!hook && typeof session.nextFrame === "function") {
+    const created: { current: (() => void) | undefined } = { current: undefined };
+    const next = session.nextFrame.bind(session);
+    session.nextFrame = (timeoutMs: number) =>
+      next(timeoutMs).then((frame) => {
+        created.current?.();
+        return frame;
+      });
+    frameHooks.set(session, created);
+    hook = created;
+  }
+  if (hook) hook.current = onActivity;
+  return () => {
+    if (hook?.current === onActivity) hook.current = undefined;
+  };
+}
+
 /** Starts direct-SDK calls against `shared`, in the form `withInactivityTimeout` controls. */
 export function directSdkCalls(modules: DirectSdkModules, shared: SessionRegistryLike) {
   return (
@@ -105,13 +154,46 @@ export function directSdkCalls(modules: DirectSdkModules, shared: SessionRegistr
     // The package keys sessions by Pi's session id; a recovery attempt reuses the key, so the step's next call
     // finds the fresh session instead of leaving it orphaned.
     const key = options.sessionId ?? "default";
-    const { view, fence } = fencedSessions(shared);
+    // The last session this call used: after it is closed, its `ended` flag is the exit signal.
+    let used: ManagedSessionLike | undefined;
+    let release = (): void => {};
+    const { view, fence } = fencedSessions(shared, (managed) => {
+      if (used !== managed) release();
+      used = managed;
+      release = claimFrames(managed, onActivity);
+    });
     const stream = modules.stream(model, context, options, {
       ...modules.defaultDeps,
       sessions: view,
     });
-    // Seen as the package pushes, before it starts its own per-frame deadline: the wrapper's clock always
-    // expires first, so the graceful interrupt runs before the package's hard timeout.
+    // Every Pi event also resets the clock. The wrapper's clock expires first because the package's own per-frame
+    // deadline (options.timeoutMs) is the backstop, strictly later than the clock plus the interrupt window.
+    // The wrapper reports an aborted call to Pi at once, but the package settles the interrupted turn only when
+    // its own frame loop ends, and only then sets `managed.ready`. Until that point a next call on the same key
+    // would find the session without a `ready` gate and could open a second process. So an aborted call publishes
+    // a gate itself: the end of its stream (bounded by the interrupt window), then whatever the package left.
+    const settled = stream.result().then(
+      () => undefined,
+      () => undefined,
+    );
+    options.signal?.addEventListener(
+      "abort",
+      () => {
+        const managed = used ?? shared.get(key);
+        if (!managed) return;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const bound = new Promise<void>((resolve) => {
+          timer = setTimeout(resolve, INTERRUPT_WINDOW_MS);
+        });
+        const gate: Promise<void> = Promise.race([settled, bound]).then(async () => {
+          clearTimeout(timer);
+          if (managed.ready === gate) managed.ready = undefined;
+          else await managed.ready;
+        });
+        managed.ready = gate;
+      },
+      { once: true },
+    );
     const push = stream.push.bind(stream);
     stream.push = (event: StreamEvent) => {
       onActivity();
@@ -126,10 +208,29 @@ export function directSdkCalls(modules: DirectSdkModules, shared: SessionRegistr
         return shared.get(key) === managed && !managed.session.ended;
       },
       terminate() {
-        const live = shared.get(key) !== undefined;
+        const managed = shared.get(key);
         fence();
-        if (live) shared.drop(key);
+        release();
+        used ??= managed;
+        if (managed) shared.drop(key);
       },
+      /**
+       * `ManagedSession.session.ended` turns true when the package's pump over the SDK query finishes, after
+       * `Query.close()` (the SDK's documented forceful termination of the CLI subprocess). The SDK exposes no exit
+       * promise and no PID, so OS-level process exit is not observable here; the end of the query is the closest
+       * public signal. The wrapper bounds this wait (EXIT_WAIT_MS).
+       */
+      exited: (signal: AbortSignal) =>
+        new Promise<void>((resolve) => {
+          let poll: ReturnType<typeof setTimeout> | undefined;
+          // The wrapper aborts once it stops waiting; polling stops with it.
+          signal.addEventListener("abort", () => clearTimeout(poll), { once: true });
+          const check = (): void => {
+            if (!used || used.session.ended) resolve();
+            else if (!signal.aborted) poll = setTimeout(check, ENDED_POLL_MS);
+          };
+          check();
+        }),
     };
   };
 }
