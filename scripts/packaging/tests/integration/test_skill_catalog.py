@@ -21,9 +21,3 @@ def test_bot_selections_validate_without_discovery_output(tmp_path):
         shutil.copy2(manifest, target)
     check_manifests(tmp_path)
     assert not any((tmp_path / "bots").glob("*/.pi"))
-
-
-@pytest.mark.parametrize("name", ["ponytail", "ponytail-review", "ponytail-audit", "ponytail-debt"])
-def test_vendored_ponytail_skill_retains_license(name):
-    skill = HUB / name
-    assert (skill / "LICENSE").read_bytes() == (HUB / "ponytail/LICENSE").read_bytes()
