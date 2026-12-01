@@ -92,7 +92,7 @@ policy = "create-only"
 
 # Skills shared with Claude Code sessions on the host, copied from the catalog independently of the selection below.
 [claude]
-skills = ["research", "read-documents", "artifacts", "frontend-design", "emil-design-eng", "ponytail", "ponytail-review", "ponytail-audit", "ponytail-debt"]
+skills = ["research", "read-documents", "artifacts", "frontend-design", "emil-design-eng", "ponytail", "ponytail-audit", "ponytail-debt"]
 
 [skills]
 include = [
@@ -108,7 +108,6 @@ include = [
   "emil-design-eng",
   "prd",
   "ponytail",
-  "ponytail-review",
   "ponytail-audit",
   "ponytail-debt",
 ]

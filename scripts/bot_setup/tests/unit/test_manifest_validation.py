@@ -62,7 +62,7 @@ def test_communication_profiles_select_only_their_outbound_skill(role, outbound,
     assert peer not in selected
 
 
-PONYTAIL = {"ponytail", "ponytail-review", "ponytail-audit", "ponytail-debt"}
+PONYTAIL = {"ponytail", "ponytail-audit", "ponytail-debt"}
 
 
 @pytest.mark.parametrize("profile", ["worker", "cos-bot", "manager-bot", "worker-influencer"])

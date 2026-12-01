@@ -6,7 +6,7 @@ Licensed under the MIT License (see LICENSE).
 
 Vendored file: skills/ponytail/SKILL.md -> SKILL.md (byte-identical, unmodified).
 
-Battuta vendors only the opt-in skills ponytail, ponytail-review,
-ponytail-audit, and ponytail-debt. Upstream plugin manifests, hooks, the
+Battuta vendors only the opt-in skills ponytail, ponytail-audit, and
+ponytail-debt. Upstream plugin manifests, hooks, the
 pi-extension, statusline, and the ponytail-gain and ponytail-help skills are
 omitted.

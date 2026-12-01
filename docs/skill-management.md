@@ -79,10 +79,16 @@ notes stay with `execution-note-taking` for Manager and workers. Workers select
 not project administration. Selections do not transfer document permissions.
 
 The general Worker profile alone selects the vendored opt-in `ponytail`,
-`ponytail-review`, `ponytail-audit`, and `ponytail-debt` skills for minimal-change
-implementation, review, audit, and shortcut-debt reporting, and also shares them
-via `[claude] skills` for delegated Claude Code execution. Upstream hooks,
-plugins, and display-only skills are not vendored.
+`ponytail-audit`, and `ponytail-debt` skills for minimal-change implementation,
+audit, and shortcut-debt reporting, and also shares them via `[claude] skills`
+for delegated Claude Code execution. Upstream hooks, plugins, and display-only
+skills are not vendored. The code-quality lens of the upstream `ponytail-review`
+skill is folded into the worker `review` delegate template
+(`bots/worker/.pi/delegate/templates/claude/review.md`), and the skill itself was
+removed. Because worker setup is create-only, existing worker homes keep their
+old template and skill copies until those prepared files are removed and setup
+reruns. The template's code-review rubric is derived from DietrichGebert/ponytail
+at commit `ebd8654c2c627f721eb8f9c0d1bd4090a29f9e10`, MIT License.
 
 - Add or edit complete skill sources in the hub, never generated bot output.
 - Describe **when to use** a skill through the task or situation, never the
