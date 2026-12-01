@@ -45,7 +45,7 @@ The CoS memory client registers these for CoS's model:
 - `memory_dream`: extract and upload the conversation, start the dream, wait for
   it, and return `{status, step, error, uploaded, memories_written, consolidation,
 overviews_refreshed}`. The status is `already_running` or `still_running` when
-  another run holds the dream or the 45-minute wait ends first.
+  another run holds the dream or the 120-minute wait ends first.
 
 CoS's MCP entry adds `memory_forget`, `memory_project_overview` and
 `memory_project_descriptions` from the tables above.

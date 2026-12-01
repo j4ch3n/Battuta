@@ -1,7 +1,7 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { runDream } from "../dream-extension.ts";
 import { fakeMemory, parseArchive } from "./fake-memory.ts";
 
@@ -123,4 +123,133 @@ test("reports a failed dream with its step", async () => {
     step: "distill",
     error: "ReasonerUnavailableError: claude",
   });
+});
+
+test("a finished dream reports success with its counts and no in-progress step", async () => {
+  const uploaded = { days: { "2026-11-26": { entries: 1 } } };
+  const { client } = fakeMemory({
+    memory_dream_status: statuses(
+      { status: "idle" },
+      { status: "running", step: "consolidate" },
+      {
+        status: "succeeded",
+        step: "overviews",
+        started_at: "2026-11-27T05:30:00Z",
+        finished_at: "2026-11-27T06:40:00Z",
+        report: {
+          distill: {
+            "cos-2026-11-26": { batches: [{ written: ["a", "b"] }, { written: ["c"] }] },
+            "cos-2026-11-27": { batches: [{ written: ["d"] }, {}] },
+          },
+          consolidate: {
+            actions: 3,
+            decisions: [{ kind: "merge" }],
+            open_proposals: 1,
+            report: "r",
+          },
+          overviews: ["mocktest"],
+        },
+      },
+    ),
+    memory_dream_start: { status: "started" },
+  });
+  client.uploadArchive = () => Promise.resolve(uploaded);
+  const result = await runDream(client, {
+    sessionDir: await sessionDir(true),
+    signal: new AbortController().signal,
+    sleep: noSleep,
+  });
+  expect(result).toMatchObject({
+    status: "succeeded",
+    started_at: "2026-11-27T05:30:00Z",
+    finished_at: "2026-11-27T06:40:00Z",
+    memories_written: 4,
+    consolidation: { actions: 3, decisions: [{ kind: "merge" }], open_proposals: 1, report: "r" },
+    overviews_refreshed: ["mocktest"],
+  });
+  expect(result).not.toHaveProperty("step");
+  expect((result as { uploaded: unknown }).uploaded).toBe(uploaded);
+});
+
+test("a dream still running after the wait reports it as running in the background", async () => {
+  const { client } = fakeMemory({
+    memory_dream_status: statuses(
+      { status: "idle" },
+      { status: "running", step: "consolidate", started_at: "2026-11-27T05:30:00Z" },
+    ),
+    memory_dream_start: { status: "started" },
+  });
+  const result = await runDream(client, {
+    sessionDir: await sessionDir(false),
+    signal: new AbortController().signal,
+    sleep: () => new Promise((resolve) => setTimeout(resolve, 5)),
+    maxWaitMs: 1,
+  });
+  expect(result).toMatchObject({
+    status: "still_running",
+    step: "consolidate",
+    started_at: "2026-11-27T05:30:00Z",
+    uploaded: { days: {} },
+  });
+  expect((result as { note?: string }).note).toMatch(/background/);
+  expect(result.status).not.toBe("succeeded");
+  expect(result.status).not.toBe("failed");
+});
+
+test("a failed dream reports its failed step and no success counts", async () => {
+  const { client } = fakeMemory({
+    memory_dream_status: statuses(
+      { status: "idle" },
+      {
+        status: "failed",
+        step: "distill",
+        error: "ReasonerUnavailableError: claude",
+        report: {
+          failed_step: "consolidate",
+          distill: { "cos-2026-11-26": { batches: [{ written: ["a"] }] } },
+          consolidate: { actions: 2 },
+        },
+      },
+    ),
+    memory_dream_start: { status: "started" },
+  });
+  const result = await runDream(client, {
+    sessionDir: await sessionDir(false),
+    signal: new AbortController().signal,
+    sleep: noSleep,
+  });
+  expect(result).toMatchObject({
+    status: "failed",
+    step: "consolidate",
+    error: "ReasonerUnavailableError: claude",
+  });
+  expect(result).not.toHaveProperty("memories_written");
+  expect(result).not.toHaveProperty("consolidation");
+  expect(result).not.toHaveProperty("overviews_refreshed");
+});
+
+test("by default the dream waits at least 120 minutes before giving up", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    const { client } = fakeMemory({
+      memory_dream_status: statuses({ status: "idle" }, { status: "running", step: "distill" }),
+      memory_dream_start: { status: "started" },
+    });
+    const start = Date.now();
+    const result = await runDream(client, {
+      sessionDir: await sessionDir(false),
+      signal: new AbortController().signal,
+      pollMs: 60_000,
+      sleep: (ms) => {
+        vi.setSystemTime(Date.now() + ms);
+        return Promise.resolve();
+      },
+    });
+    expect(result.status).toBe("still_running");
+    const waited = Date.now() - start;
+    expect(waited).toBeGreaterThanOrEqual(120 * 60_000);
+    expect(waited).toBeLessThanOrEqual(122 * 60_000);
+  } finally {
+    vi.useRealTimers();
+  }
 });

@@ -7,11 +7,13 @@ import { failureReason } from "./recall.ts";
 import { MemoryClient, type MemoryApi } from "./mcp-client.ts";
 
 const POLL_MS = 10_000;
-const MAX_WAIT_MS = 45 * 60_000;
+const MAX_WAIT_MS = 120 * 60_000;
 
 const stateSchema = z.object({
   status: z.enum(["idle", "running", "succeeded", "failed"]),
   step: z.string().nullish(),
+  started_at: z.string().nullish(),
+  finished_at: z.string().nullish(),
   last_success_at: z.string().nullish(),
   error: z.string().nullish(),
   report: z.record(z.string(), z.unknown()).nullish(),
@@ -29,17 +31,38 @@ export interface DreamOptions {
 
 function summary(state: DreamState, uploaded: unknown) {
   const report = state.report ?? {};
+  if (state.status === "failed")
+    return {
+      status: "failed",
+      step: (typeof report.failed_step === "string" ? report.failed_step : state.step) ?? undefined,
+      error: state.error ?? undefined,
+      started_at: state.started_at ?? undefined,
+      finished_at: state.finished_at ?? undefined,
+      uploaded,
+    };
   const distill = (report.distill ?? {}) as Record<string, { batches?: { written?: string[] }[] }>;
   const written = Object.values(distill).flatMap((day) =>
     (day.batches ?? []).flatMap((batch) => batch.written ?? []),
   );
+  const consolidate =
+    (report.consolidate as
+      | { actions?: number; decisions?: unknown[]; open_proposals?: number; report?: string }
+      | null
+      | undefined) ?? undefined;
+  // A finished run keeps its last step on the service; omit it so success never reads as in progress.
   return {
     status: state.status,
-    step: state.step ?? undefined,
     error: state.error ?? undefined,
+    started_at: state.started_at ?? undefined,
+    finished_at: state.finished_at ?? undefined,
     uploaded,
     memories_written: written.length,
-    consolidation: report.consolidate,
+    consolidation: consolidate && {
+      actions: consolidate.actions ?? 0,
+      decisions: consolidate.decisions ?? [],
+      open_proposals: consolidate.open_proposals ?? 0,
+      report: consolidate.report ?? undefined,
+    },
     overviews_refreshed: report.overviews ?? [],
   };
 }
@@ -67,7 +90,13 @@ export async function runDream(client: MemoryApi, options: DreamOptions) {
     const state = await status();
     if (state.status !== "running") return summary(state, uploaded);
     if (Date.now() > deadline)
-      return { status: "still_running", step: state.step ?? undefined, uploaded };
+      return {
+        status: "still_running",
+        step: state.step ?? undefined,
+        started_at: state.started_at ?? undefined,
+        note: "The dream is still running in the background. Check memory_dream_status or try again later.",
+        uploaded,
+      };
   }
 }
 
