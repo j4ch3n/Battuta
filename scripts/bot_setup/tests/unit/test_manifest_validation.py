@@ -7,6 +7,8 @@ import click
 import pytest
 
 from bot_setup import skills
+from bot_setup.claude_skills import install_claude_skills
+from bot_setup.manifest import parse_manifest
 from skill_fixtures import manifest_catalog
 
 
@@ -58,3 +60,22 @@ def test_communication_profiles_select_only_their_outbound_skill(role, outbound,
     selected = skills.load_selection(root / f"bots/{role}-bot/bot.toml", root / "skills-hub")
     assert outbound in selected
     assert peer not in selected
+
+
+PONYTAIL = {"ponytail", "ponytail-review", "ponytail-audit", "ponytail-debt"}
+
+
+@pytest.mark.parametrize("profile", ["worker", "cos-bot", "manager-bot", "worker-influencer"])
+def test_ponytail_skills_are_shared_by_general_worker_only(tmp_path, monkeypatch, profile):
+    root = Path(__file__).resolve().parents[4]
+    manifest = root / "bots" / profile / "bot.toml"
+    expected = PONYTAIL if profile == "worker" else set()
+    selected = set(skills.load_selection(manifest, root / "skills-hub"))
+    assert (selected & PONYTAIL) == expected
+    parsed = parse_manifest(manifest.read_text(), manifest)
+    assert (set(parsed.claude.skills if parsed.claude else []) & PONYTAIL) == expected
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
+    install_claude_skills(root / "skills-hub", parsed, tmp_path)
+    target = tmp_path / "claude/skills"
+    installed = {path.name for path in target.iterdir()} if target.exists() else set()
+    assert (installed & PONYTAIL) == expected
