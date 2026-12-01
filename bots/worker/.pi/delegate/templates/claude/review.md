@@ -15,6 +15,8 @@ For every objective, run or read what is needed to decide it. If a command is de
 
 ## When the review touches code
 
+<!-- Code-review lens adapted from DietrichGebert/ponytail@ebd8654c2c627f721eb8f9c0d1bd4090a29f9e10 (MIT License). -->
+
 Apply this section only when the objectives involve code. It does not change how you verify other objectives.
 
 - Look beyond the diff at the connected code: callers of changed functions, callees, tests, README and config. Trace the real data flow. When a signature, return value or behavior changes, grep for the callers. When you judge scale, state the load or scale you assumed.
@@ -28,6 +30,7 @@ Apply this section only when the objectives involve code. It does not change how
 - Report a finding only with a concrete failure case: this input or situation leads to this wrong result. Re-read the code to confirm it before reporting. Leave out style preferences and vague worries.
 - Respect intentional `shortcut:` and `ponytail:` comments that name their limit, unless the expected load crosses that limit.
 - Propose the smallest fix that works. Prefer deleting code. Do not add layers or config that are not needed.
+- Write findings in plain, concise English: short sentences, everyday words.
 
 Finish with this report and nothing after it:
 
