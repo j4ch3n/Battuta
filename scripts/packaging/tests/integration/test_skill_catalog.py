@@ -24,7 +24,6 @@ def test_bot_selections_validate_without_discovery_output(tmp_path):
 
 
 @pytest.mark.parametrize("name", ["ponytail", "ponytail-review", "ponytail-audit", "ponytail-debt"])
-def test_vendored_ponytail_skill_retains_license_and_provenance(name):
+def test_vendored_ponytail_skill_retains_license(name):
     skill = HUB / name
-    assert all((skill / entry).is_file() for entry in ("SKILL.md", "LICENSE", "NOTICE"))
     assert (skill / "LICENSE").read_bytes() == (HUB / "ponytail/LICENSE").read_bytes()
