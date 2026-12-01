@@ -7,6 +7,8 @@ import subprocess
 
 import click
 
+from .instances import agy_home_environment
+
 
 def run(*args: str, **kwargs: object):
     try:
@@ -19,7 +21,7 @@ def install_packages(bot_dir: Path, packages: list[str]) -> None:
     if shutil.which("pnpm") is None:
         raise click.ClickException("pnpm is required")
     run("pnpm", "install", "--frozen-lockfile", cwd=bot_dir)
-    agent_env = {**os.environ, "PI_CODING_AGENT_DIR": str(bot_dir / ".pi")}
+    agent_env = {**os.environ, "PI_CODING_AGENT_DIR": str(bot_dir / ".pi"), **agy_home_environment(packages, bot_dir / ".pi")}
     for package in packages:
         run("pnpm", "exec", "pi", "install", "-l", "--approve", package, cwd=bot_dir, env=agent_env)
     run("pnpm", "exec", "pi", "list", cwd=bot_dir, env=agent_env)

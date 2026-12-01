@@ -8,7 +8,7 @@ import click
 
 from .browser import validate_browser, configure_browser
 from .env import read_env, required
-from .instances import acquire_instance_lock, worker_names, instance_paths, worker_environment, validate_mobile_device
+from .instances import acquire_instance_lock, agy_home_environment, worker_names, instance_paths, worker_environment, validate_mobile_device
 from .manifest import load_profile
 from .mcp import assignment_environment
 from .runtime import initialize_settings_if_missing, model_args
@@ -36,7 +36,8 @@ def run_source_worker(root: Path, *, bot_dir: Path, env_file: Path, node: Path) 
         validate_mobile_device(env)
     acquire_instance_lock(bot_dir)
     prepare_launch_worker(root, profile, bot_dir, bot=bot)
-    env.update(AGENT_ROLE="worker", AGENT_ID=bot, PI_CODING_AGENT_DIR=str(bot_dir / ".pi"))
+    manifest = load_profile(profile / "bot.toml", "worker")
+    env.update(AGENT_ROLE="worker", AGENT_ID=bot, PI_CODING_AGENT_DIR=str(bot_dir / ".pi"), **agy_home_environment(manifest.packages.pi, bot_dir / ".pi"))
     env.update(assignment_environment(Path.home()))
     env.update(capabilities)
     env.setdefault("BATTUTA_MEMORY_URL", "http://127.0.0.1:8901/mcp")
@@ -44,8 +45,7 @@ def run_source_worker(root: Path, *, bot_dir: Path, env_file: Path, node: Path) 
         env.update(validate_browser(profile, bot_dir, home=Path.home(), bot=bot, path=env.get("PATH")))
     # Project settings must not shadow interpolated private browser settings.
     os.chdir(profile)
-    defaults = load_profile(profile / "bot.toml", "worker").defaults
-    os.execve(str(node), [str(node), str(cli), *model_args(defaults)], env)
+    os.execve(str(node), [str(node), str(cli), *model_args(manifest.defaults)], env)
 
 
 def run_source_bot(root: Path, *, bot: str, env_file: Path) -> None:
@@ -62,7 +62,7 @@ def run_source_bot(root: Path, *, bot: str, env_file: Path) -> None:
     initialize_settings_if_missing(private / ".pi", manifest.defaults)
     if fresh and "browser" in manifest.setup.steps:
         configure_browser(profile, private, home=Path.home(), bot=bot)
-    env = {**os.environ, **values, "AGENT_ROLE": role, "AGENT_ID": role, "PI_CODING_AGENT_DIR": str(private / ".pi")}
+    env = {**os.environ, **values, "AGENT_ROLE": role, "AGENT_ID": role, "PI_CODING_AGENT_DIR": str(private / ".pi"), **agy_home_environment(manifest.packages.pi, private / ".pi")}
     env.update(assignment_environment(Path.home()))
     env.setdefault("BATTUTA_MEMORY_URL", "http://127.0.0.1:8901/mcp")
     if role == "cos":
