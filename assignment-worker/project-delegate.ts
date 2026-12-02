@@ -72,7 +72,17 @@ function inProject(tool: Tool, projectsRoot: string, runs: () => DelegateRuns | 
     async execute(id, params, _signal, _onUpdate, ctx) {
       const active = runs();
       if (!active) throw new Error("Delegation cannot start: the worker session has not started.");
-      const { cwd: requested, ...rest } = params as { cwd?: string; sessionId?: string };
+      const { cwd: requested, ...rest } = params as {
+        cwd?: string;
+        sessionId?: string;
+        harness?: string;
+        resumeFanout?: string;
+      };
+      // Fan-out members would share one run's token and process group; run each harness as its own delegate.
+      if (rest.harness === "all" || rest.harness?.includes(",") || rest.resumeFanout !== undefined)
+        throw new Error(
+          "Delegation cannot start: fan-out is not supported for workers; call delegate once per harness.",
+        );
       const binding = boundAssignment(ctx);
       // A resumed session belongs to this assignment and continues in the folder it started in.
       const resumed =
@@ -151,8 +161,14 @@ async function beside(name: string): Promise<string> {
     : fileURLToPath(new URL(`./${name}.ts`, import.meta.url));
 }
 
+const runId = Type.Optional(
+  Type.String({
+    description: "The run id from delegate's result; needed when several runs are active.",
+  }),
+);
 const RunControlParameters = {
   reply: Type.Object({
+    runId,
     text: Type.String({
       description:
         "The answer, or guidance for the running Claude session when no requestId is given.",
@@ -164,7 +180,7 @@ const RunControlParameters = {
       Type.Boolean({ description: "For a permission request: false denies it. Defaults to true." }),
     ),
   }),
-  none: Type.Object({}),
+  run: Type.Object({ runId }),
 };
 
 function controlTools(runs: () => DelegateRuns | undefined): Tool[] {
@@ -178,28 +194,37 @@ function controlTools(runs: () => DelegateRuns | undefined): Tool[] {
   return [
     {
       name: "delegate_reply",
-      label: "Reply to Claude",
+      label: "Reply to a delegated run",
       description:
-        "Answer the running Claude session's question or permission request (requestId), or send it guidance (no requestId).",
+        "Answer a delegated run's question or permission request (requestId), or send a run guidance (no requestId).",
       parameters: RunControlParameters.reply,
       execute: (_id, params) =>
         Promise.resolve().then(() =>
-          result(required().reply(params as { text: string; requestId?: string; allow?: boolean })),
+          result(
+            required().reply(
+              params as { text: string; requestId?: string; allow?: boolean; runId?: string },
+            ),
+          ),
         ),
     },
     {
       name: "delegate_status",
-      label: "Claude run status",
-      description: "Show the running Claude session's progress, pending requests and session id.",
-      parameters: RunControlParameters.none,
-      execute: () => Promise.resolve().then(() => result(required().status())),
+      label: "Delegated run status",
+      description:
+        "Show a delegated run's progress, pending requests and session id, or every run's without runId.",
+      parameters: RunControlParameters.run,
+      execute: (_id, params) =>
+        Promise.resolve().then(() =>
+          result(required().status((params as { runId?: string }).runId)),
+        ),
     },
     {
       name: "delegate_stop",
-      label: "Stop Claude run",
-      description: "Stop the running Claude session.",
-      parameters: RunControlParameters.none,
-      execute: async () => result(await required().stop()),
+      label: "Stop a delegated run",
+      description: "Stop a delegated run, or every run without runId.",
+      parameters: RunControlParameters.run,
+      execute: async (_id, params) =>
+        result(await required().stop((params as { runId?: string }).runId)),
     },
   ] as Tool[];
 }
@@ -217,6 +242,7 @@ export async function registerProjectDelegate(
     log = console.error,
     proxyPath,
     launcherPath,
+    limits,
   }: {
     profileDir: string;
     projectsRoot: string;
@@ -225,6 +251,8 @@ export async function registerProjectDelegate(
     proxyPath?: string;
     /** The harness launcher script; defaults to the one shipped beside this extension. */
     launcherPath?: string;
+    /** From the worker's lifecycle settings; undefined while they are not loaded. */
+    limits: () => { maxRuns: number; inactivityMs: number } | undefined;
   },
 ): Promise<RunTracker | undefined> {
   const entry = join(profileDir, PACKAGE_ENTRY);
@@ -272,7 +300,16 @@ export async function registerProjectDelegate(
   // Runs and their socket belong to one Pi session: Pi reloads extensions when it replaces the session.
   let runs: DelegateRuns | undefined;
   pi.on("session_start", async (_event, ctx) => {
-    runs ??= await createDelegateRuns(pi);
+    if (!runs) {
+      const loaded = limits();
+      if (!loaded) {
+        log(
+          "Lifecycle settings are not loaded: delegated runs are NOT available, so no delegated run can start.",
+        );
+        return;
+      }
+      runs = await createDelegateRuns(pi, loaded);
+    }
     const notice = interruptedNotice(ctx);
     if (notice)
       pi.sendMessage(
@@ -300,6 +337,8 @@ export async function registerProjectDelegate(
   for (const tool of controlTools(() => runs)) pi.registerTool(tool);
   return {
     isRunActive: () => runs?.active ?? false,
-    stop: () => runs?.stop() ?? Promise.resolve(),
+    stop: async () => {
+      await runs?.stop();
+    },
   };
 }

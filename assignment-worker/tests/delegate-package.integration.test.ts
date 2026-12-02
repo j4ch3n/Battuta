@@ -75,6 +75,7 @@ describe.skipIf(!installed)(
         profileDir,
         projectsRoot: fixture.projectsRoot,
         proxyPath: stubProxy,
+        limits: () => ({ maxRuns: 3, inactivityMs: 300_000 }),
         log: (message) => {
           throw new Error(message);
         },

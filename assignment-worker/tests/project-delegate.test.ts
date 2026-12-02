@@ -107,7 +107,12 @@ type Registered = {
   }>;
 };
 
-async function install(log = vi.fn(), paths: { proxyPath?: string; launcherPath?: string } = {}) {
+type Limits = { maxRuns: number; inactivityMs: number } | undefined;
+async function install(
+  log = vi.fn(),
+  paths: { proxyPath?: string; launcherPath?: string } = {},
+  limits: () => Limits = () => ({ maxRuns: 3, inactivityMs: 300_000 }),
+) {
   const tools = new Map<string, Registered>();
   const commands: string[] = [];
   const handlers = new Map<string, ((event: unknown, ctx: unknown) => unknown)[]>();
@@ -125,6 +130,7 @@ async function install(log = vi.fn(), paths: { proxyPath?: string; launcherPath?
     profileDir,
     projectsRoot: fixture.projectsRoot,
     log,
+    limits,
     ...paths,
   });
   const emit = async (event: string, ctx: unknown = session("atlas"), data: object = {}) => {
@@ -160,8 +166,14 @@ function session(project?: string, entries: object[] = []) {
 const run = (tool: Registered | undefined, params: object, ctx: ExtensionContext) =>
   tool!.execute("id", params, undefined, vi.fn(), ctx);
 
-/** Plays the proxy of the held run: connects with the run's token and announces the session. */
+/** Plays the launcher and proxy of the held run: reports its group, then announces the session. */
 async function proxyFor(run: HeldRun, sessionId = "s-1") {
+  const launcher = await connectChannel(
+    run.details.env.BATTUTA_DELEGATE_SOCKET,
+    run.details.env.BATTUTA_DELEGATE_TOKEN,
+  );
+  launcher.send({ type: "launched", pgid: 4242 });
+  launcher.close();
   const client = await connectChannel(
     run.details.env.BATTUTA_DELEGATE_SOCKET,
     run.details.env.BATTUTA_DELEGATE_TOKEN,
@@ -282,7 +294,12 @@ test("a missing jiti logs at error level and registers nothing, so the rest of t
       registerCommand: (name: string) => commands.push(name),
     } as unknown as ExtensionAPI;
     await expect(
-      loadDelegate(pi, { profileDir, projectsRoot: fixture.projectsRoot, log }),
+      loadDelegate(pi, {
+        profileDir,
+        projectsRoot: fixture.projectsRoot,
+        log,
+        limits: () => undefined,
+      }),
     ).resolves.toBeUndefined();
     expect(tools.size).toBe(0);
     expect(commands).toEqual([]);
@@ -310,13 +327,41 @@ test("a run that settles before it starts returns the package's result directly"
   expect(sendMessage).not.toHaveBeenCalled();
 });
 
-test("a second delegate while a run is active fails with the fixed text", async () => {
-  const { tools } = await install();
+test("a delegate beyond delegate.max_runs is refused", async () => {
+  const { tools } = await install(vi.fn(), {}, () => ({ maxRuns: 1, inactivityMs: 300_000 }));
   const { heldRun } = await startHeld(tools);
   await expect(run(tools.get("delegate"), { task: "y" }, session("atlas"))).rejects.toThrow(
-    "a run is active; use delegate_status, delegate_reply or delegate_stop",
+    "delegate.max_runs",
   );
   heldRun.resolve();
+});
+
+test.each([
+  ["harness all", { harness: "all" }],
+  ["a harness list", { harness: "claude,codex" }],
+  ["resumeFanout", { resumeFanout: "fan_1" }],
+])("fan-out by %s is refused before the package runs", async (_name, params) => {
+  const { tools } = await install();
+  hold();
+  await expect(
+    run(tools.get("delegate"), { task: "x", ...params }, session("atlas")),
+  ).rejects.toThrow("fan-out");
+  expect(held()).toHaveLength(0);
+});
+
+test("missing lifecycle settings leave delegation unavailable and log an error", async () => {
+  const log = vi.fn();
+  const { tools } = await install(log, {}, () => undefined);
+  expect(log).toHaveBeenCalledWith(expect.stringContaining("NOT available"));
+  await expect(run(tools.get("delegate"), { task: "x" }, session("atlas"))).rejects.toThrow(
+    "Delegation cannot start",
+  );
+});
+
+test("delegate_reply, delegate_status and delegate_stop take an optional runId", async () => {
+  const { tools } = await install();
+  for (const name of ["delegate_reply", "delegate_status", "delegate_stop"])
+    expect(tools.get(name)!.parameters.properties).toHaveProperty("runId");
 });
 
 test("completion is sent as a turn-starting delegate-run message with the package's text", async () => {
