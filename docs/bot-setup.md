@@ -6,17 +6,17 @@ Pi consumes the prepared settings/resources, not the manifest itself.
 
 ## Sections
 
-| Section          | Responsibility                                                             |
-| ---------------- | -------------------------------------------------------------------------- |
-| `[bot]`          | Role and environment-variable prefix                                       |
-| `[skills]`       | Ordered `include` selection from the runtime skill catalog                 |
-| `[packages]`     | Pinned Pi package sources and repository-relative Node projects to install |
-| `[[extensions]]` | Named repository-owned extension entry points                              |
-| `[[files]]`      | File preparation operations with explicit ownership policy                 |
-| `[setup]`        | Ordered, known Python setup steps, restricted by role                      |
-| `[runtime]`      | Private `pi_coding_agent_dir`, relative to the fixed private base          |
-| `[claude]`       | Catalog skills copied to Claude Code's user skills directory (workers)     |
-| `[defaults]`     | Pi model (`provider/model-id`) and initial thinking preference             |
+| Section          | Responsibility                                                                    |
+| ---------------- | --------------------------------------------------------------------------------- |
+| `[bot]`          | Role and environment-variable prefix                                              |
+| `[skills]`       | Ordered `include` selection from the runtime skill catalog                        |
+| `[packages]`     | Pinned Pi package sources and repository-relative Node projects to install        |
+| `[[extensions]]` | Named repository-owned extension entry points                                     |
+| `[[files]]`      | File preparation operations with explicit ownership policy                        |
+| `[setup]`        | Ordered, known Python setup steps, restricted by role                             |
+| `[runtime]`      | Private `pi_coding_agent_dir`, relative to the fixed private base                 |
+| `[harness]`      | Catalog skills copied to each delegated harness's user skills directory (workers) |
+| `[defaults]`     | Pi model (`provider/model-id`) and initial thinking preference                    |
 
 Node dependency versions remain in `package.json` and lockfiles. Secrets stay in
 environment files and private state, never TOML. Browser/MCP configuration and

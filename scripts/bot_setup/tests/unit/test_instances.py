@@ -25,7 +25,7 @@ def test_actual_worker_profiles(kind, steps):
     assert manifest.setup.steps == steps
     assert "prd" not in manifest.skills.include
     assert ("research" in manifest.skills.include) == (kind == "researcher")
-    assert ("research" in (manifest.claude.skills if manifest.claude else [])) == (kind == "researcher")
+    assert ("research" in (manifest.harness.skills if manifest.harness else [])) == (kind == "researcher")
     browser = any("pi-browser-use" in package for package in manifest.packages.pi)
     assert browser == ("browser" in steps) == ("browser-evidence" in manifest.skills.include)
     assert any("pi-droid" in package for package in manifest.packages.pi) == (kind == "influencer")

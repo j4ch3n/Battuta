@@ -63,11 +63,11 @@ def source(tmp_path, monkeypatch):
     skill.mkdir(parents=True)
     for name in ("SKILL.md", "LICENSE", "tools.md"):
         (skill / name).write_text(name)
-    for name in {n for p in DELEGATING for n in tomllib.loads((root / "bots" / p / "bot.toml").read_text())["claude"]["skills"]}:
-        claude_skill = root / "skills-hub" / name
-        claude_skill.mkdir(exist_ok=True)
-        if not (claude_skill / "SKILL.md").exists():
-            (claude_skill / "SKILL.md").write_text("claude only")
+    for name in {n for p in DELEGATING for n in tomllib.loads((root / "bots" / p / "bot.toml").read_text())["harness"]["skills"]}:
+        harness_skill = root / "skills-hub" / name
+        harness_skill.mkdir(exist_ok=True)
+        if not (harness_skill / "SKILL.md").exists():
+            (harness_skill / "SKILL.md").write_text("harness only")
     monkeypatch.setattr(bundle.subprocess, "check_output", lambda *args, **kwargs: "a" * 40)
     def compile_fixture(source, destination):
         outputs = list(bundle.ENTRY_OUTPUTS)

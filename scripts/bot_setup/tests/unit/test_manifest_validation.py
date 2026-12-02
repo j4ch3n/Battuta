@@ -7,7 +7,7 @@ import click
 import pytest
 
 from bot_setup import skills
-from bot_setup.claude_skills import install_claude_skills
+from bot_setup.harness_skills import install_harness_skills
 from bot_setup.manifest import load_manifest, parse_manifest
 from skill_fixtures import manifest_catalog
 
@@ -73,9 +73,9 @@ def test_ponytail_skills_are_shared_by_coder_only(tmp_path, monkeypatch, profile
     selected = set(skills.load_selection(manifest, root / "skills-hub"))
     assert (selected & PONYTAIL) == expected
     parsed = load_manifest(manifest)
-    assert (set(parsed.claude.skills if parsed.claude else []) & PONYTAIL) == expected
+    assert (set(parsed.harness.skills if parsed.harness else []) & PONYTAIL) == expected
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
-    install_claude_skills(root / "skills-hub", parsed, tmp_path)
+    install_harness_skills(root / "skills-hub", parsed, tmp_path)
     target = tmp_path / "claude/skills"
     installed = {path.name for path in target.iterdir()} if target.exists() else set()
     assert (installed & PONYTAIL) == expected

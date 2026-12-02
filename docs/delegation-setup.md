@@ -23,11 +23,11 @@ to pick up a source change, move the private file aside and rerun setup.
 uv run --project scripts/bot_setup --locked battuta-bot-setup configure --root . --role worker
 ```
 
-## Claude Code skills
+## Harness skills
 
-The worker manifest's `[claude] skills` list names skills that setup copies from the skill catalog (independent of the
-bot's own skill selection) into Claude Code's user directory, `~/.claude/skills/` (or `$CLAUDE_CONFIG_DIR`
-when set), so every delegated run on the host can use them. Files already present are left
+The worker manifest's `[harness] skills` list names skills that setup copies from the skill catalog (independent of the
+bot's own skill selection) into each delegated harness's user skills directory: Claude Code's `~/.claude/skills/` (or
+`$CLAUDE_CONFIG_DIR` when set) and the Antigravity CLI's `~/.gemini/antigravity-cli/skills/`, so every delegated run on the host can use them. Files already present are left
 unchanged; to pick up a source change, move the host copy aside and rerun setup. Research
 runs use the `research` template, which names the `research` skill.
 
@@ -142,10 +142,11 @@ test -f "$templates/plan.md" && test -f "$templates/review.md"
 test -f "$templates/implement.md"   # coder; a researcher has research.md instead
 ```
 
-For a researcher, also check the shared Claude Code research skill:
+For a researcher, also check the shared research skill for each harness:
 
 ```sh
 test -f "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/research/SKILL.md"
+test -f "$HOME/.gemini/antigravity-cli/skills/research/SKILL.md"
 ```
 
 Missing output means setup is incomplete; stop rather than starting workers. For releases,

@@ -23,8 +23,8 @@ def deployment(tmp_path, monkeypatch):
         write_manifest(bot, "worker" if role == "worker-researcher" else role.removesuffix("-bot"), [], "researcher")
         if role == "worker-researcher":
             write_delegate_templates(bot)
-            (bot / ".claude-skills/research").mkdir(parents=True)
-            (bot / ".claude-skills/research/SKILL.md").write_text("research skill")
+            (bot / ".harness-skills/research").mkdir(parents=True)
+            (bot / ".harness-skills/research/SKILL.md").write_text("research skill")
         (bot / "AGENTS.md").write_text(role)
         (bot / ".pi/settings.json").write_text("{}")
         (bot / ".pi/web-search.json").write_text('{"fetchContent":{"userAgent":"fixture"}}')
@@ -98,7 +98,7 @@ def test_release_preserves_existing_files_and_reports_skips(deployment, capsys):
     assert not (home / ".pi").exists()
 
 
-def test_release_shares_research_skill_with_claude_code_once(deployment):
+def test_release_shares_research_skill_with_harnesses_once(deployment):
     root, home, env_file = deployment
     skill = Path(os.environ["CLAUDE_CONFIG_DIR"]) / "skills/research/SKILL.md"
     release.configure_release(root, env_file=env_file, home=home)

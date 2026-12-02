@@ -15,8 +15,8 @@ def manifest_text(role: str, names: list[str], kind: str = "coder") -> str:
     profile = f"worker-{kind}" if role == "worker" else f"{role}-bot"
     head = (BOTS / profile / "bot.toml").read_text().split("[skills]")[0]
     head = re.sub(r'(?m)^extends = .*$', 'extends = "base.toml"', head)
-    # Fixture catalogs hold only the named skills (and the research fixture), so share only those with Claude Code.
-    head = re.sub(r'(\[claude\]\nskills = )(\[.*?\])', lambda m: m.group(1) + json.dumps([n for n in json.loads(m.group(2)) if n in names or n == "research"]), head, flags=re.S)
+    # Fixture catalogs hold only the named skills (and the research fixture), so share only those with the harnesses.
+    head = re.sub(r'(\[harness\]\nskills = )(\[.*?\])', lambda m: m.group(1) + json.dumps([n for n in json.loads(m.group(2)) if n in names or n == "research"]), head, flags=re.S)
     return head + "[skills]\ninclude = " + json.dumps(names)
 
 

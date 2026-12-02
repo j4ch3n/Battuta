@@ -23,7 +23,7 @@ class Skills(Section):
         return names
 
 
-class Claude(Section):
+class Harness(Section):
     skills: list[Annotated[str, StringConstraints(pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$")]]
 
 
@@ -100,7 +100,7 @@ class BotManifest(Section):
     runtime: Runtime | None = None
     defaults: Defaults | None = None
     extensions: list[Extension] = Field(default_factory=list)
-    claude: Claude | None = None
+    harness: Harness | None = None
 
     @field_validator("extensions")
     @classmethod

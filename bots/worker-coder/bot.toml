@@ -32,8 +32,8 @@ target = ".pi/delegate/templates/review.md"
 destination = "private"
 policy = "create-only"
 
-# Skills shared with Claude Code sessions on the host, copied from the catalog independently of the selection below.
-[claude]
+# Skills shared with delegated harness sessions on the host, copied from the catalog independently of the selection below.
+[harness]
 skills = ["read-documents", "artifacts", "frontend-design", "emil-design-eng", "ponytail", "ponytail-audit", "ponytail-debt"]
 
 [skills]
