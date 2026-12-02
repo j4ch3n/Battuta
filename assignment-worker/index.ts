@@ -379,5 +379,11 @@ export default async function worker(pi: ExtensionAPI) {
     profileDir: join(process.cwd(), ".pi"),
     projectsRoot: join(homedir(), ".battuta", "projects"),
     log: diagnostic,
+    // The session_start handler above has loaded the settings by the time the delegate's own handler runs.
+    limits: () =>
+      settings && {
+        maxRuns: settings.delegate.max_runs,
+        inactivityMs: settings.delegate.inactivity_timeout * 1000,
+      },
   });
 }

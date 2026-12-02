@@ -47,6 +47,7 @@ export function settings(): LifecycleSettings {
     expiry: { check_interval: 60 },
     progress: { report_after: 600 },
     ask: { chase_after: 1800 },
+    delegate: { inactivity_timeout: 300, max_runs: 3 },
     roles: { manager: "manager" },
     messages: {
       expiry_blocker: message("expiry_blocker"),
