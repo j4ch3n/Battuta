@@ -94,8 +94,12 @@ are synced.
   body text, never as extra keys; a row with unknown keys would stop the Manager's
   mail reader.
 - **Delegated runs.** `delegate.inactivity_timeout` (whole seconds; `5m` in the
-  YAML) and `delegate.max_runs` are required. See
-  [delegation setup](delegation-setup.md#concurrent-and-stalled-runs).
+  YAML), `delegate.max_runs` (`5`), `delegate.effort` (mapping each assignment
+  difficulty `easy`, `medium`, `hard`, `hail_mary` to `low`, `medium`, `high` or
+  `xhigh`), and `delegate.models` (mapping `coder` and `researcher` modes to
+  `{ harness, model }` with harness `claude` or `agy`) are required. See
+  [delegation setup](delegation-setup.md#model-table-and-effort) and
+  [concurrent and stalled runs](delegation-setup.md#concurrent-and-stalled-runs).
 
 Workers read the same settings with `get_lifecycle_settings`.
 

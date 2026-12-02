@@ -86,7 +86,12 @@ Unpack the archive to read the guide; the installation is extracted separately.
 The installation path is always `~/battuta/latest`; do not ask the owner for
 another path. For a fresh install, `latest` must not exist yet. For an upgrade,
 follow section 5 first. Never clear ~/.battuta or service data.
-{%- if deployment != "main" %}
+{%- if deployment == "main" %}
+
+For the main bundle, `claude`, `agy` (signed in with `agy acp --login`), and `gh`
+must be on PATH and signed in for the service user; see RELEASE.md step 4 and
+docs/delegation-setup.md for details.
+{%- else %}
 
 ADB is required on this machine: the owner provides an authorized Android device
 with USB debugging, and ADBKeyboard for Unicode input. Confirm `command -v adb`

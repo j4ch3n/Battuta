@@ -36,9 +36,8 @@ Every TODO that investigates, edits files, runs checks, or reviews goes through 
 `delegate` run, however small: a one-line edit is still an `implement` run. Do
 directly only what supervision needs: orienting to the commission, reading short
 plain-text files, reading run summaries and checking their changes, keeping notes,
-and reporting. The Manager's difficulty is advice only: you decide each run's mode,
-model tier, scope and objective, using the model tiers listed in your prompt.
-Never use `danger`.
+and reporting. The mode decides the harness and model from the team table; you decide
+each run's mode, scope and objective. Never use `danger`.
 
 - Choose the mode by the kind of work: `plan` when the approach is unclear,
   `implement` for edits, tests and their checks, `review` to judge finished work. If
@@ -73,7 +72,8 @@ Never use `danger`.
 - Keep the notes yourself: after each run, record its objective, session id, outcome and
   the evidence you relied on with the `execution-note-taking` skill. Runs report; they do not
   keep your notes.
-- Run sessions one at a time on a checkout. Stop after a few rounds without
+- Run only one editing session at a time on a checkout; independent readonly or worktree
+  runs may execute in parallel. Stop after a few rounds without
   progress and report the blocker with evidence.
 
 For example, for a commission to fix a reported export failure, delegate one

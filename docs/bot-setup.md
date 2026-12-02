@@ -109,9 +109,8 @@ being repaired. Changing TOML does not update existing preferences; change them
 in Pi or edit the private settings explicitly. Other owned setup operations,
 such as maintaining private browser settings, still preserve preferences while
 updating their own fields. The model is not stored in settings: every launch passes `--model` from the manifest's
-`[defaults] model` (`provider/model-id`), so the manifest is the single source of truth
-and Pi sessions do not depend on the `MODEL_FOR_*` variables. A value that is not
-`provider/model-id` fails manifest validation. Thinking is not forced.
+`[defaults] model` (`provider/model-id`), so the manifest is the single source of truth.
+A value that is not `provider/model-id` fails manifest validation. Thinking is not forced.
 
 Current initial defaults:
 
