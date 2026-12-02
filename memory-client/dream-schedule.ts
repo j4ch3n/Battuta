@@ -7,7 +7,7 @@ export const DREAM_CRON = "0 30 5 * * *";
 export const DREAM_JOB_ID = "battuta-memory-dream";
 export const DREAM_JOB_NAME = "nightly-memory-dream";
 export const DREAM_PROMPT =
-  "Call memory_dream exactly once. On success, report that it ran successfully and include its public summary. Otherwise report its actual status honestly, without inventing a summary. Do not request or repeat private dream reflections.";
+  "Start the nightly memory dream: call memory_dream once and tell the owner what it returned. Do not request or repeat private dream reflections.";
 
 export function ownedDreamTask(task: SchedulerStore["tasks"][number]): boolean {
   return (
