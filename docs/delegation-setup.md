@@ -85,9 +85,11 @@ package pin.
 
 ## How runs execute
 
-The worker starts Claude Code through a small proxy shipped beside its extension
-(`dist/claude-proxy.js` in a release, `assignment-worker/claude-proxy.ts` from source), which the
-package runs in place of the `claude` executable. The proxy takes the same arguments and prints the same
+The worker starts every harness through a small launcher shipped beside its extension
+(`dist/harness-launcher.js` in a release, `assignment-worker/harness-launcher.ts` from source), which
+runs the harness in its own process group so the worker can stop it and everything it started. Claude
+Code itself runs through a proxy shipped the same way (`dist/claude-proxy.js`,
+`assignment-worker/claude-proxy.ts`), which the package runs in place of the `claude` executable. The proxy takes the same arguments and prints the same
 stream output, and connects back to its own worker. A `delegate` call returns once the run has started.
 The worker keeps working while the run continues, and receives its questions, permission requests and
 result as messages. Each message starts a new turn when the worker is idle. Pi delivers it only after the
@@ -124,11 +126,12 @@ test -f "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/research/SKILL.md"
 ```
 
 Missing output means setup is incomplete; stop rather than starting workers. For releases,
-inspect the equivalent files inside the installation, plus the worker's Claude proxy, from the
+inspect the equivalent files inside the installation, plus the worker's Claude proxy and harness launcher, from the
 installation root:
 
 ```sh
 test -f bots/worker/.pi/extensions/assignment-worker/dist/claude-proxy.js
+test -f bots/worker/.pi/extensions/assignment-worker/dist/harness-launcher.js
 ```
 
 ## Separate manual functional check

@@ -5,9 +5,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 
-/** What the proxy of a delegated Claude run tells its worker. */
+/** What a delegated run's launcher and Claude proxy tell their worker. */
 export type ProxyMessage =
   | { type: "hello"; token: string }
+  /** From the launcher: the harness leads this process group. */
+  | { type: "launched"; pgid: number }
   | { type: "started"; sessionId: string }
   | { type: "request"; id: string; kind: "question"; questions: unknown }
   | {
@@ -29,10 +31,12 @@ export type WorkerMessage =
 
 export interface ChannelServer {
   path: string;
-  /** Expect a proxy with this token; null rejects every connection. Drops any current connection. */
-  expect(token: string | null): void;
-  /** False when no authenticated proxy is connected. */
-  send(message: WorkerMessage): boolean;
+  /** Accept connections that greet with this run token; several tokens may be live at once. */
+  allow(token: string): void;
+  /** Stop accepting this token and drop its connection. */
+  revoke(token: string): void;
+  /** Writes to the token's latest connection; false when it has none. */
+  send(token: string, message: WorkerMessage): boolean;
   close(): Promise<void>;
 }
 
@@ -69,42 +73,45 @@ function sameToken(expected: string, given: unknown): boolean {
 }
 
 /**
- * The worker's end: a Unix socket private to this worker process. Only a proxy whose first line is a `hello`
- * with the token of the current run is kept; everything else is disconnected.
+ * The worker's end: a Unix socket private to this worker process. Only a connection whose first line is a
+ * `hello` with an allowed run token is kept; everything else is disconnected. Each token's latest connection
+ * is the one the worker talks to.
  */
 export async function openChannel(handlers: {
-  onMessage(message: Exclude<ProxyMessage, { type: "hello" }>): void;
-  onDisconnect(): void;
+  onMessage(token: string, message: Exclude<ProxyMessage, { type: "hello" }>): void;
+  onDisconnect(token: string): void;
 }): Promise<ChannelServer> {
   const path = join(
     tmpdir(),
     `battuta-delegate-${process.pid}-${randomBytes(6).toString("hex")}.sock`,
   );
-  let token: string | null = null;
-  let current: Socket | undefined;
+  const allowed = new Set<string>();
+  const latest = new Map<string, Socket>();
   const sockets = new Set<Socket>();
   const server = createServer((socket) => {
     sockets.add(socket);
     socket.on("error", () => socket.destroy());
-    let greeted = false;
+    let token: string | undefined;
     readLines(socket, (value) => {
-      if (!greeted) {
-        greeted = true;
-        if (value.type !== "hello" || token === null || !sameToken(token, value.token)) {
+      if (token === undefined) {
+        token =
+          value.type === "hello" ? [...allowed].find((t) => sameToken(t, value.token)) : undefined;
+        if (token === undefined) {
+          token = "";
           socket.destroy();
           return;
         }
-        current?.destroy();
-        current = socket;
+        latest.set(token, socket);
         return;
       }
-      if (socket === current) handlers.onMessage(value as Exclude<ProxyMessage, { type: "hello" }>);
+      if (token && allowed.has(token))
+        handlers.onMessage(token, value as Exclude<ProxyMessage, { type: "hello" }>);
     });
     socket.on("close", () => {
       sockets.delete(socket);
-      if (socket !== current) return;
-      current = undefined;
-      handlers.onDisconnect();
+      if (!token || latest.get(token) !== socket) return;
+      latest.delete(token);
+      handlers.onDisconnect(token);
     });
   });
   await new Promise<void>((resolve, reject) => {
@@ -114,20 +121,24 @@ export async function openChannel(handlers: {
   await fs.chmod(path, 0o600);
   return {
     path,
-    expect(next) {
-      token = next;
-      const dropped = current;
-      current = undefined;
+    allow(token) {
+      allowed.add(token);
+    },
+    revoke(token) {
+      allowed.delete(token);
+      const dropped = latest.get(token);
+      latest.delete(token);
       dropped?.destroy();
     },
-    send(message) {
-      if (!current) return false;
-      write(current, message);
+    send(token, message) {
+      const socket = latest.get(token);
+      if (!socket) return false;
+      write(socket, message);
       return true;
     },
     async close() {
-      token = null;
-      current = undefined;
+      allowed.clear();
+      latest.clear();
       for (const socket of sockets) socket.destroy();
       await new Promise<void>((resolve) => server.close(() => resolve()));
       await fs.rm(path, { force: true });

@@ -53,6 +53,7 @@ interface Run {
   sessionId?: string;
   startedAt: number;
   controller: AbortController;
+  token: string;
   pending: Map<string, Request>;
   progress?: string;
   inputClosed: boolean;
@@ -112,9 +113,9 @@ export async function createDelegateRuns(
     pi.sendMessage({ customType, content, display: true }, { triggerTurn });
 
   const channel: ChannelServer = await openChannel({
-    onMessage(message) {
+    onMessage(token, message) {
       const run = current;
-      if (!run) return;
+      if (!run || run.token !== token) return;
       if (message.type === "started") {
         run.sessionId = message.sessionId;
         pi.appendEntry("delegate-run", {
@@ -149,7 +150,7 @@ export async function createDelegateRuns(
 
   function cleanup(run: Run) {
     for (const key of ENV_KEYS) delete process.env[key];
-    channel.expect(null);
+    channel.revoke(run.token);
     if (run.sessionId)
       pi.appendEntry("delegate-run", { sessionId: run.sessionId, state: "finished" });
     if (current === run) current = undefined;
@@ -163,7 +164,7 @@ export async function createDelegateRuns(
     async start({ assignmentId, cwd, dirs, execute }) {
       if (current) throw new Error(RUN_ACTIVE);
       const token = randomBytes(16).toString("hex");
-      channel.expect(token);
+      channel.allow(token);
       // One run per worker, so the proxy the package spawns for it inherits exactly these.
       process.env.BATTUTA_DELEGATE_SOCKET = channel.path;
       process.env.BATTUTA_DELEGATE_TOKEN = token;
@@ -173,6 +174,7 @@ export async function createDelegateRuns(
       const run: Run = {
         assignmentId,
         cwd,
+        token,
         startedAt: Date.now(),
         controller: new AbortController(),
         pending: new Map(),
@@ -231,13 +233,20 @@ export async function createDelegateRuns(
       if (!run) throw new Error(NO_RUN);
       if (requestId !== undefined) {
         if (!run.pending.has(requestId)) throw new Error(`no pending request ${requestId}`);
-        if (!channel.send({ type: "answer", id: requestId, allow: allow ?? true, text: answer }))
+        if (
+          !channel.send(run.token, {
+            type: "answer",
+            id: requestId,
+            allow: allow ?? true,
+            text: answer,
+          })
+        )
           throw new Error("the Claude run is not connected");
         run.pending.delete(requestId);
         return `Answer sent for request ${requestId}.`;
       }
       if (run.inputClosed) throw new Error(RUN_FINISHED);
-      if (!channel.send({ type: "guide", text: answer }))
+      if (!channel.send(run.token, { type: "guide", text: answer }))
         throw new Error("the Claude run is not connected");
       return "Guidance sent to the running Claude session.";
     },
@@ -261,7 +270,7 @@ export async function createDelegateRuns(
       const run = current;
       if (!run) return NO_RUN;
       run.stopped = true;
-      channel.send({ type: "stop" });
+      channel.send(run.token, { type: "stop" });
       const grace = sleep(stopGraceMs);
       const winner = await Promise.race([run.settled.then(() => "settled" as const), grace.done]);
       grace.cancel();

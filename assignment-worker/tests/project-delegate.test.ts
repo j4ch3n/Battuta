@@ -14,6 +14,11 @@ import { createProjectsFixture, type ProjectsFixture } from "./project-fixture.t
 const FAKE_REGISTRY = `
 export const HARNESSES = {
   claude: { binary: "claude", buildArgs: (o: { prompt: string }) => ["-p", o.prompt] },
+  codex: {
+    binary: "codex",
+    buildArgs: (o: { prompt: string }) => ["exec", o.prompt],
+    buildAcpArgs: () => ["acp"],
+  },
 };
 export const getHarness = (name: string) => (HARNESSES as Record<string, unknown>)[name];
 `;
@@ -28,7 +33,7 @@ export default function (pi: any) {
       description: name + " tool.",
       parameters: { type: "object", properties: { task: { type: "string" } }, required: ["task"] },
       execute: (_id: string, params: object, signal: AbortSignal, onUpdate: any, ctx: any) => {
-        const claude = getHarness("claude") as any;
+        const harness = getHarness((params as any).harness ?? "claude") as any;
         const env = Object.fromEntries(
           Object.entries(process.env).filter(([key]) => key.startsWith("BATTUTA_DELEGATE_")),
         );
@@ -37,7 +42,8 @@ export default function (pi: any) {
           params,
           hasUI: ctx.hasUI,
           peerWidth: visibleWidth("abc"),
-          command: [claude.binary, ...claude.buildArgs({ prompt: "p" })],
+          command: [harness.binary, ...harness.buildArgs({ prompt: "p" })],
+          acpCommand: harness.buildAcpArgs && [harness.binary, ...harness.buildAcpArgs({ prompt: "p" })],
           env,
         };
         const result = { content: [{ type: "text", text: "package report" }], details };
@@ -95,12 +101,13 @@ type Registered = {
       hasUI: boolean;
       peerWidth?: number;
       command: string[];
+      acpCommand?: string[];
       env: Record<string, string>;
     };
   }>;
 };
 
-async function install(log = vi.fn(), proxyPath?: string) {
+async function install(log = vi.fn(), paths: { proxyPath?: string; launcherPath?: string } = {}) {
   const tools = new Map<string, Registered>();
   const commands: string[] = [];
   const handlers = new Map<string, ((event: unknown, ctx: unknown) => unknown)[]>();
@@ -118,7 +125,7 @@ async function install(log = vi.fn(), proxyPath?: string) {
     profileDir,
     projectsRoot: fixture.projectsRoot,
     log,
-    ...(proxyPath ? { proxyPath } : {}),
+    ...paths,
   });
   const emit = async (event: string, ctx: unknown = session("atlas"), data: object = {}) => {
     for (const handler of handlers.get(event) ?? []) await handler({ type: event, ...data }, ctx);
@@ -341,11 +348,41 @@ test("a failed run is sent as a turn-starting message with the error", async () 
   );
 });
 
-test("the claude harness runs process.execPath with the proxy script first, once per install", async () => {
-  await install(vi.fn(), "/opt/proxy.js");
-  const { tools } = await install(vi.fn(), "/opt/proxy.js");
+const paths = { proxyPath: "/opt/proxy.js", launcherPath: "/opt/launcher.js" };
+test.each([
+  ["claude", [process.execPath, "/opt/launcher.js", process.execPath, "/opt/proxy.js", "-p", "p"]],
+  ["codex", [process.execPath, "/opt/launcher.js", "codex", "exec", "p"]],
+])(
+  "the %s harness runs process.execPath with the launcher, then its real command",
+  async (harness, command) => {
+    const { tools } = await install(vi.fn(), paths);
+    const { details } = await run(tools.get("delegate"), { task: "x", harness }, session("atlas"));
+    expect(details.command).toEqual(command);
+  },
+);
+
+test("an ACP command also starts through the launcher", async () => {
+  const { tools } = await install(vi.fn(), paths);
+  const { details } = await run(
+    tools.get("delegate"),
+    { task: "x", harness: "codex" },
+    session("atlas"),
+  );
+  expect(details.acpCommand).toEqual([process.execPath, "/opt/launcher.js", "codex", "acp"]);
+});
+
+test("routing twice does not wrap twice", async () => {
+  await install(vi.fn(), paths);
+  const { tools } = await install(vi.fn(), paths);
   const { details } = await run(tools.get("delegate"), { task: "x" }, session("atlas"));
-  expect(details.command).toEqual([process.execPath, "/opt/proxy.js", "-p", "p"]);
+  expect(details.command).toEqual([
+    process.execPath,
+    "/opt/launcher.js",
+    process.execPath,
+    "/opt/proxy.js",
+    "-p",
+    "p",
+  ]);
 });
 
 test("the run context has hasUI false", async () => {

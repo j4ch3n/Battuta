@@ -16,12 +16,14 @@ for (const profile of ["cos-bot", "manager-bot", "worker", "worker-influencer"])
   );
   for (const { name, source: entry } of map) {
     builds.push({ entry, output: `bots/${profile}/.pi/extensions/${name}/dist/index.js` });
-    // The worker extension runs delegated Claude sessions through this proxy, started from beside its bundle.
+    // The worker extension starts delegated harnesses through the launcher and Claude through the proxy, both
+    // from beside its bundle.
     if (name === "assignment-worker")
-      builds.push({
-        entry: "assignment-worker/claude-proxy.ts",
-        output: `bots/${profile}/.pi/extensions/${name}/dist/claude-proxy.js`,
-      });
+      for (const script of ["claude-proxy", "harness-launcher"])
+        builds.push({
+          entry: `assignment-worker/${script}.ts`,
+          output: `bots/${profile}/.pi/extensions/${name}/dist/${script}.js`,
+        });
   }
 }
 for (const { entry, output } of builds) {

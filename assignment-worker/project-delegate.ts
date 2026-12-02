@@ -110,26 +110,45 @@ function inProject(tool: Tool, projectsRoot: string, runs: () => DelegateRuns | 
   };
 }
 
-const ORIGINAL_BUILD_ARGS = Symbol.for("battuta.delegate.buildArgs");
-type ClaudeHarness = {
+const ORIGINAL = Symbol.for("battuta.delegate.original");
+type BuildArgs = (opts: unknown) => string[];
+type LaunchableHarness = {
   binary: string;
-  buildArgs: (opts: unknown) => string[];
-  [ORIGINAL_BUILD_ARGS]?: (opts: unknown) => string[];
+  buildArgs: BuildArgs;
+  buildAcpArgs?: BuildArgs;
+  [ORIGINAL]?: { binary: string; buildArgs: BuildArgs; buildAcpArgs?: BuildArgs };
 };
 
-/** Makes the package start the proxy, under the worker's own Node, wherever it would start `claude`. */
-function routeThroughProxy(claude: ClaudeHarness, proxyPath: string) {
-  const original = (claude[ORIGINAL_BUILD_ARGS] ??= claude.buildArgs);
-  claude.binary = process.execPath;
-  claude.buildArgs = (opts) => [proxyPath, ...original.call(claude, opts)];
+/**
+ * Makes the package start every harness through the launcher, under the worker's own Node, so a watched run's
+ * harness leads its own process group. Claude's real command is the proxy in place of `claude`.
+ */
+export function routeThroughLauncher(
+  harnesses: Record<string, LaunchableHarness>,
+  paths: { launcher: string; proxy: string },
+): void {
+  for (const [name, harness] of Object.entries(harnesses)) {
+    const original = (harness[ORIGINAL] ??= {
+      binary: harness.binary,
+      buildArgs: harness.buildArgs,
+      ...(harness.buildAcpArgs ? { buildAcpArgs: harness.buildAcpArgs } : {}),
+    });
+    const real = name === "claude" ? [process.execPath, paths.proxy] : [original.binary];
+    const wrap =
+      (build: BuildArgs): BuildArgs =>
+      (opts) => [paths.launcher, ...real, ...build.call(harness, opts)];
+    harness.binary = process.execPath;
+    harness.buildArgs = wrap(original.buildArgs);
+    if (original.buildAcpArgs) harness.buildAcpArgs = wrap(original.buildAcpArgs);
+  }
 }
 
-/** The compiled proxy next to the bundled extension in a release, or its source beside this file. */
-async function defaultProxyPath(): Promise<string> {
-  const compiled = fileURLToPath(new URL("./claude-proxy.js", import.meta.url));
+/** A compiled script next to the bundled extension in a release, or its source beside this file. */
+async function beside(name: string): Promise<string> {
+  const compiled = fileURLToPath(new URL(`./${name}.js`, import.meta.url));
   return (await exists(compiled))
     ? compiled
-    : fileURLToPath(new URL("./claude-proxy.ts", import.meta.url));
+    : fileURLToPath(new URL(`./${name}.ts`, import.meta.url));
 }
 
 const RunControlParameters = {
@@ -197,12 +216,15 @@ export async function registerProjectDelegate(
     projectsRoot,
     log = console.error,
     proxyPath,
+    launcherPath,
   }: {
     profileDir: string;
     projectsRoot: string;
     log?: (message: string) => void;
     /** The proxy script; defaults to the one shipped beside this extension. */
     proxyPath?: string;
+    /** The harness launcher script; defaults to the one shipped beside this extension. */
+    launcherPath?: string;
   },
 ): Promise<RunTracker | undefined> {
   const entry = join(profileDir, PACKAGE_ENTRY);
@@ -218,7 +240,7 @@ export async function registerProjectDelegate(
   // the worker extension (report_execution_result, the coordinator) still loads. fsCache is off so that nothing
   // is written into the installed profile.
   let install: (pi: ExtensionAPI) => void | Promise<void>;
-  let claude: ClaudeHarness | undefined;
+  let harnesses: Record<string, LaunchableHarness> | undefined;
   try {
     const { createJiti } = await import("jiti");
     const jiti = createJiti(import.meta.url, { alias: hostAliases(), fsCache: false });
@@ -226,10 +248,10 @@ export async function registerProjectDelegate(
       default: true,
     });
     // The same jiti instance, so this is the registry module the package's engine reads.
-    const registry = await jiti.import<{ HARNESSES?: Record<string, ClaudeHarness> }>(
+    const registry = await jiti.import<{ HARNESSES?: Record<string, LaunchableHarness> }>(
       join(dirname(entry), "harnesses", "registry.ts"),
     );
-    claude = registry.HARNESSES?.claude;
+    harnesses = registry.HARNESSES;
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     log(
@@ -237,13 +259,16 @@ export async function registerProjectDelegate(
     );
     return;
   }
-  if (typeof claude?.buildArgs !== "function") {
+  if (!harnesses || typeof harnesses.claude?.buildArgs !== "function") {
     log(
       `pi-harness-delegate at ${entry} has no claude harness to supervise: delegate and delegate_modes are NOT registered, so no delegated run can start.`,
     );
     return;
   }
-  routeThroughProxy(claude, proxyPath ?? (await defaultProxyPath()));
+  routeThroughLauncher(harnesses, {
+    launcher: launcherPath ?? (await beside("harness-launcher")),
+    proxy: proxyPath ?? (await beside("claude-proxy")),
+  });
   // Runs and their socket belong to one Pi session: Pi reloads extensions when it replaces the session.
   let runs: DelegateRuns | undefined;
   pi.on("session_start", async (_event, ctx) => {
