@@ -47,8 +47,8 @@ async function exists(path: string): Promise<boolean> {
   );
 }
 
-/** The tools of pi-harness-delegate that start a run; `claude_delegate` is its deprecated alias. */
-const RUN_TOOLS = new Set(["delegate", "claude_delegate"]);
+/** The package's deprecated alias always runs claude, whatever the table says, so workers never get it. */
+const DROPPED_TOOLS = new Set(["claude_delegate"]);
 
 function boundAssignment(ctx: Pick<ExtensionContext, "sessionManager">) {
   const binding = currentBinding(ctx);
@@ -381,10 +381,12 @@ export async function registerProjectDelegate(
     new Proxy(pi, {
       get(target, property) {
         if (property === "registerTool")
-          return (tool: Tool) =>
+          return (tool: Tool) => {
+            if (DROPPED_TOOLS.has(tool.name)) return;
             target.registerTool(
-              RUN_TOOLS.has(tool.name) ? inProject(tool, projectsRoot, () => runs, delegate) : tool,
+              tool.name === "delegate" ? inProject(tool, projectsRoot, () => runs, delegate) : tool,
             );
+          };
         const value: unknown = Reflect.get(target, property);
         return typeof value === "function" ? (value as () => unknown).bind(target) : value;
       },

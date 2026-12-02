@@ -227,15 +227,17 @@ async function startHeld(tools: Map<string, Registered>, params: object = { task
   return { result: await call, heldRun: held()[0], ...proxy };
 }
 
-test.each(["delegate", "claude_delegate"])(
-  "%s runs in the bound project's code folder, not the worker's cwd",
-  async (name) => {
-    const { tools } = await install();
-    const { details } = await run(tools.get(name), { task: "x" }, session("atlas"));
-    expect(details.cwd).toBe(join(fixture.projectsRoot, "atlas", "code"));
-    expect(details.params).toEqual({ task: "x", ...IMPLEMENT });
-  },
-);
+test("delegate runs in the bound project's code folder, not the worker's cwd", async () => {
+  const { tools } = await install();
+  const { details } = await run(tools.get("delegate"), { task: "x" }, session("atlas"));
+  expect(details.cwd).toBe(join(fixture.projectsRoot, "atlas", "code"));
+  expect(details.params).toEqual({ task: "x", ...IMPLEMENT });
+});
+
+test("a worker registers no claude_delegate, which would bypass the table's harness", async () => {
+  const { tools } = await install();
+  expect(tools.has("claude_delegate")).toBe(false);
+});
 
 test("a cwd from the brief replaces the code folder and is not passed on to the package", async () => {
   const { tools } = await install();
