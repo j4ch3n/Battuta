@@ -14,12 +14,12 @@ IDs are real short primary keys, with collision retries, not truncated aliases.
 The server validates name/key shape and matching ownership, not local project
 registration. Unknown or mismatched project/ID returns `not_found`.
 
-| Table                     | Fields and constraints                                                                                                                                                            |
-| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `assignments`             | ID, explicit project, nonblank goal, constraints, status, optional notes_path/blocker, created_at/updated_at/closed_at, claimed_by/claimed_at/lease_expired_at, require_abilities |
-| `todos`                   | Composite key assignment_id + positive immutable position, nonblank description, status, outcome summary, evidence text array, optional blocker, created_at/updated_at            |
-| `assignment_dependencies` | Unique assignment_id + prerequisite_assignment_id; existing assignments only, no self-edge, immutable after creation                                                              |
-| `assignment_availability` | One singleton row containing a monotonically increasing revision; no assignment payload or delivery ledger                                                                        |
+| Table                     | Fields and constraints                                                                                                                                                                |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `assignments`             | ID, explicit project, nonblank goal, constraints, status, optional notes_path/blocker, created_at/updated_at/closed_at, claimed_by/claimed_at/lease_expired_at, worker_type_abilities |
+| `todos`                   | Composite key assignment_id + positive immutable position, nonblank description, status, outcome summary, evidence text array, optional blocker, created_at/updated_at                |
+| `assignment_dependencies` | Unique assignment_id + prerequisite_assignment_id; existing assignments only, no self-edge, immutable after creation                                                                  |
+| `assignment_availability` | One singleton row containing a monotonically increasing revision; no assignment payload or delivery ledger                                                                            |
 
 Multiple assignments may be open in one project. Creation atomically saves a
 nonempty initial TODO batch and deduplicated prerequisite IDs, then signals
@@ -52,15 +52,14 @@ execution fence; writes verify both identity and token. Historical null owners
 remain null and may finish with their original exact token. Terminal/blocked rows
 retain the owner; explicit reactivation clears it with the old claim.
 
-`require_abilities` is a nonempty, deduplicated set. Existing assignments are
-migrated to `["research"]`, which is also the default for new assignments.
-Influencer work must explicitly require `["mobile-control"]`. Requirements must
-be a subset of the worker's configured capabilities, checked both locally and
-atomically by the database. They are not authorization. Unknown names reject the
-entire write with typed `unknown_abilities` recovery data.
-Add actual specialists through coordinated catalog, prerequisite-validation, and
-database updates, not prompts alone. Manager must keep appended work compatible
-with the assignment's immutable requirements or publish a replacement assignment.
+`worker_type` names the one worker type that may claim the assignment: `coder`,
+`researcher` or `influencer`. The column is required text with no default; the
+`assignments` Edge Function accepts only those three values, so unknown types are
+refused before anything is written. A claim from another type is refused with
+`worker_type_mismatch` and claims nothing. Rows from before the column existed were
+filled once: phone work (`mobile-control`) became `influencer`, everything else
+`coder`. The type routes work; it is not authorization. Manager keeps appended work
+within the assignment's type or publishes a replacement assignment.
 
 Keep claim and item-version strings unchanged: JavaScript Date conversion loses
 PostgreSQL microseconds.
@@ -102,12 +101,12 @@ Workers read the same settings with `get_lifecycle_settings`.
 
 | MCP tool                              | Authority and effect                                                                                                                           |
 | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `create_assignment`                   | Manager publishes goal, complete initial_todos, optional constraints, depends_on_assignment_ids and require_abilities                          |
+| `create_assignment`                   | Manager publishes goal, complete initial_todos, worker_type, optional constraints and depends_on_assignment_ids                                |
 | `list_assignments` / `get_assignment` | Inspect global/project/status work or scoped detail, including dependency status/readiness                                                     |
 | `append_todos` / `update_todo`        | Manager appends or edits/cancels unfinished active/blocked work; exact expected_updated_at required for updates                                |
 | `close_assignment`                    | Cancel nonterminal work without rewriting TODO results                                                                                         |
 | `reactivate_assignment`               | Explicitly return blocked work to active after resolving/cancelling blocked/in-progress TODOs and leaving executable TODOs; clear former claim |
-| `claim_assignment`                    | Worker-code-owned whole-assignment claim with claimed_by, configured capabilities and conversation_id                                          |
+| `claim_assignment`                    | Worker-code-owned whole-assignment claim with claimed_by, the worker's type and conversation_id                                                |
 | `renew_assignment`                    | Code-owned heartbeat: extends the current claim's lease; refuses a replaced claim or a lapsed lease                                            |
 | `get_lifecycle_settings`              | Read the synced lease, heartbeat, progress, ask and message settings                                                                           |
 | `start_todo`                          | Code-owned current-claim operation; exact item token, first unfinished position, no parallel TODO                                              |
@@ -136,7 +135,7 @@ its row. Revision events are coalescible hints, not ownership, payloads, or queu
 Workers reconcile on startup/reconnect/idle and through one fallback timer.
 
 Expected refusals carry human-readable model-facing text, structured recovery
-data and `isError`. Unknown abilities never partially save an assignment. Unexpected
+data and `isError`. Unknown worker types never partially save an assignment. Unexpected
 errors are sanitized. After uncertain writes, inspect exact authoritative state
 before repeating; never infer ownership from a lost claim response. Database
 mutations do not send mail: worker extension code persists outcomes first, then

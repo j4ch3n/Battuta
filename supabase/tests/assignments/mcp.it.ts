@@ -63,6 +63,7 @@ Deno.test("remote MCP authenticates before discovery and exposes shared lifecycl
         goal: "Deliver",
         constraints: "No publishing",
         initial_todos: ["One"],
+        worker_type: "coder",
       });
       assert.equal(created.result.ok, true);
       const target = { project, assignment_id: created.result.assignment.id };
@@ -115,7 +116,7 @@ Deno.test("remote MCP authenticates before discovery and exposes shared lifecycl
       const claimed = await call(manager, "claim_assignment", {
         ...target,
         claimed_by,
-        abilities: ["research"],
+        worker_type: "coder",
         conversation_id: crypto.randomUUID(),
       });
       const execution = { ...target, claimed_by, claimed_at: claimed.result.assignment.claimed_at };
@@ -176,6 +177,7 @@ Deno.test("remote MCP authenticates before discovery and exposes shared lifecycl
           project,
           goal: "Large read",
           initial_todos: ["First"],
+          worker_type: "coder",
         })
       ).result.assignment;
       await sql`insert into public.todos(assignment_id,position,description) select ${next.id},n,'Step' from generate_series(1001,2,-1)n`;

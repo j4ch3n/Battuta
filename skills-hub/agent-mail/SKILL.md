@@ -56,7 +56,7 @@ in `claimed_by`.
 ## Mailing a worker
 
 Give workers new work through an assignment (use the `define-assignments` skill),
-not mail. A worker is chosen by ability when it claims the assignment, so you do
+not mail. Any worker of the assignment's type may claim it, so you do
 not know which worker will take it until it does.
 
 Mail a worker only to follow up on an assignment it has claimed:

@@ -4,7 +4,6 @@ from pathlib import Path
 import fcntl
 import os
 import re
-import json
 import shutil
 import subprocess
 
@@ -16,7 +15,7 @@ from .runtime import resolve_agent_dir
 def worker_names(values: dict[str, str], env_file: Path) -> list[str]:
     numbers = []
     for key, value in values.items():
-        if not key.startswith("BATTUTA_WORKER_") or key == "BATTUTA_WORKER_CAPABILITIES":
+        if not key.startswith("BATTUTA_WORKER_") or key == "BATTUTA_WORKER_TYPE":
             continue
         match = re.fullmatch(r"BATTUTA_WORKER_([1-9][0-9]*)_TYPE", key)
         if not match or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", value):
@@ -47,23 +46,10 @@ def worker_profile(root: Path, values: dict[str, str], bot: str) -> Path:
 
 
 def worker_environment(root: Path, values: dict[str, str], env_file: Path, bot: str) -> dict[str, str]:
+    """The code-owned type a worker claims assignments for; it overrides any inherited value."""
     if bot not in worker_names(values, env_file):
         raise click.ClickException("Worker is not selected by BATTUTA_WORKER_<N>_TYPE")
-    profile = worker_profile(root, values, bot)
-    worker = load_manifest(profile / "bot.toml").worker
-    if worker is None:
-        raise click.ClickException("Worker manifest requires capabilities")
-    source = root / "supabase/functions/assignments/abilities.json"
-    catalog_path = source if source.exists() else profile / "abilities.json"
-    try:
-        catalog = json.loads(catalog_path.read_text())
-        if not isinstance(catalog, dict):
-            raise ValueError("Expected capability catalog")
-    except (OSError, ValueError) as error:
-        raise click.ClickException("Cannot read the worker capability catalog") from error
-    if set(worker.capabilities) - catalog.keys():
-        raise click.ClickException("Unknown worker capabilities in bot.toml; use canonical catalog names")
-    return {"BATTUTA_WORKER_CAPABILITIES": json.dumps(sorted(set(worker.capabilities)))}
+    return {"BATTUTA_WORKER_TYPE": worker_profile(root, values, bot).name.removeprefix("worker-")}
 
 
 def _npm_package_name(spec: str) -> str | None:

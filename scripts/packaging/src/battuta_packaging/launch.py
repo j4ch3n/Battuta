@@ -30,7 +30,7 @@ def run_bot(root: Path, *, bot: str, env_file: Path, node: Path, mode: str) -> N
     workers = worker_names(values, env_file)
     if role == "worker" and bot not in workers:
         raise click.ClickException("Worker is not selected by BATTUTA_WORKER_<N>_TYPE")
-    capabilities = worker_environment(root, values, env_file, bot) if role == "worker" else {}
+    worker_type = worker_environment(root, values, env_file, bot) if role == "worker" else {}
     if mode == "foreground-maintenance":
         result = subprocess.run(["systemctl", "--user", "show", service_name(bot), "--property=ActiveState", "--value"], capture_output=True, text=True)
         if result.returncode != 0 or result.stdout.strip() not in {"inactive", "failed"}:
@@ -62,7 +62,7 @@ def run_bot(root: Path, *, bot: str, env_file: Path, node: Path, mode: str) -> N
         configure_browser(profile, private, home=Path.home(), bot=bot)
     env = {**os.environ, **values, "AGENT_ROLE": role, "AGENT_ID": bot if role == "worker" else role, "PI_CODING_AGENT_DIR": str(private / ".pi"), **agy_home_environment(manifest.packages.pi, private / ".pi")}
     env.update(assignment_environment(Path.home()))
-    env.update(capabilities)
+    env.update(worker_type)
     env["PATH"] = str(node.parent) + os.pathsep + env.get("PATH", "")
     if has_step(manifest, "browser"):
         env.update(validate_browser(profile, private, home=Path.home(), bot=bot, path=env["PATH"]))

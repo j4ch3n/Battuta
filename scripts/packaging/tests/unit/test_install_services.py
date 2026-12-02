@@ -18,7 +18,7 @@ def deployment(tmp_path, monkeypatch):
     values = {f"BATTUTA_WORKER_{n}_TYPE": "coder" for n in (1, 2, 3)} | {"COS_TELEGRAM_TOKEN": "private-sentinel"}
     monkeypatch.setattr(services, "read_env", MagicMock(return_value=values))
     monkeypatch.setattr(services, "deployment_workers", MagicMock(return_value=["worker-1", "worker-2", "worker-3"]))
-    monkeypatch.setattr(services, "worker_environment", MagicMock(return_value={"BATTUTA_WORKER_CAPABILITIES": '["research"]'}))
+    monkeypatch.setattr(services, "worker_environment", MagicMock(return_value={"BATTUTA_WORKER_TYPE": "coder"}))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     monkeypatch.setattr(services, "check_node", lambda *a: {})
     monkeypatch.setattr(services.subprocess, "check_output", lambda *a, **k: str(tmp_path / "tool-bin") + "\n")

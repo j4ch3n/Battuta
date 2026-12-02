@@ -154,7 +154,7 @@ function harness(count = 2) {
     diagnostics,
     notify,
     workerId: "test-worker",
-    capabilities: [],
+    workerType: "coder",
     conversationId,
     settings: settings(),
     runs: { isRunActive: () => runs.active, stop: runs.stop },
@@ -199,21 +199,21 @@ function harness(count = 2) {
   };
 }
 
-test("configured general workers claim without a model bootstrap", async () => {
+test("configured workers claim their own type without a model bootstrap", async () => {
   const h = harness(1);
   await h.coordinator.reconcile("startup");
   expect(h.assignments.claim).toHaveBeenCalledWith({
     project: "atlas",
     assignment_id: "1234abcd",
     claimed_by: "test-worker",
-    abilities: [],
+    worker_type: "coder",
     conversation_id: conversationId,
   });
 });
 
-test("all required abilities must match locally before attempting a claim", async () => {
+test("assignments for another worker type are never claimed", async () => {
   const h = harness();
-  h.state.assignment.require_abilities = ["mobile_use"];
+  h.state.assignment.worker_type = "researcher";
   await h.coordinator.reconcile("idle");
   expect(h.assignments.claim).not.toHaveBeenCalled();
 });
@@ -226,10 +226,10 @@ test("stale claimant rows never dispatch", async () => {
   expect(h.turns).toEqual([]);
 });
 
-test("restored claims lacking configured specialists block before execution", async () => {
+test("restored claims for another worker type block before execution", async () => {
   const h = harness();
   await h.coordinator.reconcile("idle");
-  h.state.assignment.require_abilities = ["mobile_use"];
+  h.state.assignment.worker_type = "researcher";
   await h.coordinator.restoreBinding(h.opened[0]);
   expect(h.state.assignment.status).toBe("blocked");
   expect(h.turns).toEqual([]);
@@ -267,7 +267,7 @@ test.each(["claim", "restore"])(
         notify: h.notify,
         diagnostics: h.diagnostics,
         workerId: "restored-worker",
-        capabilities: [],
+        workerType: "coder",
         conversationId,
         settings: settings(),
       });

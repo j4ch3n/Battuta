@@ -8,8 +8,10 @@ select ok(not has_table_privilege('anon','public.assignments','SELECT'), 'no ano
 select ok(not has_table_privilege('authenticated','public.todos','INSERT'), 'no user writes');
 select ok(not has_table_privilege('service_role','public.todos','UPDATE'), 'backend uses RPC for updates');
 select ok(not has_table_privilege('service_role','public.assignments','INSERT'), 'backend uses RPC for creation');
-select ok(not has_function_privilege('anon','public.assignment_create(text,text,text[],text,text[],text[],public.assignment_difficulty)','EXECUTE'), 'anonymous RPC refused');
+select ok(not has_function_privilege('anon','public.assignment_create(text,text,text[],text,text,text[],public.assignment_difficulty)','EXECUTE'), 'anonymous RPC refused');
 select ok(not has_function_privilege('authenticated','public.assignment_get(text,text)','EXECUTE'), 'user RPC refused');
+select col_not_null('public','assignments','worker_type','every assignment names its worker type');
+select col_hasnt_default('public','assignments','worker_type','worker type has no fallback');
 select ok(has_function_privilege('service_role','public.assignment_get(text,text)','EXECUTE'), 'backend RPC allowed');
 select ok(not has_function_privilege('service_role','public.assignment_valid_project(text)','EXECUTE'), 'helper private');
 select is((select pg_get_constraintdef(oid) from pg_constraint where conrelid='public.todos'::regclass and contype='p'), 'PRIMARY KEY (assignment_id, "position")', 'composite item key');
@@ -36,8 +38,8 @@ cross join unnest(array[
  'public.assignment_close(text,text,text)',
  'public.assignment_prepare_notes(text,text)',
  'public.assignment_locate_notes(text,text)',
- 'public.assignment_create(text,text,text[],text,text[],text[],public.assignment_difficulty)',
- 'public.assignment_claim(text,text,text,text[],uuid)',
+ 'public.assignment_create(text,text,text[],text,text,text[],public.assignment_difficulty)',
+ 'public.assignment_claim(text,text,text,text,uuid)',
  'public.assignment_renew(text,text,timestamptz,text)',
  'public.assignment_settings_get()',
  'public.assignment_start_todo(text,text,timestamptz,integer,timestamptz,text)',
@@ -49,14 +51,12 @@ cross join unnest(array[
   'public.assignment_get(text,text)']) signature;
 select ok(not has_function_privilege('service_role',signature,'EXECUTE'), 'no helper bypass: ' || signature)
 from unnest(array[
- 'public.assignment_create_plan(text,text,text[],text,text[])',
+ 'public.assignment_create_plan(text,text,text[],text,text[],text)',
  'public.assignment_claim_ready(text,text)',
  'public.assignment_start_todo_owned(text,text,timestamptz,integer,timestamptz)',
  'public.assignment_record_todo_result_owned(text,text,timestamptz,integer,timestamptz,text,text,text[],text)',
  'public.assignment_block_owned(text,text,timestamptz,text)',
  'public.assignment_finish_owned(text,text,timestamptz)',
- 'public.assignment_ability_catalog()',
- 'public.assignment_ability_error(text[])',
  'public.assignment_claimant_error(text,text,timestamptz,text)',
  'public.assignment_settings_apply(jsonb)',
  'public.assignment_lease_duration()',

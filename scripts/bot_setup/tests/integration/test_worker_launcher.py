@@ -64,19 +64,18 @@ def test_launch_exports_worker_context_without_telegram_or_scheduler(checkout, h
     (bot / ".pi/mcp.json").write_text("{}")
     write_manifest(root / "bots/worker-coder", "worker", [])
     write_delegate_templates(root / "bots/worker-coder")
-    (root / "bots/worker-coder/abilities.json").write_text('{"research": {}}')
     configure_browser(root / "bots/worker-coder", bot, home=home, bot="worker-1")
-    stub_command(root, "node", "#!/usr/bin/env python3\nimport json,os,sys\nprint(json.dumps({'args':sys.argv[1:],'role':os.environ.get('AGENT_ROLE'),'capabilities':json.loads(os.environ['BATTUTA_WORKER_CAPABILITIES']),'agentDir':os.environ.get('PI_CODING_AGENT_DIR'),'private':[key for key in os.environ if 'TELEGRAM' in key or key.startswith('PI_SCHEDULER')]}))\n")
+    stub_command(root, "node", "#!/usr/bin/env python3\nimport json,os,sys\nprint(json.dumps({'args':sys.argv[1:],'role':os.environ.get('AGENT_ROLE'),'workerType':os.environ['BATTUTA_WORKER_TYPE'],'agentDir':os.environ.get('PI_CODING_AGENT_DIR'),'private':[key for key in os.environ if 'TELEGRAM' in key or key.startswith('PI_SCHEDULER')]}))\n")
     stub_command(root, "chromium-browser", "#!/bin/sh\nexit 99\n")
     env_file = root / ".env"
-    env_file.write_text('BATTUTA_WORKER_1_TYPE=coder\nBATTUTA_WORKER_CAPABILITIES=["must-not-override"]\nSUPABASE_URL=http://127.0.0.1:54321\nSUPABASE_SECRET_KEY=private-sentinel\n')
+    env_file.write_text('BATTUTA_WORKER_1_TYPE=coder\nBATTUTA_WORKER_TYPE=must-not-override\nSUPABASE_URL=http://127.0.0.1:54321\nSUPABASE_SECRET_KEY=private-sentinel\n')
     env = with_stubs(root, COS_TELEGRAM_TOKEN="private-sentinel", PI_SCHEDULER_STATE_FILE="private-sentinel")
     args = ("--bot-dir", str(bot), "--env-file", str(env_file))
     result = launch(root, env, *args)
     assert result.returncode == 0, result.stderr
     output = json.loads(result.stdout)
     assert output["role"] == "worker"
-    assert output["capabilities"] == ["research"]
+    assert output["workerType"] == "coder"
     assert output["agentDir"] == str(bot / ".pi")
     assert output["private"] == []
     assert "--print" not in output["args"]
@@ -97,7 +96,6 @@ def test_first_launch_copies_generated_mcp_and_rebases_shared_settings(checkout,
     (profile / ".pi").mkdir()
     base = profile / "base.toml"
     base.write_text(base.read_text().replace('pi_coding_agent_dir = "{instance}/.pi"', 'pi_coding_agent_dir = "{instance}/runtime/.pi"'))
-    (profile / "abilities.json").write_text('{"research": {}}')
     (profile / "AGENTS.md").write_text("profile instructions")
     manifest = load_profile(profile / "bot.toml", "worker")
     (profile / ".pi/settings.json").write_text(json.dumps(profile_settings(manifest)))
@@ -155,7 +153,6 @@ def test_missing_shared_mcp_stops_before_launch_with_configuration_command(check
     root = checkout
     write_manifest(root / "bots/worker-coder", "worker", [])
     write_delegate_templates(root / "bots/worker-coder")
-    (root / "bots/worker-coder/abilities.json").write_text('{"research": {}}')
     bot = home / ".battuta/pi-bots/worker-1"
     (bot / ".pi").mkdir(parents=True)
     (bot / ".pi/settings.json").write_text("{}")

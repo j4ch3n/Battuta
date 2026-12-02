@@ -16,7 +16,6 @@ pytestmark = pytest.mark.integration
 def deployment(tmp_path, monkeypatch):
     profile = tmp_path / "release/bots/worker-coder"
     write_manifest(profile, "worker", [])
-    (profile / "abilities.json").write_text('{"research": {}}')
     env_file = tmp_path / ".env.prod"
     env_file.write_text("BATTUTA_WORKER_1_TYPE=coder\n")
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))

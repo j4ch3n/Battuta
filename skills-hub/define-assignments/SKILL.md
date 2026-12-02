@@ -16,29 +16,26 @@ Read the approved ticket or commission and relevant evidence/code. Workers claim
 whole assignments. This skill defines assignment content, not a new scheduler,
 per-TODO ownership graph, or execution authority.
 
-## Choose a worker capability
+## Choose a worker type
 
-Identify the outcome, the tools it actually needs, and the
-authority for any external action. Capabilities route work; they do not grant
-permission to publish, interact, or access an account or device.
+Every assignment names the one worker type that may claim it. Identify the
+outcome, the tools it actually needs, and the authority for any external action.
+The type routes work; it does not grant permission to publish, interact, or
+access an account or device.
 
-| Mission | Requirement | Available functions |
+| Mission | `worker_type` | What that worker does |
 | --- | --- | --- |
-| General research or other non-mobile work | `research` | The general worker can research with web access, use a browser, and use `delegate` for coding, planning and review. Use it for investigation, analysis, and other work that does not require a phone. |
-| Work on an authorized Android device | `mobile-control` | The influencer worker can control the phone and access the web. Use it to browse apps, prepare content, or, only when explicitly authorized, post or reply. |
+| Build, fix, test or review code | `coder` | Delegates planning, implementation, testing and review runs in a project checkout, and can use a browser. |
+| Investigate a question and report cited findings | `researcher` | Delegates source gathering, analysis and review runs, and writes the integrated findings. |
+| Work on an authorized Android device | `influencer` | Controls the phone and accesses the web. Use it to browse apps, prepare content, or, only when explicitly authorized, post or reply. |
 
-With todo, omit `require_abilities` for the default
-`["research"]`; explicitly set `["mobile-control"]` for phone work. The
-influencer worker has a research skill, but does not advertise the `research`
-routing ability. `mobile` is not an ability name.
-
-Before creating the assignment, check that a worker can satisfy every required ability. The current
-profiles do not advertise both, so split mixed research and phone work into
-separate assignments with prerequisites and handoff evidence rather than
-requiring both on one assignment. Specify the authorized device, accounts,
-permitted actions, inputs, and expected evidence for phone work. If the required
-worker, device, access, or authority is unavailable, surface the blocker rather
-than routing to an incompatible worker or expanding permission.
+Choose the best candidate: code changes go to a coder even when they need some
+research, and findings go to a researcher even when they need a small script.
+Split work that needs two types into separate assignments with prerequisites and
+handoff evidence. Specify the authorized device, accounts, permitted actions,
+inputs, and expected evidence for phone work. If the needed worker type, device,
+access, or authority is unavailable, surface the blocker rather than routing to
+another type or expanding permission.
 
 ## Choose a difficulty
 

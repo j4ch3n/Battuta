@@ -30,7 +30,7 @@ def run_source_worker(root: Path, *, bot_dir: Path, env_file: Path, node: Path) 
         raise click.ClickException("Worker directory must match BATTUTA_WORKER_<N>_TYPE selection")
     bot = matches[0]
     _, profile, _ = instance_paths(root, Path.home(), bot, values)
-    capabilities = worker_environment(root, values, env_file, bot)
+    worker_type = worker_environment(root, values, env_file, bot)
     env = {key: value for key, value in {**os.environ, **values}.items() if "TELEGRAM" not in key and not key.startswith("PI_SCHEDULER")}
     manifest = load_profile(profile / "bot.toml", "worker")
     if has_step(manifest, "android"):
@@ -39,7 +39,7 @@ def run_source_worker(root: Path, *, bot_dir: Path, env_file: Path, node: Path) 
     prepare_launch_worker(root, profile, bot_dir, bot=bot)
     env.update(AGENT_ROLE="worker", AGENT_ID=bot, PI_CODING_AGENT_DIR=str(bot_dir / ".pi"), **agy_home_environment(manifest.packages.pi, bot_dir / ".pi"))
     env.update(assignment_environment(Path.home()))
-    env.update(capabilities)
+    env.update(worker_type)
     env.setdefault("BATTUTA_MEMORY_URL", "http://127.0.0.1:8901/mcp")
     if has_step(manifest, "browser"):
         env.update(validate_browser(profile, bot_dir, home=Path.home(), bot=bot, path=env.get("PATH")))

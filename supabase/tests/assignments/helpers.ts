@@ -12,7 +12,7 @@ export interface Assignment {
   closed_at: string | null;
   claimed_at: string | null;
   claimed_by: string | null;
-  require_abilities: string[];
+  worker_type: string;
   lease_expired_at: string | null;
   lease_expired: boolean;
   blocker: string | null;
@@ -92,7 +92,9 @@ export async function rpc(
   if (!/^assignment_[a-z_]+$/.test(name)) throw new Error("Invalid test RPC name");
   // Default identity for tests whose subject is the existing execution lifecycle.
   args = [...args];
-  if (name === "assignment_claim" && args.length === 2) args.push("test-worker", ["research"]);
+  // Plan-shaped create calls ([project, goal, todos, constraints?, dependencies?]) are coder work.
+  if (name === "assignment_create") args.splice(3, 0, "coder");
+  if (name === "assignment_claim" && args.length === 2) args.push("test-worker", "coder");
   if (name === "assignment_claim" && args.length === 4) args.push(crypto.randomUUID());
   const ownerPosition: Record<string, number> = {
     assignment_start_todo: 5,
@@ -136,6 +138,7 @@ export function testSettings(
     expiry: { check_interval: overrides.check ?? 60 },
     progress: { report_after: overrides.report ?? 600 },
     ask: { chase_after: 1800 },
+    delegate: { inactivity_timeout: 300, max_runs: 3 },
     roles: { manager: "manager" },
     messages: {
       expiry_blocker: message("Lease expired for {worker}", "Claim version: {claimed_at}."),

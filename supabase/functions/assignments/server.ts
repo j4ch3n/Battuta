@@ -1,7 +1,6 @@
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { toolContracts, type ToolName } from "./contracts.ts";
 import { noteGuidance, projectsRootHeader, resolveNotePath } from "./notes.ts";
-import { unknownAbilities } from "./abilities.ts";
 
 export type Rpc = (
   name: string,
@@ -167,21 +166,6 @@ export function createAssignmentHandler(rpc: Rpc): (request: Request) => Promise
               return {
                 structuredContent: result,
                 content: [{ type: "text" as const, text: result.message }],
-                isError: true,
-              };
-            }
-            const proposals =
-              "require_abilities" in input.data
-                ? input.data.require_abilities
-                : "abilities" in input.data
-                  ? input.data.abilities
-                  : [];
-            const refusal = unknownAbilities(proposals as string[]);
-            if (refusal) {
-              const result = contract.output.parse(refusal);
-              return {
-                structuredContent: result,
-                content: [{ type: "text" as const, text: refusal.message }],
                 isError: true,
               };
             }

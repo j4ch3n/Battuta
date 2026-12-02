@@ -267,7 +267,7 @@ project's bound folder.
 For `main`, select instances with `BATTUTA_WORKER_1_TYPE=coder` or `researcher` and additional
 numbered entries as needed; no entries selects no workers. For `influencer`, set
 exactly one entry, for example `BATTUTA_WORKER_1_TYPE=influencer`. Each type is a
-`bots/worker-<type>` profile; invalid selections fail before launch. See [worker types](docs/bot-setup.md#worker-types-and-capabilities).
+`bots/worker-<type>` profile; invalid selections fail before launch. See [worker types](docs/bot-setup.md#worker-types).
 Changes require a restart, not live autoscaling.
 
 For `main` only, stop CoS before configuration. Configuration provisions the nightly dream

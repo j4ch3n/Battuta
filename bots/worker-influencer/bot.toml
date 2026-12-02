@@ -1,9 +1,6 @@
 # Works the team's Android phone itself; it does not delegate.
 extends = "../worker-base/base.toml"
 
-[worker]
-capabilities = ["mobile-control"]
-
 [defaults]
 thinking = "low"
 

@@ -2,27 +2,22 @@ import assert from "node:assert/strict";
 import { toolContracts } from "./contracts.ts";
 
 const target = { project: "Atlas 地图", assignment_id: "a3f91c2e" };
-Deno.test("creation defaults specialist requirements and rejects malformed sets", () => {
+Deno.test("creation requires exactly one known worker type", () => {
   const input = { project: "Atlas", goal: "Goal", initial_todos: ["Step"] };
-  assert.deepEqual(toolContracts.create_assignment.input.parse(input), {
-    ...input,
-    require_abilities: ["research"],
-  });
-  assert.deepEqual(
-    toolContracts.create_assignment.input.parse({ ...input, require_abilities: ["mobile-control"] })
-      .require_abilities,
-    ["mobile-control"],
-  );
-  for (const require_abilities of [[], null, "mobile_use", [null], [1]]) {
+  for (const worker_type of ["coder", "researcher", "influencer"])
     assert.equal(
-      toolContracts.create_assignment.input.safeParse({ ...input, require_abilities }).success,
+      toolContracts.create_assignment.input.parse({ ...input, worker_type }).worker_type,
+      worker_type,
+    );
+  for (const worker_type of [undefined, "", "general", "Coder", ["coder"], null])
+    assert.equal(
+      toolContracts.create_assignment.input.safeParse({ ...input, worker_type }).success,
       false,
     );
-  }
 });
 
 Deno.test("creation accepts only known difficulty levels", () => {
-  const input = { project: "Atlas", goal: "Goal", initial_todos: ["Step"] };
+  const input = { project: "Atlas", goal: "Goal", initial_todos: ["Step"], worker_type: "coder" };
   for (const difficulty of ["easy", "medium", "hard", "hail_mary"])
     assert.equal(
       toolContracts.create_assignment.input.parse({ ...input, difficulty }).difficulty,
@@ -36,23 +31,23 @@ Deno.test("creation accepts only known difficulty levels", () => {
 });
 
 const conversation = "6f1e2d3c-4b5a-4987-8a6b-5c4d3e2f1a0b";
-Deno.test("claim requires code-owned identity and an explicit ability set", () => {
+Deno.test("claim requires code-owned identity and the worker's type", () => {
   assert.equal(toolContracts.claim_assignment.input.safeParse(target).success, false);
   assert.deepEqual(
     toolContracts.claim_assignment.input.parse({
       ...target,
       claimed_by: "worker-1",
-      abilities: [],
+      worker_type: "coder",
       conversation_id: conversation,
     }),
-    { ...target, claimed_by: "worker-1", abilities: [], conversation_id: conversation },
+    { ...target, claimed_by: "worker-1", worker_type: "coder", conversation_id: conversation },
   );
   for (const conversation_id of [undefined, "", "not-a-uuid"])
     assert.equal(
       toolContracts.claim_assignment.input.safeParse({
         ...target,
         claimed_by: "worker-1",
-        abilities: [],
+        worker_type: "coder",
         conversation_id,
       }).success,
       false,
@@ -62,7 +57,7 @@ Deno.test("claim requires code-owned identity and an explicit ability set", () =
       toolContracts.claim_assignment.input.safeParse({
         ...target,
         claimed_by,
-        abilities: [],
+        worker_type: "coder",
         conversation_id: conversation,
       }).success,
       false,
@@ -141,6 +136,7 @@ Deno.test("creation publishes complete plans and listing may omit project", () =
       goal: "Build",
       initial_todos: ["Verify"],
       depends_on_assignment_ids: ["12345678"],
+      worker_type: "researcher",
     }).success,
     true,
   );

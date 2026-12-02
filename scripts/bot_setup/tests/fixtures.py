@@ -135,7 +135,6 @@ if "-P" in args:
         for profile, name in (("worker-coder", "bot.toml"), ("worker-base", "base.toml")):
             (self.root / "bots" / profile).mkdir(parents=True)
             shutil.copy2(ROOT / "bots" / profile / name, self.root / "bots" / profile / name)
-        (self.root / "bots/worker-coder/abilities.json").write_text('{"research": {}}')
         scripts = self.root / "scripts/bot_setup"
         scripts.mkdir(exist_ok=True)
         shutil.copy2(ROOT / "scripts/bot_setup/run-worker.sh", scripts / "run-worker.sh")

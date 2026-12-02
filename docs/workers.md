@@ -17,7 +17,7 @@ Each worker has one focus, chosen by `BATTUTA_WORKER_<N>_TYPE`:
 
 Only the researcher carries the `research` skill, and no worker writes PRDs. The
 main release bundles every type; the influencer deployment runs influencer workers
-only. See [bot setup](bot-setup.md#worker-types-and-capabilities) for selection.
+only. See [bot setup](bot-setup.md#worker-types) for selection.
 
 ## Responsibilities
 
@@ -97,15 +97,15 @@ command that does not require a model call. Busy/pending contexts do not claim.
 One serialized coordinator owns at most one binding and one running TODO.
 
 Before subscribing, the extension validates launcher-provided
-`BATTUTA_WORKER_CAPABILITIES` JSON and initializes an immutable capability set.
+`BATTUTA_WORKER_TYPE` and claims only assignments made for that type.
 The launcher supplies the configured bot ID (`worker-N`) in `AGENT_ID`, alongside `AGENT_ROLE=worker`; claims record
 that name as `claimed_by` for traceability. A missing or invalid name stops startup
 rather than inventing an ID. Bot names must be distinct wherever operators need
 to distinguish workers across hosts.
-The launcher resolves base plus selected type capabilities from `bot.toml`;
-see [manifest configuration](bot-setup.md#worker-types-and-capabilities).
+The launcher sets it from the worker's `BATTUTA_WORKER_<N>_TYPE` selection;
+see [worker types](bot-setup.md#worker-types).
 Each fresh Pi runtime reloads the same configuration without a model turn.
-Missing, malformed or unknown capabilities stop startup before network access.
+A missing or unknown type stops startup before network access.
 Availability signals, reconnects and fallback checks drive matching and claiming
 in code. No registration tool or model declaration exists. The first execution
 turn follows a confirmed claim, prepared workspace and persisted TODO start.

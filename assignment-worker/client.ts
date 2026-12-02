@@ -99,12 +99,12 @@ export class AssignmentService implements AssignmentClient {
     project,
     assignment_id,
     claimed_by,
-    abilities,
+    worker_type,
     conversation_id,
-  }: Target & { claimed_by: string; abilities: string[]; conversation_id: string }) {
+  }: Target & { claimed_by: string; worker_type: string; conversation_id: string }) {
     return this.call(
       "claim_assignment",
-      { project, assignment_id, claimed_by, abilities, conversation_id },
+      { project, assignment_id, claimed_by, worker_type, conversation_id },
       DetailSchema,
     );
   }

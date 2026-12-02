@@ -128,6 +128,7 @@ async function claimedAssignment(claimedBy: string) {
       p_project: project,
       p_goal: "Routing check",
       p_initial_todos: ["Work"],
+      p_worker_type: "coder",
     }),
   ) as { assignment: { id: string } };
   const id = created.assignment.id;
@@ -136,7 +137,7 @@ async function claimedAssignment(claimedBy: string) {
       p_project: project,
       p_assignment_id: id,
       p_claimed_by: claimedBy,
-      p_abilities: ["research"],
+      p_worker_type: "coder",
       p_conversation_id: randomUUID(),
     }),
   );

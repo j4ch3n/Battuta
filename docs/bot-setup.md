@@ -63,7 +63,7 @@ preferences in private runtime settings instead. Setup tracks its own extension
 links, removes deselected links only while unchanged, and refuses to overwrite
 custom extension files or links.
 
-## Worker types and capabilities
+## Worker types
 
 Each worker type has its own profile, `bots/worker-<type>/`: `coder`, `researcher`
 and `influencer`. `BATTUTA_WORKER_1_TYPE=coder` selects worker-1 and its type in
@@ -71,18 +71,11 @@ the environment file; add numbered entries for other instances. Indices are posi
 ASCII integers without leading zeroes; gaps are allowed, and no entries means no
 workers. There is no count or separate instance map.
 
-A type's manifest lists its capabilities:
-
-```toml
-[worker]
-capabilities = ["research"]
-```
-
-All names must exist in the canonical assignment ability catalog. Unknown types,
-unknown names and malformed configuration stop launch; an unknown type's error
-lists the available types. Source and release launchers supply the resolved set as
-code-owned JSON; changing it requires restarting the worker. Models do not choose,
-register or discover worker capabilities.
+Each worker claims only assignments whose `worker_type` matches its own type; see
+[assignment runtime](assignments.md). Unknown types stop launch, and the error
+lists the available types. Launchers pass the type to the worker as
+`BATTUTA_WORKER_TYPE`; changing it requires restarting the worker. Models do not
+choose or change a worker's type.
 
 ## Private runtime settings
 

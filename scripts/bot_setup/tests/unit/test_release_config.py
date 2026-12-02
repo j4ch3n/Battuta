@@ -22,7 +22,6 @@ def deployment(tmp_path, monkeypatch):
         (bot / ".pi/skills").mkdir(parents=True)
         write_manifest(bot, "worker" if role == "worker-researcher" else role.removesuffix("-bot"), [], "researcher")
         if role == "worker-researcher":
-            (bot / "abilities.json").write_text('{"research": {}}')
             write_delegate_templates(bot)
             (bot / ".claude-skills/research").mkdir(parents=True)
             (bot / ".claude-skills/research/SKILL.md").write_text("research skill")
@@ -197,7 +196,6 @@ def test_influencer_release_configures_only_worker(deployment):
     profile = root / "bots/worker-influencer"
     write_manifest(profile, "worker", [], "influencer")
     (profile / ".pi").mkdir()
-    (profile / "abilities.json").write_text('{"mobile-control": {}}')
     (profile / "AGENTS.md").write_text("worker")
     (profile / ".pi/settings.json").write_text("{}")
     cos = home / ".battuta/pi-bots/cos-bot/.pi"

@@ -14,7 +14,7 @@ export function detail(): Detail {
       closed_at: null,
       claimed_at: null,
       claimed_by: null,
-      require_abilities: [],
+      worker_type: "coder",
       difficulty: "easy",
       lease_expired_at: null,
       lease_expired: false,

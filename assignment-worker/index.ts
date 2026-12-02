@@ -14,7 +14,7 @@ import { describeFailure } from "./errors.ts";
 import { createHeartbeat, type Heartbeat } from "./heartbeat.ts";
 import { delegationPromptSection } from "./delegation.ts";
 import { createCoordinator } from "./coordinator.ts";
-import { ExecutionResultParameters, currentBinding, parseAbilities } from "./contracts.ts";
+import { ExecutionResultParameters, currentBinding, parseWorkerType } from "./contracts.ts";
 import { guardWorktreeCommand } from "./worktree-guard.ts";
 import { LONG_SLEEP, isLongSleep } from "./sleep-guard.ts";
 import { registerProjectDelegate } from "./project-delegate.ts";
@@ -145,15 +145,7 @@ export default async function worker(pi: ExtensionAPI) {
     if (client || stopped) return;
     const workerId = process.env.AGENT_ID?.trim();
     if (!workerId) throw new Error("AGENT_ID must identify the worker bot");
-    const configured = process.env.BATTUTA_WORKER_CAPABILITIES;
-    if (!configured) throw new Error("BATTUTA_WORKER_CAPABILITIES must contain configured JSON");
-    let values: unknown;
-    try {
-      values = JSON.parse(configured);
-    } catch {
-      throw new Error("BATTUTA_WORKER_CAPABILITIES must contain valid JSON");
-    }
-    const capabilities = [...parseAbilities(values)];
+    const workerType = parseWorkerType(process.env.BATTUTA_WORKER_TYPE);
     context = ctx;
     pi.setActiveTools([
       "codemode",
@@ -231,7 +223,7 @@ export default async function worker(pi: ExtensionAPI) {
     });
     coordinator = createCoordinator({
       workerId,
-      capabilities,
+      workerType,
       conversationId,
       settings,
       assignments: client,

@@ -66,7 +66,7 @@ Deno.test(
         );
       }
       const [nonstandard] =
-        await sql`select public.assignment_create(${project},'Goal','[0:0]={Step}'::text[],'','{}'::text[]) as result`;
+        await sql`select public.assignment_create(${project},'Goal','[0:0]={Step}'::text[],'coder','','{}'::text[]) as result`;
       assert.equal(nonstandard.result.code, "invalid_input");
       assert.deepEqual((await rpc(sql, "assignment_list", [project, null])).assignments, []);
       assert.equal(
@@ -388,7 +388,7 @@ Deno.test("all-cancelled or empty plans cannot be claimed", () =>
       (await rpc(sql, "assignment_claim", [project, created.assignment.id])).reason,
       "no_executable_todos",
     );
-    await sql`insert into public.assignments(id,project,goal) values('aabbccdd',${project},'Empty')`;
+    await sql`insert into public.assignments(id,project,goal,worker_type) values('aabbccdd',${project},'Empty','coder')`;
     assert.equal(
       (await rpc(sql, "assignment_claim", [project, "aabbccdd"])).reason,
       "no_executable_todos",
@@ -542,7 +542,7 @@ Deno.test("complete large reads and collision retries never overwrite existing r
       Array.from({ length: 1001 }, (_, i) => i + 1),
     );
     await sql`update public.assignments set created_at='2026-01-01' where id=${created.assignment.id}`;
-    await sql`insert into public.assignments(id,project,goal,status,closed_at,created_at) select left(md5(${project}||n),8),${project},'History','done',now(),'2026-01-01'::timestamptz from generate_series(1,1000) n`;
+    await sql`insert into public.assignments(id,project,goal,status,closed_at,created_at,worker_type) select left(md5(${project}||n),8),${project},'History','done',now(),'2026-01-01'::timestamptz,'coder' from generate_series(1,1000) n`;
     const rows = (await rpc(sql, "assignment_list", [project, null])).assignments;
     assert.equal(rows.length, 1001);
     assert.deepEqual(
@@ -555,13 +555,13 @@ Deno.test("complete large reads and collision retries never overwrite existing r
     const rollback = new Error("test rollback");
     await assert.rejects(
       sql.begin(async (tx) => {
-        await tx`insert into public.assignments(id,project,goal,status,closed_at) values('1234abcd',${project},'Preserve','done',now())`;
+        await tx`insert into public.assignments(id,project,goal,status,closed_at,worker_type) values('1234abcd',${project},'Preserve','done',now(),'coder')`;
         await tx`create temporary sequence assignment_test_ids`;
         await tx.unsafe(
           `create function pg_temp.assignment_test_uuid() returns uuid language sql as $$ select case when nextval('pg_temp.assignment_test_ids')=1 then '1234abcd-0000-4000-8000-000000000000'::uuid else 'abcd1234-0000-4000-8000-000000000000'::uuid end $$`,
         );
         const [{ definition }] =
-          await tx`select pg_get_functiondef('public.assignment_create_plan(text,text,text[],text,text[])'::regprocedure) as definition`;
+          await tx`select pg_get_functiondef('public.assignment_create_plan(text,text,text[],text,text[],text)'::regprocedure) as definition`;
         await tx.unsafe(definition.replace("gen_random_uuid()", "pg_temp.assignment_test_uuid()"));
         assert.equal(
           (await rpc(tx, "assignment_create", [project, "Fresh", ["Step"], "", []])).assignment.id,

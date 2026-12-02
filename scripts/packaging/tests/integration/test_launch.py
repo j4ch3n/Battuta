@@ -39,8 +39,6 @@ def installed(tmp_path):
         for name in manifest.claude.skills if manifest.claude else []:
             (bot / ".claude-skills" / name).mkdir(parents=True)
             (bot / ".claude-skills" / name / "SKILL.md").write_text(name)
-        if profile.startswith("worker-"):
-            (bot / "abilities.json").write_text('{"research": {}, "mobile-control": {}}')
         if profile == "worker-coder":
             write_delegate_templates(bot)
         for extension in manifest.extensions:
@@ -98,7 +96,7 @@ def test_launch_cwd_private_state_and_credentials(installed, bot):
     root, home, env_file, node = installed
     with env_file.open("a") as stream:
         stream.write("BATTUTA_PROJECTS_ROOT_HEADER=must-not-override-derived-root\n")
-        stream.write('BATTUTA_WORKER_CAPABILITIES=["must-not-override"]\n')
+        stream.write("BATTUTA_WORKER_TYPE=must-not-override\n")
     if bot in ("manager-bot", "worker-2"):
         (home / "bin/chromium-browser").unlink()
     inherited = {key: value for key, value in os.environ.items() if key != "PI_AGY_HOME"}
@@ -113,7 +111,7 @@ def test_launch_cwd_private_state_and_credentials(installed, bot):
     assert any("TELEGRAM" in key for key in output["env"]) == (bot == "cos-bot")
     assert output["env"]["LINEAR_API_TOKEN"] == "private-linear"
     if bot.startswith("worker-"):
-        assert json.loads(output["env"]["BATTUTA_WORKER_CAPABILITIES"]) == (["mobile-control"] if bot == "worker-2" else ["research"])
+        assert output["env"]["BATTUTA_WORKER_TYPE"] == ("influencer" if bot == "worker-2" else "coder")
     assert "--session-dir" in output["args"]
     assert "--offline" in output["args"]
     if bot not in ("manager-bot", "worker-2"):

@@ -2,9 +2,9 @@ import { expect, test } from "vitest";
 import {
   fill,
   messageText,
-  parseAbilities,
   parseBinding,
   parseExecutionResult,
+  parseWorkerType,
 } from "../contracts.ts";
 
 test.each(["completed", "blocked"] as const)(
@@ -59,10 +59,11 @@ test("saved bindings preserve exact ownership tokens but use the current session
   ])
     expect(() => parseBinding(value, "/current")).toThrow();
 });
-test("session ability registration validates the empty catalog and malformed proposals", () => {
-  expect([...parseAbilities([])]).toEqual([]);
-  for (const value of [["mobile_use"], ["constructor"], null, "[]", [null], [["nested"]]])
-    expect(() => parseAbilities(value)).toThrow();
+test("the configured worker type is one of the known types", () => {
+  for (const type of ["coder", "researcher", "influencer"])
+    expect(parseWorkerType(type)).toBe(type);
+  for (const value of [undefined, "", "general", "Coder", "constructor", ["coder"], null])
+    expect(() => parseWorkerType(value)).toThrow(/coder, researcher, influencer/);
 });
 
 test("a completed report needs outcome, summary and evidence and nothing else", () => {

@@ -2,7 +2,6 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type, type Static, type TSchema } from "typebox";
 import { Format } from "typebox/format";
 import { Value } from "typebox/value";
-import abilityCatalog from "../supabase/functions/assignments/abilities.json" with { type: "json" };
 
 Format.Set("date-time", Format.IsDateTime);
 const text = Type.String({ minLength: 1, pattern: "\\S" });
@@ -58,7 +57,7 @@ export const AssignmentSchema = Type.Object(
     closed_at: Type.Union([time, Type.Null()]),
     claimed_at: Type.Union([time, Type.Null()]),
     claimed_by: Type.Union([text, Type.Null()]),
-    require_abilities: Type.Array(text),
+    worker_type: text,
     difficulty: Type.Union([
       Type.Literal("easy"),
       Type.Literal("medium"),
@@ -112,15 +111,8 @@ const refused = { ok: Type.Literal(false), message: text };
 export const FailureSchema = Type.Union([
   Type.Object({
     ...refused,
-    code: Type.Literal("unknown_abilities"),
-    unknown: Type.Array(Type.String()),
-    suggestions: Type.Record(Type.String(), Type.Array(Type.String())),
-  }),
-  Type.Object({
-    ...refused,
-    code: Type.Literal("ability_mismatch"),
+    code: Type.Literal("worker_type_mismatch"),
     assignment: AssignmentSchema,
-    missing: Type.Array(text),
   }),
   Type.Object({
     ...refused,
@@ -248,22 +240,13 @@ export const ExecutionResultParameters = Type.Object(
   },
   { additionalProperties: false },
 );
-const CapabilityConfigurationSchema = Type.Object(
-  {
-    abilities: Type.Array(Type.String(), {
-      description: `Specialist names: ${Object.keys(abilityCatalog).join(", ") || "none; use [] for general work"}. Exact matches only.`,
-    }),
-  },
-  { additionalProperties: false },
-);
-export function parseAbilities(values: unknown): Set<string> {
-  const { abilities } = parseValue(CapabilityConfigurationSchema, { abilities: values });
-  const unknown = abilities.filter((name) => !Object.hasOwn(abilityCatalog, name));
-  if (unknown.length)
-    throw new Error(
-      "Unknown configured specialist abilities in BATTUTA_WORKER_CAPABILITIES. Use exact names from the specialist catalog.",
-    );
-  return new Set(abilities);
+export const WORKER_TYPES = ["coder", "researcher", "influencer"] as const;
+export type WorkerType = (typeof WORKER_TYPES)[number];
+/** The worker's own type; it claims only assignments made for this type. */
+export function parseWorkerType(value: unknown): WorkerType {
+  if (!WORKER_TYPES.includes(value as WorkerType))
+    throw new Error(`BATTUTA_WORKER_TYPE must be one of: ${WORKER_TYPES.join(", ")}`);
+  return value as WorkerType;
 }
 export function parseValue<T extends TSchema>(schema: T, value: unknown): Static<T> {
   if (!Value.Check(schema, value)) throw new Error("Invalid assignment value");

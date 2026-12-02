@@ -14,15 +14,14 @@ from bot_setup.manifest import load_profile
 from skill_fixtures import write_manifest
 
 
-@pytest.mark.parametrize("kind,capabilities,steps", [
-    ("coder", ["research"], ["worker-profile", "browser"]),
-    ("researcher", ["research"], ["worker-profile", "browser"]),
-    ("influencer", ["mobile-control"], ["worker-profile", "android"]),
+@pytest.mark.parametrize("kind,steps", [
+    ("coder", ["worker-profile", "browser"]),
+    ("researcher", ["worker-profile", "browser"]),
+    ("influencer", ["worker-profile", "android"]),
 ])
-def test_actual_worker_profiles(kind, capabilities, steps):
+def test_actual_worker_profiles(kind, steps):
     root = Path(__file__).resolve().parents[4]
     manifest = load_profile(root / f"bots/worker-{kind}/bot.toml", "worker")
-    assert manifest.worker.capabilities == capabilities
     assert manifest.setup.steps == steps
     assert "prd" not in manifest.skills.include
     assert ("research" in manifest.skills.include) == (kind == "researcher")
@@ -106,7 +105,6 @@ def test_invalid_instance(tmp_path, bot):
 def test_workers_cli(tmp_path, kind):
     profile = tmp_path / "bots/worker-coder"
     write_manifest(profile, "worker", [])
-    (profile / "abilities.json").write_text('{"research": {}}')
     env_file = tmp_path / ".env"
     env_file.write_text(f"BATTUTA_WORKER_1_TYPE=coder\nBATTUTA_WORKER_2_TYPE={kind}\n")
     result = CliRunner().invoke(main, ["workers", "--root", str(tmp_path), "--env-file", str(env_file)])
@@ -137,3 +135,18 @@ def test_instance_lock_refuses_symlink(tmp_path):
     (pi / "instance.lock").symlink_to(tmp_path / "other")
     with pytest.raises(click.ClickException):
         instances.acquire_instance_lock(pi.parent)
+
+
+@pytest.mark.parametrize("kind", ["coder", "researcher", "influencer"])
+def test_worker_environment_names_the_selected_type(tmp_path, kind):
+    for name in ("coder", "researcher", "influencer"):
+        write_manifest(tmp_path / f"bots/worker-{name}", "worker", [], name)
+    values = {"BATTUTA_WORKER_1_TYPE": "coder", "BATTUTA_WORKER_2_TYPE": kind}
+    assert instances.worker_environment(tmp_path, values, tmp_path / ".env", "worker-2") == {"BATTUTA_WORKER_TYPE": kind}
+
+
+@pytest.mark.parametrize("values", [{}, {"BATTUTA_WORKER_1_TYPE": "general"}], ids=["unselected", "unknown-type"])
+def test_worker_environment_refuses_without_a_known_type(tmp_path, values):
+    write_manifest(tmp_path / "bots/worker-coder", "worker", [])
+    with pytest.raises(click.ClickException):
+        instances.worker_environment(tmp_path, values, tmp_path / ".env", "worker-1")

@@ -91,10 +91,6 @@ class Extension(Section):
         return source
 
 
-class Worker(Section):
-    capabilities: list[str]
-
-
 class BotManifest(Section):
     skills: Skills
     bot: Identity | None = None
@@ -104,7 +100,6 @@ class BotManifest(Section):
     runtime: Runtime | None = None
     defaults: Defaults | None = None
     extensions: list[Extension] = Field(default_factory=list)
-    worker: Worker | None = None
     claude: Claude | None = None
 
     @field_validator("extensions")

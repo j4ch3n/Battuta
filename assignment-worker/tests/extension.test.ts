@@ -79,7 +79,7 @@ beforeEach(() => {
     id: "aaaaaaaaaaaa",
   });
   vi.stubEnv("AGENT_ID", "worker-1");
-  vi.stubEnv("BATTUTA_WORKER_CAPABILITIES", "[]");
+  vi.stubEnv("BATTUTA_WORKER_TYPE", "coder");
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -97,7 +97,7 @@ test.each(["worker-1", "worker-2"])(
     const sendMessage = vi.fn();
     const tools = new Map<
       string,
-      { execute: (id: string, args: { abilities: string[] }) => Promise<unknown> }
+      { execute: (id: string, args: Record<string, unknown>) => Promise<unknown> }
     >();
     let next: (_args: string, ctx: ExtensionContext) => Promise<void>;
     await worker({
@@ -157,7 +157,7 @@ test.each(["worker-1", "worker-2"])(
       project: row.assignment.project,
       assignment_id: row.assignment.id,
       claimed_by: workerId,
-      abilities: [],
+      worker_type: "coder",
       conversation_id: expect.any(String) as string,
     });
     await vi.advanceTimersByTimeAsync(30000);
@@ -240,7 +240,7 @@ test("a bound native extension dispatches its TODO through Pi without a host sen
   const sendMessage = vi.fn();
   const tools = new Map<
     string,
-    { execute: (id: string, args: { abilities: string[] }) => Promise<unknown> }
+    { execute: (id: string, args: Record<string, unknown>) => Promise<unknown> }
   >();
   const setActiveTools = vi.fn();
   let next: (_args: string, ctx: ExtensionContext) => Promise<void>;
@@ -299,49 +299,43 @@ test("a bound native extension dispatches its TODO through Pi without a host sen
   await handlers.get("session_shutdown")!({}, ctx);
 });
 
-test.each([
-  undefined,
-  "",
-  "{",
-  "null",
-  "{}",
-  '["mobile_browse"]',
-  "[1]",
-  "private-credential-sentinel",
-])("invalid configured capabilities %j refuse before networking or a model turn", async (value) => {
-  vi.useFakeTimers();
-  vi.stubEnv("BATTUTA_WORKER_CAPABILITIES", value);
-  const handlers = new Map<string, (event: unknown, ctx: ExtensionContext) => Promise<void>>();
-  const sendMessage = vi.fn();
-  await worker({
-    on: (name: string, fn: unknown) => handlers.set(name, fn as never),
-    registerTool: vi.fn(),
-    registerCommand: vi.fn(),
-    sendMessage,
-    sendUserMessage: vi.fn(),
-    setActiveTools: vi.fn(),
-  } as unknown as ExtensionAPI);
-  const ctx = {
-    isIdle: () => true,
-    hasPendingMessages: () => false,
-    sessionManager: { getEntries: () => [], getSessionId: () => crypto.randomUUID() },
-  } as unknown as ExtensionContext;
-  vi.stubEnv("SUPABASE_URL", "http://127.0.0.1:54321");
-  vi.stubEnv("SUPABASE_SECRET_KEY", "local-test-key");
-  try {
-    await expect(handlers.get("session_start")!({ reason: "startup" }, ctx)).rejects.toThrow();
-    if (value === "private-credential-sentinel")
-      await expect(handlers.get("session_start")!({ reason: "startup" }, ctx)).rejects.not.toThrow(
-        "private-cr",
-      );
-    expect(backend.subscribe).not.toHaveBeenCalled();
-    expect(backend.list).not.toHaveBeenCalled();
-    expect(sendMessage).not.toHaveBeenCalled();
-  } finally {
-    await handlers.get("session_shutdown")!({}, ctx);
-    vi.unstubAllEnvs();
-  }
-});
+test.each([undefined, "", "general", "Coder", "private-credential-sentinel"])(
+  "invalid configured worker type %j refuses before networking or a model turn",
+  async (value) => {
+    vi.useFakeTimers();
+    vi.stubEnv("BATTUTA_WORKER_TYPE", value);
+    const handlers = new Map<string, (event: unknown, ctx: ExtensionContext) => Promise<void>>();
+    const sendMessage = vi.fn();
+    await worker({
+      on: (name: string, fn: unknown) => handlers.set(name, fn as never),
+      registerTool: vi.fn(),
+      registerCommand: vi.fn(),
+      sendMessage,
+      sendUserMessage: vi.fn(),
+      setActiveTools: vi.fn(),
+    } as unknown as ExtensionAPI);
+    const ctx = {
+      isIdle: () => true,
+      hasPendingMessages: () => false,
+      sessionManager: { getEntries: () => [], getSessionId: () => crypto.randomUUID() },
+    } as unknown as ExtensionContext;
+    vi.stubEnv("SUPABASE_URL", "http://127.0.0.1:54321");
+    vi.stubEnv("SUPABASE_SECRET_KEY", "local-test-key");
+    try {
+      await expect(handlers.get("session_start")!({ reason: "startup" }, ctx)).rejects.toThrow();
+      if (value === "private-credential-sentinel")
+        await expect(
+          handlers.get("session_start")!({ reason: "startup" }, ctx),
+        ).rejects.not.toThrow("private-cr");
+      expect(backend.subscribe).not.toHaveBeenCalled();
+      expect(backend.list).not.toHaveBeenCalled();
+      expect(sendMessage).not.toHaveBeenCalled();
+    } finally {
+      await handlers.get("session_shutdown")!({}, ctx);
+      vi.unstubAllEnvs();
+    }
+  },
+);
 
 async function bootWorker() {
   backend.list.mockResolvedValue({ ok: true, assignments: [] });

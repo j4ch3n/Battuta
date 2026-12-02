@@ -4,7 +4,7 @@ import {
   UncertainAssignmentWriteError,
   blockAndInspect,
 } from "./client.ts";
-import { fill, messageText, parseAbilities, parseExecutionResult } from "./contracts.ts";
+import { fill, messageText, parseExecutionResult, parseWorkerType } from "./contracts.ts";
 import type {
   Coordinator,
   CoordinatorOptions,
@@ -32,7 +32,7 @@ export function createCoordinator(options: CoordinatorOptions): Coordinator {
   let reminded = false;
   let tail: Promise<unknown> = Promise.resolve();
   let reconciling: Promise<void> | undefined;
-  const abilities: ReadonlySet<string> = parseAbilities(options.capabilities);
+  const workerType = parseWorkerType(options.workerType);
   const listeners = {
     bound: [] as ((b: Binding) => void)[],
     unbound: [] as ((b: Binding) => void)[],
@@ -150,8 +150,8 @@ export function createCoordinator(options: CoordinatorOptions): Coordinator {
       await release("Execution claim was superseded; progression stopped");
       return;
     }
-    if (!latest.assignment.require_abilities.every((ability) => abilities.has(ability))) {
-      await blockRun("This session lacks required specialist abilities; no TODO was dispatched");
+    if (latest.assignment.worker_type !== workerType) {
+      await blockRun("This assignment is for a different worker type; no TODO was dispatched");
       return;
     }
     const ready = await prepareWorkspace();
@@ -243,10 +243,7 @@ export function createCoordinator(options: CoordinatorOptions): Coordinator {
           const board = await assignments.list({ status: "active" });
           if (stopped) return;
           for (const candidate of board.assignments
-            .filter(
-              (row) =>
-                row.ready && row.require_abilities.every((ability) => abilities.has(ability)),
-            )
+            .filter((row) => row.ready && row.worker_type === workerType)
             .reverse()) {
             let detail: Detail;
             try {
@@ -254,14 +251,14 @@ export function createCoordinator(options: CoordinatorOptions): Coordinator {
                 project: candidate.project,
                 assignment_id: candidate.id,
                 claimed_by: options.workerId,
-                abilities: [...abilities],
+                worker_type: workerType,
                 conversation_id: options.conversationId,
               });
             } catch (error) {
               if (stopped) return;
               if (
                 error instanceof AssignmentRefusalError &&
-                ["not_claimable", "not_found", "ability_mismatch"].includes(error.refusal.code)
+                ["not_claimable", "not_found", "worker_type_mismatch"].includes(error.refusal.code)
               )
                 continue;
               // An unconfirmed claim nobody renews lapses, and the cron blocks it and tells the Manager.

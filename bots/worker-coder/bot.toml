@@ -1,9 +1,6 @@
 # Builds, tests and reviews code through delegated harness runs.
 extends = "../worker-base/base.toml"
 
-[worker]
-capabilities = ["research"]
-
 [setup]
 steps = ["browser"]
 

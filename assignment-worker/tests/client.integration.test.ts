@@ -17,7 +17,7 @@ test("real MCP client authenticates, reads the board, and retains scoped claim r
         project,
         assignment_id: "12345678",
         claimed_by: "worker-1",
-        abilities: [],
+        worker_type: "coder",
         conversation_id: "11111111-1111-4111-8111-111111111111",
       })
       .catch((error: unknown) => error);

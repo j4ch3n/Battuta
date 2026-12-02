@@ -32,19 +32,17 @@ constraints, acceptance/input references, and existing prerequisite IDs. Depende
 may cross projects but remain immutable; only prerequisites done unlock execution.
 Duplicate prerequisite IDs mean one dependency. Cancelled prerequisites do not
 satisfy dependents. Choose non-conflicting workspace boundaries or dependencies.
-Omit `require_abilities` for ordinary work; it defaults to `["research"]`. Omit `difficulty` for easy work; levels are `easy`, `medium`, `hard`, `hail_mary`.
-For influencer work, explicitly require `["mobile-control"]`. Empty requirements
-are invalid. Unknown names reject the whole write; read the correction message
-rather than guessing aliases.
-Workers claim matching work automatically; do not set or change ownership yourself.
-Keep appended TODOs compatible with the assignment's requirements;
-replace the assignment when requirements must change.
+Always set `worker_type`: `coder`, `researcher` or `influencer`. There is no
+default, and any other value rejects the whole write. Omit `difficulty` for easy work; levels are `easy`, `medium`, `hard`, `hail_mary`.
+Only a worker of that type claims the assignment, automatically; do not set or change ownership yourself.
+Keep appended TODOs within the assignment's worker type;
+replace the assignment when the work needs another type.
 
 ## Manager and inspection tools
 
 | Tool | Inputs beyond project/assignment ID | Use |
 | --- | --- | --- |
-| create_assignment | goal, nonempty initial_todos, optional constraints, depends_on_assignment_ids, require_abilities and difficulty | Publish one complete initial plan; requires project, not an existing assignment ID |
+| create_assignment | goal, nonempty initial_todos, worker_type, optional constraints, depends_on_assignment_ids and difficulty | Publish one complete initial plan; requires project, not an existing assignment ID |
 | list_assignments | optional project and status | Inspect all or project work, readiness, and claiming bot; no assignment ID |
 | get_assignment | None | Read authoritative detail, evidence, dependencies, and ordered TODOs |
 | append_todos | nonempty descriptions array | Append consecutive positions to active/blocked work |
@@ -69,7 +67,7 @@ later calls.
 | `ready` | See whether prerequisites and TODO state currently permit a claim; it does not reserve work |
 | `claimed_by` | The claiming bot's Agent Mail mailbox, such as `worker-1`; mail it to chase or steer that bot. A retained name is not proof it is still running, and a blank name alone does not prove work is available |
 | `lease_expired` | True when an `in_process` assignment's worker stopped renewing its lease; the database then blocks it and mails you an expiry notice. Treat the notice like any other blocker: the worker stopped or is unreachable, so cancel the assignment or create a replacement one difficulty level up. Always false for blocked, done, and other states |
-| `require_abilities` | Read the exact abilities a worker must all satisfy |
+| `worker_type` | Read which worker type may claim the assignment |
 | `difficulty` | Read the Manager's advice on how demanding the work is; the worker decides the model |
 | TODO `summary` / `evidence` / `blocker` | Evaluate actual outcomes, verification, and missing inputs before accepting results or replanning |
 
