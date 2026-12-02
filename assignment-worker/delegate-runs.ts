@@ -77,6 +77,16 @@ interface Run {
   attempt: Promise<Outcome>;
   /** The whole run, across attempts. */
   settled: Promise<Outcome>;
+  settle(outcome: Outcome): void;
+  /** Last progress update or channel message, for the inactivity clock. */
+  lastActivity: number;
+  timer?: ReturnType<typeof setTimeout>;
+  /** While a stall is being handled, the stopped attempt's end does not end the run. */
+  stalling: boolean;
+  /** The run was already resumed once after a stall. */
+  replaced: boolean;
+  /** The package call that resumes this run's session, or undefined when it may no longer resume. */
+  resume?: (sessionId: string) => Execute | undefined;
   onLaunched?(): void;
   onStarted?(): void;
 }
@@ -93,6 +103,8 @@ export interface DelegateRuns {
     cwd: string;
     dirs: string[];
     execute: Execute;
+    /** How to resume the run's session in a fresh process after a stall. */
+    resume?: (sessionId: string) => Execute | undefined;
   }): Promise<ToolResult>;
   reply(params: { text: string; requestId?: string; allow?: boolean; runId?: string }): string;
   /** One run's status, or every run's without an id. */
@@ -139,6 +151,7 @@ export async function createDelegateRuns(
   pi: Pick<ExtensionAPI, "sendMessage" | "appendEntry">,
   {
     maxRuns,
+    inactivityMs,
     startWaitMs = 30_000,
     stopGraceMs = 10_000,
     exitWaitMs = 5_000,
@@ -161,11 +174,13 @@ export async function createDelegateRuns(
     pi.sendMessage({ customType, content, display: true }, { triggerTurn });
 
   const byToken = (token: string) => [...runs.values()].find((run) => run.token === token);
+  const touch = (run: Run) => (run.lastActivity = Date.now());
 
   const channel: ChannelServer = await openChannel({
     onMessage(token, message) {
       const run = byToken(token);
       if (!run) return;
+      touch(run);
       if (message.type === "launched") {
         run.pgid = message.pgid;
         run.onLaunched?.();
@@ -213,6 +228,7 @@ export async function createDelegateRuns(
       const outcome: Promise<Outcome> = Promise.resolve()
         .then(() =>
           execute(run.controller.signal, (partial) => {
+            touch(run);
             const latest = textOf(partial);
             if (latest) run.progress = latest.slice(-2000);
           }),
@@ -229,6 +245,9 @@ export async function createDelegateRuns(
           return settled;
         });
       run.attempt = outcome;
+      void outcome.then((settled) => {
+        if (!run.stalling) run.settle(settled);
+      });
       const wait = sleep(startWaitMs);
       const phase = await Promise.race([
         launched,
@@ -244,6 +263,7 @@ export async function createDelegateRuns(
   }
 
   function finish(run: Run) {
+    clearTimeout(run.timer);
     channel.revoke(run.token);
     if (run.sessionId)
       pi.appendEntry("delegate-run", { sessionId: run.sessionId, state: "finished" });
@@ -317,6 +337,70 @@ export async function createDelegateRuns(
     return waitGroupGone(pgid, exitWaitMs);
   }
 
+  /**
+   * The inactivity clock: one timer per run, re-armed for the time left since the last activity. A run waiting on
+   * the worker (an open request) is not silent.
+   */
+  function watch(run: Run, ms = inactivityMs) {
+    clearTimeout(run.timer);
+    run.timer = setTimeout(() => {
+      if (!runs.has(run.id) || run.stopped || run.stalling) return;
+      if (run.pending.size) {
+        touch(run);
+        return watch(run);
+      }
+      const idle = Date.now() - run.lastActivity;
+      if (idle < inactivityMs) return watch(run, inactivityMs - idle);
+      void stall(run);
+    }, ms);
+    run.timer.unref?.();
+  }
+
+  /** Stops a silent run and resumes its session once in a fresh process, when that is safe. */
+  async function stall(run: Run): Promise<void> {
+    run.stalling = true;
+    const limit = `${Math.round(inactivityMs / 1000)} s`;
+    const gone = await halt(run);
+    const stopped = await run.attempt;
+    if (run.stopped) {
+      run.stalling = false;
+      return run.settle(stopped);
+    }
+    const sessionId = run.sessionId;
+    const next = gone && !run.replaced && sessionId ? run.resume?.(sessionId) : undefined;
+    if (!next) {
+      const why = !gone
+        ? "its processes did not exit after being killed"
+        : run.replaced
+          ? "it had already been resumed once"
+          : !sessionId
+            ? "it reported no session to resume"
+            : "its assignment is no longer bound to this session";
+      run.stalling = false;
+      return run.settle({
+        ok: false,
+        error: new Error(
+          `it made no progress for ${limit} and was stopped; it was not resumed because ${why}`,
+        ),
+      });
+    }
+    run.replaced = true;
+    run.pending.clear();
+    run.inputClosed = false;
+    notify(
+      "delegate-run",
+      `Delegated run ${run.id} made no progress for ${limit}; it was stopped and session ${sessionId} resumed in a fresh process.`,
+      false,
+    );
+    run.stalling = false;
+    const { phase } = await launchAttempt(run, next);
+    if (phase === "timeout") run.controller.abort();
+    else if (phase === "launched") {
+      touch(run);
+      watch(run);
+    }
+  }
+
   async function stopRun(run: Run): Promise<void> {
     run.stopped = true;
     await halt(run);
@@ -328,7 +412,7 @@ export async function createDelegateRuns(
       return runs.size > 0;
     },
 
-    async start({ assignmentId, cwd, dirs, execute }) {
+    async start({ assignmentId, cwd, dirs, execute, resume }) {
       if (runs.size >= maxRuns)
         throw new Error(
           `Delegation cannot start: ${runs.size} runs are active (${[...runs.keys()].join(", ")}), the limit set by delegate.max_runs. Wait for one to finish or stop one.`,
@@ -346,7 +430,13 @@ export async function createDelegateRuns(
         stopped: false,
         attempt: Promise.resolve({ ok: true, result: text("") }),
         settled: Promise.resolve({ ok: true, result: text("") }),
+        settle: () => {},
+        lastActivity: Date.now(),
+        stalling: false,
+        replaced: false,
+        ...(resume ? { resume } : {}),
       };
+      run.settled = new Promise((resolve) => (run.settle = resolve));
       // Reserved before any wait, so concurrent starts count against the limit.
       runs.set(run.id, run);
       channel.allow(run.token);
@@ -354,7 +444,10 @@ export async function createDelegateRuns(
         (resolve) => (run.onStarted = () => resolve("started")),
       );
       const { phase, outcome } = await launchAttempt(run, execute);
-      run.settled = outcome;
+      if (phase === "launched") {
+        touch(run);
+        watch(run);
+      }
       if (phase === "timeout") {
         run.controller.abort();
         await outcome;
@@ -393,6 +486,7 @@ export async function createDelegateRuns(
             ? pick(runId)
             : [...runs.values()].find((candidate) => candidate.pending.has(requestId));
         if (!run?.pending.has(requestId)) throw new Error(`no pending request ${requestId}`);
+        touch(run);
         if (
           !channel.send(run.token, {
             type: "answer",
@@ -406,6 +500,7 @@ export async function createDelegateRuns(
         return `Answer sent for request ${requestId}.`;
       }
       const run = pick(runId);
+      touch(run);
       if (run.inputClosed) throw new Error(RUN_FINISHED);
       if (!channel.send(run.token, { type: "guide", text: answer }))
         throw new Error("the Claude run is not connected");

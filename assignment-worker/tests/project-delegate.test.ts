@@ -178,6 +178,7 @@ async function proxyFor(run: HeldRun, sessionId = "s-1") {
   const launcher = await connectChannel(
     run.details.env.BATTUTA_DELEGATE_SOCKET,
     run.details.env.BATTUTA_DELEGATE_TOKEN,
+    "launcher",
   );
   launcher.send({ type: "launched", pgid: 4242 });
   launcher.close();
@@ -369,6 +370,25 @@ test("delegate_reply, delegate_status and delegate_stop take an optional runId",
   const { tools } = await install();
   for (const name of ["delegate_reply", "delegate_status", "delegate_stop"])
     expect(tools.get(name)!.parameters.properties).toHaveProperty("runId");
+});
+
+test("a stalled run resumes its session with the package tool, in the same folder and with the brief's other parameters", async () => {
+  const { tools } = await install(vi.fn(), {}, () => ({ maxRuns: 3, inactivityMs: 300 }));
+  const { heldRun, received } = await startHeld(tools, {
+    task: "x",
+    model: "m",
+    cwd: fixture.atlasWorktree,
+  });
+  await vi.waitFor(() => expect(received).toEqual([{ type: "stop" }]));
+  heldRun.reject(new Error("interrupted"));
+  await vi.waitFor(() => expect(held()).toHaveLength(2));
+  const resumed = held()[1].details as unknown as { cwd: string; params: Record<string, unknown> };
+  expect(resumed.cwd).toBe(fixture.atlasWorktree);
+  expect(resumed.params).toMatchObject({ model: "m", sessionId: "s-1" });
+  expect(resumed.params.task).not.toBe("x");
+  expect(resumed.params).not.toHaveProperty("cwd");
+  await proxyFor(held()[1]);
+  held()[1].resolve();
 });
 
 test("completion is sent as a turn-starting delegate-run message with the package's text", async () => {

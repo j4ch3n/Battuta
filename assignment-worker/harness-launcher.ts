@@ -46,7 +46,7 @@ export async function launch({
     });
   if (watched && pid !== undefined) {
     try {
-      const channel = await connectChannel(socket!, token!);
+      const channel = await connectChannel(socket!, token!, "launcher");
       channel.send({ type: "launched", pgid: pid });
       channel.close();
     } catch {

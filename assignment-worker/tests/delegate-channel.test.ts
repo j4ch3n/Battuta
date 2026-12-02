@@ -173,3 +173,23 @@ test("a read error on the socket does not escape the line reader", () => {
   readLines(socket as never, () => {});
   expect(() => socket.emit("error", new Error("read ECONNRESET"))).not.toThrow();
 });
+
+test("a launcher connection never becomes the token's send target, whichever order it says hello in", async () => {
+  const { server, messages, onDisconnect } = await open();
+  server.allow("token-1");
+  const proxy = await connectChannel(server.path, "token-1");
+  const got: unknown[] = [];
+  proxy.onMessage((m) => got.push(m));
+  await settle();
+  const launcher = await connectChannel(server.path, "token-1", "launcher");
+  launcher.send({ type: "launched", pgid: 4242 });
+  await settle();
+  expect(server.send("token-1", { type: "stop" })).toBe(true);
+  await settle();
+  expect(got).toEqual([{ type: "stop" }]);
+  launcher.close();
+  await settle();
+  expect(messages).toEqual([["token-1", { type: "launched", pgid: 4242 }]]);
+  expect(onDisconnect).not.toHaveBeenCalled();
+  proxy.close();
+});

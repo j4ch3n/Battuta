@@ -1,4 +1,4 @@
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { connectChannel, type WorkerMessage } from "../delegate-channel.ts";
 import { createDelegateRuns, interruptedNotice, type ToolResult } from "../delegate-runs.ts";
 import { groupAlive, signalGroup, waitGroupGone } from "../process-group.ts";
@@ -60,7 +60,7 @@ async function launch(
   attempt: Attempt,
   { pgid = 4242, sessionId = "s-1", proxy: connected = true } = {},
 ) {
-  const launcher = await connectChannel(attempt.env.socket, attempt.env.token);
+  const launcher = await connectChannel(attempt.env.socket, attempt.env.token, "launcher");
   launcher.send({ type: "launched", pgid });
   launcher.close();
   if (!connected) return { proxy: undefined, received: [] as WorkerMessage[] };
@@ -79,9 +79,16 @@ async function startRun(
   fake: ReturnType<typeof fakeExecute>,
   cwd = "/work/a",
   sessionId = "s-1",
+  resume?: (
+    sessionId: string,
+  ) => ((signal: AbortSignal, onUpdate: (p: unknown) => void) => Promise<ToolResult>) | undefined,
 ) {
   const index = fake.attempts.length;
-  const started = runs.start({ ...input(cwd), execute: fake.execute });
+  const started = runs.start({
+    ...input(cwd),
+    execute: fake.execute,
+    ...(resume ? { resume } : {}),
+  });
   await vi.waitFor(() => expect(fake.attempts.length).toBe(index + 1));
   const proxy = await launch(fake.attempts[index], { sessionId, pgid: 4242 + index });
   const result = await started;
@@ -307,4 +314,172 @@ test("session shutdown kills every run's group", async () => {
   expect(signalGroup).toHaveBeenCalledWith(4242, "SIGKILL");
   expect(signalGroup).toHaveBeenCalledWith(4243, "SIGKILL");
   expect(fake.attempts.every((attempt) => attempt.signal.aborted)).toBe(true);
+});
+
+describe("inactivity", () => {
+  const LIMIT = 300_000;
+
+  /** A watched run under fake timers, with a resume that starts the next package call. */
+  async function watched() {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { runs, pi } = await setup();
+    const fake = fakeExecute();
+    const resume = vi.fn((_sessionId: string) => fake.execute);
+    const first = await startRun(runs, fake, "/work/a", "s-1", resume);
+    return { runs, pi, fake, resume, ...first };
+  }
+
+  const turns = (pi: { sendMessage: ReturnType<typeof vi.fn> }) =>
+    pi.sendMessage.mock.calls.filter((call) => (call[1] as { triggerTurn: boolean }).triggerTurn);
+
+  test("activity keeps a run alive past the limit", async () => {
+    const { attempt, received } = await watched();
+    for (let minute = 0; minute < 20; minute++) {
+      attempt.onUpdate({ content: [{ type: "text", text: `step ${minute}` }] });
+      await vi.advanceTimersByTimeAsync(60_000);
+    }
+    expect(received).toEqual([]);
+    attempt.resolve();
+  });
+
+  test("the clock fires at the limit after the last activity", async () => {
+    const { attempt, received } = await watched();
+    attempt.onUpdate({ content: [{ type: "text", text: "working" }] });
+    await vi.advanceTimersByTimeAsync(LIMIT - 1);
+    expect(received).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    await vi.waitFor(() => expect(received).toEqual([{ type: "stop" }]));
+    attempt.resolve();
+  });
+
+  test("a pending request pauses the clock", async () => {
+    const { runs, attempt, proxy, received } = await watched();
+    proxy.send({ type: "request", id: "r-1", kind: "question", questions: [] });
+    await vi.waitFor(() => expect(runs.status()).toContain("r-1"));
+    await vi.advanceTimersByTimeAsync(4 * LIMIT);
+    expect(received).toEqual([]);
+    attempt.resolve();
+  });
+
+  test("answering it restarts the clock", async () => {
+    const { runs, attempt, proxy, received } = await watched();
+    proxy.send({ type: "request", id: "r-1", kind: "question", questions: [] });
+    await vi.waitFor(() => expect(runs.status()).toContain("r-1"));
+    await vi.advanceTimersByTimeAsync(2 * LIMIT);
+    runs.reply({ requestId: "r-1", text: "yes" });
+    await vi.advanceTimersByTimeAsync(LIMIT - 1_000);
+    expect(received).toEqual([{ type: "answer", id: "r-1", allow: true, text: "yes" }]);
+    await vi.advanceTimersByTimeAsync(LIMIT);
+    await vi.waitFor(() => expect(received.at(-1)).toEqual({ type: "stop" }));
+    attempt.resolve();
+  });
+
+  test("a stall halts the run and resumes its session once, without starting a worker turn", async () => {
+    const { pi, fake, resume, attempt, received } = await watched();
+    await vi.advanceTimersByTimeAsync(LIMIT);
+    await vi.waitFor(() => expect(received).toEqual([{ type: "stop" }]));
+    attempt.reject(new Error("interrupted"));
+    await vi.waitFor(() => expect(fake.attempts).toHaveLength(2));
+    expect(resume).toHaveBeenCalledExactlyOnceWith("s-1");
+    expect(waitGroupGone).toHaveBeenCalledWith(4242, 5_000);
+    await launch(fake.attempts[1], { pgid: 5151 });
+    expect(turns(pi)).toEqual([]);
+    expect(pi.sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ customType: "delegate-run" }),
+      { triggerTurn: false },
+    );
+    fake.attempts[1].resolve("all done");
+    await vi.waitFor(() => expect(turns(pi)).toHaveLength(1));
+    expect((turns(pi)[0][0] as { content: string }).content).toContain("all done");
+  });
+
+  test("a resumed run that stalls again fails with a turn-starting message, and no third run starts", async () => {
+    const { runs, pi, fake, resume, attempt, received } = await watched();
+    await vi.advanceTimersByTimeAsync(LIMIT);
+    await vi.waitFor(() => expect(received).toEqual([{ type: "stop" }]));
+    attempt.reject(new Error("interrupted"));
+    await vi.waitFor(() => expect(fake.attempts).toHaveLength(2));
+    const second = await launch(fake.attempts[1], { pgid: 5151, sessionId: "s-2" });
+    // The worker has read the resumed proxy's messages.
+    await vi.waitFor(() => expect(runs.status()).toContain("s-2"));
+    await vi.advanceTimersByTimeAsync(LIMIT);
+    await vi.waitFor(() => expect(second.received).toEqual([{ type: "stop" }]));
+    fake.attempts[1].reject(new Error("interrupted"));
+    await vi.waitFor(() => expect(turns(pi)).toHaveLength(1));
+    expect(resume).toHaveBeenCalledTimes(1);
+    expect(fake.attempts).toHaveLength(2);
+  });
+
+  test("no session id means no replacement", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { runs, pi } = await setup();
+    const fake = fakeExecute();
+    const resume = vi.fn((_sessionId: string) => fake.execute);
+    const started = runs.start({ ...input(), execute: fake.execute, resume });
+    await vi.waitFor(() => expect(fake.attempts).toHaveLength(1));
+    const { received } = await launch(fake.attempts[0], { sessionId: "" });
+    await vi.waitFor(() => expect(process.env.BATTUTA_DELEGATE_TOKEN).toBeUndefined());
+    await vi.advanceTimersByTimeAsync(30_000);
+    await started;
+    await vi.advanceTimersByTimeAsync(LIMIT);
+    await vi.waitFor(() => expect(received).toEqual([{ type: "stop" }]));
+    fake.attempts[0].reject(new Error("interrupted"));
+    await vi.waitFor(() => expect(turns(pi)).toHaveLength(1));
+    expect(resume).not.toHaveBeenCalled();
+  });
+
+  test("a group that does not exit means no replacement", async () => {
+    const { pi, resume, attempt, received } = await watched();
+    vi.mocked(waitGroupGone).mockResolvedValueOnce(false);
+    await vi.advanceTimersByTimeAsync(LIMIT);
+    await vi.waitFor(() => expect(received).toEqual([{ type: "stop" }]));
+    attempt.reject(new Error("interrupted"));
+    await vi.waitFor(() => expect(turns(pi)).toHaveLength(1));
+    expect(resume).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ["stop(runId)", (runs: Awaited<ReturnType<typeof setup>>["runs"]) => runs.stop("run-1")],
+    ["stop()", (runs: Awaited<ReturnType<typeof setup>>["runs"]) => runs.stop()],
+    ["close()", (runs: Awaited<ReturnType<typeof setup>>["runs"]) => runs.close()],
+  ])("cancellation by %s during the stall halt starts no replacement", async (_name, cancel) => {
+    const { runs, resume, attempt, received } = await watched();
+    await vi.advanceTimersByTimeAsync(LIMIT);
+    await vi.waitFor(() => expect(received).toEqual([{ type: "stop" }]));
+    const cancelling = cancel(runs);
+    attempt.reject(new Error("interrupted"));
+    await cancelling;
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(resume).not.toHaveBeenCalled();
+  });
+
+  test("a lost assignment binding means no replacement", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { runs, pi } = await setup();
+    const fake = fakeExecute();
+    const resume = vi.fn(() => undefined);
+    const { attempt, received } = await startRun(runs, fake, "/work/a", "s-1", resume);
+    await vi.advanceTimersByTimeAsync(LIMIT);
+    await vi.waitFor(() => expect(received).toEqual([{ type: "stop" }]));
+    attempt.reject(new Error("interrupted"));
+    await vi.waitFor(() => expect(turns(pi)).toHaveLength(1));
+    expect(resume).toHaveBeenCalledOnce();
+    expect(fake.attempts).toHaveLength(1);
+  });
+
+  test("a stall in one run leaves the others running", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { runs } = await setup();
+    const fake = fakeExecute();
+    const one = await startRun(runs, fake, "/work/a", "s-1");
+    const two = await startRun(runs, fake, "/work/b", "s-2");
+    for (let minute = 0; minute < 6; minute++) {
+      two.attempt.onUpdate({ content: [{ type: "text", text: `step ${minute}` }] });
+      await vi.advanceTimersByTimeAsync(60_000);
+    }
+    await vi.waitFor(() => expect(one.received).toEqual([{ type: "stop" }]));
+    expect(two.received).toEqual([]);
+    one.attempt.reject(new Error("interrupted"));
+    two.attempt.resolve();
+  });
 });

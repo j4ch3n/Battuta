@@ -7,7 +7,8 @@ import { createInterface } from "node:readline";
 
 /** What a delegated run's launcher and Claude proxy tell their worker. */
 export type ProxyMessage =
-  | { type: "hello"; token: string }
+  /** A launcher only reports its group; the worker's messages go to the harness's own connection. */
+  | { type: "hello"; token: string; role?: "launcher" }
   /** From the launcher: the harness leads this process group. */
   | { type: "launched"; pgid: number }
   | { type: "started"; sessionId: string }
@@ -101,6 +102,7 @@ export async function openChannel(handlers: {
           socket.destroy();
           return;
         }
+        if (value.type === "hello" && value.role === "launcher") return;
         latest.set(token, socket);
         return;
       }
@@ -147,14 +149,18 @@ export async function openChannel(handlers: {
 }
 
 /** The proxy's end: connects to its worker's socket and greets with the run's token. */
-export async function connectChannel(path: string, token: string): Promise<ChannelClient> {
+export async function connectChannel(
+  path: string,
+  token: string,
+  role?: "launcher",
+): Promise<ChannelClient> {
   const socket = connect(path);
   await new Promise<void>((resolve, reject) => {
     socket.once("connect", resolve);
     socket.once("error", reject);
   });
   socket.on("error", () => socket.destroy());
-  write(socket, { type: "hello", token });
+  write(socket, role ? { type: "hello", token, role } : { type: "hello", token });
   return {
     send: (message) => void (socket.writable && write(socket, message)),
     onMessage: (handler) => readLines(socket, (value) => handler(value as WorkerMessage)),

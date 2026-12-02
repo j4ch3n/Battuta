@@ -12,10 +12,15 @@ import {
   interruptedNotice,
   sessionRecords,
   type DelegateRuns,
+  type Execute,
   type ToolResult,
 } from "./delegate-runs.ts";
 
 type Tool = Parameters<ExtensionAPI["registerTool"]>[0];
+
+/** The task of a run resumed after a stall: its session already holds the original brief. */
+const RESUME_TASK =
+  "Your previous process stopped making progress and was restarted. Check the current state of the work, then continue the task without repeating steps that are already done.";
 
 /** The package as pi installs it inside a bot profile: `<profile>/npm/node_modules/pi-harness-delegate`. */
 const PACKAGE_ENTRY = join("npm", "node_modules", "pi-harness-delegate", "extensions", "index.ts");
@@ -109,12 +114,20 @@ function inProject(tool: Tool, projectsRoot: string, runs: () => DelegateRuns | 
         cwd: { value: cwd },
         hasUI: { value: false },
       }) as typeof ctx;
+      const execute =
+        (params: object): Execute =>
+        (signal, onUpdate) =>
+          tool.execute(id, params, signal, onUpdate, projectCtx) as Promise<ToolResult>;
       return active.start({
         assignmentId: binding.assignment_id,
         cwd,
         dirs,
-        execute: (signal, onUpdate) =>
-          tool.execute(id, rest, signal, onUpdate, projectCtx) as Promise<ToolResult>,
+        execute: execute(rest),
+        // Only while the session still works on this assignment.
+        resume: (sessionId) =>
+          currentBinding(ctx)?.assignment_id === binding.assignment_id
+            ? execute({ ...rest, sessionId, task: RESUME_TASK })
+            : undefined,
       }) as ReturnType<Tool["execute"]>;
     },
   };
