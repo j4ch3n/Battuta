@@ -7,6 +7,13 @@ import { sessionRecords } from "../delegate-runs.ts";
 import { registerProjectDelegate } from "../project-delegate.ts";
 import { createProjectsFixture, type ProjectsFixture } from "./project-fixture.ts";
 
+// Runs report a made-up process group; never signal a real one from a unit test.
+vi.mock("../process-group.ts", () => ({
+  signalGroup: vi.fn(() => false),
+  groupAlive: vi.fn(() => false),
+  waitGroupGone: vi.fn(() => Promise.resolve(true)),
+}));
+
 // A package-local stand-in for pi-harness-delegate's entry point: it is TypeScript with a runtime import of a
 // pi peer (as the real package has), registers the tools the real one does, and reports what each run tool
 // receives: its cwd and parameters, the claude harness command it would start, and the delegate environment.
