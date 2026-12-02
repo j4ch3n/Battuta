@@ -138,7 +138,23 @@ export function testSettings(
     expiry: { check_interval: overrides.check ?? 60 },
     progress: { report_after: overrides.report ?? 600 },
     ask: { chase_after: 1800 },
-    delegate: { inactivity_timeout: 300, max_runs: 3 },
+    delegate: {
+      inactivity_timeout: 300,
+      max_runs: 3,
+      effort: { easy: "low", medium: "medium", hard: "high", hail_mary: "xhigh" },
+      models: {
+        coder: {
+          plan: { harness: "claude", model: "claude-opus-5-5" },
+          implement: { harness: "claude", model: "claude-sonnet-5-5" },
+          review: { harness: "agy", model: "gemini-4-neon" },
+        },
+        researcher: {
+          plan: { harness: "claude", model: "claude-sonnet-5-5" },
+          research: { harness: "agy", model: "gemini-4-neon" },
+          review: { harness: "agy", model: "gemini-4-hydrogen" },
+        },
+      },
+    },
     roles: { manager: "manager" },
     messages: {
       expiry_blocker: message("Lease expired for {worker}", "Claim version: {claimed_at}."),

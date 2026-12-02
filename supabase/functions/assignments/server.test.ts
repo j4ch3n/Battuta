@@ -422,7 +422,23 @@ const settings = {
   expiry: { check_interval: 60 },
   progress: { report_after: 600 },
   ask: { chase_after: 1800 },
-  delegate: { inactivity_timeout: 300, max_runs: 3 },
+  delegate: {
+    inactivity_timeout: 300,
+    max_runs: 3,
+    effort: { easy: "low", medium: "medium", hard: "high", hail_mary: "xhigh" },
+    models: {
+      coder: {
+        plan: { harness: "claude", model: "claude-opus-5-5" },
+        implement: { harness: "claude", model: "claude-sonnet-5-5" },
+        review: { harness: "agy", model: "gemini-4-neon" },
+      },
+      researcher: {
+        plan: { harness: "claude", model: "claude-sonnet-5-5" },
+        research: { harness: "agy", model: "gemini-4-neon" },
+        review: { harness: "agy", model: "gemini-4-hydrogen" },
+      },
+    },
+  },
   roles: { manager: "manager" },
   messages: Object.fromEntries(
     [
@@ -489,3 +505,18 @@ Deno.test("get_lifecycle_settings returns settings or the not_configured refusal
   assert.equal(refused.isError, true);
   assert.equal(refused.structuredContent.code, "not_configured");
 });
+
+Deno.test(
+  "get_lifecycle_settings refuses stored settings without the delegate effort table",
+  async () => {
+    const delegate: Record<string, unknown> = { ...settings.delegate };
+    delete delegate.effort;
+    const result = await call(
+      () =>
+        Promise.resolve({ data: { ok: true, settings: { ...settings, delegate } }, error: null }),
+      "get_lifecycle_settings",
+      {},
+    );
+    assert.equal(result.isError, true);
+  },
+);

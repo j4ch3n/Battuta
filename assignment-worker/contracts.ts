@@ -164,6 +164,17 @@ export const FailureSchema = Type.Union([
 const seconds = Type.Integer({ minimum: 1 });
 const strict = <P extends Parameters<typeof Type.Object>[0]>(properties: P) =>
   Type.Object(properties, { additionalProperties: false });
+export const EFFORTS = ["low", "medium", "high", "xhigh"] as const;
+export type Effort = (typeof EFFORTS)[number];
+export const DELEGATE_HARNESSES = ["claude", "agy"] as const;
+export type HarnessName = (typeof DELEGATE_HARNESSES)[number];
+const literals = <T extends readonly string[]>(values: T) =>
+  Type.Union(values.map((value) => Type.Literal(value))) as TSchema;
+const ModelRowSchema = strict({
+  harness: literals(DELEGATE_HARNESSES),
+  model: Type.String({ pattern: "^\\S+$" }),
+});
+const ModelPhasesSchema = Type.Record(text, ModelRowSchema, { minProperties: 1 });
 const LifecycleMessageSchema = strict({ objective: text, body: text });
 /** Stored lifecycle settings (durations in seconds), synced from config/assignment-lifecycle.yaml. */
 export const LifecycleSettingsSchema = strict({
@@ -172,7 +183,20 @@ export const LifecycleSettingsSchema = strict({
   expiry: strict({ check_interval: seconds }),
   progress: strict({ report_after: seconds }),
   ask: strict({ chase_after: seconds }),
-  delegate: strict({ inactivity_timeout: seconds, max_runs: Type.Integer({ minimum: 1 }) }),
+  delegate: strict({
+    inactivity_timeout: seconds,
+    max_runs: Type.Integer({ minimum: 1 }),
+    effort: strict({
+      easy: literals(EFFORTS),
+      medium: literals(EFFORTS),
+      hard: literals(EFFORTS),
+      hail_mary: literals(EFFORTS),
+    }),
+    models: strict({
+      coder: Type.Optional(ModelPhasesSchema),
+      researcher: Type.Optional(ModelPhasesSchema),
+    }),
+  }),
   roles: strict({ manager: text }),
   messages: strict({
     expiry_blocker: LifecycleMessageSchema,
@@ -185,6 +209,7 @@ export const LifecycleSettingsSchema = strict({
 });
 export const SettingsSchema = strict({ ok: Type.Literal(true), settings: LifecycleSettingsSchema });
 export type LifecycleSettings = Static<typeof LifecycleSettingsSchema>;
+export type DelegateSettings = LifecycleSettings["delegate"];
 export type LifecycleMessage = Static<typeof LifecycleMessageSchema>;
 type Placeholder = "assignment_id" | "worker" | "claimed_at" | "position";
 

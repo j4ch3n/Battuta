@@ -1,11 +1,14 @@
 import { expect, test } from "vitest";
+import { Value } from "typebox/value";
 import {
+  LifecycleSettingsSchema,
   fill,
   messageText,
   parseBinding,
   parseExecutionResult,
   parseWorkerType,
 } from "../contracts.ts";
+import { settings } from "./fixtures.ts";
 
 test.each(["completed", "blocked"] as const)(
   "accepts truthful %s with exact nonblank evidence",
@@ -138,4 +141,19 @@ test.each([
 });
 test("messageText puts a blank line between objective and body", () => {
   expect(messageText({ objective: "Stop", body: "Reason" })).toBe("Stop\n\nReason");
+});
+
+test("lifecycle settings require the delegate effort table and strict model rows", () => {
+  const valid = settings();
+  expect(Value.Check(LifecycleSettingsSchema, valid)).toBe(true);
+  const rest: Record<string, unknown> = { ...valid.delegate };
+  delete rest.effort;
+  expect(Value.Check(LifecycleSettingsSchema, { ...valid, delegate: rest })).toBe(false);
+  const row = { harness: "codex", model: "x" };
+  expect(
+    Value.Check(LifecycleSettingsSchema, {
+      ...valid,
+      delegate: { ...valid.delegate, models: { coder: { plan: row } } },
+    }),
+  ).toBe(false);
 });

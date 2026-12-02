@@ -31,12 +31,38 @@ for (const [duration, seconds] of [
 
 test("delegate stores the inactivity timeout in seconds and max_runs as given", () => {
   const settings = loadSettings(
-    edit((v) => (v.delegate = { inactivity_timeout: "5m", max_runs: 2 })),
+    edit((v) => {
+      v.delegate.inactivity_timeout = "5m";
+      v.delegate.max_runs = 2;
+    }),
   );
-  assert.deepEqual(settings.delegate, { inactivity_timeout: 300, max_runs: 2 });
+  assert.equal(settings.delegate.inactivity_timeout, 300);
+  assert.equal(settings.delegate.max_runs, 2);
+});
+
+test("delegate stores effort and models as given", () => {
+  const { delegate } = loadSettings(source);
+  assert.deepEqual(delegate.effort, {
+    easy: "low",
+    medium: "medium",
+    hard: "high",
+    hail_mary: "xhigh",
+  });
+  assert.deepEqual(delegate.models.researcher.review, {
+    harness: "agy",
+    model: "gemini-4-hydrogen",
+  });
 });
 
 const invalid = {
+  "missing effort level": (v) => delete v.delegate.effort.hail_mary,
+  "unknown effort": (v) => (v.delegate.effort.hard = "max"),
+  "influencer models": (v) =>
+    (v.delegate.models.influencer = { plan: v.delegate.models.coder.plan }),
+  "unknown harness": (v) => (v.delegate.models.coder.plan.harness = "codex"),
+  "blank model": (v) => (v.delegate.models.coder.plan.model = " "),
+  "empty role": (v) => (v.delegate.models.coder = {}),
+  "extra model key": (v) => (v.delegate.models.coder.plan.effort = "low"),
   "missing key": (v) => delete v.ask,
   "missing delegate": (v) => delete v.delegate,
   "zero max_runs": (v) => (v.delegate.max_runs = 0),
