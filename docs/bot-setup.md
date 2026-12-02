@@ -103,7 +103,8 @@ model = "claude-directsdk/claude-haiku-5-5"
 thinking = "medium"
 ```
 
-Launchers export the resolved absolute directory as `PI_CODING_AGENT_DIR`.
+Launchers export the resolved absolute directory as `PI_CODING_AGENT_DIR`, and
+`<PI_CODING_AGENT_DIR>/antigravity-acp` as `PI_AGY_HOME` for bots that install `pi-agy-acp`.
 Paths must stay below the base, include an instance-home directory, end in `.pi`,
 and have no symlinked ancestors. Worker paths must contain `{instance}`, for
 example `{instance}/.pi`, resolved independently for `worker-1`, `worker-2`, etc.

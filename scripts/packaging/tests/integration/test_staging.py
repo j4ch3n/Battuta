@@ -74,9 +74,10 @@ def source(tmp_path, monkeypatch):
             entries = json.loads((destination / "bots" / profile / ".pi/extension-build.json").read_text())
             outputs.extend(f"bots/{profile}/.pi/extensions/{entry['name']}/dist/index.js" for entry in entries)
             outputs.extend(
-                f"bots/{profile}/.pi/extensions/assignment-worker/dist/claude-proxy.js"
+                f"bots/{profile}/.pi/extensions/assignment-worker/dist/{script}.js"
                 for entry in entries
                 if entry["name"] == "assignment-worker"
+                for script in ("claude-proxy", "harness-launcher")
             )
         for relative in outputs:
             path = destination / relative
@@ -185,13 +186,19 @@ def test_memory_release_retains_workspace_overrides(source, tmp_path):
 
 
 @pytest.mark.parametrize("profile", ["worker", "worker-influencer"], ids=["worker", "influencer"])
-def test_worker_releases_ship_the_claude_proxy(source, tmp_path, profile):
+def test_worker_releases_ship_the_claude_proxy_and_harness_launcher(source, tmp_path, profile):
     target = tmp_path / "release"
     bundle.stage_bots(source, target, tag="v1.2.3", tool_version="1.2.3+gabc1234")
-    assert (target / f"bots/{profile}/.pi/extensions/assignment-worker/dist/claude-proxy.js").is_file()
+    dist = target / f"bots/{profile}/.pi/extensions/assignment-worker/dist"
+    assert (dist / "claude-proxy.js").is_file()
+    assert (dist / "harness-launcher.js").is_file()
 
 
-@pytest.mark.parametrize("missing", ["claude-proxy.js", "index.js"], ids=["worker-proxy", "built-extension"])
+@pytest.mark.parametrize(
+    "missing",
+    ["claude-proxy.js", "harness-launcher.js", "index.js"],
+    ids=["worker-proxy", "harness-launcher", "built-extension"],
+)
 def test_missing_worker_build_output_is_rejected(source, tmp_path, missing):
     target = tmp_path / "release"
     bundle.stage_bots(source, target, tag="v1.2.3", tool_version="1.2.3+gabc1234")

@@ -325,10 +325,10 @@ describe("runProxy", () => {
     const messages: ProxyMessage[] = [];
     const disconnected = vi.fn();
     server = await openChannel({
-      onMessage: (message) => messages.push(message),
+      onMessage: (_token, message) => messages.push(message),
       onDisconnect: disconnected,
     });
-    server.expect("token-1");
+    server.allow("token-1");
     const env = { BATTUTA_DELEGATE_SOCKET: server.path, BATTUTA_DELEGATE_TOKEN: "token-1" };
     return { server, messages, env, disconnected };
   }
@@ -420,7 +420,12 @@ describe("runProxy", () => {
     const running = run(query, env);
     await vi.waitFor(() => expect(messages.some((m) => m.type === "request")).toBe(true));
     const request = messages.find((m) => m.type === "request") as { id: string };
-    server.send({ type: "answer", id: request.id, allow: true, text: "the work folder" });
+    server.send("token-1", {
+      type: "answer",
+      id: request.id,
+      allow: true,
+      text: "the work folder",
+    });
     expect((await running).code).toBe(0);
     expect(answer).toMatchObject({
       behavior: "allow",
@@ -436,7 +441,7 @@ describe("runProxy", () => {
       seen.push(first.message.content as string);
       yield init();
       await vi.waitFor(() => expect(messages.some((m) => m.type === "started")).toBe(true));
-      server.send({ type: "guide", text: "also update the docs" });
+      server.send("token-1", { type: "guide", text: "also update the docs" });
       const second = (await input.next()).value as SDKUserMessage;
       seen.push(second.message.content as string);
       yield result(first.uuid);
@@ -459,7 +464,7 @@ describe("runProxy", () => {
     });
     const running = run(query, env);
     await vi.waitFor(() => expect(messages.some((m) => m.type === "request")).toBe(true));
-    server.send({ type: "stop" });
+    server.send("token-1", { type: "stop" });
     await running;
     expect(interrupt).toHaveBeenCalled();
     expect(denied).toEqual({ behavior: "deny", message: "stopped by the worker" });

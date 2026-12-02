@@ -42,10 +42,14 @@ with the change still applied.
 The CoS memory client registers these for CoS's model:
 
 - `memory_recall {projects?, types?, query?}` and `memory_types`: the read tools above.
-- `memory_dream`: extract and upload the conversation, start the dream, wait for
-  it, and return `{status, step, error, uploaded, memories_written, consolidation,
-overviews_refreshed}`. The status is `already_running` or `still_running` when
-  another run holds the dream or the 45-minute wait ends first.
+- `memory_dream {force_clear_lock?}`: take the dream lock, start the dream in
+  the background and return `started` at once. It returns `already_running`
+  while this CoS's dream runs, and `lock_found` with the lock's `pid` and
+  `started_at` when a leftover lock exists; `force_clear_lock` deletes that lock
+  first, after the owner confirms. When the run ends, the lock is deleted and the
+  result is injected as a `memory-dream` message: `status`, `started_at`,
+  `finished_at`, `uploaded`, `memories_written`, `consolidation` and
+  `overviews_refreshed`, or `step` and `error` for a failed run.
 
 CoS's MCP entry adds `memory_forget`, `memory_project_overview` and
 `memory_project_descriptions` from the tables above.

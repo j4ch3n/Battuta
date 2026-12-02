@@ -70,6 +70,8 @@ A reply may instead ask a clarification or report honest progress. If it asks an
 
 One direct reply is allowed per message. After an initial progress reply, send later results as new messages linked to the original request through `related_messages`. Use `chat` for ordinary discussion and `chase` only for an intentional follow-up. If a send result is uncertain, reconcile or escalate rather than blindly sending again.
 
+Mail delivered to CoS carries `owner_update` in its envelope and message details. It is `report` for a Manager result whose `result.state` is `complete` or `blocked` and whose transition is new for its commission (the earliest CoS→Manager message reachable through `related_messages` and `in_reply_to`, else the message itself), `already_reported` for a repeated transition, and `none` otherwise. Transitions are keyed by `complete` or by the normalized blocker text. When a `report` turn settles without owner-visible assistant text (text other than `<!-- internal -->`), the extension adds one `agent-mail-owner-update-required` correction; it never adds a second. The outcome is persisted as an `agent-mail-owner-update` session entry (`commission`, `fingerprint`, `message_ref`, `handled: "reported" | "withheld"`) and restored on session start, so restarts and re-deliveries do not report again. Manager and worker mail is unchanged.
+
 ## Development
 
 The content contract and field descriptions live in [`content.ts`](../agent-mail/content.ts). Tool definitions and argument validation live in [`schemas.ts`](../agent-mail/schemas.ts). Bot instructions describe responsibilities and communication behavior, rather than repeating the schema.

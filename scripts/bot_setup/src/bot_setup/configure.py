@@ -11,6 +11,7 @@ from .claude_skills import install_claude_skills
 from .browser import browser_defaults, browser_settings, configure_browser
 from .env import read_env, required
 from .install import install_packages, run, warn_running_session
+from .instances import agy_home_environment
 from .files import prepare_files, safe_path
 from .manifest import load_profile
 from .json_config import read_config, write_config
@@ -82,7 +83,7 @@ def configure_source(root: Path, *, role: str, bot_dir: Path | None = None, env_
         write_config(path, settings, ".settings-")
 
     def dream():
-        dream_env = {**os.environ, **values, "PI_CODING_AGENT_DIR": str(private / ".pi")}
+        dream_env = {**os.environ, **values, "PI_CODING_AGENT_DIR": str(private / ".pi"), **agy_home_environment(manifest.packages.pi, private / ".pi")}
         run("node", str(root / "memory-client/configure-dream.mjs"), str(bot_dir), env=dream_env)
 
     def telegram_config():
@@ -144,7 +145,7 @@ def configure_worker(root: Path, *, bot_dir: Path | None = None, env_file: Path 
     install_claude_skills(root / "skills-hub", manifest, Path.home())
     configure_mcp(bot_dir, role="worker", memory_url=memory_url, supabase_url=supabase_url)
     if not shared_catalog:
-        agent_env = {**os.environ, "PI_CODING_AGENT_DIR": str(bot_dir / ".pi")}
+        agent_env = {**os.environ, "PI_CODING_AGENT_DIR": str(bot_dir / ".pi"), **agy_home_environment(manifest.packages.pi, bot_dir / ".pi")}
         for package in manifest.packages.pi:
             run(str(runtime / "node_modules/.bin/pi"), "install", "-l", "--approve",
                 package, cwd=bot_dir, env=agent_env)

@@ -7,6 +7,13 @@ import { sessionRecords } from "../delegate-runs.ts";
 import { registerProjectDelegate } from "../project-delegate.ts";
 import { createProjectsFixture, type ProjectsFixture } from "./project-fixture.ts";
 
+// Runs report a made-up process group; never signal a real one from a unit test.
+vi.mock("../process-group.ts", () => ({
+  signalGroup: vi.fn(() => false),
+  groupAlive: vi.fn(() => false),
+  waitGroupGone: vi.fn(() => Promise.resolve(true)),
+}));
+
 // A package-local stand-in for pi-harness-delegate's entry point: it is TypeScript with a runtime import of a
 // pi peer (as the real package has), registers the tools the real one does, and reports what each run tool
 // receives: its cwd and parameters, the claude harness command it would start, and the delegate environment.
@@ -14,6 +21,11 @@ import { createProjectsFixture, type ProjectsFixture } from "./project-fixture.t
 const FAKE_REGISTRY = `
 export const HARNESSES = {
   claude: { binary: "claude", buildArgs: (o: { prompt: string }) => ["-p", o.prompt] },
+  codex: {
+    binary: "codex",
+    buildArgs: (o: { prompt: string }) => ["exec", o.prompt],
+    buildAcpArgs: () => ["acp"],
+  },
 };
 export const getHarness = (name: string) => (HARNESSES as Record<string, unknown>)[name];
 `;
@@ -28,7 +40,7 @@ export default function (pi: any) {
       description: name + " tool.",
       parameters: { type: "object", properties: { task: { type: "string" } }, required: ["task"] },
       execute: (_id: string, params: object, signal: AbortSignal, onUpdate: any, ctx: any) => {
-        const claude = getHarness("claude") as any;
+        const harness = getHarness((params as any).harness ?? "claude") as any;
         const env = Object.fromEntries(
           Object.entries(process.env).filter(([key]) => key.startsWith("BATTUTA_DELEGATE_")),
         );
@@ -37,7 +49,8 @@ export default function (pi: any) {
           params,
           hasUI: ctx.hasUI,
           peerWidth: visibleWidth("abc"),
-          command: [claude.binary, ...claude.buildArgs({ prompt: "p" })],
+          command: [harness.binary, ...harness.buildArgs({ prompt: "p" })],
+          acpCommand: harness.buildAcpArgs && [harness.binary, ...harness.buildAcpArgs({ prompt: "p" })],
           env,
         };
         const result = { content: [{ type: "text", text: "package report" }], details };
@@ -95,12 +108,18 @@ type Registered = {
       hasUI: boolean;
       peerWidth?: number;
       command: string[];
+      acpCommand?: string[];
       env: Record<string, string>;
     };
   }>;
 };
 
-async function install(log = vi.fn(), proxyPath?: string) {
+type Limits = { maxRuns: number; inactivityMs: number } | undefined;
+async function install(
+  log = vi.fn(),
+  paths: { proxyPath?: string; launcherPath?: string } = {},
+  limits: () => Limits = () => ({ maxRuns: 3, inactivityMs: 300_000 }),
+) {
   const tools = new Map<string, Registered>();
   const commands: string[] = [];
   const handlers = new Map<string, ((event: unknown, ctx: unknown) => unknown)[]>();
@@ -118,7 +137,8 @@ async function install(log = vi.fn(), proxyPath?: string) {
     profileDir,
     projectsRoot: fixture.projectsRoot,
     log,
-    ...(proxyPath ? { proxyPath } : {}),
+    limits,
+    ...paths,
   });
   const emit = async (event: string, ctx: unknown = session("atlas"), data: object = {}) => {
     for (const handler of handlers.get(event) ?? []) await handler({ type: event, ...data }, ctx);
@@ -153,8 +173,15 @@ function session(project?: string, entries: object[] = []) {
 const run = (tool: Registered | undefined, params: object, ctx: ExtensionContext) =>
   tool!.execute("id", params, undefined, vi.fn(), ctx);
 
-/** Plays the proxy of the held run: connects with the run's token and announces the session. */
+/** Plays the launcher and proxy of the held run: reports its group, then announces the session. */
 async function proxyFor(run: HeldRun, sessionId = "s-1") {
+  const launcher = await connectChannel(
+    run.details.env.BATTUTA_DELEGATE_SOCKET,
+    run.details.env.BATTUTA_DELEGATE_TOKEN,
+    "launcher",
+  );
+  launcher.send({ type: "launched", pgid: 4242 });
+  launcher.close();
   const client = await connectChannel(
     run.details.env.BATTUTA_DELEGATE_SOCKET,
     run.details.env.BATTUTA_DELEGATE_TOKEN,
@@ -275,7 +302,12 @@ test("a missing jiti logs at error level and registers nothing, so the rest of t
       registerCommand: (name: string) => commands.push(name),
     } as unknown as ExtensionAPI;
     await expect(
-      loadDelegate(pi, { profileDir, projectsRoot: fixture.projectsRoot, log }),
+      loadDelegate(pi, {
+        profileDir,
+        projectsRoot: fixture.projectsRoot,
+        log,
+        limits: () => undefined,
+      }),
     ).resolves.toBeUndefined();
     expect(tools.size).toBe(0);
     expect(commands).toEqual([]);
@@ -303,13 +335,60 @@ test("a run that settles before it starts returns the package's result directly"
   expect(sendMessage).not.toHaveBeenCalled();
 });
 
-test("a second delegate while a run is active fails with the fixed text", async () => {
-  const { tools } = await install();
+test("a delegate beyond delegate.max_runs is refused", async () => {
+  const { tools } = await install(vi.fn(), {}, () => ({ maxRuns: 1, inactivityMs: 300_000 }));
   const { heldRun } = await startHeld(tools);
   await expect(run(tools.get("delegate"), { task: "y" }, session("atlas"))).rejects.toThrow(
-    "a run is active; use delegate_status, delegate_reply or delegate_stop",
+    "delegate.max_runs",
   );
   heldRun.resolve();
+});
+
+test.each([
+  ["harness all", { harness: "all" }],
+  ["a harness list", { harness: "claude,codex" }],
+  ["resumeFanout", { resumeFanout: "fan_1" }],
+])("fan-out by %s is refused before the package runs", async (_name, params) => {
+  const { tools } = await install();
+  hold();
+  await expect(
+    run(tools.get("delegate"), { task: "x", ...params }, session("atlas")),
+  ).rejects.toThrow("fan-out");
+  expect(held()).toHaveLength(0);
+});
+
+test("missing lifecycle settings leave delegation unavailable and log an error", async () => {
+  const log = vi.fn();
+  const { tools } = await install(log, {}, () => undefined);
+  expect(log).toHaveBeenCalledWith(expect.stringContaining("NOT available"));
+  await expect(run(tools.get("delegate"), { task: "x" }, session("atlas"))).rejects.toThrow(
+    "Delegation cannot start",
+  );
+});
+
+test("delegate_reply, delegate_status and delegate_stop take an optional runId", async () => {
+  const { tools } = await install();
+  for (const name of ["delegate_reply", "delegate_status", "delegate_stop"])
+    expect(tools.get(name)!.parameters.properties).toHaveProperty("runId");
+});
+
+test("a stalled run resumes its session with the package tool, in the same folder and with the brief's other parameters", async () => {
+  const { tools } = await install(vi.fn(), {}, () => ({ maxRuns: 3, inactivityMs: 300 }));
+  const { heldRun, received } = await startHeld(tools, {
+    task: "x",
+    model: "m",
+    cwd: fixture.atlasWorktree,
+  });
+  await vi.waitFor(() => expect(received).toEqual([{ type: "stop" }]));
+  heldRun.reject(new Error("interrupted"));
+  await vi.waitFor(() => expect(held()).toHaveLength(2));
+  const resumed = held()[1].details as unknown as { cwd: string; params: Record<string, unknown> };
+  expect(resumed.cwd).toBe(fixture.atlasWorktree);
+  expect(resumed.params).toMatchObject({ model: "m", sessionId: "s-1" });
+  expect(resumed.params.task).not.toBe("x");
+  expect(resumed.params).not.toHaveProperty("cwd");
+  await proxyFor(held()[1]);
+  held()[1].resolve();
 });
 
 test("completion is sent as a turn-starting delegate-run message with the package's text", async () => {
@@ -341,11 +420,41 @@ test("a failed run is sent as a turn-starting message with the error", async () 
   );
 });
 
-test("the claude harness runs process.execPath with the proxy script first, once per install", async () => {
-  await install(vi.fn(), "/opt/proxy.js");
-  const { tools } = await install(vi.fn(), "/opt/proxy.js");
+const paths = { proxyPath: "/opt/proxy.js", launcherPath: "/opt/launcher.js" };
+test.each([
+  ["claude", [process.execPath, "/opt/launcher.js", process.execPath, "/opt/proxy.js", "-p", "p"]],
+  ["codex", [process.execPath, "/opt/launcher.js", "codex", "exec", "p"]],
+])(
+  "the %s harness runs process.execPath with the launcher, then its real command",
+  async (harness, command) => {
+    const { tools } = await install(vi.fn(), paths);
+    const { details } = await run(tools.get("delegate"), { task: "x", harness }, session("atlas"));
+    expect(details.command).toEqual(command);
+  },
+);
+
+test("an ACP command also starts through the launcher", async () => {
+  const { tools } = await install(vi.fn(), paths);
+  const { details } = await run(
+    tools.get("delegate"),
+    { task: "x", harness: "codex" },
+    session("atlas"),
+  );
+  expect(details.acpCommand).toEqual([process.execPath, "/opt/launcher.js", "codex", "acp"]);
+});
+
+test("routing twice does not wrap twice", async () => {
+  await install(vi.fn(), paths);
+  const { tools } = await install(vi.fn(), paths);
   const { details } = await run(tools.get("delegate"), { task: "x" }, session("atlas"));
-  expect(details.command).toEqual([process.execPath, "/opt/proxy.js", "-p", "p"]);
+  expect(details.command).toEqual([
+    process.execPath,
+    "/opt/launcher.js",
+    process.execPath,
+    "/opt/proxy.js",
+    "-p",
+    "p",
+  ]);
 });
 
 test("the run context has hasUI false", async () => {
