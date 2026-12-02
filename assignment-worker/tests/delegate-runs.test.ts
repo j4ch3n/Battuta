@@ -1,6 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { connectChannel, type WorkerMessage } from "../delegate-channel.ts";
 import { createDelegateRuns, interruptedNotice, type ToolResult } from "../delegate-runs.ts";
+import { groupAlive, signalGroup, waitGroupGone } from "../process-group.ts";
 
 vi.mock("../process-group.ts", () => ({
   signalGroup: vi.fn(() => true),
@@ -55,10 +56,14 @@ async function setup(options: { maxRuns?: number } = {}) {
 }
 
 /** Plays the launcher (reports the group) and the Claude proxy (announces the session) of an attempt. */
-async function launch(attempt: Attempt, { pgid = 4242, sessionId = "s-1" } = {}) {
+async function launch(
+  attempt: Attempt,
+  { pgid = 4242, sessionId = "s-1", proxy: connected = true } = {},
+) {
   const launcher = await connectChannel(attempt.env.socket, attempt.env.token);
   launcher.send({ type: "launched", pgid });
   launcher.close();
+  if (!connected) return { proxy: undefined, received: [] as WorkerMessage[] };
   const proxy = await connectChannel(attempt.env.socket, attempt.env.token);
   const received: WorkerMessage[] = [];
   proxy.onMessage((message) => received.push(message));
@@ -78,9 +83,9 @@ async function startRun(
   const index = fake.attempts.length;
   const started = runs.start({ ...input(cwd), execute: fake.execute });
   await vi.waitFor(() => expect(fake.attempts.length).toBe(index + 1));
-  const proxy = await launch(fake.attempts[index], { sessionId });
+  const proxy = await launch(fake.attempts[index], { sessionId, pgid: 4242 + index });
   const result = await started;
-  return { result, attempt: fake.attempts[index], ...proxy };
+  return { result, attempt: fake.attempts[index], received: proxy.received, proxy: proxy.proxy! };
 }
 
 const runIdOf = (result: ToolResult) => /\b(run-\d+)\b/.exec(result.content[0].text)?.[1];
@@ -238,4 +243,68 @@ test("the interrupted notice lists every unfinished session", () => {
   expect(notice).toContain("s-a");
   expect(notice).toContain("s-b");
   expect(notice).not.toContain("s-c");
+});
+
+test("delegate_stop sends stop, then kills the group and aborts when the run has not settled within 10 s", async () => {
+  const { runs } = await setup();
+  const fake = fakeExecute();
+  const { attempt, received } = await startRun(runs, fake);
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const stopping = runs.stop("run-1");
+  await vi.waitFor(() => expect(received).toEqual([{ type: "stop" }]));
+  expect(signalGroup).not.toHaveBeenCalledWith(4242, "SIGKILL");
+  await vi.advanceTimersByTimeAsync(10_000);
+  await stopping;
+  expect(signalGroup).toHaveBeenCalledWith(4242, "SIGKILL");
+  expect(attempt.signal.aborted).toBe(true);
+  expect(waitGroupGone).toHaveBeenCalledWith(4242, 5_000);
+});
+
+test("a run with no proxy is asked to stop with SIGTERM to its group", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const { runs } = await setup();
+  const fake = fakeExecute();
+  const started = runs.start({ ...input(), execute: fake.execute });
+  await vi.waitFor(() => expect(fake.attempts).toHaveLength(1));
+  await launch(fake.attempts[0], { proxy: false });
+  // The start lock is released, and the run env cleared, once the worker has the launched group.
+  await vi.waitFor(() => expect(process.env.BATTUTA_DELEGATE_TOKEN).toBeUndefined());
+  await vi.advanceTimersByTimeAsync(30_000);
+  await started;
+  const stopping = runs.stop();
+  await vi.waitFor(() => expect(signalGroup).toHaveBeenCalledWith(4242, "SIGTERM"));
+  fake.attempts[0].reject(new Error("terminated"));
+  await stopping;
+});
+
+test("reaps the process group after any attempt settles", async () => {
+  const { runs } = await setup();
+  const fake = fakeExecute();
+  const { attempt } = await startRun(runs, fake);
+  attempt.reject(new Error("harness timed out after 1200000ms"));
+  await vi.waitFor(() => expect(signalGroup).toHaveBeenCalledWith(4242, "SIGKILL"));
+});
+
+test("a group still alive after a graceful stop is killed", async () => {
+  const { runs } = await setup();
+  const fake = fakeExecute();
+  const { attempt, received } = await startRun(runs, fake);
+  vi.mocked(groupAlive).mockReturnValue(true);
+  const stopping = runs.stop("run-1");
+  await vi.waitFor(() => expect(received).toEqual([{ type: "stop" }]));
+  attempt.resolve();
+  await stopping;
+  expect(signalGroup).toHaveBeenCalledWith(4242, "SIGKILL");
+  vi.mocked(groupAlive).mockReturnValue(false);
+});
+
+test("session shutdown kills every run's group", async () => {
+  const { runs } = await setup();
+  const fake = fakeExecute();
+  await startRun(runs, fake, "/work/a", "s-1");
+  await startRun(runs, fake, "/work/b", "s-2");
+  await runs.close();
+  expect(signalGroup).toHaveBeenCalledWith(4242, "SIGKILL");
+  expect(signalGroup).toHaveBeenCalledWith(4243, "SIGKILL");
+  expect(fake.attempts.every((attempt) => attempt.signal.aborted)).toBe(true);
 });

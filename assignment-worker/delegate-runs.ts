@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { openChannel, type ChannelServer, type ProxyMessage } from "./delegate-channel.ts";
+import { groupAlive, signalGroup, waitGroupGone } from "./process-group.ts";
 
 export const RUN_FINISHED = "run finished; start a new run with sessionId to continue";
 const NO_RUN = "No delegated run is active.";
@@ -72,6 +73,8 @@ interface Run {
   progress?: string;
   inputClosed: boolean;
   stopped: boolean;
+  /** The current attempt: one package call. */
+  attempt: Promise<Outcome>;
   /** The whole run, across attempts. */
   settled: Promise<Outcome>;
   onLaunched?(): void;
@@ -138,6 +141,7 @@ export async function createDelegateRuns(
     maxRuns,
     startWaitMs = 30_000,
     stopGraceMs = 10_000,
+    exitWaitMs = 5_000,
   }: {
     maxRuns: number;
     /** A run silent this long is stopped and resumed once. */
@@ -194,8 +198,14 @@ export async function createDelegateRuns(
     const attempt = gate.then(async () => {
       run.controller = new AbortController();
       run.pgid = undefined;
+      // This attempt's own group: a later attempt replaces run.pgid before this one is reaped.
+      let pgid: number | undefined;
       const launched = new Promise<"launched">(
-        (resolve) => (run.onLaunched = () => resolve("launched")),
+        (resolve) =>
+          (run.onLaunched = () => {
+            pgid = run.pgid;
+            resolve("launched");
+          }),
       );
       process.env.BATTUTA_DELEGATE_SOCKET = channel.path;
       process.env.BATTUTA_DELEGATE_TOKEN = run.token;
@@ -210,7 +220,15 @@ export async function createDelegateRuns(
         .then(
           (result) => ({ ok: true as const, result }),
           (error: unknown) => ({ ok: false as const, error }),
-        );
+        )
+        .then((settled) => {
+          // The package kills only its direct child, the launcher; whatever the harness left behind goes too.
+          // shortcut: signals a pgid just after its leader exited; pid reuse within ms is not guarded, upgrade to
+          // pidfd if it bites.
+          if (pgid !== undefined) signalGroup(pgid, "SIGKILL");
+          return settled;
+        });
+      run.attempt = outcome;
       const wait = sleep(startWaitMs);
       const phase = await Promise.race([
         launched,
@@ -275,13 +293,33 @@ export async function createDelegateRuns(
       .join("\n");
   }
 
+  /**
+   * Stops the run's current attempt: graceful first (the proxy's stop, or SIGTERM to a harness without one), then
+   * after the grace SIGKILL to its group and abort. True once the group is confirmed gone.
+   */
+  async function halt(run: Run): Promise<boolean> {
+    const { pgid, attempt } = run;
+    if (!channel.send(run.token, { type: "stop" }) && pgid !== undefined)
+      signalGroup(pgid, "SIGTERM");
+    const grace = sleep(stopGraceMs);
+    const winner = await Promise.race([attempt.then(() => "settled" as const), grace.done]);
+    grace.cancel();
+    if (pgid === undefined) {
+      run.controller.abort();
+      await attempt;
+      return false;
+    }
+    if (winner === "timeout" || groupAlive(pgid)) {
+      signalGroup(pgid, "SIGKILL");
+      run.controller.abort();
+    }
+    await attempt;
+    return waitGroupGone(pgid, exitWaitMs);
+  }
+
   async function stopRun(run: Run): Promise<void> {
     run.stopped = true;
-    channel.send(run.token, { type: "stop" });
-    const grace = sleep(stopGraceMs);
-    const winner = await Promise.race([run.settled.then(() => "settled" as const), grace.done]);
-    grace.cancel();
-    if (winner === "timeout") run.controller.abort();
+    await halt(run);
     await run.settled;
   }
 
@@ -306,6 +344,7 @@ export async function createDelegateRuns(
         pending: new Map(),
         inputClosed: false,
         stopped: false,
+        attempt: Promise.resolve({ ok: true, result: text("") }),
         settled: Promise.resolve({ ok: true, result: text("") }),
       };
       // Reserved before any wait, so concurrent starts count against the limit.
@@ -387,7 +426,11 @@ export async function createDelegateRuns(
     },
 
     async close() {
-      for (const run of runs.values()) run.controller.abort();
+      for (const run of runs.values()) {
+        run.stopped = true;
+        if (run.pgid !== undefined) signalGroup(run.pgid, "SIGKILL");
+        run.controller.abort();
+      }
       await channel.close();
     },
   };
