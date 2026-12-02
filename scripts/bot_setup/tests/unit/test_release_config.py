@@ -57,6 +57,7 @@ def test_release_provisions_dream_before_scheduler_initialization(deployment, mo
     args, kwargs = calls[0]
     assert args == ("node", str(root / "bots/_shared/memory-client/dist/configure-dream.js"), str(root / "bots/cos-bot"), "--release")
     assert kwargs["env"]["PI_CODING_AGENT_DIR"] == str(home / ".battuta/pi-bots/cos-bot/.pi")
+    assert kwargs["env"]["PI_AGY_HOME"] == str(home / ".battuta/pi-bots/cos-bot/.pi/antigravity-acp")
 
 
 def test_release_preserves_existing_files_and_reports_skips(deployment, capsys):

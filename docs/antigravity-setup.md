@@ -44,5 +44,25 @@ tool call in each.
 
 ## Running CoS and Manager on one host
 
-Concurrent Antigravity bots need separate `PI_AGY_HOME` directories. Set a distinct
-`PI_AGY_HOME` in each bot's private env file; launchers pass it to the bot's agent.
+Concurrent Antigravity bots need separate `PI_AGY_HOME` directories. For every bot whose
+manifest installs `pi-agy-acp`, setup and launch derive `PI_AGY_HOME` as
+`<PI_CODING_AGENT_DIR>/antigravity-acp`, for example
+`~/.battuta/pi-bots/cos-bot/.pi/antigravity-acp`. The derived value overrides any
+`PI_AGY_HOME` in the env file or the inherited environment; do not set it there. Bots
+without `pi-agy-acp` receive no `PI_AGY_HOME`.
+
+A newly created bot home is not seeded with copied sign-in state, so a fresh derived home
+needs its own sign-in:
+
+```bash
+agy acp --gemini-dir <derived-home> --app-data-dir agy --login
+```
+
+These flags appear in `agy acp --help`, and the first two are the ones the bridge uses,
+but signing in through `--login` with this `--gemini-dir` pair has not been verified by a
+real login. Existing CoS and Manager homes at these paths are in use by running bots;
+leave them as they are, and do not re-run sign-in for them.
+
+Rollout: the legacy systemd drop-ins
+`~/.config/systemd/user/battuta-{cos,manager}.service.d/agy-home.conf` set the same paths
+and become redundant. Remove them in a separate, operator-run step.
