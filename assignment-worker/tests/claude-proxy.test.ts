@@ -252,6 +252,21 @@ describe("parseClaudeArgs", () => {
     });
   });
 
+  test("--max-budget-usd is an unsupported argument", () => {
+    expect(() =>
+      parseClaudeArgs([
+        "-p",
+        "x",
+        "--output-format",
+        "stream-json",
+        "--permission-mode",
+        "plan",
+        "--max-budget-usd",
+        "1",
+      ]),
+    ).toThrow(/unsupported claude argument: --max-budget-usd/);
+  });
+
   test.each([
     [["--resume", "s-1"], { resume: "s-1", persistSession: true }],
     [["--no-session-persistence"], { persistSession: false }],
