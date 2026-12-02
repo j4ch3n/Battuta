@@ -95,11 +95,6 @@ def test_model_args_pass_manifest_model():
     assert model_args(defaults) == ["--model", "anthropic/claude-sonnet-5-5"]
 
 
-def test_model_args_ignore_model_env(monkeypatch):
-    monkeypatch.setenv("MODEL_FOR_EASY_TASKS", "openai/other")
-    assert model_args(Defaults(model="anthropic/claude-haiku-5-5", thinking="low")) == ["--model", "anthropic/claude-haiku-5-5"]
-
-
 @pytest.mark.parametrize("model", ["haiku", "anthropic/", "/x", "", "a b/c"], ids=["no-provider", "no-id", "no-provider-slash", "empty", "space"])
 def test_defaults_model_must_be_provider_and_id(model):
     with pytest.raises(ValidationError):

@@ -45,10 +45,13 @@ def test_github_step_passes_when_logged_in(tmp_path, monkeypatch, capsys):
     assert "octo-secret" not in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("profile,role", [("cos-bot", "cos"), ("worker", "worker")], ids=["cos", "worker"])
+@pytest.mark.parametrize("profile,role", [("cos-bot", "cos"), ("worker-coder", "worker")], ids=["cos", "worker"])
 def test_github_step_is_manager_only(tmp_path, profile, role):
     text = (ROOT / "bots" / profile / "bot.toml").read_text()
-    manifest = tmp_path / "bot.toml"
+    manifest = tmp_path / profile / "bot.toml"
+    manifest.parent.mkdir()
+    (tmp_path / "worker-base").mkdir()
+    (tmp_path / "worker-base/base.toml").write_text((ROOT / "bots/worker-base/base.toml").read_text())
     manifest.write_text(re.sub(r"steps = \[", 'steps = ["github", ', text, count=1))
     with pytest.raises(click.ClickException, match="Invalid setup steps"):
         load_profile(manifest, role)

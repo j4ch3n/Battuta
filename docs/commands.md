@@ -27,7 +27,7 @@ Run source-checkout commands from the repository root. See [development](../.age
 Stop CoS before configuring it. Bot `bot.toml` files provide initial private model/thinking defaults only when settings are missing; see [bot setup manifests](bot-setup.md). CoS setup provisions the nightly dream independently; see [memory setup](memory-service-setup.md#nightly-dream-setup).
 
 `BATTUTA_WORKER_<N>_TYPE` entries select workers in each environment file;
-for example, `BATTUTA_WORKER_1_TYPE=general` selects worker-1. No entries selects none.
+for example, `BATTUTA_WORKER_1_TYPE=coder` selects a coder as worker-1 (types: `coder`, `researcher`, `influencer`). No entries selects none.
 Each bot gets its own tmux pane. Worker state uses
 `$HOME/.battuta/pi-bots/worker-N/.pi`. `make dev` retains the `services` window for
 memory and Edge Functions; Supabase must already be running. Worker launch waits

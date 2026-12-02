@@ -76,7 +76,7 @@ os.execv(sys.executable, [sys.executable, "-m", "bot_setup.cli", *args[args.inde
             "LINEAR_API_TOKEN=linear-test\n"
             "SUPABASE_URL=http://localhost:54321\n"
             "SUPABASE_SECRET_KEY=supabase-test\n"
-            "BATTUTA_WORKER_1_TYPE=general\n"
+            "BATTUTA_WORKER_1_TYPE=coder\n"
         )
 
     def refresh(self, filename=".env"):
@@ -132,9 +132,9 @@ if "-P" in args:
         cli = self.root / "assignment-worker/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js"
         cli.parent.mkdir(parents=True)
         cli.touch()
-        (self.root / "bots/worker").mkdir(parents=True)
-        shutil.copy2(ROOT / "bots/worker/bot.toml", self.root / "bots/worker/bot.toml")
-        (self.root / "bots/worker/abilities.json").write_text('{"research": {}}')
+        for profile, name in (("worker-coder", "bot.toml"), ("worker-base", "base.toml")):
+            (self.root / "bots" / profile).mkdir(parents=True)
+            shutil.copy2(ROOT / "bots" / profile / name, self.root / "bots" / profile / name)
         scripts = self.root / "scripts/bot_setup"
         scripts.mkdir(exist_ok=True)
         shutil.copy2(ROOT / "scripts/bot_setup/run-worker.sh", scripts / "run-worker.sh")

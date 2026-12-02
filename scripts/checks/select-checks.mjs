@@ -54,7 +54,11 @@ const mail =
   changed("skills-hub/communicate-with-") ||
   changed("skills-hub/project-management/") ||
   changed("skills-hub/execute-assignment/") ||
-  files.some((file) => /^bots\/(?:cos-bot|manager-bot|worker)\/bot\.toml$/.test(file));
+  files.some((file) =>
+    /^bots\/(?:cos-bot\/bot|manager-bot\/bot|worker-[a-z]+\/bot|worker-base\/base)\.toml$/.test(
+      file,
+    ),
+  );
 const artifacts =
   changed("project-context-cli/") ||
   changed("scripts/packaging/") ||

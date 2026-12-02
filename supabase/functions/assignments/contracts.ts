@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { abilityProposal } from "./abilities.ts";
 
 const text = z
   .string()
@@ -15,6 +14,11 @@ const id = z.string().regex(/^[0-9a-f]{8}$/);
 const timestamp = z.iso.datetime({ offset: true });
 const assignmentStatus = z.enum(["active", "in_process", "blocked", "done", "cancelled"]);
 const difficulty = z.enum(["easy", "medium", "hard", "hail_mary"]);
+export const workerType = z
+  .enum(["coder", "researcher", "influencer"])
+  .describe(
+    "The only worker type that may claim this assignment: coder (build, test, review code), researcher (investigate and report cited findings) or influencer (operate the team phone).",
+  );
 const todoStatus = z.enum(["todo", "in_progress", "blocked", "done", "cancelled"]);
 const assignment = z.object({
   id,
@@ -28,7 +32,7 @@ const assignment = z.object({
   closed_at: timestamp.nullable(),
   claimed_at: timestamp.nullable(),
   claimed_by: text.nullable(),
-  require_abilities: z.array(z.string()),
+  worker_type: text,
   difficulty,
   lease_expired_at: timestamp.nullable(),
   lease_expired: z.boolean(),
@@ -49,12 +53,7 @@ const todo = z.object({
 });
 const refused = z.object({ ok: z.literal(false), message: text });
 const failure = z.discriminatedUnion("code", [
-  refused.extend({
-    code: z.literal("unknown_abilities"),
-    unknown: z.array(z.string()),
-    suggestions: z.record(z.string(), z.array(z.string())),
-  }),
-  refused.extend({ code: z.literal("ability_mismatch"), missing: z.array(z.string()), assignment }),
+  refused.extend({ code: z.literal("worker_type_mismatch"), assignment }),
   refused.extend({
     code: z.literal("missing_dependencies"),
     missing_assignment_ids: z.array(id).min(1),
@@ -133,6 +132,14 @@ const item = {
 };
 const report = { ...item, summary: text, evidence: z.array(text) };
 const seconds = z.number().int().positive();
+const effort = z.enum(["low", "medium", "high", "xhigh"]);
+const modelRow = z.strictObject({
+  harness: z.enum(["claude", "agy"]),
+  model: z.string().regex(/^\S+$/u),
+});
+const modelPhases = z
+  .record(z.string().min(1), modelRow)
+  .refine((rows) => Object.keys(rows).length > 0, "at least one phase is required");
 const message = z.object({ objective: text, body: text });
 // Stored lifecycle settings: durations in integer seconds, synced from config/assignment-lifecycle.yaml.
 const lifecycleSettings = z.object({
@@ -141,7 +148,15 @@ const lifecycleSettings = z.object({
   expiry: z.object({ check_interval: seconds }),
   progress: z.object({ report_after: seconds }),
   ask: z.object({ chase_after: seconds }),
-  delegate: z.object({ inactivity_timeout: seconds, max_runs: z.number().int().positive() }),
+  delegate: z.strictObject({
+    inactivity_timeout: seconds,
+    max_runs: z.number().int().positive(),
+    effort: z.strictObject({ easy: effort, medium: effort, hard: effort, hail_mary: effort }),
+    models: z.strictObject({
+      coder: modelPhases.optional(),
+      researcher: modelPhases.optional(),
+    }),
+  }),
   roles: z.object({ manager: text }),
   messages: z.object({
     expiry_blocker: message,
@@ -162,9 +177,7 @@ export const toolContracts = {
       initial_todos: z.array(text).min(1),
       depends_on_assignment_ids: z.array(id).optional(),
       difficulty: difficulty.optional(),
-      require_abilities: abilityProposal
-        .refine((abilities) => abilities.length > 0)
-        .default(["research"]),
+      worker_type: workerType,
     }),
     output: z.union([detail, failure]),
   },
@@ -208,7 +221,7 @@ export const toolContracts = {
     input: z.strictObject({
       ...target,
       claimed_by: text,
-      abilities: abilityProposal,
+      worker_type: workerType,
       conversation_id: z.uuid(),
     }),
     output: z.union([detail, failure]),

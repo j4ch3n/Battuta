@@ -22,7 +22,7 @@ def test_commit_hook_uses_staged_selection_and_release_gate_uses_checkout(tmp_pa
     entry = tmp_path / "skills-hub/research/SKILL.md"
     entry.parent.mkdir(parents=True)
     entry.write_text("research")
-    manifest = tmp_path / "bots/worker/bot.toml"
+    manifest = tmp_path / "bots/worker-coder/bot.toml"
     manifest.parent.mkdir(parents=True)
     manifest.write_text('[skills]\ninclude=["research"]')
     support = tmp_path / "scripts/checks/staged-support.mjs"

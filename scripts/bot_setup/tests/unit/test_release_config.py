@@ -2,30 +2,29 @@
 
 import json
 import os
-import tomllib
 from pathlib import Path
 
 import click
 import pytest
 
 from bot_setup import release
-from skill_fixtures import manifest_text, write_delegate_templates
+from bot_setup.manifest import load_manifest
+from skill_fixtures import manifest_text, write_delegate_templates, write_manifest
 
 
 @pytest.fixture
 def deployment(tmp_path, monkeypatch):
     root, home = tmp_path / "install", tmp_path / "home"
     env_file = tmp_path / ".env.prod"
-    env_file.write_text("BATTUTA_WORKER_1_TYPE=general\nBATTUTA_WORKER_2_TYPE=general\nSUPABASE_URL=https://backend.example\nSUPABASE_SECRET_KEY=private-key\nLINEAR_API_TOKEN=private-linear\nCOS_TELEGRAM_TOKEN=101:private-token\nTELEGRAM_ALLOWED_USER_ID=123\n")
-    for role in ("cos-bot", "manager-bot", "worker"):
+    env_file.write_text("BATTUTA_WORKER_1_TYPE=researcher\nBATTUTA_WORKER_2_TYPE=researcher\nSUPABASE_URL=https://backend.example\nSUPABASE_SECRET_KEY=private-key\nLINEAR_API_TOKEN=private-linear\nCOS_TELEGRAM_TOKEN=101:private-token\nTELEGRAM_ALLOWED_USER_ID=123\n")
+    for role in ("cos-bot", "manager-bot", "worker-researcher"):
         bot = root / "bots" / role
         (bot / ".pi/skills").mkdir(parents=True)
-        (bot / "bot.toml").write_text(manifest_text(role.removesuffix("-bot"), []))
-        if role == "worker":
-            (bot / "abilities.json").write_text('{"research": {}}')
+        write_manifest(bot, "worker" if role == "worker-researcher" else role.removesuffix("-bot"), [], "researcher")
+        if role == "worker-researcher":
             write_delegate_templates(bot)
-            (bot / ".claude-skills/research").mkdir(parents=True)
-            (bot / ".claude-skills/research/SKILL.md").write_text("research skill")
+            (bot / ".harness-skills/research").mkdir(parents=True)
+            (bot / ".harness-skills/research/SKILL.md").write_text("research skill")
         (bot / "AGENTS.md").write_text(role)
         (bot / ".pi/settings.json").write_text("{}")
         (bot / ".pi/web-search.json").write_text('{"fetchContent":{"userAgent":"fixture"}}')
@@ -99,14 +98,19 @@ def test_release_preserves_existing_files_and_reports_skips(deployment, capsys):
     assert not (home / ".pi").exists()
 
 
-def test_release_shares_research_skill_with_claude_code_once(deployment):
+def test_release_shares_research_skill_with_harnesses_once(deployment):
     root, home, env_file = deployment
-    skill = Path(os.environ["CLAUDE_CONFIG_DIR"]) / "skills/research/SKILL.md"
+    skills = [
+        Path(os.environ["CLAUDE_CONFIG_DIR"]) / "skills/research/SKILL.md",
+        home / ".gemini/antigravity-cli/skills/research/SKILL.md",
+    ]
     release.configure_release(root, env_file=env_file, home=home)
-    assert skill.read_text() == "research skill"
-    skill.write_text("customized")
+    for skill in skills:
+        assert skill.read_text() == "research skill"
+        skill.write_text("customized")
     release.configure_release(root, env_file=env_file, home=home)
-    assert skill.read_text() == "customized"
+    for skill in skills:
+        assert skill.read_text() == "customized"
 
 
 def test_main_release_registers_document_service_once_per_run(deployment):
@@ -117,7 +121,7 @@ def test_main_release_registers_document_service_once_per_run(deployment):
 
 def test_release_generated_mcp_wins_over_shipped_worker_template(deployment):
     root, home, env_file = deployment
-    (root / "bots/worker/.pi/mcp.json").write_text('{"mcpServers":{"stale":{}}}')
+    (root / "bots/worker-researcher/.pi/mcp.json").write_text('{"mcpServers":{"stale":{}}}')
     release.configure_release(root, env_file=env_file, home=home)
     servers = json.loads((home / ".battuta/pi-bots/worker-1/.pi/mcp.json").read_text())["mcpServers"]
     assert "stale" not in servers
@@ -142,10 +146,10 @@ def test_release_merges_cos_telegram_handler_without_overwriting_existing_values
 def test_fresh_release_defaults_survive_browser_setup(deployment):
     root, home, env_file = deployment
     release.configure_release(root, env_file=env_file, home=home)
-    for bot, profile in (("cos-bot", "cos-bot"), ("manager-bot", "manager-bot"), ("worker-1", "worker"), ("worker-2", "worker")):
-        manifest = tomllib.loads((Path(__file__).parents[4] / "bots" / profile / "bot.toml").read_text())
+    for bot, profile in (("cos-bot", "cos-bot"), ("manager-bot", "manager-bot"), ("worker-1", "worker-researcher"), ("worker-2", "worker-researcher")):
+        manifest = load_manifest(root / "bots" / profile / "bot.toml")
         settings = json.loads((home / ".battuta/pi-bots" / bot / ".pi/settings.json").read_text())
-        assert settings["defaultThinkingLevel"] == manifest["defaults"]["thinking"]
+        assert settings["defaultThinkingLevel"] == manifest.defaults.thinking
 
 
 def test_repeated_release_leaves_created_files_unchanged(deployment, capsys):
@@ -187,7 +191,7 @@ def test_preflight_all_instances_before_any_write(deployment, conflict):
 
 def test_zero_workers(deployment):
     root, home, env_file = deployment
-    env_file.write_text(env_file.read_text().replace("BATTUTA_WORKER_1_TYPE=general\nBATTUTA_WORKER_2_TYPE=general\n", ""))
+    env_file.write_text(env_file.read_text().replace("BATTUTA_WORKER_1_TYPE=researcher\nBATTUTA_WORKER_2_TYPE=researcher\n", ""))
     release.configure_release(root, env_file=env_file, home=home)
     assert {p.name for p in (home / ".battuta/pi-bots").iterdir()} == {"cos-bot", "manager-bot"}
 
@@ -195,11 +199,8 @@ def test_zero_workers(deployment):
 def test_influencer_release_configures_only_worker(deployment):
     root, home, env_file = deployment
     profile = root / "bots/worker-influencer"
-    profile.mkdir()
+    write_manifest(profile, "worker", [], "influencer")
     (profile / ".pi").mkdir()
-    source = Path(__file__).parents[4] / "bots/worker-influencer/bot.toml"
-    (profile / "bot.toml").write_text(source.read_text())
-    (profile / "abilities.json").write_text('{"mobile-control": {}}')
     (profile / "AGENTS.md").write_text("worker")
     (profile / ".pi/settings.json").write_text("{}")
     cos = home / ".battuta/pi-bots/cos-bot/.pi"
@@ -217,9 +218,9 @@ def test_influencer_release_configures_only_worker(deployment):
 @pytest.mark.parametrize("deployment_kwargs,selection,signed_in,match", [
     ({}, None, False, "gh auth login"),
     ({"deployment": "influencer"}, "", True, None),
-    ({"deployment": "influencer"}, "BATTUTA_WORKER_1_TYPE=general\n", True, None),
+    ({"deployment": "influencer"}, "BATTUTA_WORKER_1_TYPE=coder\n", True, None),
     ({"deployment": "influencer"}, "BATTUTA_WORKER_1_TYPE=influencer\nBATTUTA_WORKER_2_TYPE=influencer\n", True, None),
-], ids=["signed-out-gh", "influencer-no-worker", "influencer-general-worker", "influencer-two-workers"])
+], ids=["signed-out-gh", "influencer-no-worker", "influencer-coder-worker", "influencer-two-workers"])
 def test_rejected_release_fails_before_writes(deployment, tmp_path, deployment_kwargs, selection, signed_in, match):
     root, home, env_file = deployment
     if selection is not None:

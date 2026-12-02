@@ -2,18 +2,25 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type, type Static, type TSchema } from "typebox";
 import { Format } from "typebox/format";
 import { Value } from "typebox/value";
-import abilityCatalog from "../supabase/functions/assignments/abilities.json" with { type: "json" };
 
 Format.Set("date-time", Format.IsDateTime);
 const text = Type.String({ minLength: 1, pattern: "\\S" });
 const id = Type.String({ pattern: "^[0-9a-f]{8}$" });
 const time = Type.String({ format: "date-time" });
+const difficulty = Type.Union([
+  Type.Literal("easy"),
+  Type.Literal("medium"),
+  Type.Literal("hard"),
+  Type.Literal("hail_mary"),
+]);
+export type Difficulty = Static<typeof difficulty>;
 const SavedBindingSchema = Type.Object(
   {
     project: text,
     assignment_id: id,
     claimed_at: time,
     claimed_by: Type.Optional(Type.Union([text, Type.Null()])),
+    difficulty,
     session_file: Type.Optional(Type.String()),
   },
   { additionalProperties: false },
@@ -58,13 +65,8 @@ export const AssignmentSchema = Type.Object(
     closed_at: Type.Union([time, Type.Null()]),
     claimed_at: Type.Union([time, Type.Null()]),
     claimed_by: Type.Union([text, Type.Null()]),
-    require_abilities: Type.Array(text),
-    difficulty: Type.Union([
-      Type.Literal("easy"),
-      Type.Literal("medium"),
-      Type.Literal("hard"),
-      Type.Literal("hail_mary"),
-    ]),
+    worker_type: text,
+    difficulty,
     lease_expired_at: Type.Union([time, Type.Null()]),
     lease_expired: Type.Boolean(),
     blocker: Type.Union([text, Type.Null()]),
@@ -112,15 +114,8 @@ const refused = { ok: Type.Literal(false), message: text };
 export const FailureSchema = Type.Union([
   Type.Object({
     ...refused,
-    code: Type.Literal("unknown_abilities"),
-    unknown: Type.Array(Type.String()),
-    suggestions: Type.Record(Type.String(), Type.Array(Type.String())),
-  }),
-  Type.Object({
-    ...refused,
-    code: Type.Literal("ability_mismatch"),
+    code: Type.Literal("worker_type_mismatch"),
     assignment: AssignmentSchema,
-    missing: Type.Array(text),
   }),
   Type.Object({
     ...refused,
@@ -172,6 +167,17 @@ export const FailureSchema = Type.Union([
 const seconds = Type.Integer({ minimum: 1 });
 const strict = <P extends Parameters<typeof Type.Object>[0]>(properties: P) =>
   Type.Object(properties, { additionalProperties: false });
+export const EFFORTS = ["low", "medium", "high", "xhigh"] as const;
+export type Effort = (typeof EFFORTS)[number];
+export const DELEGATE_HARNESSES = ["claude", "agy"] as const;
+export type HarnessName = (typeof DELEGATE_HARNESSES)[number];
+const literals = <T extends readonly string[]>(values: T) =>
+  Type.Union(values.map((value) => Type.Literal(value))) as TSchema;
+const ModelRowSchema = strict({
+  harness: literals(DELEGATE_HARNESSES),
+  model: Type.String({ pattern: "^\\S+$" }),
+});
+const ModelPhasesSchema = Type.Record(text, ModelRowSchema, { minProperties: 1 });
 const LifecycleMessageSchema = strict({ objective: text, body: text });
 /** Stored lifecycle settings (durations in seconds), synced from config/assignment-lifecycle.yaml. */
 export const LifecycleSettingsSchema = strict({
@@ -180,7 +186,20 @@ export const LifecycleSettingsSchema = strict({
   expiry: strict({ check_interval: seconds }),
   progress: strict({ report_after: seconds }),
   ask: strict({ chase_after: seconds }),
-  delegate: strict({ inactivity_timeout: seconds, max_runs: Type.Integer({ minimum: 1 }) }),
+  delegate: strict({
+    inactivity_timeout: seconds,
+    max_runs: Type.Integer({ minimum: 1 }),
+    effort: strict({
+      easy: literals(EFFORTS),
+      medium: literals(EFFORTS),
+      hard: literals(EFFORTS),
+      hail_mary: literals(EFFORTS),
+    }),
+    models: strict({
+      coder: Type.Optional(ModelPhasesSchema),
+      researcher: Type.Optional(ModelPhasesSchema),
+    }),
+  }),
   roles: strict({ manager: text }),
   messages: strict({
     expiry_blocker: LifecycleMessageSchema,
@@ -193,6 +212,7 @@ export const LifecycleSettingsSchema = strict({
 });
 export const SettingsSchema = strict({ ok: Type.Literal(true), settings: LifecycleSettingsSchema });
 export type LifecycleSettings = Static<typeof LifecycleSettingsSchema>;
+export type DelegateSettings = LifecycleSettings["delegate"];
 export type LifecycleMessage = Static<typeof LifecycleMessageSchema>;
 type Placeholder = "assignment_id" | "worker" | "claimed_at" | "position";
 
@@ -248,22 +268,13 @@ export const ExecutionResultParameters = Type.Object(
   },
   { additionalProperties: false },
 );
-const CapabilityConfigurationSchema = Type.Object(
-  {
-    abilities: Type.Array(Type.String(), {
-      description: `Specialist names: ${Object.keys(abilityCatalog).join(", ") || "none; use [] for general work"}. Exact matches only.`,
-    }),
-  },
-  { additionalProperties: false },
-);
-export function parseAbilities(values: unknown): Set<string> {
-  const { abilities } = parseValue(CapabilityConfigurationSchema, { abilities: values });
-  const unknown = abilities.filter((name) => !Object.hasOwn(abilityCatalog, name));
-  if (unknown.length)
-    throw new Error(
-      "Unknown configured specialist abilities in BATTUTA_WORKER_CAPABILITIES. Use exact names from the specialist catalog.",
-    );
-  return new Set(abilities);
+export const WORKER_TYPES = ["coder", "researcher", "influencer"] as const;
+export type WorkerType = (typeof WORKER_TYPES)[number];
+/** The worker's own type; it claims only assignments made for this type. */
+export function parseWorkerType(value: unknown): WorkerType {
+  if (!WORKER_TYPES.includes(value as WorkerType))
+    throw new Error(`BATTUTA_WORKER_TYPE must be one of: ${WORKER_TYPES.join(", ")}`);
+  return value as WorkerType;
 }
 export function parseValue<T extends TSchema>(schema: T, value: unknown): Static<T> {
   if (!Value.Check(schema, value)) throw new Error("Invalid assignment value");

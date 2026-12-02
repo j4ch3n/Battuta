@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { Effort, HarnessName } from "./contracts.ts";
 import { openChannel, type ChannelServer, type ProxyMessage } from "./delegate-channel.ts";
 import { groupAlive, signalGroup, waitGroupGone } from "./process-group.ts";
 
@@ -9,12 +10,13 @@ const NO_RUN = "No delegated run is active.";
 export interface SessionRecord {
   assignment_id: string;
   cwd: string;
+  harness: string;
   state: "running" | "finished";
 }
 
 /**
- * The Claude sessions this Pi session started, from its `delegate-run` entries: the `running` entry carries the
- * assignment and folder, a later `finished` entry only the state.
+ * The harness sessions this Pi session started, from its `delegate-run` entries: the `running` entry carries the
+ * assignment, folder and harness, a later `finished` entry only the state.
  */
 export function sessionRecords(
   ctx: Pick<ExtensionContext, "sessionManager">,
@@ -26,8 +28,17 @@ export function sessionRecords(
     if (typeof data.sessionId !== "string") continue;
     const state = data.state === "finished" ? "finished" : "running";
     const known = records.get(data.sessionId);
-    if (typeof data.assignment_id === "string" && typeof data.cwd === "string")
-      records.set(data.sessionId, { assignment_id: data.assignment_id, cwd: data.cwd, state });
+    if (
+      typeof data.assignment_id === "string" &&
+      typeof data.cwd === "string" &&
+      typeof data.harness === "string"
+    )
+      records.set(data.sessionId, {
+        assignment_id: data.assignment_id,
+        cwd: data.cwd,
+        harness: data.harness,
+        state,
+      });
     else if (known) known.state = state;
   }
   return records;
@@ -63,6 +74,8 @@ interface Run {
   assignmentId: string;
   cwd: string;
   dirs: string[];
+  harness: HarnessName;
+  effort: Effort;
   sessionId?: string;
   startedAt: number;
   /** The current attempt's abort signal. */
@@ -102,6 +115,8 @@ export interface DelegateRuns {
     assignmentId: string;
     cwd: string;
     dirs: string[];
+    harness: HarnessName;
+    effort: Effort;
     execute: Execute;
     /** How to resume the run's session in a fresh process after a stall. */
     resume?: (sessionId: string) => Execute | undefined;
@@ -114,7 +129,12 @@ export interface DelegateRuns {
   close(): Promise<void>;
 }
 
-const ENV_KEYS = ["BATTUTA_DELEGATE_SOCKET", "BATTUTA_DELEGATE_TOKEN", "BATTUTA_DELEGATE_DIRS"];
+const ENV_KEYS = [
+  "BATTUTA_DELEGATE_SOCKET",
+  "BATTUTA_DELEGATE_TOKEN",
+  "BATTUTA_DELEGATE_DIRS",
+  "BATTUTA_DELEGATE_EFFORT",
+];
 
 const text = (value: string): ToolResult => ({ content: [{ type: "text", text: value }] });
 
@@ -125,12 +145,12 @@ function textOf(result: unknown): string {
     .join("\n");
 }
 
-function describeRequest(request: Request): string {
+function describeRequest(runId: string, request: Request): string {
   const how = `Answer with delegate_reply and requestId "${request.id}".`;
   if (request.kind === "question")
-    return `Claude asks (request ${request.id}):\n${JSON.stringify(request.questions, null, 2)}\n${how}`;
+    return `Run ${runId} asks (request ${request.id}):\n${JSON.stringify(request.questions, null, 2)}\n${how}`;
   const where = request.path ? ` outside the allowed folders (${request.path})` : "";
-  return `Claude requests permission (request ${request.id}) to use ${request.tool}${where}:\n${JSON.stringify(request.input, null, 2)}\n${how} Set allow to false to deny.`;
+  return `Run ${runId} requests permission (request ${request.id}) to use ${request.tool}${where}:\n${JSON.stringify(request.input, null, 2)}\n${how} Set allow to false to deny.`;
 }
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -193,17 +213,18 @@ export async function createDelegateRuns(
           sessionId: message.sessionId,
           assignment_id: run.assignmentId,
           cwd: run.cwd,
+          harness: run.harness,
           state: "running",
         });
         run.onStarted?.();
       } else if (message.type === "request") {
         run.pending.set(message.id, message);
-        notify("delegate-request", `Run ${run.id}: ${describeRequest(message)}`, true);
+        notify("delegate-request", describeRequest(run.id, message), true);
       } else if (message.type === "expired") {
         run.pending.delete(message.id);
         notify(
           "delegate-request",
-          `Run ${run.id}: request ${message.id} went unanswered and was denied; Claude continues and lists it as an open question.`,
+          `Run ${run.id}: request ${message.id} went unanswered for 3 minutes and was denied; the run continues and lists it as an open question.`,
           false,
         );
       } else if (message.type === "closed") run.inputClosed = true;
@@ -238,6 +259,7 @@ export async function createDelegateRuns(
       process.env.BATTUTA_DELEGATE_SOCKET = channel.path;
       process.env.BATTUTA_DELEGATE_TOKEN = run.token;
       process.env.BATTUTA_DELEGATE_DIRS = JSON.stringify(run.dirs);
+      process.env.BATTUTA_DELEGATE_EFFORT = run.effort;
       const outcome: Promise<Outcome> = Promise.resolve()
         .then(() =>
           execute(run.controller.signal, (partial) => {
@@ -315,7 +337,9 @@ export async function createDelegateRuns(
 
   function describe(run: Run): string {
     const minutes = Math.round((Date.now() - run.startedAt) / 60_000);
-    const pending = [...run.pending.values()].map((request) => `- ${describeRequest(request)}`);
+    const pending = [...run.pending.values()].map(
+      (request) => `- ${describeRequest(run.id, request)}`,
+    );
     return [
       `Run ${run.id} in ${run.cwd}, running ${minutes} min, session ${run.sessionId ?? "not reported yet"}.`,
       run.inputClosed ? "Its input is closed: it is finishing and takes no more guidance." : "",
@@ -429,7 +453,7 @@ export async function createDelegateRuns(
       return runs.size > 0;
     },
 
-    async start({ assignmentId, cwd, dirs, execute, resume }) {
+    async start({ assignmentId, cwd, dirs, harness, effort, execute, resume }) {
       if (runs.size >= maxRuns)
         throw new Error(
           `Delegation cannot start: ${runs.size} runs are active (${[...runs.keys()].join(", ")}), the limit set by delegate.max_runs. Wait for one to finish or stop one.`,
@@ -440,6 +464,8 @@ export async function createDelegateRuns(
         assignmentId,
         cwd,
         dirs,
+        harness,
+        effort,
         startedAt: Date.now(),
         controller: new AbortController(),
         pending: new Map(),

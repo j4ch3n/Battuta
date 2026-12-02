@@ -119,7 +119,7 @@ for value in data['requires']:
         configure()
         assert not (root / "skills-hub").exists()
     else:
-        env_file.write_text(template + "\nBATTUTA_WORKER_1_TYPE=general\nBATTUTA_WORKER_2_TYPE=general\nSUPABASE_URL=https://example.com\nSUPABASE_SECRET_KEY=fixture\nLINEAR_API_TOKEN=fixture\nCOS_TELEGRAM_TOKEN=101:fixture\nTELEGRAM_ALLOWED_USER_ID=123\n")
+        env_file.write_text(template + "\nBATTUTA_WORKER_1_TYPE=coder\nBATTUTA_WORKER_2_TYPE=coder\nSUPABASE_URL=https://example.com\nSUPABASE_SECRET_KEY=fixture\nLINEAR_API_TOKEN=fixture\nCOS_TELEGRAM_TOKEN=101:fixture\nTELEGRAM_ALLOWED_USER_ID=123\n")
         agent = Path(env["HOME"]) / ".battuta/pi-bots/cos-bot/.pi"
         agent.mkdir(parents=True)
         (agent / "settings.json").write_text("{}")
@@ -132,7 +132,7 @@ for value in data['requires']:
         assert "extensions" not in settings
         assert (root / "bots/cos-bot/.pi/extensions/dream/dist/index.js").is_file()
         run(str(installed["battuta-memory"][1] / "bin/python"), "-c", "import sqlite3, onnxruntime, tokenizers, jieba; c=sqlite3.connect(':memory:'); c.execute('create virtual table t using fts5(x)'); c.close(); assert 'CPUExecutionProvider' in onnxruntime.get_available_providers()")
-    assert f"WorkingDirectory={root}/bots/worker\n" in (units / "battuta-worker@.service").read_text()
+    assert f"WorkingDirectory={root}/bots\n" in (units / "battuta-worker@.service").read_text()
     # Upgrade: rename latest to its tag and reinstall at the same path, so units and private state carry over.
     private = {path: path.read_bytes() for path in (Path(env["HOME"]) / ".battuta/pi-bots").rglob("*.json")}
     service_files = {path: path.read_text() for path in units.iterdir()}

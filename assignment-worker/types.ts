@@ -10,7 +10,7 @@ export type AssignmentFailure = Static<typeof FailureSchema>;
 export type Target = { project: string; assignment_id: string };
 export type Claim = Target & { claimed_at: string; claimed_by: string | null };
 export type TodoTarget = Claim & { position: number; expected_updated_at: string };
-export type Binding = Claim & { session_file: string };
+export type Binding = Claim & { difficulty: AssignmentView["difficulty"]; session_file: string };
 export type Workspace = { directory: string; notePath: string };
 export type MailDelivery =
   | { state: "sent"; reference: { conversation_id: string; id: string } }
@@ -23,7 +23,7 @@ export interface AssignmentClient {
   }): Promise<{ ok: true; assignments: AssignmentView[] }>;
   get(target: Target): Promise<Detail>;
   claim(
-    target: Target & { claimed_by: string; abilities: string[]; conversation_id: string },
+    target: Target & { claimed_by: string; worker_type: string; conversation_id: string },
   ): Promise<Detail>;
   renew(input: Claim): Promise<{ ok: true; assignment: AssignmentView }>;
   settings(): Promise<LifecycleSettings>;
@@ -55,7 +55,8 @@ export interface RunTracker {
 }
 export interface CoordinatorOptions {
   workerId: string;
-  capabilities: string[];
+  /** This worker's type; it claims only assignments made for this type. */
+  workerType: string;
   /** The conversation the database mails the Manager in if this claim's lease lapses. */
   conversationId: string;
   settings: LifecycleSettings;

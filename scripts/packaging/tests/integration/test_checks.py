@@ -92,8 +92,8 @@ def test_changed_python_project_selects_its_suite(runners, project):
     assert project in select_for(runners, f"{project}/src/module.py")["python"]
 
 
-@pytest.mark.parametrize("changed", ["skills-hub/project-management/SKILL.md", "skills-hub/execute-assignment/SKILL.md", "bots/worker/bot.toml"],
-                         ids=["project-skill", "execute-assignment-skill", "worker-manifest"])
+@pytest.mark.parametrize("changed", ["skills-hub/project-management/SKILL.md", "skills-hub/execute-assignment/SKILL.md", "bots/worker-researcher/bot.toml", "bots/worker-base/base.toml"],
+                         ids=["project-skill", "execute-assignment-skill", "worker-manifest", "worker-base"])
 def test_project_skill_changes_select_mail_and_worker_contract_checks(runners, changed):
     selected = select_for(runners, changed)
     assert "agent-mail" in selected["node"]

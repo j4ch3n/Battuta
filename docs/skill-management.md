@@ -46,8 +46,8 @@ notices, into each role's `.pi/skills/`. They generate `AGENTS.md` and compile
 extensions during the build. The archive contains no `skills-hub/` source
 catalog. Releases retain each `bot.toml` for private setup and launch;
 `bots/release.json` records the resolved selections. Pi
-discovers the installed role's resources natively. Worker instances share one
-installed worker role while retaining separate private state; no discovery links
+discovers the installed role's resources natively. Worker instances of one type share
+that type's installed profile while retaining separate private state; no discovery links
 or skill copies are created in persistent bot homes during release setup.
 
 Source setup validates selections before configuration writes and does not wipe
@@ -57,9 +57,11 @@ into the catalog.
 
 ## Maintaining skills
 
-The Worker profile selects `artifacts` for commissioned creation and authorized
-publication, paired with `frontend-design` and `emil-design-eng` (all three also
-shared via `[claude] skills` for delegated Claude Code execution). Manager selects
+Every worker type selects `artifacts` through the shared worker base for
+commissioned creation and authorized publication. The coder pairs it with
+`frontend-design` and `emil-design-eng`, also shared via `[harness] skills` for
+delegated harness execution. Only the researcher selects `research`, and no
+worker selects `prd`. Manager selects
 `artifact-review` for independent editorial judgment and `impeccable` to translate
 design languages into UX flow, states, and structured critique. CoS selects
 `design-principles` and `impeccable` to set creative direction, feel, visitor mode,
@@ -78,13 +80,13 @@ notes stay with `execution-note-taking` for Manager and workers. Workers select
 `execute-assignment` for commissioned project orientation and verified execution,
 not project administration. Selections do not transfer document permissions.
 
-The general Worker profile alone selects the vendored opt-in `ponytail`,
+The coder worker profile alone selects the vendored opt-in `ponytail`,
 `ponytail-audit`, and `ponytail-debt` skills for minimal-change implementation,
-audit, and shortcut-debt reporting, and also shares them via `[claude] skills`
-for delegated Claude Code execution. Upstream hooks, plugins, and display-only
+audit, and shortcut-debt reporting, and also shares them via `[harness] skills`
+for delegated harness execution. Upstream hooks, plugins, and display-only
 skills are not vendored. The code-quality lens of the upstream `ponytail-review`
 skill is folded into the worker `review` delegate template
-(`bots/worker/.pi/delegate/templates/claude/review.md`), and the skill itself was
+(`bots/worker-coder/.pi/delegate/templates/review.md`), and the skill itself was
 removed. Because worker setup is create-only, existing worker homes keep their
 old template and skill copies until those prepared files are removed and setup
 reruns. The template's code-review rubric is derived from DietrichGebert/ponytail

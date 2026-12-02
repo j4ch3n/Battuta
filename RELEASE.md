@@ -19,10 +19,10 @@ platform archive and install instructions: main uses `oracle-ampere`, influencer
 influencer omits `battuta-artifacts`, `battuta-memory`, `battuta-speech` and `battuta-doc`. The bundle controls private
 configuration and generated services, not the files included in the archive.
 
-| Bundle             | `deployment` | Configured bots                        | Services to activate after approval                                  | Setup validation                                                                           |
-| ------------------ | ------------ | -------------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| Main machine       | `main`       | CoS, Manager, selected general workers | memory, artifacts, speech, documents, CoS, Manager, selected workers | Bundle validation, private configuration and named service status                          |
-| Influencer machine | `influencer` | Exactly one influencer worker          | selected worker                                                      | Bundle validation, worker private configuration, ADB availability and named service status |
+| Bundle             | `deployment` | Configured bots                                     | Services to activate after approval                                  | Setup validation                                                                           |
+| ------------------ | ------------ | --------------------------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Main machine       | `main`       | CoS, Manager, selected coder and researcher workers | memory, artifacts, speech, documents, CoS, Manager, selected workers | Bundle validation, private configuration and named service status                          |
+| Influencer machine | `influencer` | Exactly one influencer worker                       | selected worker                                                      | Bundle validation, worker private configuration, ADB availability and named service status |
 
 Set `deployment=main` or `deployment=influencer` in the trusted shell before
 continuing. Pass that same value to both configuration and service generation.
@@ -264,15 +264,18 @@ absolute path of an Obsidian vault the host already syncs. The release neither
 installs Obsidian nor configures sync; CoS and Manager only edit files in each
 project's bound folder.
 
-For `main`, select instances with `BATTUTA_WORKER_1_TYPE=general` and additional
+For `main`, select instances with `BATTUTA_WORKER_1_TYPE=coder` or `researcher` and additional
 numbered entries as needed; no entries selects no workers. For `influencer`, set
-exactly one entry, for example `BATTUTA_WORKER_1_TYPE=influencer`. Types are declared in the worker
-manifest; invalid selections fail before launch. See [worker capabilities](docs/bot-setup.md#worker-capabilities).
+exactly one entry, for example `BATTUTA_WORKER_1_TYPE=influencer`. Each type is a
+`bots/worker-<type>` profile; invalid selections fail before launch. See [worker types](docs/bot-setup.md#worker-types).
 Changes require a restart, not live autoscaling.
 
 For `main` only, stop CoS before configuration. Configuration provisions the nightly dream
 task; a missed run may execute when CoS next starts. The dream runs in a Claude Code worker on
 the memory service host, so `claude` must be installed and signed in for the service user.
+Coder and researcher workers delegate to both `claude` and `agy`, so both must be on `PATH` and
+signed in for the service user (`agy acp --login` for Antigravity; see
+[delegation setup](docs/delegation-setup.md)).
 Manager merges routine pull requests with `gh`, so for `main` it must be signed in as the
 service user to an account with merge rights on managed repositories. Configuration stops if
 `gh auth status` fails.
@@ -444,7 +447,7 @@ the owner confirms it.
 | Assignment MCP                                       | [Assignment setup](docs/assignments-setup.md)                                   |
 | Assignment remote files                              | [Remote files setup](docs/assignment-remote-files-setup.md)                     |
 | Workers and numbered instances                       | [Worker setup](docs/workers-setup.md)                                           |
-| Worker Claude Code delegation                        | [Delegation setup](docs/delegation-setup.md)                                    |
+| Worker delegation (Claude Code and Antigravity)      | [Delegation setup](docs/delegation-setup.md)                                    |
 | Claude models for all bots                           | [Claude DirectSDK setup](docs/claude-directsdk-setup.md)                        |
 | Antigravity Neon (CoS/Manager default)               | [Antigravity setup](docs/antigravity-setup.md)                                  |
 | CoS and worker browsers                              | [Browser setup](docs/browser-setup.md)                                          |

@@ -35,7 +35,7 @@ make dev
 ```
 
 Select workers in each source environment file with numbered entries such as
-`BATTUTA_WORKER_1_TYPE=general`. No entries selects no workers.
+`BATTUTA_WORKER_1_TYPE=coder` (or `researcher`, `influencer`). No entries selects no workers.
 `make dev` opens a `bots` window with one pane per bot and a `services` window for
 memory and Edge Functions. It expects local Supabase to be running and loads `.env`.
 Bots use flat private paths at `~/.battuta/pi-bots/<bot>/.pi`; the source launcher

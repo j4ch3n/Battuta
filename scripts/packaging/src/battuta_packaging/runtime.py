@@ -8,7 +8,7 @@ import subprocess
 import click
 from bot_setup.json_config import read_config
 
-from .bundle import PROFILES, SHARED, validate_bundle, write_json
+from .bundle import SHARED, bot_profiles, validate_bundle, write_json
 
 
 def check_node(root: Path, node: Path) -> dict:
@@ -33,14 +33,15 @@ def install_runtime(root: Path, *, node: Path) -> None:
     actual = subprocess.run([pnpm, "--version"], check=True, capture_output=True, text=True, env=env).stdout.strip()
     if "pnpm@" + actual != metadata["packageManager"]:
         raise click.ClickException("pnpm must match the release metadata")
-    directories = [root / "bots/_shared" / name for name in SHARED] + [root / "bots" / profile for profile in PROFILES]
+    profiles = bot_profiles(root)
+    directories = [root / "bots/_shared" / name for name in SHARED] + [root / "bots" / profile for profile in profiles]
     directories += [
-        path.parent for profile in PROFILES
+        path.parent for profile in profiles
         for path in (root / "bots" / profile / ".pi/extensions").glob("*/package.json")
     ]
     for directory in directories:
         subprocess.run([pnpm, "install", "--prod", "--frozen-lockfile"], cwd=directory, env=env, check=True)
-    for profile in PROFILES:
+    for profile in profiles:
         bot = root / "bots" / profile
         local_env = {**env, "PI_CODING_AGENT_DIR": str(bot / ".pi")}
         for package in metadata["packages"][profile]:

@@ -81,7 +81,7 @@ test("business refusals retain authoritative recovery metadata", async () => {
       project: "atlas",
       assignment_id: "1234abcd",
       claimed_by: "test-worker",
-      abilities: [],
+      worker_type: "coder",
       conversation_id: "11111111-1111-4111-8111-111111111111",
     })
     .catch((e: unknown) => e);
@@ -101,7 +101,7 @@ test.each(["network", "malformed"])(
         project: "atlas",
         assignment_id: "1234abcd",
         claimed_by: "test-worker",
-        abilities: [],
+        worker_type: "coder",
         conversation_id: "11111111-1111-4111-8111-111111111111",
       })
       .catch((e: unknown) => e);
@@ -149,7 +149,7 @@ test.each([
         project: "atlas",
         assignment_id: "1234abcd",
         claimed_by: "test-worker",
-        abilities: [],
+        worker_type: "coder",
         conversation_id: "11111111-1111-4111-8111-111111111111",
       }),
     ).rejects.toBeInstanceOf(UncertainAssignmentWriteError);
@@ -196,7 +196,7 @@ test("claim sends the conversation the expiry notice will use", async () => {
     project: "atlas",
     assignment_id: "1234abcd",
     claimed_by: "test-worker",
-    abilities: ["research"],
+    worker_type: "researcher",
     conversation_id: "11111111-1111-4111-8111-111111111111",
   };
   await client.claim(input);

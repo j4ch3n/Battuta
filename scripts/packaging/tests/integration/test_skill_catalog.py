@@ -15,7 +15,7 @@ HUB = ROOT / "skills-hub"
 
 def test_bot_selections_validate_without_discovery_output(tmp_path):
     shutil.copytree(HUB, tmp_path / "skills-hub")
-    for manifest in (ROOT / "bots").glob("*/bot.toml"):
+    for manifest in [*(ROOT / "bots").glob("*/bot.toml"), ROOT / "bots/worker-base/base.toml"]:
         target = tmp_path / manifest.relative_to(ROOT)
         target.parent.mkdir(parents=True)
         shutil.copy2(manifest, target)

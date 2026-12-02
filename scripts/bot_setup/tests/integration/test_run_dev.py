@@ -64,7 +64,7 @@ def test_selected_workers_control_distinct_panes(launcher_env, count):
     env = launcher_env
     path = env.root / ".env"
     path.write_text(re.sub(r"BATTUTA_WORKER_[0-9]+_TYPE=.*\n", "", path.read_text())
-                    + "".join(f"BATTUTA_WORKER_{n}_TYPE=general\n" for n in range(1, count + 1)))
+                    + "".join(f"BATTUTA_WORKER_{n}_TYPE=coder\n" for n in range(1, count + 1)))
     result = env.run_launcher("dev", existing=False)
     assert result.returncode == 0, result.stderr
     workers = [c for c in env.commands() if c[0] == "split-window" and "--bot-dir" in c[-1]]
@@ -75,7 +75,7 @@ def test_selected_workers_control_distinct_panes(launcher_env, count):
 
 def test_invalid_selection_fails_before_reattach(launcher_env):
     path = launcher_env.root / ".env"
-    path.write_text(path.read_text().replace("BATTUTA_WORKER_1_TYPE=general", "BATTUTA_WORKER_0_TYPE=general"))
+    path.write_text(path.read_text().replace("BATTUTA_WORKER_1_TYPE=coder", "BATTUTA_WORKER_0_TYPE=coder"))
     result = launcher_env.run_launcher("dev", existing=True)
     assert result.returncode != 0
     assert not launcher_env.log.exists()

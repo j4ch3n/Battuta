@@ -1,23 +1,20 @@
 """Validate skill selection metadata against the canonical catalog."""
 
 from pathlib import Path
+import posixpath
 import re
 import stat
 import subprocess
 from os.path import relpath
 
 import click
-from .manifest import parse_manifest
-
-
-def _selection(text: str, manifest: Path) -> list[str]:
-    return parse_manifest(text, manifest).skills.include
+from .manifest import load_manifest, parse_manifest
 
 
 def load_selection(manifest: Path, catalog: Path) -> list[str]:
     try:
         hub = catalog.resolve(strict=True)
-        names = _selection(manifest.read_text(), manifest)
+        names = load_manifest(manifest).skills.include
         for name in names:
             entry = hub / name / "SKILL.md"
             if not entry.resolve(strict=True).is_relative_to(hub) or not stat.S_ISREG(entry.lstat().st_mode):
@@ -47,11 +44,16 @@ def check_manifests(root: Path, *, staged: bool = False) -> None:
     manifests = [path for path in entries if re.fullmatch(r"bots/[^/]+/bot\.toml", path)]
     if not manifests:
         raise click.ClickException("Missing skill manifests in Git index")
-    for manifest in manifests:
-        mode, oid = entries[manifest]
+    def blob(path: str) -> str:
+        mode, oid = entries.get(path, ("", ""))
         if mode not in {"100644", "100755"}:
-            raise click.ClickException(f"Invalid skill manifest file: {manifest}")
-        for name in _selection(git("cat-file", "blob", oid), Path(manifest)):
+            raise click.ClickException(f"Invalid skill manifest file: {path}")
+        return git("cat-file", "blob", oid)
+
+    for manifest in manifests:
+        folder = posixpath.dirname(manifest)
+        base = lambda relative, folder=folder: blob(posixpath.normpath(posixpath.join(folder, relative)))
+        for name in parse_manifest(blob(manifest), Path(manifest), base).skills.include:
             entry = entries.get(f"skills-hub/{name}/SKILL.md")
             if not entry or entry[0] not in {"100644", "100755"}:
                 raise click.ClickException(f"Missing skill entry point in Git index: {name}")

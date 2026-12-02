@@ -9,14 +9,14 @@ import click
 
 from .browser import browser_directories, browser_settings
 from .claude_mcp import register_doc_service
-from .claude_skills import CLAUDE_SKILLS, claude_dir, install_claude_skills, prepared_claude_skills
+from .harness_skills import HARNESS_SKILLS, claude_dir, install_harness_skills, prepared_harness_skills
 from .env import read_env, required
 from .instances import agy_home_environment, deployment_workers, instance_paths, worker_environment
 from .install import run
 from .json_config import read_config
 from .mcp import mcp_payload, validate_memory_url
 from .telegram import telegram_payload
-from .manifest import load_profile
+from .manifest import has_step, load_profile
 from .files import merged_json, prepare_files, write_file
 from .github import check_github
 from .runtime import initialize_settings_if_missing
@@ -73,9 +73,9 @@ def configure_release(root: Path, *, env_file: Path, home: Path, deployment: str
         validate_private_home(private)
         if "github" in manifest.setup.steps:
             check_github()
-        prepared_claude_skills(profile / CLAUDE_SKILLS, manifest)
+        prepared_harness_skills(profile / HARNESS_SKILLS, manifest)
         instances.append((profile, private, manifest))
-        if role != "manager" and profile.name != "worker-influencer":
+        if has_step(manifest, "browser"):
             if not (private / ".pi/settings.json").exists():
                 browser_settings(profile, private, home=home, bot=bot)
             browsers[private] = (bot, profile)
@@ -115,7 +115,7 @@ def configure_release(root: Path, *, env_file: Path, home: Path, deployment: str
                 directory.chmod(0o700)
         elif private in browsers:
             skipped.append(f"Browser setup skipped for {path}; review browser configuration before launch.")
-        results.extend(install_claude_skills(profile / CLAUDE_SKILLS, manifest, home))
+        results.extend(install_harness_skills(profile / HARNESS_SKILLS, manifest, home))
         results.extend(prepare_files(root, profile, private, [rule.model_copy(update={"policy": "create-only"}) for rule in manifest.files if rule.destination == "private"]))
     if deployment == "main":
         _, cos_profile, cos_private = instance_paths(root, home, "cos-bot")

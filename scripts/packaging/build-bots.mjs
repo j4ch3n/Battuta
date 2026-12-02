@@ -1,5 +1,6 @@
 import { build } from "esbuild";
-import { readFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { readFile, readdir } from "node:fs/promises";
 import { resolve, dirname, join } from "node:path";
 import { createRequire } from "node:module";
 
@@ -10,16 +11,24 @@ const entries = {
   "memory-client/configure-dream.mjs": "bots/_shared/memory-client/dist/configure-dream.js",
 };
 const builds = Object.entries(entries).map(([entry, output]) => ({ entry, output }));
-for (const profile of ["cos-bot", "manager-bot", "worker", "worker-influencer"]) {
+// Every staged profile records its extensions; other folders under bots/ (such as _shared) have none.
+const profiles = (await readdir(join(destination, "bots"), { withFileTypes: true }))
+  .filter(
+    (entry) =>
+      entry.isDirectory() &&
+      existsSync(join(destination, "bots", entry.name, ".pi/extension-build.json")),
+  )
+  .map((entry) => entry.name);
+for (const profile of profiles) {
   const map = JSON.parse(
     await readFile(join(destination, "bots", profile, ".pi/extension-build.json"), "utf8"),
   );
   for (const { name, source: entry } of map) {
     builds.push({ entry, output: `bots/${profile}/.pi/extensions/${name}/dist/index.js` });
-    // The worker extension starts delegated harnesses through the launcher and Claude through the proxy, both
-    // from beside its bundle.
+    // The worker extension starts delegated harnesses through the launcher, and Claude and agy through their
+    // proxies, all from beside its bundle.
     if (name === "assignment-worker")
-      for (const script of ["claude-proxy", "harness-launcher"])
+      for (const script of ["claude-proxy", "agy-proxy", "harness-launcher"])
         builds.push({
           entry: `assignment-worker/${script}.ts`,
           output: `bots/${profile}/.pi/extensions/${name}/dist/${script}.js`,

@@ -31,7 +31,7 @@ test -f bots/cos-bot/.pi/npm/node_modules/pi-claude-directsdk/package.json
 ```
 
 Repeat the last check for each bot directory you run (for example `bots/manager-bot`,
-`bots/worker`, `bots/worker-influencer`); for releases, inspect the installation. Missing
+`bots/worker-coder`, `bots/worker-researcher`, `bots/worker-influencer`); for releases, inspect the installation. Missing
 output means setup is incomplete; stop rather than starting bots.
 
 ## Separate manual functional check

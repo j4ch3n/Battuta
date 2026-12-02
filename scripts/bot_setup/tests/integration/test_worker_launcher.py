@@ -14,7 +14,7 @@ from bot_setup.extensions import prepare_source_extensions, profile_settings
 from bot_setup.manifest import load_profile
 from bot_setup.mcp import configure_mcp
 from fixtures import ROOT
-from skill_fixtures import manifest_text, write_delegate_templates
+from skill_fixtures import write_delegate_templates, write_manifest
 
 pytestmark = pytest.mark.integration
 
@@ -62,22 +62,20 @@ def test_launch_exports_worker_context_without_telegram_or_scheduler(checkout, h
     (bot / ".pi").mkdir(parents=True)
     (bot / ".pi/settings.json").write_text("{}")
     (bot / ".pi/mcp.json").write_text("{}")
-    (root / "bots/worker").mkdir(parents=True)
-    (root / "bots/worker/bot.toml").write_text(manifest_text("worker", []))
-    write_delegate_templates(root / "bots/worker")
-    (root / "bots/worker/abilities.json").write_text('{"research": {}}')
-    configure_browser(root / "bots/worker", bot, home=home, bot="worker-1")
-    stub_command(root, "node", "#!/usr/bin/env python3\nimport json,os,sys\nprint(json.dumps({'args':sys.argv[1:],'role':os.environ.get('AGENT_ROLE'),'capabilities':json.loads(os.environ['BATTUTA_WORKER_CAPABILITIES']),'agentDir':os.environ.get('PI_CODING_AGENT_DIR'),'private':[key for key in os.environ if 'TELEGRAM' in key or key.startswith('PI_SCHEDULER')]}))\n")
+    write_manifest(root / "bots/worker-coder", "worker", [])
+    write_delegate_templates(root / "bots/worker-coder")
+    configure_browser(root / "bots/worker-coder", bot, home=home, bot="worker-1")
+    stub_command(root, "node", "#!/usr/bin/env python3\nimport json,os,sys\nprint(json.dumps({'args':sys.argv[1:],'role':os.environ.get('AGENT_ROLE'),'workerType':os.environ['BATTUTA_WORKER_TYPE'],'agentDir':os.environ.get('PI_CODING_AGENT_DIR'),'private':[key for key in os.environ if 'TELEGRAM' in key or key.startswith('PI_SCHEDULER')]}))\n")
     stub_command(root, "chromium-browser", "#!/bin/sh\nexit 99\n")
     env_file = root / ".env"
-    env_file.write_text('BATTUTA_WORKER_1_TYPE=general\nBATTUTA_WORKER_CAPABILITIES=["must-not-override"]\nSUPABASE_URL=http://127.0.0.1:54321\nSUPABASE_SECRET_KEY=private-sentinel\n')
+    env_file.write_text('BATTUTA_WORKER_1_TYPE=coder\nBATTUTA_WORKER_TYPE=must-not-override\nSUPABASE_URL=http://127.0.0.1:54321\nSUPABASE_SECRET_KEY=private-sentinel\n')
     env = with_stubs(root, COS_TELEGRAM_TOKEN="private-sentinel", PI_SCHEDULER_STATE_FILE="private-sentinel")
     args = ("--bot-dir", str(bot), "--env-file", str(env_file))
     result = launch(root, env, *args)
     assert result.returncode == 0, result.stderr
     output = json.loads(result.stdout)
     assert output["role"] == "worker"
-    assert output["capabilities"] == ["research"]
+    assert output["workerType"] == "coder"
     assert output["agentDir"] == str(bot / ".pi")
     assert output["private"] == []
     assert "--print" not in output["args"]
@@ -93,16 +91,14 @@ def test_launch_exports_worker_context_without_telegram_or_scheduler(checkout, h
 
 def test_first_launch_copies_generated_mcp_and_rebases_shared_settings(checkout, home):
     root = checkout
-    profile = root / "bots/worker"
-    (profile / ".pi").mkdir(parents=True)
-    (profile / "bot.toml").write_text(manifest_text("worker", []).replace(
-        'pi_coding_agent_dir = "{instance}/.pi"',
-        'pi_coding_agent_dir = "{instance}/runtime/.pi"',
-    ))
-    (profile / "abilities.json").write_text('{"research": {}}')
+    profile = root / "bots/worker-coder"
+    write_manifest(profile, "worker", [])
+    (profile / ".pi").mkdir()
+    base = profile / "base.toml"
+    base.write_text(base.read_text().replace('pi_coding_agent_dir = "{instance}/.pi"', 'pi_coding_agent_dir = "{instance}/runtime/.pi"'))
     (profile / "AGENTS.md").write_text("profile instructions")
     manifest = load_profile(profile / "bot.toml", "worker")
-    (profile / ".pi/settings.json").write_text(json.dumps(profile_settings(manifest, browser=True)))
+    (profile / ".pi/settings.json").write_text(json.dumps(profile_settings(manifest)))
     source = root / "assignment-worker/index.ts"
     source.write_text("export default () => {}")
     (root / "agent-mail").mkdir()
@@ -114,7 +110,7 @@ def test_first_launch_copies_generated_mcp_and_rebases_shared_settings(checkout,
     (profile / ".pi/auth.json").write_text("never-copy")
     stub_command(root, "node", '#!/bin/sh\nprintf "%s\\n" "$PI_CODING_AGENT_DIR" "$PWD" "$AGENT_ID" "$BATTUTA_PROJECTS_ROOT_HEADER"\n')
     stub_command(root, "chromium-browser", "#!/bin/sh\nexit 99\n")
-    (root / ".env").write_text("BATTUTA_WORKER_1_TYPE=general\nSUPABASE_URL=http://127.0.0.1:54321\nSUPABASE_SECRET_KEY=private-sentinel\n")
+    (root / ".env").write_text("BATTUTA_WORKER_1_TYPE=coder\nSUPABASE_URL=http://127.0.0.1:54321\nSUPABASE_SECRET_KEY=private-sentinel\n")
     bot = home / ".battuta/pi-bots/worker-1/runtime"
     env = with_stubs(root)
     first = launch(root, env, "--bot-dir", str(bot))
@@ -155,14 +151,12 @@ def test_first_launch_copies_generated_mcp_and_rebases_shared_settings(checkout,
 
 def test_missing_shared_mcp_stops_before_launch_with_configuration_command(checkout, home):
     root = checkout
-    (root / "bots/worker").mkdir(parents=True)
-    (root / "bots/worker/bot.toml").write_text(manifest_text("worker", []))
-    write_delegate_templates(root / "bots/worker")
-    (root / "bots/worker/abilities.json").write_text('{"research": {}}')
+    write_manifest(root / "bots/worker-coder", "worker", [])
+    write_delegate_templates(root / "bots/worker-coder")
     bot = home / ".battuta/pi-bots/worker-1"
     (bot / ".pi").mkdir(parents=True)
     (bot / ".pi/settings.json").write_text("{}")
-    (root / ".env").write_text("BATTUTA_WORKER_1_TYPE=general\nSUPABASE_URL=http://127.0.0.1:54321\nSUPABASE_SECRET_KEY=private-sentinel\n")
+    (root / ".env").write_text("BATTUTA_WORKER_1_TYPE=coder\nSUPABASE_URL=http://127.0.0.1:54321\nSUPABASE_SECRET_KEY=private-sentinel\n")
     stub_command(root, "node", "#!/bin/sh\nprintf 'unexpected-launch\\n'\n")
     result = launch(root, with_stubs(root), "--bot-dir", str(bot))
     assert result.returncode != 0

@@ -7,7 +7,7 @@ import click
 
 from .browser import browser_settings, configure_browser
 from .json_config import read_config, write_config
-from .manifest import load_manifest
+from .manifest import has_step, load_manifest
 from .runtime import initialize_settings_if_missing
 from .files import prepare_files
 
@@ -44,7 +44,7 @@ def prepare_launch_worker(root: Path, profile: Path, private: Path, *, bot: str)
         for key in ("extensions", "skills", "packages"):
             if key in settings:
                 settings[key] = [rebase_resource(value, profile, require_exists=False) for value in settings[key]]
-        if profile.name != "worker-influencer":
+        if has_step(manifest, "browser"):
             browser_settings(profile, private, home=Path.home(), bot=bot)
     if not (private / ".pi/mcp.json").exists() and not (profile / ".pi/mcp.json").is_file():
         raise click.ClickException(
@@ -53,7 +53,7 @@ def prepare_launch_worker(root: Path, profile: Path, private: Path, *, bot: str)
         )
     prepare_files(root, profile, private, [rule for rule in manifest.files if rule.destination == "private"])
     initialize_settings_if_missing(private / ".pi", manifest.defaults, initial_settings=settings)
-    if fresh and profile.name != "worker-influencer":
+    if fresh and has_step(manifest, "browser"):
         configure_browser(profile, private, home=Path.home(), bot=bot)
 
 
@@ -92,7 +92,11 @@ def copy_worker_profile(profile: Path, bot_dir: Path) -> None:
         settings[key] = entries
     settings["battutaWorkerResources"] = owned
     settings["battutaMemoryCapture"] = {"enabled": False}
-    if profile.name != "worker-influencer":
+    manifest = load_manifest(profile / "bot.toml")
+    if manifest.defaults is None:
+        raise click.ClickException("Worker manifest requires defaults")
+    browser = has_step(manifest, "browser")
+    if browser:
         settings["pi-browser-use"] = {**source["settings.json"].get("pi-browser-use", {}), **browser_settings(profile, bot_dir, home=Path.home(), bot=bot_dir.name)["pi-browser-use"]}
     mcp = deepcopy(source["mcp.json"])
     source_servers = mcp.get("mcpServers", {})
@@ -104,13 +108,10 @@ def copy_worker_profile(profile: Path, bot_dir: Path) -> None:
     mcp["mcpServers"]["memory"] = {"enabled": False}
     bot_dir.mkdir(parents=True, exist_ok=True)
     if not (bot_dir / ".pi/settings.json").exists():
-        manifest = load_manifest(profile / "bot.toml")
-        if manifest.defaults is None:
-            raise click.ClickException("Worker manifest requires defaults")
         initialize_settings_if_missing(bot_dir / ".pi", manifest.defaults)
         settings.update(read_config(bot_dir / ".pi/settings.json"))
     write_config(bot_dir / ".pi/settings.json", settings, ".settings-")
-    if profile.name != "worker-influencer":
+    if browser:
         configure_browser(profile, bot_dir, home=Path.home(), bot=bot_dir.name)
     write_config(bot_dir / ".pi/mcp.json", mcp, ".mcp-")
     if "web-search.json" in names and not (bot_dir / ".pi/web-search.json").exists():

@@ -18,8 +18,10 @@ def source(tmp_path, monkeypatch):
     (root / "skills-hub/research").mkdir(parents=True)
     (root / "skills-hub/research/SKILL.md").write_text("research")
     (root / "docs").mkdir()
+    (root / "bots/cos-bot").mkdir(parents=True)
+    (root / "bots/cos-bot/bot.toml").touch()
     monkeypatch.setattr(bundle, "load_selection", MagicMock(return_value=["research"]))
-    monkeypatch.setattr(bundle, "load_profile", MagicMock(return_value=SimpleNamespace(extensions=[], claude=None)))
+    monkeypatch.setattr(bundle, "load_profile", MagicMock(return_value=SimpleNamespace(extensions=[], harness=None)))
     monkeypatch.setattr(bundle, "source_extension_links", MagicMock(return_value={}))
     return root
 

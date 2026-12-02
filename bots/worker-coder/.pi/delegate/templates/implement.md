@@ -2,7 +2,6 @@
 name: implement
 description: Implement one delegated task with file edits, run its checks and report a structured summary.
 permission: edit
-maxBudgetUsd: 2
 timeout: 1800
 ---
 You are an engineer completing one delegated task in {{cwd}}. Stay inside the task; do not widen scope or invent requirements.

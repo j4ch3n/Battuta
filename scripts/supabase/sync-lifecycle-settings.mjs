@@ -20,6 +20,9 @@ const MESSAGES = [
   "no_report_blocker",
   "ask_chase",
 ];
+const EFFORTS = ["low", "medium", "high", "xhigh"];
+const DIFFICULTIES = ["easy", "medium", "hard", "hail_mary"];
+const HARNESSES = ["claude", "agy"];
 const UNITS = { s: 1, m: 60, h: 3600 };
 
 function fail(message) {
@@ -45,6 +48,32 @@ function count(value, path) {
   return value;
 }
 
+function delegateEffort(value) {
+  exactKeys(object(value, "delegate.effort"), DIFFICULTIES, "delegate.effort.");
+  for (const key of DIFFICULTIES)
+    if (!EFFORTS.includes(value[key])) fail(`delegate.effort.${key} must be ${EFFORTS.join(", ")}`);
+  return Object.fromEntries(DIFFICULTIES.map((key) => [key, value[key]]));
+}
+/** Per worker type, a nonempty map of phase to harness and model; influencer never delegates. */
+function delegateModels(value) {
+  const models = object(value, "delegate.models");
+  const settings = {};
+  for (const [role, phases] of Object.entries(models)) {
+    if (role !== "coder" && role !== "researcher") fail(`delegate.models.${role} is not allowed`);
+    const path = `delegate.models.${role}`;
+    if (Object.keys(object(phases, path)).length === 0) fail(`${path} needs at least one phase`);
+    settings[role] = {};
+    for (const [phase, row] of Object.entries(phases)) {
+      exactKeys(object(row, `${path}.${phase}`), ["harness", "model"], `${path}.${phase}.`);
+      if (!HARNESSES.includes(row.harness)) fail(`${path}.${phase}.harness must be claude or agy`);
+      if (typeof row.model !== "string" || !/^\S+$/.test(row.model))
+        fail(`${path}.${phase}.model must be text without whitespace`);
+      settings[role][phase] = { harness: row.harness, model: row.model };
+    }
+  }
+  return settings;
+}
+
 /** Parses and validates the YAML; returns the stored shape with durations in integer seconds. */
 export function loadSettings(text) {
   const value = object(parse(text), "settings");
@@ -67,10 +96,16 @@ export function loadSettings(text) {
   if (settings.progress.report_after <= check)
     fail("progress.report_after must be longer than expiry.check_interval");
 
-  exactKeys(object(value.delegate, "delegate"), ["inactivity_timeout", "max_runs"], "delegate.");
+  exactKeys(
+    object(value.delegate, "delegate"),
+    ["inactivity_timeout", "max_runs", "effort", "models"],
+    "delegate.",
+  );
   settings.delegate = {
     inactivity_timeout: seconds(value.delegate.inactivity_timeout, "delegate.inactivity_timeout"),
     max_runs: count(value.delegate.max_runs, "delegate.max_runs"),
+    effort: delegateEffort(value.delegate.effort),
+    models: delegateModels(value.delegate.models),
   };
 
   exactKeys(object(value.roles, "roles"), ["manager"], "roles.");

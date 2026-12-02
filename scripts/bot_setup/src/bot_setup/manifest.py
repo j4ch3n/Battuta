@@ -2,7 +2,7 @@
 
 from pathlib import Path
 import tomllib
-from typing import Annotated, Literal
+from typing import Annotated, Callable, Literal
 
 import click
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, field_validator, model_validator
@@ -23,7 +23,7 @@ class Skills(Section):
         return names
 
 
-class Claude(Section):
+class Harness(Section):
     skills: list[Annotated[str, StringConstraints(pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$")]]
 
 
@@ -66,7 +66,7 @@ class FileRule(Section):
 
 
 class Setup(Section):
-    steps: list[Literal["telegram", "mcp", "browser", "dream", "github", "worker-profile"]]
+    steps: list[Literal["telegram", "mcp", "browser", "dream", "github", "worker-profile", "android"]]
 
 
 class Runtime(Section):
@@ -91,14 +91,6 @@ class Extension(Section):
         return source
 
 
-class WorkerType(Section):
-    capabilities: list[str]
-
-
-class Worker(WorkerType):
-    types: dict[Annotated[str, StringConstraints(pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$")], WorkerType]
-
-
 class BotManifest(Section):
     skills: Skills
     bot: Identity | None = None
@@ -108,8 +100,7 @@ class BotManifest(Section):
     runtime: Runtime | None = None
     defaults: Defaults | None = None
     extensions: list[Extension] = Field(default_factory=list)
-    worker: Worker | None = None
-    claude: Claude | None = None
+    harness: Harness | None = None
 
     @field_validator("extensions")
     @classmethod
@@ -119,20 +110,58 @@ class BotManifest(Section):
         return entries
 
 
-def parse_manifest(text: str, path: Path) -> BotManifest:
+BASE_NAME = "base.toml"
+
+
+def merge_manifest(base: dict, profile: dict) -> dict:
+    """Profile scalars replace base values, profile lists extend base lists, and tables merge recursively."""
+    merged = dict(base)
+    for key, value in profile.items():
+        current = merged.get(key)
+        if isinstance(current, dict) and isinstance(value, dict):
+            merged[key] = merge_manifest(current, value)
+        elif isinstance(current, list) and isinstance(value, list):
+            if any(item in current for item in value):
+                raise ValueError(f"{key} repeats an entry from the base manifest")
+            merged[key] = current + value
+        else:
+            merged[key] = value
+    return merged
+
+
+def parse_manifest(text: str, path: Path, read_base: Callable[[str], str] | None = None) -> BotManifest:
+    """Parse a manifest; `read_base` returns the text of the `extends` base named relative to the manifest."""
     try:
-        return BotManifest.model_validate(tomllib.loads(text))
+        data = tomllib.loads(text)
+        extends = data.pop("extends", None)
+        if extends is not None:
+            if not isinstance(extends, str) or Path(extends).name != BASE_NAME or read_base is None:
+                raise ValueError(f"extends must name a {BASE_NAME} that can be read")
+            base = tomllib.loads(read_base(extends))
+            if "extends" in base:
+                raise ValueError("A base manifest cannot extend another manifest")
+            data = merge_manifest(base, data)
+        return BotManifest.model_validate(data)
     except (ValueError, ValidationError) as error:
         raise click.ClickException(f"Invalid bot manifest: {path}") from error
 
 
+def _read_regular(path: Path) -> str:
+    if path.is_symlink():
+        raise click.ClickException(f"Expected a regular bot manifest: {path}")
+    return path.read_text()
+
+
 def load_manifest(path: Path) -> BotManifest:
     try:
-        if path.is_symlink():
-            raise click.ClickException(f"Expected a regular bot manifest: {path}")
-        return parse_manifest(path.read_text(), path)
+        return parse_manifest(_read_regular(path), path, lambda base: _read_regular(path.parent / base))
     except OSError as error:
         raise click.ClickException(f"Cannot read bot manifest: {path}") from error
+
+
+def has_step(manifest: BotManifest, step: str) -> bool:
+    """Whether the manifest declares a setup step, such as `browser` or `android`."""
+    return manifest.setup is not None and step in manifest.setup.steps
 
 
 def load_profile(path: Path, role: str) -> BotManifest:
@@ -142,7 +171,7 @@ def load_profile(path: Path, role: str) -> BotManifest:
     allowed = {
         "cos": {"telegram", "mcp", "browser", "dream"},
         "manager": {"mcp", "github"},
-        "worker": {"worker-profile"},
+        "worker": {"worker-profile", "browser", "android"},
     }[role]
     if len(set(manifest.setup.steps)) != len(manifest.setup.steps) or not set(manifest.setup.steps) <= allowed:
         raise click.ClickException(f"Invalid setup steps for {role}: {path}")

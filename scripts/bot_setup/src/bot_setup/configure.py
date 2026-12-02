@@ -7,7 +7,7 @@ import re
 
 import click
 
-from .claude_skills import install_claude_skills
+from .harness_skills import install_harness_skills
 from .browser import browser_defaults, browser_settings, configure_browser
 from .env import read_env, required
 from .install import install_packages, run, warn_running_session
@@ -23,18 +23,22 @@ from .skills import load_selection, link_selected_skills, prepare_worker_skill
 from .workers import copy_worker_profile
 from .runtime import initialize_settings_if_missing, resolve_agent_dir
 from .extensions import prepare_source_extensions, profile_settings, source_extension_links
-from .instances import worker_names
+from .instances import instance_paths, worker_names, worker_profile
 
 
 def configure_source(root: Path, *, role: str, bot_dir: Path | None = None, env_file: Path | None = None, env_prefix: str | None = None, telegram_package: str | None = None) -> None:
     if role == "worker":
-        configure_worker(root, bot_dir=bot_dir, env_file=env_file)
-        if bot_dir is None:
-            selected_env = env_file or root / ".env"
-            values = read_env(selected_env)
-            if any(values[f"BATTUTA_WORKER_{name.removeprefix('worker-')}_TYPE"] == "influencer"
-                   for name in worker_names(values, selected_env)):
-                configure_worker(root, profile=root / "bots/worker-influencer", env_file=env_file)
+        selected_env = env_file or root / ".env"
+        values = read_env(selected_env)
+        names = worker_names(values, selected_env)
+        if bot_dir is not None:
+            matches = [name for name in names if instance_paths(root, Path.home(), name, values)[2].resolve() == bot_dir.resolve()]
+            if len(matches) != 1:
+                raise click.ClickException("Worker directory must match BATTUTA_WORKER_<N>_TYPE selection")
+            configure_worker(root, bot_dir=bot_dir, env_file=env_file, profile=worker_profile(root, values, matches[0]))
+            return
+        for profile in sorted({worker_profile(root, values, name) for name in names}):
+            configure_worker(root, env_file=env_file, profile=profile)
         return
     if role not in {"cos", "manager"}:
         raise click.ClickException("Bot role must be cos or manager")
@@ -68,7 +72,7 @@ def configure_source(root: Path, *, role: str, bot_dir: Path | None = None, env_
         raise click.ClickException("Bot manifest requires defaults")
     source_extension_links(root, bot_dir, manifest.extensions)
     prepare_files(root, bot_dir, private, manifest.files)
-    write_config(bot_dir / ".pi/settings.json", profile_settings(manifest, browser="browser" in steps), ".settings-")
+    write_config(bot_dir / ".pi/settings.json", profile_settings(manifest), ".settings-")
     prepare_source_extensions(root, bot_dir, manifest.extensions)
     initialize_settings_if_missing(private / ".pi", manifest.defaults)
     link_selected_skills(bot_dir, root / "skills-hub", names)
@@ -107,9 +111,9 @@ def configure_source(root: Path, *, role: str, bot_dir: Path | None = None, env_
     warn_running_session(bot_dir)
 
 
-def configure_worker(root: Path, *, bot_dir: Path | None = None, env_file: Path | None = None, shared_catalog: bool = False, profile: Path | None = None) -> None:
+def configure_worker(root: Path, *, profile: Path, bot_dir: Path | None = None, env_file: Path | None = None, shared_catalog: bool = False) -> None:
     root = root.resolve()
-    profile = (profile or root / "bots/worker").resolve()
+    profile = profile.resolve()
     bot_dir = (bot_dir or profile).resolve()
     if bot_dir != profile:
         copy_worker_profile(profile, bot_dir)
@@ -126,7 +130,7 @@ def configure_worker(root: Path, *, bot_dir: Path | None = None, env_file: Path 
     names = load_selection(profile / "bot.toml", root / "skills-hub")
     source_extension_links(root, bot_dir, manifest.extensions)
     path = bot_dir / ".pi/settings.json"
-    settings = profile_settings(manifest, browser=profile.name != "worker-influencer")
+    settings = profile_settings(manifest)
     runtime = root / "assignment-worker"
     if not shared_catalog:
         for project in manifest.packages.node_projects:
@@ -142,7 +146,7 @@ def configure_worker(root: Path, *, bot_dir: Path | None = None, env_file: Path 
     bot_dir.mkdir(parents=True, exist_ok=True)
     prepare_files(root, profile, bot_dir, [rule for rule in manifest.files if rule.destination == "profile"])
     write_config(path, settings, ".settings-")
-    install_claude_skills(root / "skills-hub", manifest, Path.home())
+    install_harness_skills(root / "skills-hub", manifest, Path.home())
     configure_mcp(bot_dir, role="worker", memory_url=memory_url, supabase_url=supabase_url)
     if not shared_catalog:
         agent_env = {**os.environ, "PI_CODING_AGENT_DIR": str(bot_dir / ".pi"), **agy_home_environment(manifest.packages.pi, bot_dir / ".pi")}

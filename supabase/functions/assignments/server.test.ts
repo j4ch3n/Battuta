@@ -13,7 +13,7 @@ const assignment = {
   closed_at: null,
   claimed_at: null,
   claimed_by: null,
-  require_abilities: [],
+  worker_type: "coder",
   difficulty: "easy",
   lease_expired_at: null,
   lease_expired: false,
@@ -55,49 +55,63 @@ async function call(
   return JSON.parse(payload).result;
 }
 
-Deno.test(
-  "unknown specialists refuse before RPC with readable text and typed recovery data",
-  async () => {
-    for (const [name, input] of [
-      [
-        "create_assignment",
-        {
-          project: "Atlas",
-          goal: "Goal",
-          initial_todos: ["Step"],
-          require_abilities: ["mobile_browse"],
-        },
-      ],
-      [
-        "claim_assignment",
-        {
-          project: "Atlas",
-          assignment_id: "a3f91c2e",
-          claimed_by: "worker-1",
-          abilities: ["mobile_use"],
-          conversation_id: "6f1e2d3c-4b5a-4987-8a6b-5c4d3e2f1a0b",
-        },
-      ],
-    ] as const) {
-      let calls = 0;
-      const result = await call(
-        () => {
-          calls++;
-          return Promise.resolve({ data: null, error: null });
-        },
-        name,
-        input,
-      );
-      assert.equal(calls, 0);
-      assert.equal(result.isError, true);
-      assert.equal(result.structuredContent.code, "unknown_abilities");
-      assert.deepEqual(result.structuredContent.suggestions, {});
-      assert.equal(result.content[0].text.startsWith("{"), false);
-      assert.match(result.content[0].text, /specialist catalog/i);
-      assert.match(result.content[0].text, /mobile_/);
-    }
-  },
-);
+Deno.test("unknown worker types refuse before RPC and name the valid types", async () => {
+  for (const [name, input] of [
+    [
+      "create_assignment",
+      { project: "Atlas", goal: "Goal", initial_todos: ["Step"], worker_type: "general" },
+    ],
+    [
+      "claim_assignment",
+      {
+        project: "Atlas",
+        assignment_id: "a3f91c2e",
+        claimed_by: "worker-1",
+        worker_type: "general",
+        conversation_id: "6f1e2d3c-4b5a-4987-8a6b-5c4d3e2f1a0b",
+      },
+    ],
+  ] as const) {
+    let calls = 0;
+    const result = await call(
+      () => {
+        calls++;
+        return Promise.resolve({ data: null, error: null });
+      },
+      name,
+      input,
+    );
+    assert.equal(calls, 0);
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /worker_type.*"coder"\|"researcher"\|"influencer"/);
+  }
+});
+
+Deno.test("a claim for another worker type is a typed refusal", async () => {
+  const refusal = {
+    ok: false,
+    code: "worker_type_mismatch",
+    message: "This assignment is for a different worker type. Nothing was claimed.",
+    assignment: { ...assignment, worker_type: "researcher" },
+  };
+  const result = await call(
+    (rpcName, args) => {
+      assert.equal(rpcName, "assignment_claim");
+      assert.equal(args.p_worker_type, "coder");
+      return Promise.resolve({ data: refusal, error: null });
+    },
+    "claim_assignment",
+    {
+      project: "Atlas",
+      assignment_id: "a3f91c2e",
+      claimed_by: "worker-1",
+      worker_type: "coder",
+      conversation_id: "6f1e2d3c-4b5a-4987-8a6b-5c4d3e2f1a0b",
+    },
+  );
+  assert.equal(result.isError, true);
+  assert.equal(result.structuredContent.code, "worker_type_mismatch");
+});
 
 Deno.test(
   "MCP preserves exact update target/token and exposes structured business refusals",
@@ -396,7 +410,7 @@ Deno.test(
           error: null,
         }),
       "create_assignment",
-      { project: "Atlas", goal: "Goal", initial_todos: ["Step"] },
+      { project: "Atlas", goal: "Goal", initial_todos: ["Step"], worker_type: "coder" },
     );
     assert.equal(malformed.structuredContent.code, "backend_error");
   },
@@ -408,7 +422,23 @@ const settings = {
   expiry: { check_interval: 60 },
   progress: { report_after: 600 },
   ask: { chase_after: 1800 },
-  delegate: { inactivity_timeout: 300, max_runs: 3 },
+  delegate: {
+    inactivity_timeout: 300,
+    max_runs: 3,
+    effort: { easy: "low", medium: "medium", hard: "high", hail_mary: "xhigh" },
+    models: {
+      coder: {
+        plan: { harness: "claude", model: "claude-opus-5-5" },
+        implement: { harness: "claude", model: "claude-sonnet-5-5" },
+        review: { harness: "agy", model: "gemini-4-neon" },
+      },
+      researcher: {
+        plan: { harness: "claude", model: "claude-sonnet-5-5" },
+        research: { harness: "agy", model: "gemini-4-neon" },
+        review: { harness: "agy", model: "gemini-4-hydrogen" },
+      },
+    },
+  },
   roles: { manager: "manager" },
   messages: Object.fromEntries(
     [
@@ -475,3 +505,18 @@ Deno.test("get_lifecycle_settings returns settings or the not_configured refusal
   assert.equal(refused.isError, true);
   assert.equal(refused.structuredContent.code, "not_configured");
 });
+
+Deno.test(
+  "get_lifecycle_settings refuses stored settings without the delegate effort table",
+  async () => {
+    const delegate: Record<string, unknown> = { ...settings.delegate };
+    delete delegate.effort;
+    const result = await call(
+      () =>
+        Promise.resolve({ data: { ok: true, settings: { ...settings, delegate } }, error: null }),
+      "get_lifecycle_settings",
+      {},
+    );
+    assert.equal(result.isError, true);
+  },
+);

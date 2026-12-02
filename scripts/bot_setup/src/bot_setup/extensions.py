@@ -6,11 +6,11 @@ from pathlib import Path
 
 import click
 
-from .manifest import BotManifest, Extension
+from .manifest import BotManifest, Extension, has_step
 from .json_config import read_config, write_config
 
 
-def profile_settings(manifest: BotManifest, *, browser: bool = False) -> dict:
+def profile_settings(manifest: BotManifest) -> dict:
     if manifest.bot is None:
         raise click.ClickException("Bot identity is required for profile settings")
     settings = {
@@ -20,7 +20,7 @@ def profile_settings(manifest: BotManifest, *, browser: bool = False) -> dict:
         ],
         "battutaMemoryCapture": {"enabled": manifest.bot.role == "cos", "batchMessages": 6},
     }
-    if browser:
+    if has_step(manifest, "browser"):
         from .browser import browser_defaults
         browser_defaults(settings)
     return settings

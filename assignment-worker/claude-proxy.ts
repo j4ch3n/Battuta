@@ -2,25 +2,19 @@ import { randomUUID } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import {
   query as sdkQuery,
-  type CanUseTool,
   type PermissionMode,
-  type PermissionResult,
   type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import {
   connectChannel,
+  delegateDirs,
+  delegateEffort,
   type ChannelClient,
-  type ProxyMessage,
-  type WorkerMessage,
 } from "./delegate-channel.ts";
+import { createPermissionGate } from "./permission-gate.ts";
 
 /** Tools a readonly (`plan`) run may never use, whatever the worker answers. */
 export const READONLY_DENIED_TOOLS = ["Edit", "Write", "NotebookEdit", "ExitPlanMode"] as const;
-
-export const UNANSWERED_DENIAL =
-  "no answer; continue with your best judgment and list it under open questions";
-
-const UNANSWERED_LIMIT_MS = 600_000;
 
 export interface SessionInput {
   stream: AsyncIterable<SDKUserMessage>;
@@ -102,107 +96,12 @@ export function createSessionInput(firstPrompt: string): SessionInput {
   };
 }
 
-export interface PermissionGate {
-  canUseTool: CanUseTool;
-  answer(message: Extract<WorkerMessage, { type: "answer" }>): void;
-  /** Deny every pending request (stop, socket loss). */
-  denyAll(message: string): void;
-  readonly pending: number;
-}
-
-/**
- * Decides Claude's permission requests and questions: readonly runs never write, everything else goes to the
- * worker and waits for its answer, up to a time limit after which it is denied. Without a worker (`forward`
- * undefined) every request is denied at once, as `claude -p` does.
- */
-export function createPermissionGate(options: {
-  readonly: boolean;
-  forward?: (message: Extract<ProxyMessage, { type: "request" | "expired" }>) => void;
-  timeoutMs?: number;
-  onPendingChange(count: number): void;
-}): PermissionGate {
-  const waiting = new Map<
-    string,
-    { settle(result: PermissionResult): void; tool: string; input: Record<string, unknown> }
-  >();
-  const settle = (id: string, result: PermissionResult) => {
-    const request = waiting.get(id);
-    if (!request) return;
-    waiting.delete(id);
-    request.settle(result);
-    options.onPendingChange(waiting.size);
-  };
-
-  const canUseTool: CanUseTool = async (tool, input, { signal, blockedPath }) => {
-    if (options.readonly && (READONLY_DENIED_TOOLS as readonly string[]).includes(tool))
-      return { behavior: "deny", message: "this run is read-only" };
-    const forward = options.forward;
-    if (!forward)
-      return { behavior: "deny", message: "no worker is supervising this run to approve it" };
-    const id = randomUUID();
-    return new Promise<PermissionResult>((resolve) => {
-      const timer = setTimeout(() => {
-        settle(id, { behavior: "deny", message: UNANSWERED_DENIAL });
-        forward({ type: "expired", id });
-      }, options.timeoutMs ?? UNANSWERED_LIMIT_MS);
-      const onAbort = () => settle(id, { behavior: "deny", message: "request cancelled" });
-      waiting.set(id, {
-        tool,
-        input,
-        settle(result) {
-          clearTimeout(timer);
-          signal.removeEventListener("abort", onAbort);
-          resolve(result);
-        },
-      });
-      signal.addEventListener("abort", onAbort, { once: true });
-      options.onPendingChange(waiting.size);
-      forward(
-        tool === "AskUserQuestion"
-          ? { type: "request", id, kind: "question", questions: input.questions }
-          : {
-              type: "request",
-              id,
-              kind: "permission",
-              tool,
-              input,
-              ...(blockedPath ? { path: blockedPath } : {}),
-            },
-      );
-    });
-  };
-
-  return {
-    canUseTool,
-    answer({ id, allow, text }) {
-      const request = waiting.get(id);
-      if (!request) return;
-      if (!allow) return settle(id, { behavior: "deny", message: text || "denied by the worker" });
-      if (request.tool !== "AskUserQuestion")
-        return settle(id, { behavior: "allow", updatedInput: request.input });
-      // One answer covers every question asked; Claude reads it back in the tool result.
-      const questions = Array.isArray(request.input.questions) ? request.input.questions : [];
-      const answers = Object.fromEntries(
-        questions.map((question: { question?: unknown }) => [String(question.question), text]),
-      );
-      settle(id, { behavior: "allow", updatedInput: { ...request.input, answers } });
-    },
-    denyAll(message) {
-      for (const id of [...waiting.keys()]) settle(id, { behavior: "deny", message });
-    },
-    get pending() {
-      return waiting.size;
-    },
-  };
-}
-
 export interface ProxyArgs {
   prompt: string;
   permissionMode: string;
   resume?: string;
   persistSession: boolean;
   model?: string;
-  maxBudgetUsd?: number;
   addDirs: string[];
 }
 
@@ -230,22 +129,10 @@ export function parseClaudeArgs(argv: string[]): ProxyArgs {
     else if (arg === "--no-session-persistence") parsed.persistSession = false;
     else if (arg === "--model") parsed.model = value();
     else if (arg === "--add-dir") parsed.addDirs.push(value());
-    else if (arg === "--max-budget-usd") {
-      const budget = Number(value());
-      if (!Number.isFinite(budget)) unsupported(arg);
-      parsed.maxBudgetUsd = budget;
-    } else unsupported(arg);
+    else unsupported(arg);
   }
   if (parsed.prompt === undefined || parsed.permissionMode === undefined) unsupported("-p");
   return parsed as ProxyArgs;
-}
-
-function delegateDirs(env: NodeJS.ProcessEnv): string[] {
-  if (!env.BATTUTA_DELEGATE_DIRS) return [];
-  const dirs: unknown = JSON.parse(env.BATTUTA_DELEGATE_DIRS);
-  if (!Array.isArray(dirs) || !dirs.every((dir) => typeof dir === "string"))
-    throw new Error("BATTUTA_DELEGATE_DIRS must be a JSON array of paths");
-  return dirs;
 }
 
 /**
@@ -265,11 +152,16 @@ export async function runProxy(options: {
   try {
     const args = parseClaudeArgs(options.argv);
     const dirs = delegateDirs(options.env);
+    const effort = delegateEffort(options.env);
     const { BATTUTA_DELEGATE_SOCKET: socket, BATTUTA_DELEGATE_TOKEN: token } = options.env;
     if (socket && token) channel = await connectChannel(socket, token);
     const input = createSessionInput(args.prompt);
     const gate = createPermissionGate({
-      readonly: args.permissionMode === "plan",
+      denied: (tool) =>
+        args.permissionMode === "plan" &&
+        (READONLY_DENIED_TOOLS as readonly string[]).includes(tool)
+          ? "this run is read-only"
+          : undefined,
       forward: channel && ((message) => channel!.send(message)),
       onPendingChange: (count) => input.setPending(count),
     });
@@ -279,7 +171,7 @@ export async function runProxy(options: {
         cwd: options.cwd,
         permissionMode: args.permissionMode as PermissionMode,
         model: args.model,
-        maxBudgetUsd: args.maxBudgetUsd,
+        effort,
         resume: args.resume,
         persistSession: args.persistSession,
         additionalDirectories: [...args.addDirs, ...dirs],

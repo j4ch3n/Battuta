@@ -6,17 +6,17 @@ Pi consumes the prepared settings/resources, not the manifest itself.
 
 ## Sections
 
-| Section          | Responsibility                                                             |
-| ---------------- | -------------------------------------------------------------------------- |
-| `[bot]`          | Role and environment-variable prefix                                       |
-| `[skills]`       | Ordered `include` selection from the runtime skill catalog                 |
-| `[packages]`     | Pinned Pi package sources and repository-relative Node projects to install |
-| `[[extensions]]` | Named repository-owned extension entry points                              |
-| `[[files]]`      | File preparation operations with explicit ownership policy                 |
-| `[setup]`        | Ordered, known Python setup steps, restricted by role                      |
-| `[runtime]`      | Private `pi_coding_agent_dir`, relative to the fixed private base          |
-| `[claude]`       | Catalog skills copied to Claude Code's user skills directory (workers)     |
-| `[defaults]`     | Pi model (`provider/model-id`) and initial thinking preference             |
+| Section          | Responsibility                                                                    |
+| ---------------- | --------------------------------------------------------------------------------- |
+| `[bot]`          | Role and environment-variable prefix                                              |
+| `[skills]`       | Ordered `include` selection from the runtime skill catalog                        |
+| `[packages]`     | Pinned Pi package sources and repository-relative Node projects to install        |
+| `[[extensions]]` | Named repository-owned extension entry points                                     |
+| `[[files]]`      | File preparation operations with explicit ownership policy                        |
+| `[setup]`        | Ordered, known Python setup steps, restricted by role                             |
+| `[runtime]`      | Private `pi_coding_agent_dir`, relative to the fixed private base                 |
+| `[harness]`      | Catalog skills copied to each delegated harness's user skills directory (workers) |
+| `[defaults]`     | Pi model (`provider/model-id`) and initial thinking preference                    |
 
 Node dependency versions remain in `package.json` and lockfiles. Secrets stay in
 environment files and private state, never TOML. Browser/MCP configuration and
@@ -63,31 +63,19 @@ preferences in private runtime settings instead. Setup tracks its own extension
 links, removes deselected links only while unchanged, and refuses to overwrite
 custom extension files or links.
 
-## Worker capabilities
+## Worker types
 
-The worker manifest owns base capabilities and named type additions:
+Each worker type has its own profile, `bots/worker-<type>/`: `coder`, `researcher`
+and `influencer`. `BATTUTA_WORKER_1_TYPE=coder` selects worker-1 and its type in
+the environment file; add numbered entries for other instances. Indices are positive
+ASCII integers without leading zeroes; gaps are allowed, and no entries means no
+workers. There is no count or separate instance map.
 
-```toml
-[worker]
-capabilities = []
-
-[worker.types.general]
-capabilities = ["research"]
-```
-
-`BATTUTA_WORKER_1_TYPE=general` selects worker-1 and its type in the environment
-file; add numbered entries for other instances. Indices are positive ASCII
-integers without leading zeroes; gaps are allowed, and no entries means no workers.
-There is no count or separate instance map.
-
-The effective set is the deduplicated union of base and selected type capabilities.
-Types do not inherit other types. The `influencer` type selects the separate
-`worker-influencer` profile with `mobile-control` and Pi-Droid instead of the
-general worker's `research` capability. All names must exist in
-the canonical assignment ability catalog. Unknown types, unknown names and malformed
-configuration stop launch. Source and release launchers supply the resolved set as
-code-owned JSON; changing it requires restarting the worker. Models do not choose,
-register or discover worker capabilities.
+Each worker claims only assignments whose `worker_type` matches its own type; see
+[assignment runtime](assignments.md). Unknown types stop launch, and the error
+lists the available types. Launchers pass the type to the worker as
+`BATTUTA_WORKER_TYPE`; changing it requires restarting the worker. Models do not
+choose or change a worker's type.
 
 ## Private runtime settings
 
@@ -121,9 +109,8 @@ being repaired. Changing TOML does not update existing preferences; change them
 in Pi or edit the private settings explicitly. Other owned setup operations,
 such as maintaining private browser settings, still preserve preferences while
 updating their own fields. The model is not stored in settings: every launch passes `--model` from the manifest's
-`[defaults] model` (`provider/model-id`), so the manifest is the single source of truth
-and Pi sessions do not depend on the `MODEL_FOR_*` variables. A value that is not
-`provider/model-id` fails manifest validation. Thinking is not forced.
+`[defaults] model` (`provider/model-id`), so the manifest is the single source of truth.
+A value that is not `provider/model-id` fails manifest validation. Thinking is not forced.
 
 Current initial defaults:
 
@@ -139,6 +126,24 @@ pinned `pi-claude-directsdk` package; see [Claude DirectSDK setup](claude-direct
 
 Setup does not authenticate, check provider model availability or invoke a model;
 confirm each manifest model matches the operator's account.
+
+## Shared worker settings
+
+Worker profiles share `bots/worker-base/base.toml`. A type's manifest names it with
+`extends = "../worker-base/base.toml"` and lists only its differences:
+
+- profile values replace base values; tables merge key by key;
+- profile lists add to base lists, and an entry in both is an error;
+- a base cannot extend another manifest, and only a file named `base.toml` can be
+  extended.
+
+Each type keeps its own `AGENTS_worker.md`, which the base's concatenate rule joins
+after `bots/AGENTS_shared.md`. Releases ship `base.toml` beside each worker's
+`bot.toml`, so every bundled worker stays relocatable.
+
+Setup steps declare behaviour that profile names used to imply: `browser` prepares
+and checks the research browser, and `android` checks for a ready phone with `adb`
+before launch.
 
 ## File rules
 

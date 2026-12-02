@@ -211,12 +211,7 @@ function assertMailContract(row: Record<string, unknown>) {
 const worker = () => `w-${crypto.randomUUID().slice(0, 8)}`;
 async function claimedBy(sql: postgres.Sql, project: string, by: string) {
   const created = await rpc(sql, "assignment_create", [project, "Lifecycle", ["Step"]]);
-  const claim = await rpc(sql, "assignment_claim", [
-    project,
-    created.assignment.id,
-    by,
-    ["research"],
-  ]);
+  const claim = await rpc(sql, "assignment_claim", [project, created.assignment.id, by, "coder"]);
   assert.equal(claim.ok, true);
   return claim.assignment;
 }

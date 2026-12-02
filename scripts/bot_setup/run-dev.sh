@@ -97,7 +97,7 @@ if [[ "$mode" == dev ]]; then
 fi
 while IFS= read -r worker; do
    [[ -n "$worker" ]] || continue
-   worker_agent_dir="$(uv run --project "$repo_dir/scripts/bot_setup" --locked battuta-bot-setup agent-dir --root "$repo_dir" --bot "$worker")"
+   worker_agent_dir="$(uv run --project "$repo_dir/scripts/bot_setup" --locked battuta-bot-setup agent-dir --root "$repo_dir" --bot "$worker" --env-file "$env_file")"
    worker_dir="${worker_agent_dir%/.pi}"
   printf -v worker_command 'set -e; set -a; source %q; set +a; node %q; exec bash %q --bot-dir %q --env-file %q' "$env_file" "$repo_dir/scripts/bot_setup/wait-for-assignments.mjs" "$repo_dir/scripts/bot_setup/run-worker.sh" "$worker_dir" "$env_file"
   printf -v worker_command 'exec bash -c %q' "$worker_command"
