@@ -224,7 +224,7 @@ export async function createDelegateRuns(
         run.pending.delete(message.id);
         notify(
           "delegate-request",
-          `Run ${run.id}: request ${message.id} went unanswered and was denied; Claude continues and lists it as an open question.`,
+          `Run ${run.id}: request ${message.id} went unanswered for 3 minutes and was denied; the run continues and lists it as an open question.`,
           false,
         );
       } else if (message.type === "closed") run.inputClosed = true;

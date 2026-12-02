@@ -122,7 +122,7 @@ Runs use the `edit` tier for implementing and `readonly` for planning and review
 - A readonly run never edits files, whatever the worker answers.
 - A request that is not pre-approved goes to the worker. Examples are a shell command that Claude Code
   does not allow, a folder outside the pre-approved list, web access, or a question from Claude.
-- An unanswered request is denied after 10 minutes, and the run continues with its best judgment.
+- An unanswered request is denied after 3 minutes, and the run continues with its best judgment.
 - Extra directories that a model passes in `addDirs` outside the run's folder are refused at once,
   because no one is there to confirm them.
 
