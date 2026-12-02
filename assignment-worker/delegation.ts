@@ -1,55 +1,57 @@
-const tiers = [
-  { tier: "economy", variable: "MODEL_FOR_EASY_TASKS" },
-  { tier: "balanced", variable: "MODEL_FOR_MEDIUM_TASKS" },
-  { tier: "max", variable: "MODEL_FOR_HARD_TASKS" },
-] as const;
+import type { DelegateSettings, Difficulty, Effort, HarnessName, WorkerType } from "./contracts.ts";
 
-export type Tier = (typeof tiers)[number]["tier"];
-export type CatalogEntry =
-  { tier: Tier; variable: string; model: string } | { tier: Tier; variable: string; error: string };
-
-/** Claude Code models a worker may delegate to; hail-mary work also uses `max`, so its variable is not read. */
-export function delegationCatalog(env: Record<string, string | undefined>): CatalogEntry[] {
-  const entries: CatalogEntry[] = [];
-  for (const { tier, variable } of tiers) {
-    const value = env[variable]?.trim();
-    if (!value) continue;
-    const slash = value.indexOf("/");
-    const model = value.slice(slash + 1);
-    entries.push(
-      slash > 0 && value.slice(0, slash) === "anthropic" && model && !/\s/.test(model)
-        ? { tier, variable, model }
-        : { tier, variable, error: `${variable} must be anthropic/<model-id>` },
-    );
-  }
-  return entries;
+export interface DelegatePlan {
+  harness: HarnessName;
+  model: string;
+  effort: Effort;
 }
 
-export function renderDelegationSection(entries: CatalogEntry[]): string {
-  const lines = ["Claude Code delegation: choose a model tier for each `delegate` run."];
-  for (const entry of entries)
-    lines.push(
-      "error" in entry
-        ? `- ${entry.tier}: unavailable (${entry.error})`
-        : `- ${entry.tier}: --model ${entry.model}`,
-    );
-  if (!entries.length) lines.push("- No model tier is configured; do not delegate.");
-  lines.push(
-    "Tiers are independent of the assignment's difficulty, which is only the Manager's advice; hail-mary work uses max.",
-    "Modes: plan, research, review and security-audit are read-only; implement, docs and general edit files. Never use danger.",
-    "A run starts in the background, one at a time; keep handling mail and follow-ups while it runs.",
-    "To wait for a run, end your turn: its requests and result start a new turn. A shell sleep delays them until it ends, so sleep at most 60 seconds at a time and never send delegate_status alongside one.",
-    "Claude's questions, permission requests and the run's result arrive as messages: answer with delegate_reply, check with delegate_status, stop with delegate_stop.",
-  );
-  return lines.join("\n");
+type Row = { harness: HarnessName; model: string };
+
+/** The worker type's rows of delegate.models, by mode; undefined when the type does not delegate. */
+function rowsFor(settings: DelegateSettings, workerType: WorkerType) {
+  return (settings.models as Partial<Record<WorkerType, Record<string, Row>>>)[workerType];
 }
 
-/** The delegation prompt section; absent unless the `delegate` tool is registered, so bots without it are never told to use it. */
+/** The harness and model of the mode's row, and the effort of the assignment's difficulty. */
+export function delegatePlan(
+  settings: DelegateSettings,
+  workerType: WorkerType,
+  mode: string,
+  difficulty: Difficulty,
+): DelegatePlan {
+  const rows = rowsFor(settings, workerType);
+  if (!rows) throw new Error(`Delegation cannot start: ${workerType} workers do not delegate.`);
+  const row = Object.hasOwn(rows, mode) ? rows[mode] : undefined;
+  if (!row)
+    throw new Error(
+      `Delegation cannot start: ${workerType} workers have no "${mode}" mode in delegate.models; use one of: ${Object.keys(rows).join(", ")}.`,
+    );
+  return {
+    harness: row.harness,
+    model: row.model,
+    effort: (settings.effort as Record<Difficulty, Effort>)[difficulty],
+  };
+}
+
+/** The delegation prompt section; absent unless the `delegate` tool is registered and the worker type has rows. */
 export function delegationPromptSection(
   toolNames: readonly string[],
-  env: Record<string, string | undefined>,
+  settings: DelegateSettings | undefined,
+  workerType: WorkerType,
 ): string | undefined {
-  return toolNames.includes("delegate")
-    ? renderDelegationSection(delegationCatalog(env))
-    : undefined;
+  const rows = settings && rowsFor(settings, workerType);
+  if (!toolNames.includes("delegate") || !rows) return undefined;
+  const effort = Object.entries(settings.effort as Record<Difficulty, Effort>)
+    .map(([difficulty, value]) => `${difficulty} ${value}`)
+    .join(", ");
+  return [
+    "Delegation: each `delegate` run takes one of these modes, which sets its harness and model.",
+    ...Object.entries(rows).map(([mode, row]) => `- ${mode}: ${row.harness} ${row.model}`),
+    `Reasoning effort follows the assignment's difficulty: ${effort}.`,
+    "Modes plan, research and review are read-only; implement edits files.",
+    "A run starts in the background, one at a time; keep handling mail and follow-ups while it runs.",
+    "To wait for a run, end your turn: its requests and result start a new turn. A shell sleep delays them until it ends, so sleep at most 60 seconds at a time and never send delegate_status alongside one.",
+    "Questions, permission requests and the run's result arrive as messages: answer with delegate_reply, check with delegate_status, stop with delegate_stop.",
+  ].join("\n");
 }

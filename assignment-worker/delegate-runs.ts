@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { Effort, HarnessName } from "./contracts.ts";
 import { openChannel, type ChannelServer, type ProxyMessage } from "./delegate-channel.ts";
 import { groupAlive, signalGroup, waitGroupGone } from "./process-group.ts";
 
@@ -9,12 +10,13 @@ const NO_RUN = "No delegated run is active.";
 export interface SessionRecord {
   assignment_id: string;
   cwd: string;
+  harness: string;
   state: "running" | "finished";
 }
 
 /**
- * The Claude sessions this Pi session started, from its `delegate-run` entries: the `running` entry carries the
- * assignment and folder, a later `finished` entry only the state.
+ * The harness sessions this Pi session started, from its `delegate-run` entries: the `running` entry carries the
+ * assignment, folder and harness, a later `finished` entry only the state.
  */
 export function sessionRecords(
   ctx: Pick<ExtensionContext, "sessionManager">,
@@ -26,8 +28,17 @@ export function sessionRecords(
     if (typeof data.sessionId !== "string") continue;
     const state = data.state === "finished" ? "finished" : "running";
     const known = records.get(data.sessionId);
-    if (typeof data.assignment_id === "string" && typeof data.cwd === "string")
-      records.set(data.sessionId, { assignment_id: data.assignment_id, cwd: data.cwd, state });
+    if (
+      typeof data.assignment_id === "string" &&
+      typeof data.cwd === "string" &&
+      typeof data.harness === "string"
+    )
+      records.set(data.sessionId, {
+        assignment_id: data.assignment_id,
+        cwd: data.cwd,
+        harness: data.harness,
+        state,
+      });
     else if (known) known.state = state;
   }
   return records;
@@ -63,6 +74,8 @@ interface Run {
   assignmentId: string;
   cwd: string;
   dirs: string[];
+  harness: HarnessName;
+  effort: Effort;
   sessionId?: string;
   startedAt: number;
   /** The current attempt's abort signal. */
@@ -102,6 +115,8 @@ export interface DelegateRuns {
     assignmentId: string;
     cwd: string;
     dirs: string[];
+    harness: HarnessName;
+    effort: Effort;
     execute: Execute;
     /** How to resume the run's session in a fresh process after a stall. */
     resume?: (sessionId: string) => Execute | undefined;
@@ -114,7 +129,12 @@ export interface DelegateRuns {
   close(): Promise<void>;
 }
 
-const ENV_KEYS = ["BATTUTA_DELEGATE_SOCKET", "BATTUTA_DELEGATE_TOKEN", "BATTUTA_DELEGATE_DIRS"];
+const ENV_KEYS = [
+  "BATTUTA_DELEGATE_SOCKET",
+  "BATTUTA_DELEGATE_TOKEN",
+  "BATTUTA_DELEGATE_DIRS",
+  "BATTUTA_DELEGATE_EFFORT",
+];
 
 const text = (value: string): ToolResult => ({ content: [{ type: "text", text: value }] });
 
@@ -193,6 +213,7 @@ export async function createDelegateRuns(
           sessionId: message.sessionId,
           assignment_id: run.assignmentId,
           cwd: run.cwd,
+          harness: run.harness,
           state: "running",
         });
         run.onStarted?.();
@@ -238,6 +259,7 @@ export async function createDelegateRuns(
       process.env.BATTUTA_DELEGATE_SOCKET = channel.path;
       process.env.BATTUTA_DELEGATE_TOKEN = run.token;
       process.env.BATTUTA_DELEGATE_DIRS = JSON.stringify(run.dirs);
+      process.env.BATTUTA_DELEGATE_EFFORT = run.effort;
       const outcome: Promise<Outcome> = Promise.resolve()
         .then(() =>
           execute(run.controller.signal, (partial) => {
@@ -429,7 +451,7 @@ export async function createDelegateRuns(
       return runs.size > 0;
     },
 
-    async start({ assignmentId, cwd, dirs, execute, resume }) {
+    async start({ assignmentId, cwd, dirs, harness, effort, execute, resume }) {
       if (runs.size >= maxRuns)
         throw new Error(
           `Delegation cannot start: ${runs.size} runs are active (${[...runs.keys()].join(", ")}), the limit set by delegate.max_runs. Wait for one to finish or stop one.`,
@@ -440,6 +462,8 @@ export async function createDelegateRuns(
         assignmentId,
         cwd,
         dirs,
+        harness,
+        effort,
         startedAt: Date.now(),
         controller: new AbortController(),
         pending: new Map(),

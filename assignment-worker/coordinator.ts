@@ -278,6 +278,7 @@ export function createCoordinator(options: CoordinatorOptions): Coordinator {
               assignment_id: detail.assignment.id,
               claimed_at: detail.assignment.claimed_at,
               claimed_by: detail.assignment.claimed_by,
+              difficulty: detail.assignment.difficulty,
               session_file: "",
             };
             phase = "switching";

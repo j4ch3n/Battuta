@@ -7,12 +7,20 @@ Format.Set("date-time", Format.IsDateTime);
 const text = Type.String({ minLength: 1, pattern: "\\S" });
 const id = Type.String({ pattern: "^[0-9a-f]{8}$" });
 const time = Type.String({ format: "date-time" });
+const difficulty = Type.Union([
+  Type.Literal("easy"),
+  Type.Literal("medium"),
+  Type.Literal("hard"),
+  Type.Literal("hail_mary"),
+]);
+export type Difficulty = Static<typeof difficulty>;
 const SavedBindingSchema = Type.Object(
   {
     project: text,
     assignment_id: id,
     claimed_at: time,
     claimed_by: Type.Optional(Type.Union([text, Type.Null()])),
+    difficulty,
     session_file: Type.Optional(Type.String()),
   },
   { additionalProperties: false },
@@ -58,12 +66,7 @@ export const AssignmentSchema = Type.Object(
     claimed_at: Type.Union([time, Type.Null()]),
     claimed_by: Type.Union([text, Type.Null()]),
     worker_type: text,
-    difficulty: Type.Union([
-      Type.Literal("easy"),
-      Type.Literal("medium"),
-      Type.Literal("hard"),
-      Type.Literal("hail_mary"),
-    ]),
+    difficulty,
     lease_expired_at: Type.Union([time, Type.Null()]),
     lease_expired: Type.Boolean(),
     blocker: Type.Union([text, Type.Null()]),

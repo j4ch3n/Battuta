@@ -5,6 +5,8 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { connectChannel, type WorkerMessage } from "../delegate-channel.ts";
 import { sessionRecords } from "../delegate-runs.ts";
 import { registerProjectDelegate } from "../project-delegate.ts";
+import type { WorkerType } from "../contracts.ts";
+import { settings } from "./fixtures.ts";
 import { createProjectsFixture, type ProjectsFixture } from "./project-fixture.ts";
 
 // Runs report a made-up process group; never signal a real one from a unit test.
@@ -21,8 +23,8 @@ vi.mock("../process-group.ts", () => ({
 const FAKE_REGISTRY = `
 export const HARNESSES = {
   claude: { binary: "claude", buildArgs: (o: { prompt: string }) => ["-p", o.prompt] },
-  codex: {
-    binary: "codex",
+  agy: {
+    binary: "agy",
     buildArgs: (o: { prompt: string }) => ["exec", o.prompt],
     buildAcpArgs: () => ["acp"],
   },
@@ -38,7 +40,7 @@ export default function (pi: any) {
       name,
       label: name,
       description: name + " tool.",
-      parameters: { type: "object", properties: { task: { type: "string" }, ...(name === "delegate" && { maxBudgetUsd: { type: "number" } }) }, required: ["task"] },
+      parameters: { type: "object", properties: { task: { type: "string" }, ...(name === "delegate" && { harness: { type: "string" }, model: { type: "string" }, maxBudgetUsd: { type: "number" } }) }, required: ["task"] },
       execute: (_id: string, params: object, signal: AbortSignal, onUpdate: any, ctx: any) => {
         const harness = getHarness((params as any).harness ?? "claude") as any;
         const env = Object.fromEntries(
@@ -114,11 +116,24 @@ type Registered = {
   }>;
 };
 
+// A test-local table: the behaviour is the lookup, not the configured models.
+const TABLE = {
+  ...settings().delegate,
+  effort: { easy: "low", medium: "medium", hard: "high", hail_mary: "xhigh" },
+  models: {
+    coder: {
+      implement: { harness: "claude", model: "model-a" },
+      review: { harness: "agy", model: "model-b" },
+    },
+  },
+} as const;
+
 type Limits = { maxRuns: number; inactivityMs: number } | undefined;
 async function install(
   log = vi.fn(),
   paths: { proxyPath?: string; launcherPath?: string } = {},
   limits: () => Limits = () => ({ maxRuns: 3, inactivityMs: 300_000 }),
+  workerType: WorkerType = "coder",
 ) {
   const tools = new Map<string, Registered>();
   const commands: string[] = [];
@@ -138,6 +153,7 @@ async function install(
     projectsRoot: fixture.projectsRoot,
     log,
     limits,
+    delegate: () => ({ settings: TABLE, workerType }),
     ...paths,
   });
   const emit = async (event: string, ctx: unknown = session("atlas"), data: object = {}) => {
@@ -160,7 +176,12 @@ function session(project?: string, entries: object[] = []) {
               {
                 type: "custom",
                 customType: "assignment-binding",
-                data: { project, assignment_id: "0123abcd", claimed_at: "2026-11-19T10:00:00Z" },
+                data: {
+                  project,
+                  assignment_id: "0123abcd",
+                  claimed_at: "2026-11-19T10:00:00Z",
+                  difficulty: "hard",
+                },
               },
             ]
           : []),
@@ -170,8 +191,12 @@ function session(project?: string, entries: object[] = []) {
   } as unknown as ExtensionContext;
 }
 
+/** A call in the implement mode unless the params name another. */
 const run = (tool: Registered | undefined, params: object, ctx: ExtensionContext) =>
-  tool!.execute("id", params, undefined, vi.fn(), ctx);
+  tool!.execute("id", { mode: "implement", ...params }, undefined, vi.fn(), ctx);
+/** What the package receives for the implement mode, whose table row is claude. */
+const IMPLEMENT = { mode: "implement", ...TABLE.models.coder.implement };
+const REVIEW = { mode: "review", ...TABLE.models.coder.review };
 
 /** Plays the launcher and proxy of the held run: reports its group, then announces the session. */
 async function proxyFor(run: HeldRun, sessionId = "s-1") {
@@ -208,7 +233,7 @@ test.each(["delegate", "claude_delegate"])(
     const { tools } = await install();
     const { details } = await run(tools.get(name), { task: "x" }, session("atlas"));
     expect(details.cwd).toBe(join(fixture.projectsRoot, "atlas", "code"));
-    expect(details.params).toEqual({ task: "x" });
+    expect(details.params).toEqual({ task: "x", ...IMPLEMENT });
   },
 );
 
@@ -220,7 +245,7 @@ test("a cwd from the brief replaces the code folder and is not passed on to the 
     session("atlas"),
   );
   expect(details.cwd).toBe(fixture.atlasWorktree);
-  expect(details.params).toEqual({ task: "x" });
+  expect(details.params).toEqual({ task: "x", ...IMPLEMENT });
 });
 
 test("a worktree of another project is refused and the package is never run", async () => {
@@ -244,17 +269,34 @@ test("an unregistered project cannot delegate", async () => {
   );
 });
 
-test("the run tool schema gains an optional cwd and keeps the package's own parameters", async () => {
+test("the run tool schema requires a mode, gains an optional cwd and keeps the package's task", async () => {
   const { tools } = await install();
   const { parameters, description } = tools.get("delegate")!;
-  expect(Object.keys(parameters.properties)).toEqual(["task", "cwd"]);
-  expect(parameters.required).toEqual(["task"]);
+  expect(Object.keys(parameters.properties)).toEqual(["task", "mode", "cwd"]);
+  expect(parameters.required).toEqual(["task", "mode"]);
   expect(description).toContain("delegate tool.");
 });
 
-test("the wrapped delegate takes no maxBudgetUsd", async () => {
+test("the table, not the caller, picks harness and model", async () => {
   const { tools } = await install();
-  expect(tools.get("delegate")!.parameters.properties).not.toHaveProperty("maxBudgetUsd");
+  const { details } = await run(
+    tools.get("delegate"),
+    { task: "x", mode: "review", harness: "claude", model: "x", maxBudgetUsd: 5 },
+    session("atlas"),
+  );
+  expect(details.params).toEqual({ task: "x", ...REVIEW });
+});
+
+test.each([
+  ["a mode the worker type has no row for", "research", undefined],
+  ["a worker type without rows", "implement", "influencer"],
+] as const)("%s is refused before the package runs", async (_name, mode, workerType) => {
+  const { tools } = await install(vi.fn(), {}, undefined, workerType);
+  hold();
+  await expect(run(tools.get("delegate"), { task: "x", mode }, session("atlas"))).rejects.toThrow(
+    "Delegation cannot start",
+  );
+  expect(held()).toHaveLength(0);
 });
 
 test("tools that start no run and the package's commands are registered untouched", async () => {
@@ -312,6 +354,7 @@ test("a missing jiti logs at error level and registers nothing, so the rest of t
         projectsRoot: fixture.projectsRoot,
         log,
         limits: () => undefined,
+        delegate: () => undefined,
       }),
     ).resolves.toBeUndefined();
     expect(tools.size).toBe(0);
@@ -349,15 +392,11 @@ test("a delegate beyond delegate.max_runs is refused", async () => {
   heldRun.resolve();
 });
 
-test.each([
-  ["harness all", { harness: "all" }],
-  ["a harness list", { harness: "claude,codex" }],
-  ["resumeFanout", { resumeFanout: "fan_1" }],
-])("fan-out by %s is refused before the package runs", async (_name, params) => {
+test("a fan-out resume is refused before the package runs", async () => {
   const { tools } = await install();
   hold();
   await expect(
-    run(tools.get("delegate"), { task: "x", ...params }, session("atlas")),
+    run(tools.get("delegate"), { task: "x", resumeFanout: "fan_1" }, session("atlas")),
   ).rejects.toThrow("fan-out");
   expect(held()).toHaveLength(0);
 });
@@ -381,7 +420,7 @@ test("a stalled run resumes its session with the package tool, in the same folde
   const { tools } = await install(vi.fn(), {}, () => ({ maxRuns: 3, inactivityMs: 300 }));
   const { heldRun, received } = await startHeld(tools, {
     task: "x",
-    model: "m",
+    mode: "review",
     cwd: fixture.atlasWorktree,
   });
   await vi.waitFor(() => expect(received).toEqual([{ type: "stop" }]));
@@ -389,7 +428,7 @@ test("a stalled run resumes its session with the package tool, in the same folde
   await vi.waitFor(() => expect(held()).toHaveLength(2));
   const resumed = held()[1].details as unknown as { cwd: string; params: Record<string, unknown> };
   expect(resumed.cwd).toBe(fixture.atlasWorktree);
-  expect(resumed.params).toMatchObject({ model: "m", sessionId: "s-1" });
+  expect(resumed.params).toMatchObject({ ...REVIEW, sessionId: "s-1" });
   expect(resumed.params.task).not.toBe("x");
   expect(resumed.params).not.toHaveProperty("cwd");
   await proxyFor(held()[1]);
@@ -428,12 +467,13 @@ test("a failed run is sent as a turn-starting message with the error", async () 
 const paths = { proxyPath: "/opt/proxy.js", launcherPath: "/opt/launcher.js" };
 test.each([
   ["claude", [process.execPath, "/opt/launcher.js", process.execPath, "/opt/proxy.js", "-p", "p"]],
-  ["codex", [process.execPath, "/opt/launcher.js", "codex", "exec", "p"]],
+  ["agy", [process.execPath, "/opt/launcher.js", "agy", "exec", "p"]],
 ])(
   "the %s harness runs process.execPath with the launcher, then its real command",
   async (harness, command) => {
     const { tools } = await install(vi.fn(), paths);
-    const { details } = await run(tools.get("delegate"), { task: "x", harness }, session("atlas"));
+    const mode = harness === "agy" ? "review" : "implement";
+    const { details } = await run(tools.get("delegate"), { task: "x", mode }, session("atlas"));
     expect(details.command).toEqual(command);
   },
 );
@@ -442,10 +482,10 @@ test("an ACP command also starts through the launcher", async () => {
   const { tools } = await install(vi.fn(), paths);
   const { details } = await run(
     tools.get("delegate"),
-    { task: "x", harness: "codex" },
+    { task: "x", mode: "review" },
     session("atlas"),
   );
-  expect(details.acpCommand).toEqual([process.execPath, "/opt/launcher.js", "codex", "acp"]);
+  expect(details.acpCommand).toEqual([process.execPath, "/opt/launcher.js", "agy", "acp"]);
 });
 
 test("routing twice does not wrap twice", async () => {
@@ -468,7 +508,7 @@ test("the run context has hasUI false", async () => {
   expect(details.hasUI).toBe(false);
 });
 
-test("the socket, token and pre-approved directories are set for the run and cleared after it", async () => {
+test("the socket, token, pre-approved directories and effort are set for the run and cleared after it", async () => {
   const { tools } = await install();
   const { heldRun } = await startHeld(tools);
   const env = heldRun.details.env;
@@ -477,10 +517,13 @@ test("the socket, token and pre-approved directories are set for the run and cle
   expect(JSON.parse(env.BATTUTA_DELEGATE_DIRS)).toEqual(
     expect.arrayContaining([fixture.atlasWork]),
   );
+  // The bound assignment is hard.
+  expect(env.BATTUTA_DELEGATE_EFFORT).toBe(TABLE.effort.hard);
   heldRun.resolve();
   await vi.waitFor(() => expect(process.env.BATTUTA_DELEGATE_TOKEN).toBeUndefined());
   expect(process.env.BATTUTA_DELEGATE_SOCKET).toBeUndefined();
   expect(process.env.BATTUTA_DELEGATE_DIRS).toBeUndefined();
+  expect(process.env.BATTUTA_DELEGATE_EFFORT).toBeUndefined();
 });
 
 test("delegate_reply with requestId sends an answer; without it sends guidance", async () => {
@@ -594,7 +637,7 @@ test("the background run uses its own abort signal, not the tool call's", async 
   const controller = new AbortController();
   const call = tools
     .get("delegate")!
-    .execute("id", { task: "x" }, controller.signal, vi.fn(), session("atlas"));
+    .execute("id", { task: "x", mode: "implement" }, controller.signal, vi.fn(), session("atlas"));
   await vi.waitFor(() => expect(held()).toHaveLength(1));
   await proxyFor(held()[0]);
   await call;
@@ -610,19 +653,24 @@ test("delegate, delegate_reply, delegate_status and delegate_stop are registered
   );
 });
 
-const record = (data: object) => ({ type: "custom", customType: "delegate-run", data });
+const record = (data: object) => ({
+  type: "custom",
+  customType: "delegate-run",
+  data: { harness: "claude", ...data },
+});
+const running = (cwd: string) => ({ assignment_id: "0123abcd", cwd, state: "running" });
 
 describe("session records", () => {
   test("sessionRecords keeps the last state of each recorded session", () => {
     const records = sessionRecords(
       session("atlas", [
-        record({ sessionId: "s-1", assignment_id: "0123abcd", cwd: "/a", state: "running" }),
+        record({ sessionId: "s-1", ...running("/a"), harness: "claude" }),
         record({ sessionId: "s-1", state: "finished" }),
-        record({ sessionId: "s-2", assignment_id: "0123abcd", cwd: "/b", state: "running" }),
+        record({ sessionId: "s-2", ...running("/b"), harness: "agy" }),
       ]),
     );
-    expect(records.get("s-1")).toEqual({ assignment_id: "0123abcd", cwd: "/a", state: "finished" });
-    expect(records.get("s-2")).toEqual({ assignment_id: "0123abcd", cwd: "/b", state: "running" });
+    expect(records.get("s-1")).toEqual({ ...running("/a"), harness: "claude", state: "finished" });
+    expect(records.get("s-2")).toEqual({ ...running("/b"), harness: "agy" });
   });
 
   test("a sessionId recorded for this assignment resumes in its recorded cwd", async () => {
@@ -642,7 +690,19 @@ describe("session records", () => {
       ctx,
     );
     expect(details.cwd).toBe(fixture.atlasWorktree);
-    expect(details.params).toEqual({ task: "continue", sessionId: "s-old" });
+    expect(details.params).toEqual({ task: "continue", sessionId: "s-old", ...IMPLEMENT });
+  });
+
+  test("a resumed session keeps its harness", async () => {
+    const { tools } = await install();
+    const ctx = session("atlas", [
+      record({ sessionId: "s-agy", ...running(fixture.atlasCode), harness: "agy" }),
+    ]);
+    hold();
+    await expect(
+      run(tools.get("delegate"), { task: "x", mode: "implement", sessionId: "s-agy" }, ctx),
+    ).rejects.toThrow(/Delegation cannot start: session .* ran on agy/);
+    expect(held()).toHaveLength(0);
   });
 
   test("a sessionId from another assignment is refused with the fixed text", async () => {

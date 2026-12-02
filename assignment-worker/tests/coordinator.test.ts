@@ -126,6 +126,7 @@ function harness(count = 2) {
         assignment_id: d.assignment.id,
         claimed_at: d.assignment.claimed_at!,
         claimed_by: d.assignment.claimed_by,
+        difficulty: d.assignment.difficulty,
         session_file: "/private/test-session.jsonl",
       };
       opened.push(binding);

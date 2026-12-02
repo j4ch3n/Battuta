@@ -4,7 +4,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { currentBinding } from "./contracts.ts";
+import { currentBinding, type DelegateSettings, type WorkerType } from "./contracts.ts";
+import { delegatePlan } from "./delegation.ts";
 import type { RunTracker } from "./types.ts";
 import { preapprovedDirs, resolveDelegationCwd } from "./delegation-cwd.ts";
 import {
@@ -58,19 +59,41 @@ function boundAssignment(ctx: Pick<ExtensionContext, "sessionManager">) {
   return binding;
 }
 
-/** A run tool that starts in the background in the assignment's code folder, a worktree, or its work folder. */
-function inProject(tool: Tool, projectsRoot: string, runs: () => DelegateRuns | undefined): Tool {
-  const schema = tool.parameters as unknown as { properties: Record<string, unknown> };
-  // The cap is not enforceable across harnesses, so the model is never offered it.
-  const properties = { ...schema.properties };
-  delete properties.maxBudgetUsd;
+/** The table picks harness and model, and the budget cap is not enforceable across harnesses: never passed on. */
+const TABLE_PARAMS = new Set(["harness", "model", "maxBudgetUsd"]);
+const withoutTableParams = (params: object) =>
+  Object.fromEntries(Object.entries(params).filter(([key]) => !TABLE_PARAMS.has(key)));
+
+/** The worker's delegate settings and type; undefined while the settings are not loaded. */
+type DelegateTable = () => { settings: DelegateSettings; workerType: WorkerType } | undefined;
+
+/**
+ * A run tool that starts in the background in the assignment's code folder, a worktree, or its work folder, on the
+ * harness and model the settings table gives the worker type and mode.
+ */
+function inProject(
+  tool: Tool,
+  projectsRoot: string,
+  runs: () => DelegateRuns | undefined,
+  table: DelegateTable,
+): Tool {
+  const schema = tool.parameters as unknown as {
+    properties: Record<string, unknown>;
+    required?: string[];
+  };
+  const properties = withoutTableParams(schema.properties);
   return {
     ...tool,
     description: `${tool.description} Starts in the background in the assignment project's code folder, or in \`cwd\`; questions and the result arrive as messages.`,
     parameters: {
       ...schema,
+      required: [...new Set([...(schema.required ?? []), "mode"])],
       properties: {
         ...properties,
+        mode: Type.String({
+          description:
+            "The phase of the work: one of the modes listed for this worker under delegation. It sets the harness and model.",
+        }),
         cwd: Type.String({
           description:
             "Absolute path to run in: the commissioned worktree or this assignment's work folder. Omit for the project code folder.",
@@ -80,18 +103,26 @@ function inProject(tool: Tool, projectsRoot: string, runs: () => DelegateRuns | 
     async execute(id, params, _signal, _onUpdate, ctx) {
       const active = runs();
       if (!active) throw new Error("Delegation cannot start: the worker session has not started.");
-      const { cwd: requested, ...rest } = params as {
+      const loaded = table();
+      if (!loaded) throw new Error("Delegation cannot start: lifecycle settings are not loaded.");
+      const {
+        cwd: requested,
+        mode,
+        ...rest
+      } = withoutTableParams(params as object) as {
         cwd?: string;
         sessionId?: string;
-        harness?: string;
+        mode: string;
         resumeFanout?: string;
       };
-      // Fan-out members would share one run's token and process group; run each harness as its own delegate.
-      if (rest.harness === "all" || rest.harness?.includes(",") || rest.resumeFanout !== undefined)
+      // Fan-out members would share one run's token and process group.
+      if (rest.resumeFanout !== undefined)
         throw new Error(
-          "Delegation cannot start: fan-out is not supported for workers; call delegate once per harness.",
+          "Delegation cannot start: fan-out is not supported for workers; call delegate once per mode.",
         );
       const binding = boundAssignment(ctx);
+      const plan = delegatePlan(loaded.settings, loaded.workerType, mode, binding.difficulty);
+      const call = { ...rest, mode, harness: plan.harness, model: plan.model };
       // A resumed session belongs to this assignment and continues in the folder it started in.
       const resumed =
         rest.sessionId === undefined ? undefined : sessionRecords(ctx).get(rest.sessionId);
@@ -101,6 +132,10 @@ function inProject(tool: Tool, projectsRoot: string, runs: () => DelegateRuns | 
         );
       if (resumed && resumed.assignment_id !== binding.assignment_id)
         throw new Error("Delegation cannot start: session belongs to another assignment.");
+      if (resumed && resumed.harness !== plan.harness)
+        throw new Error(
+          `Delegation cannot start: session ${rest.sessionId} ran on ${resumed.harness}, but mode "${mode}" runs on ${plan.harness}; start a new run instead.`,
+        );
       const { cwd, codeFolder, workFolder } = await resolveDelegationCwd({
         project: binding.project,
         assignmentId: binding.assignment_id,
@@ -125,11 +160,13 @@ function inProject(tool: Tool, projectsRoot: string, runs: () => DelegateRuns | 
         assignmentId: binding.assignment_id,
         cwd,
         dirs,
-        execute: execute(rest),
+        harness: plan.harness,
+        effort: plan.effort,
+        execute: execute(call),
         // Only while the session still works on this assignment.
         resume: (sessionId) =>
           currentBinding(ctx)?.assignment_id === binding.assignment_id
-            ? execute({ ...rest, sessionId, task: RESUME_TASK })
+            ? execute({ ...call, sessionId, task: RESUME_TASK })
             : undefined,
       }) as ReturnType<Tool["execute"]>;
     },
@@ -259,6 +296,7 @@ export async function registerProjectDelegate(
     proxyPath,
     launcherPath,
     limits,
+    delegate,
   }: {
     profileDir: string;
     projectsRoot: string;
@@ -269,6 +307,8 @@ export async function registerProjectDelegate(
     launcherPath?: string;
     /** From the worker's lifecycle settings; undefined while they are not loaded. */
     limits: () => { maxRuns: number; inactivityMs: number } | undefined;
+    /** The delegate settings table and the worker's type; undefined while the settings are not loaded. */
+    delegate: DelegateTable;
   },
 ): Promise<RunTracker | undefined> {
   const entry = join(profileDir, PACKAGE_ENTRY);
@@ -343,7 +383,7 @@ export async function registerProjectDelegate(
         if (property === "registerTool")
           return (tool: Tool) =>
             target.registerTool(
-              RUN_TOOLS.has(tool.name) ? inProject(tool, projectsRoot, () => runs) : tool,
+              RUN_TOOLS.has(tool.name) ? inProject(tool, projectsRoot, () => runs, delegate) : tool,
             );
         const value: unknown = Reflect.get(target, property);
         return typeof value === "function" ? (value as () => unknown).bind(target) : value;

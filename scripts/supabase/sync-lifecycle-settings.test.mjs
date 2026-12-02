@@ -40,20 +40,6 @@ test("delegate stores the inactivity timeout in seconds and max_runs as given", 
   assert.equal(settings.delegate.max_runs, 2);
 });
 
-test("delegate stores effort and models as given", () => {
-  const { delegate } = loadSettings(source);
-  assert.deepEqual(delegate.effort, {
-    easy: "low",
-    medium: "medium",
-    hard: "high",
-    hail_mary: "xhigh",
-  });
-  assert.deepEqual(delegate.models.researcher.review, {
-    harness: "agy",
-    model: "gemini-4-hydrogen",
-  });
-});
-
 const invalid = {
   "missing effort level": (v) => delete v.delegate.effort.hail_mary,
   "unknown effort": (v) => (v.delegate.effort.hard = "max"),

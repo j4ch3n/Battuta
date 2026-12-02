@@ -202,7 +202,7 @@ test.each([undefined, "", " "])(
 );
 
 async function promptSections(toolNames: string[]) {
-  vi.stubEnv("MODEL_FOR_EASY_TASKS", "anthropic/claude-easy-test");
+  backend.list.mockResolvedValue({ ok: true, assignments: [] });
   const handlers = new Map<string, (event: unknown, ctx: ExtensionContext) => unknown>();
   await worker({
     on: (event: string, handler: never) => handlers.set(event, handler),
@@ -210,15 +210,25 @@ async function promptSections(toolNames: string[]) {
     registerCommand: vi.fn(),
     setActiveTools: vi.fn(),
     sendUserMessage: vi.fn(),
+    appendEntry: vi.fn(),
     getAllTools: () => toolNames.map((name) => ({ name })),
   } as unknown as ExtensionAPI);
+  const ctx = {
+    isIdle: () => false,
+    hasPendingMessages: () => false,
+    sessionManager: { getEntries: () => [], getSessionId: () => crypto.randomUUID() },
+  } as unknown as ExtensionContext;
+  await handlers.get("session_start")!({ reason: "startup" }, ctx);
   const event = { systemPromptOptions: { sections: {} as Record<string, string> } };
-  await handlers.get("before_agent_start")!(event, {} as ExtensionContext);
+  await handlers.get("before_agent_start")!(event, ctx);
+  await handlers.get("session_shutdown")!({}, ctx);
   return event.systemPromptOptions.sections;
 }
 
-test("a bot with the delegate tool gets the delegation model catalog in its prompt", async () => {
-  expect((await promptSections(["delegate"]))["delegation-models"]).toContain("claude-easy-test");
+test("a bot with the delegate tool gets its worker type's delegation models in its prompt", async () => {
+  const section = (await promptSections(["delegate"]))["delegation-models"];
+  for (const row of Object.values(settings().delegate.models.coder!))
+    expect(section).toContain(row.model);
 });
 
 test("a bot without the delegate tool gets no delegation section", async () => {
@@ -267,6 +277,7 @@ test("a bound native extension dispatches its TODO through Pi without a host sen
             project: "atlas",
             assignment_id: "1234abcd",
             claimed_at: row.assignment.claimed_at,
+            difficulty: row.assignment.difficulty,
           },
         },
       ],
@@ -448,6 +459,7 @@ async function bootBound() {
             assignment_id: "1234abcd",
             claimed_at: row.assignment.claimed_at,
             claimed_by: "worker-1",
+            difficulty: row.assignment.difficulty,
           },
         },
       ],

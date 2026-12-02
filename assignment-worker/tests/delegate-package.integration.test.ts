@@ -7,6 +7,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { parseClaudeArgs } from "../claude-proxy.ts";
 import { connectChannel, openChannel, type ProxyMessage } from "../delegate-channel.ts";
 import { registerProjectDelegate } from "../project-delegate.ts";
+import { settings } from "./fixtures.ts";
 import { createProjectsFixture, type ProjectsFixture } from "./project-fixture.ts";
 
 // The real pi-harness-delegate, as worker setup installs it into the source worker profile.
@@ -75,6 +76,14 @@ describe.skipIf(!installed)(
         projectsRoot: fixture.projectsRoot,
         proxyPath: stubProxy,
         limits: () => ({ maxRuns: 3, inactivityMs: 300_000 }),
+        // The package's general template, run on claude: the stub proxy plays it.
+        delegate: () => ({
+          settings: {
+            ...settings().delegate,
+            models: { coder: { general: { harness: "claude", model: "test-model" } } },
+          },
+          workerType: "coder",
+        }),
         log: (message) => {
           throw new Error(message);
         },
@@ -93,6 +102,7 @@ describe.skipIf(!installed)(
                 project: "atlas",
                 assignment_id: "0123abcd",
                 claimed_at: "2026-11-19T10:00:00Z",
+                difficulty: "medium",
               },
             },
           ],
