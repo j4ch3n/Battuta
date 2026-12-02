@@ -60,7 +60,7 @@ include = [
   "todo",
   "project-management",
   "project-memory",
-  "ticket-writing",
+  "ticket-management",
   "research",
   "artifact-review",
   "impeccable",

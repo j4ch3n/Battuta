@@ -12,11 +12,9 @@ boundaries and prerequisites.
 
 ## Capabilities and boundaries
 
-Read the approved ticket or commission and relevant evidence/code. CoS retains
-product scope and authority; Manager plans and assesses technical work; workers
-claim whole assignments. These roles do not prescribe the invoker. This skill
-defines assignment content, not a new scheduler, per-TODO ownership graph, or
-execution authority.
+Read the approved ticket or commission and relevant evidence/code. Workers claim
+whole assignments. This skill defines assignment content, not a new scheduler,
+per-TODO ownership graph, or execution authority.
 
 ## Choose a worker capability
 
@@ -89,11 +87,16 @@ what it produced is a new request: a normal implement assignment, its reviews,
 and the foundation or routine checkpoint that applies. Never merge spike code.
 What a spike taught goes back to the decision that needed it.
 
+An implement assignment for a bug reproduces it first: the brief asks for a
+failing test that shows the reported behaviour, a confirmed root cause, then the
+fix that makes the test pass. If the bug will not reproduce, the worker reports
+what it tried and found instead of guessing a fix.
+
 A failed review becomes a new implement assignment, one difficulty level up with
 the findings as context, then a fresh review of the same focus. Do not reopen the
 old assignment. Its brief carries the verify-before-implementing
-instruction described in the `coordinate-workers` skill. After a few cycles without progress, escalate to CoS with a
-recommendation.
+instruction described in the `coordinate-workers` skill. After a few cycles
+without progress, return it to the requester with a recommendation.
 
 ## How and why
 
@@ -110,12 +113,13 @@ verification, and decisions workers must raise.
 Make the brief self-contained: specify what must change, what must not change,
 and how success is checked. Include exact checkout and input document paths,
 especially the relevant PRD/version, with enough context to interpret them. Resolve
-consequential product gaps with CoS before handing affected execution to a worker.
+consequential product gaps with the requester before handing affected execution
+to a worker.
 Do not require workers to discover project context or infer the requested outcome.
 
 If any deliverable is an artifact (an HTML page, report, deck, website, or anything
-to be published or shared), use the `impeccable` skill to translate CoS's
-aesthetic direction, design language, and visitor mode into concrete visual-system
+to be published or shared), use the `impeccable` skill to translate the
+commission's aesthetic direction, design language, and visitor mode into concrete visual-system
 rules plus experience flow, information architecture, and key states in the brief.
 The brief must name the `artifacts`, `frontend-design`, and `emil-design-eng`
 skills and the artifact lifecycle steps: init with a vendor, author in the
@@ -125,7 +129,7 @@ self-contained HTML file as the deliverable, and must not copy a file over a
 generated index.html. Verification items must say: verify local_url; report the
 public URL.
 
-Allow multiple open assignments, but sequence conflicting workspace changes through immutable dependencies. Workers claim whole assignments and execute their TODOs sequentially; do not plan per-TODO ownership or a TODO graph. Manager remains available for asynchronous results and evidence assessment. Keep product scope/authority decisions with CoS; use explicit blocked-work recovery rather than routine execution-status edits.
+Allow multiple open assignments, but sequence conflicting workspace changes through immutable dependencies. Workers claim whole assignments and execute their TODOs sequentially; do not plan per-TODO ownership or a TODO graph. Stay available for asynchronous results and evidence assessment. Return product scope and authority decisions to the requester; use explicit blocked-work recovery rather than routine execution-status edits.
 
 For example, assign “add validated import retry with focused checks” with the
 affected boundary and integration verification. Avoid “edit parser.ts” as a
