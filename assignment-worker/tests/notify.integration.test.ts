@@ -35,6 +35,16 @@ test.each(["empty", "unfinished", "cancelled"])(
     }
   },
 );
+test("a cancelled assignment is reported with its unfinished TODOs and no result state", () => {
+  const d = finished();
+  d.assignment.status = "cancelled";
+  d.todos[0].status = "in_progress";
+  const content = buildManagerContent(d);
+  expect(() => validateContent(content)).not.toThrow();
+  expect(content.result).toBeUndefined();
+  expect(content.objective).toContain(d.assignment.id);
+  expect(content.body).toContain(d.todos[0].description);
+});
 function sender(mode: "sent" | "failed" | "uncertain" = "sent") {
   const sequence: string[] = [];
   const entries: unknown[] = [];

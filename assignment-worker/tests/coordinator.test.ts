@@ -694,3 +694,65 @@ test("the last report during a tool call never opens a new session", async () =>
   expect(h.state.assignment.status).toBe("done");
   expect(h.sessions.openAssignmentSession).toHaveBeenCalledTimes(1);
 });
+
+test("a cancel of the bound assignment stops the run and the agent, reports once and unbinds", async () => {
+  const h = harness(1);
+  await h.begin();
+  h.runs.active = true;
+  h.state.assignment.status = "cancelled";
+  const { id, claimed_at } = h.state.assignment;
+  await h.coordinator.assignmentChanged({ id, status: "cancelled", claimed_at });
+  expect(h.runs.stop).toHaveBeenCalledTimes(1);
+  expect(h.sessions.abort).toHaveBeenCalledTimes(1);
+  expect(h.notifications.map((d) => d.assignment.status)).toEqual(["cancelled"]);
+  expect(h.unbound).toHaveLength(1);
+  await h.coordinator.leaseLost("Lease renewal refused: Claim replaced");
+  expect(h.notify).toHaveBeenCalledTimes(1);
+});
+
+test("a bound assignment blocked by lease expiry is released without mail", async () => {
+  const h = harness(1);
+  await h.begin();
+  h.runs.active = true;
+  const { id, claimed_at } = h.state.assignment;
+  await h.coordinator.assignmentChanged({ id, status: "blocked", claimed_at });
+  expect(h.runs.stop).toHaveBeenCalledTimes(1);
+  expect(h.sessions.abort).toHaveBeenCalledTimes(1);
+  expect(h.notify).not.toHaveBeenCalled();
+  expect(h.unbound).toHaveLength(1);
+});
+
+test.each([
+  ["another assignment", { id: "ffffffff" }],
+  ["an older claim", { claimed_at: "2026-11-04T11:00:00.000001Z" }],
+  ["a lease renewal", { status: "in_process" }],
+])("a change for %s is ignored", async (_case, change) => {
+  const h = harness(1);
+  await h.begin();
+  const { id, claimed_at } = h.state.assignment;
+  await h.coordinator.assignmentChanged({ id, status: "cancelled", claimed_at, ...change });
+  expect(h.runs.stop).not.toHaveBeenCalled();
+  expect(h.sessions.abort).not.toHaveBeenCalled();
+  expect(h.notify).not.toHaveBeenCalled();
+  expect(h.unbound).toHaveLength(0);
+});
+
+test.each(["done", "blocked"] as const)(
+  "the worker's own %s write echoing back does not report twice",
+  async (status) => {
+    const h = harness(1);
+    await h.begin();
+    const { id, claimed_at } = h.state.assignment;
+    if (status === "done") await h.complete();
+    else
+      await h.coordinator.acceptReport({
+        outcome: "blocked",
+        summary: "Stuck",
+        evidence: [],
+        blocker: "Missing token",
+      });
+    await h.coordinator.assignmentChanged({ id, status, claimed_at });
+    expect(h.notify).toHaveBeenCalledTimes(1);
+    expect(h.sessions.abort).not.toHaveBeenCalled();
+  },
+);
