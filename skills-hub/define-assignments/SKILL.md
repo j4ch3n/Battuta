@@ -89,6 +89,11 @@ what it produced is a new request: a normal implement assignment, its reviews,
 and the foundation or routine checkpoint that applies. Never merge spike code.
 What a spike taught goes back to the decision that needed it.
 
+An implement assignment for a bug reproduces it first: the brief asks for a
+failing test that shows the reported behaviour, a confirmed root cause, then the
+fix that makes the test pass. If the bug will not reproduce, the worker reports
+what it tried and found instead of guessing a fix.
+
 A failed review becomes a new implement assignment, one difficulty level up with
 the findings as context, then a fresh review of the same focus. Do not reopen the
 old assignment. Its brief carries the verify-before-implementing

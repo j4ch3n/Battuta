@@ -1,6 +1,6 @@
 ---
 name: project-management
-description: Use when discovering or initializing projects, inspecting or authoring project documents, planning delivery, coordinating commitments and dependencies, reviewing progress, recovering slipping work, or closing accepted outcomes.
+description: Use when discovering or initializing projects, classifying work as an epic, feature, bug, chore or spike, inspecting or authoring project documents, planning delivery, coordinating commitments and dependencies, reviewing progress, recovering slipping work, or closing accepted outcomes.
 metadata:
   source: https://github.com/magnus919/agent-skills/blob/main/technical-project-management/SKILL.md
 ---
@@ -48,16 +48,51 @@ project. Read only the references required by the current situation.
 | Discover or initialize | Use CLI `list`, `explain <project-name>`, or authorized `init`; use [GitHub linking](references/commands.md#link-github-later) and [Linear association](references/commands.md#linear-projects) for metadata. Read [engagement and initiation](references/engagement-and-initiation.md) for an unclear mandate. | Explicit project, checkout, memory overview, linked records, and authority gaps; initialization creates the workspace, not requirements |
 | Establish or refine scope | Use `inspect_specs` and `describe_spec` for authoritative documents; select the document responsibility below. Use the [product-decision workflow](references/product-decisions.md) for go/no-go/refine. | Reviewable requirements and an attributed decision or consequential question for CoS |
 | Prepare delivery | Develop complementary PRD detail, plans, tasks, and canonical checklist/review through [project-spec tools](references/spec-tools.md). Assess uncertainty with [adaptive delivery](references/adaptive-delivery.md). | Explicit versions, readiness evidence, acceptance, exclusions, dependencies, and executable briefs |
-| Commission and coordinate | Inspect/reuse Linear records. Commission Manager to prepare assignments, or use ticket-writing, define-assignments, todo, and coordinate-workers for commissioned planning. Use [dependency/handoff guidance](references/hybrid-and-dependencies.md). | Authorized assignments with ordered work, input paths, non-conflicting boundaries, and accountable dependencies |
+| Classify incoming work | Choose the [delivery path](#choose-the-delivery-path) for each request before writing tickets or briefs. | A named work type, its required documents, and its finish line |
+| Commission and coordinate | Inspect/reuse Linear records. Commission Manager to prepare assignments, or use ticket-management, define-assignments, todo, and coordinate-workers for commissioned planning. Use [dependency/handoff guidance](references/hybrid-and-dependencies.md). | Authorized assignments with ordered work, input paths, non-conflicting boundaries, and accountable dependencies |
 | Review or recover | Compare evidence with commitments using [control and communication](references/control-and-communication.md); use [change and recovery](references/change-and-recovery.md) for slips or scope conflicts. | Honest progress, recovery options, affected commitments, and an accountable next decision |
 | Close or hand over | Use [closure and transition](references/closure-and-transition.md); distinguish accepted results from finished TODOs. | Acceptance evidence, carryovers, and explicit residual ownership |
 
 Do not call a proposed cycle an active cycle, an approved issue a cycle commitment, a desired date a commitment, or a diagnostic brief an approved plan. Before proposing a commitment, identify who can authorize scope, dates, capacity, acceptance, and external communication. Mark each as accepted, proposed, unknown, or disputed. Read-only diagnosis may proceed; changes to cycle membership or other commitments require the user's approval.
 
+## Choose the delivery path
+
+Match the process to the work. Ceremony that a small change does not need slows
+it down; skipping the thinking a large change does need costs far more later.
+Classify each request by what it is, not by how it was phrased, and record the
+type on its ticket through the `ticket-management` skill.
+
+| Type | Signals | Before building | Tickets | Finish line |
+| --- | --- | --- | --- | --- |
+| **Epic** | A new capability, open product questions, several independently useful outcomes, or more than one milestone | Problem framing, then a PRD whose version CoS approves, then a technical plan and tasks | A Linear project or parent issue with sub-issues sliced by outcome, each acceptable on its own | Every sub-issue accepted, then product acceptance against the PRD's success measures |
+| **Feature** | One bounded outcome, one to a few PRs, no new product decisions | A ticket with acceptance criteria and a short plan: approach, affected areas, risks and how it will be verified. No PRD. | One ticket | Merged, reviewed, and acceptance met |
+| **Bug** | Behaviour that worked before, or that contradicts a stated requirement | Reproduce first. Capture observed versus expected behaviour and severity; confirm the root cause before proposing a fix. | One ticket, related to its cause when known | A failing test that reproduces the bug passes after a root-cause fix, and stays as a regression check |
+| **Chore** | Dependencies, refactoring, tooling or documentation with no change in behaviour | The ticket alone | One ticket | Checks pass and behaviour is unchanged |
+| **Spike** | An unknown that blocks a decision | The question, the decision it serves, and a time budget | One ticket | The question is answered or the budget is spent; findings go back to the decision, and spike code is never merged |
+
+- **Write the PRD for the problem, not the solution.** An epic earns a PRD
+  because it needs agreement on who it serves, why now and how success is
+  measured before anyone designs it. A feature inside agreed scope does not; a
+  plan that names its trade-offs is enough. A document that reads like an
+  implementation manual is a sign the work did not need it.
+- **Set the appetite before the estimate.** Decide how much time the outcome is
+  worth, then shape scope to fit. When the budget runs out, stop and decide:
+  narrow the scope, extend deliberately, or drop it. Do not let work drift on.
+- **Slice vertically.** Break an epic into thin end-to-end outcomes that can each
+  be demonstrated and accepted, not into layers that only work once all are done.
+- **Never fix what you cannot reproduce.** A bug without a reliable reproduction
+  becomes a spike that reports what it found, not a guessed patch.
+- **Reclassify when evidence changes.** A feature that raises a product question
+  becomes an epic and returns to CoS; a bug that is really missing behaviour
+  becomes a feature; a spike that answers its question ends, and building on its
+  answer is new work with its own path.
+- **Let severity override the queue.** Data loss, a security exposure or a
+  production outage goes ahead of planned work, with CoS informed.
+
 ## Operating loop
 
 1. Establish mandate and authority; separate approved issues and commitments, forecasts, assumptions, and unknowns. A diagnostic or options brief can precede approval; do not turn it into an approved implementation plan.
-2. Select the smallest adequate management approach. Preserve effective existing practices and specify any changed decision rights, cadence, and handoffs.
+2. Select the smallest adequate management approach and the delivery path for each piece of work. Preserve effective existing practices and specify any changed decision rights, cadence, and handoffs.
 3. Reuse existing project plans and Linear records. Maintain cycle goals, issue status, dependencies, remaining work, availability, risks, blockers, and decisions. Check for duplicate or completed work before proposing new issues. Give each Worker an explicit project, commissioned checkout, relevant PRD/version and input paths, ticket reference with needed content, exclusions, acceptance, and authority. Workers follow the brief, not an inferred mandate.
 4. Compare evidence with the agreed goal and commitments. Investigate contradictions; missing evidence means unknown, not green. Surface material changes promptly.
 5. Present feasible options when scope, capacity, cost, or dates conflict. Keep the history of previous commitments; an authorized change does not erase prior variance. Route high-level outcome, scope, and priority decisions to CoS within the owner's mandate. Develop complementary requirements and technical detail inside those boundaries; return product-changing choices to CoS. Cycle membership changes require owner approval; start a cycle only when the user explicitly says to start it.
@@ -157,7 +192,7 @@ the product-decision workflow above; CoS establishes and records the decision
 through its authorized tools. Mail to Manager is only for additional context or a
 needed action, not a required decision announcement.
 
-For bounded issue authoring, use ticket-writing when doing the commissioned work,
+For ticket authoring and status, use ticket-management when doing the commissioned work,
 or commission Manager to prepare it. Route technical assessment requests to
 `manager` and results/product questions to `cos` using the corresponding
 communication skill. TODO completion is not acceptance of a delivery milestone.
