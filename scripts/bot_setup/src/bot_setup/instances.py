@@ -63,6 +63,22 @@ def worker_environment(root: Path, values: dict[str, str], env_file: Path, bot: 
     return {"BATTUTA_WORKER_CAPABILITIES": json.dumps(capabilities)}
 
 
+def _npm_package_name(spec: str) -> str | None:
+    """Return the npm package name (scope included) from a Pi package source, ignoring any version pin."""
+    if not spec.startswith("npm:"):
+        return None
+    source = spec.removeprefix("npm:")
+    scope = "@" if source.startswith("@") else ""
+    return scope + source.removeprefix("@").rsplit("@", 1)[0]
+
+
+def agy_home_environment(packages: list[str], pi_agent_dir: Path) -> dict[str, str]:
+    """Isolate pi-agy-acp state under the bot's Pi agent directory, only for bots that install it."""
+    if any(_npm_package_name(package) == "pi-agy-acp" for package in packages):
+        return {"PI_AGY_HOME": str(pi_agent_dir / "antigravity-acp")}
+    return {}
+
+
 def validate_mobile_device(env: dict[str, str]) -> None:
     adb = shutil.which("adb", path=env.get("PATH"))
     if not adb:

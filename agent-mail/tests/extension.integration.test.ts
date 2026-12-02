@@ -9,14 +9,21 @@ import type {
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import type { Static } from "typebox";
-import { SendArguments, validate, type Message, type MessageReference } from "../schemas.ts";
+import {
+  reference,
+  SendArguments,
+  validate,
+  type Message,
+  type MessageContent,
+  type MessageReference,
+} from "../schemas.ts";
 import { content, requestContent, completedContent } from "./fixtures.ts";
 
 type Delivery = {
   customType: string;
   content: string;
   display: boolean;
-  details: { message_ref: MessageReference };
+  details: { message_ref: MessageReference; owner_update?: string };
   options?: { deliverAs?: string };
 };
 type Entry =
@@ -26,7 +33,8 @@ type Entry =
       content?: string;
       details: { message_ref: MessageReference };
     }
-  | { type: "custom"; customType: string; data: unknown };
+  | { type: "custom"; customType: string; data: unknown }
+  | { type: "message"; message: { role: string; content: { type: "text"; text: string }[] } };
 type Handler = (event?: unknown, context?: ExtensionContext) => Promise<unknown>;
 type Tool = {
   name: string;
@@ -571,5 +579,266 @@ test("mail routing: workers reach only manager and workers are mailed only about
     await manager.stop();
     await worker.stop();
     await cleanup(conversations);
+  }
+});
+
+// CoS owner updates (FIS-217). Rows are stored directly; the model is stubbed by branch entries.
+const store = async (
+  sender: string,
+  recipient: string,
+  conversation: string,
+  body: MessageContent,
+  dueMinutes: number | null = null,
+) =>
+  ok(
+    await db
+      .rpc("agent_mail_send", {
+        p_sender_role: sender,
+        p_recipient_role: recipient,
+        p_conversation_id: conversation,
+        p_message_type: "chat",
+        p_content: body,
+        p_response_due_minutes: dueMinutes,
+      })
+      .single<Message>(),
+  );
+const storeReply = async (sender: string, parent: Message, body: MessageContent) => {
+  ok(
+    await db.rpc("agent_mail_read", {
+      p_recipient_role: sender,
+      p_conversation_id: parent.conversation_id,
+      p_message_id: parent.id,
+    }),
+  );
+  return ok(
+    await db
+      .rpc("agent_mail_reply", {
+        p_sender_role: sender,
+        p_parent_conversation_id: parent.conversation_id,
+        p_parent_id: parent.id,
+        p_message_type: "chat",
+        p_content: body,
+        p_response_due_minutes: null,
+      })
+      .single<Message>(),
+  );
+};
+// Opens a CoS commission to Manager and records Manager's in_progress reply.
+async function commission(conversation: string, requirements = ["Ship the change"]) {
+  const origin = await store(
+    "cos",
+    "manager",
+    conversation,
+    requestContent("Ship", requirements),
+    10,
+  );
+  const progress = await storeReply(
+    "manager",
+    origin,
+    content("Started", { result: { state: "in_progress", checks: [] } }),
+  );
+  return { origin, progress, requirements };
+}
+type Session = ReturnType<typeof session>;
+async function delivered(cos: Session, message: Message) {
+  await wait(() => cos.messages.some((item) => item.details.message_ref.id === message.id));
+  await wait(async () => (await row(reference(message))).status === "read");
+  const delivery = cos.messages.find((item) => item.details.message_ref.id === message.id)!;
+  const parsed = JSON.parse(delivery.content) as { owner_update?: string };
+  assert.equal(parsed.owner_update, delivery.details.owner_update);
+  return delivery.details.owner_update;
+}
+const ownerLedger = (cos: Session) =>
+  cos.entries.flatMap((entry) =>
+    entry.type === "custom" && entry.customType === "agent-mail-owner-update"
+      ? [entry.data as { commission: string; handled: string; message_ref: MessageReference }]
+      : [],
+  );
+const boundaryTypes = (boundary: BoundaryResult | void) =>
+  (boundary?.entries ?? []).map((entry) =>
+    entry.type === "custom_message" ? entry.customType : entry.type,
+  );
+const say = (cos: Session, text: string) =>
+  cos.entries.push({
+    type: "message",
+    message: { role: "assistant", content: [{ type: "text", text }] },
+  });
+// The extension only injects mail deliveries and never sends owner messages itself.
+function assertNoExtraSends(...sessions: Session[]) {
+  for (const item of sessions) {
+    assert.ok(item.messages.every((message) => message.customType === "agent-mail"));
+    assert.equal(item.tools.has("telegram_message"), false);
+  }
+}
+const blockedContent = (blocker: string) =>
+  content("Blocked", { result: { state: "blocked", checks: [], blocker } });
+
+test.each([
+  ["complete", (requirements: string[]) => completedContent("Verified", requirements)],
+  ["blocked", () => blockedContent("Staging credentials expired")],
+] as const)(
+  "CoS reports a %s transition once, without duplicates or restart re-reports",
+  async (_state, outcome) => {
+    process.env.SUPABASE_URL = url;
+    process.env.SUPABASE_SECRET_KEY = secret;
+    const conversation = randomUUID(),
+      cos = session("cos"),
+      sessions = [cos];
+    try {
+      const { origin, progress, requirements } = await commission(conversation);
+      const result = await store("manager", "cos", conversation, {
+        ...outcome(requirements),
+        related_messages: [reference(progress)],
+      });
+      await cos.start();
+      assert.equal(await delivered(cos, progress), "none");
+      assert.equal(await delivered(cos, result), "report");
+
+      const correction = await cos.settle();
+      assert.equal(correction?.continue, true);
+      assert.deepEqual(boundaryTypes(correction), ["agent-mail-owner-update-required"]);
+      assert.deepEqual(ownerLedger(cos), []);
+      say(cos, "Manager reports the outcome with evidence.");
+      assert.equal(await cos.settle(), undefined);
+      const ledger = ownerLedger(cos);
+      assert.equal(ledger.length, 1);
+      assert.equal(ledger[0].handled, "reported");
+      assert.equal(ledger[0].commission, `${origin.conversation_id}:${origin.id}`);
+      assert.deepEqual(ledger[0].message_ref, reference(result));
+
+      // Duplicate outcome for the same commission.
+      const duplicate = await store("manager", "cos", conversation, {
+        ...outcome(requirements),
+        related_messages: [reference(progress)],
+      });
+      assert.equal(await delivered(cos, duplicate), "already_reported");
+      assert.equal(await cos.settle(), undefined);
+      assert.equal(ownerLedger(cos).length, 1);
+
+      // Restart: the ledger is restored from session entries.
+      await cos.stop();
+      const resumed = session("cos", cos.id, cos.entries);
+      sessions.push(resumed);
+      await resumed.start();
+      const recovered = await store("manager", "cos", conversation, {
+        ...outcome(requirements),
+        related_messages: [reference(origin)],
+      });
+      assert.equal(await delivered(resumed, recovered), "already_reported");
+      assert.equal(await resumed.settle(), undefined);
+      assert.equal(ownerLedger(resumed).length, 1);
+      assert.deepEqual(cos.notices, []);
+      assertNoExtraSends(cos, resumed);
+    } finally {
+      for (const item of sessions.reverse()) await item.stop();
+      await cleanup([conversation]);
+    }
+  },
+);
+
+test("CoS respects an owner opt-out after one owner-update correction", async () => {
+  process.env.SUPABASE_URL = url;
+  process.env.SUPABASE_SECRET_KEY = secret;
+  const conversation = randomUUID(),
+    cos = session("cos");
+  try {
+    const { progress, requirements } = await commission(conversation);
+    const result = await store("manager", "cos", conversation, {
+      ...completedContent("Verified", requirements),
+      related_messages: [reference(progress)],
+    });
+    await cos.start();
+    assert.equal(await delivered(cos, result), "report");
+    say(cos, "<!-- internal -->");
+    assert.deepEqual(boundaryTypes(await cos.settle()), ["agent-mail-owner-update-required"]);
+    say(cos, " <!-- internal --> ");
+    assert.equal(await cos.settle(), undefined);
+    assert.deepEqual(
+      ownerLedger(cos).map((entry) => entry.handled),
+      ["withheld"],
+    );
+    assert.equal(await cos.settle(), undefined);
+    assert.equal(ownerLedger(cos).length, 1);
+    assert.deepEqual(cos.notices, []);
+    assertNoExtraSends(cos);
+  } finally {
+    await cos.stop();
+    await cleanup([conversation]);
+  }
+});
+
+test("routine mail and decision requests stay internal for CoS while FIS-211 guards still apply", async () => {
+  process.env.SUPABASE_URL = url;
+  process.env.SUPABASE_SECRET_KEY = secret;
+  const conversation = randomUUID(),
+    cos = session("cos");
+  const requirements = ["Owner approves the release", "Owner names the window"];
+  try {
+    const { progress } = await commission(conversation);
+    const chat = await store("manager", "cos", conversation, content("FYI"));
+    const decision = await store(
+      "manager",
+      "cos",
+      conversation,
+      requestContent("Approve release?", requirements),
+      10,
+    );
+    await cos.start();
+    for (const message of [progress, chat, decision])
+      assert.equal(await delivered(cos, message), "none");
+
+    // The existing reply-required guard fires; no owner-update correction is added.
+    say(cos, "<!-- internal -->");
+    assert.deepEqual(boundaryTypes(await cos.settle()), ["agent-mail-reply-required"]);
+    await assert.rejects(
+      cos.execute("reply_agent_message", {
+        parent: reference(decision),
+        message_type: "chat",
+        content: completedContent("Approved", [requirements[0]]),
+        reply_expectation: null,
+      }),
+      /Owner names the window/,
+    );
+    await cos.execute("reply_agent_message", {
+      parent: reference(decision),
+      message_type: "chat",
+      content: content("Awaiting owner", { result: { state: "in_progress", checks: [] } }),
+      reply_expectation: null,
+    });
+    const stored = await row(reference(decision));
+    assert.equal(stored.status, "replied");
+    say(cos, "<!-- internal -->");
+    assert.equal(await cos.settle(), undefined);
+    assert.deepEqual(ownerLedger(cos), []);
+    assertNoExtraSends(cos);
+  } finally {
+    await cos.stop();
+    await cleanup([conversation]);
+  }
+});
+
+test("a manager receiving worker results gets no owner_update and no owner guard", async () => {
+  process.env.SUPABASE_URL = url;
+  process.env.SUPABASE_SECRET_KEY = secret;
+  const conversation = randomUUID(),
+    lead = session("manager");
+  try {
+    const results = [
+      await store("worker-1", "manager", conversation, completedContent("Done")),
+      await store("worker-1", "manager", conversation, blockedContent("No device")),
+    ];
+    await lead.start();
+    for (const message of results) {
+      await wait(() => lead.messages.some((item) => item.details.message_ref.id === message.id));
+      const delivery = lead.messages.find((item) => item.details.message_ref.id === message.id)!;
+      assert.equal("owner_update" in delivery.details, false);
+      assert.equal("owner_update" in (JSON.parse(delivery.content) as object), false);
+    }
+    assert.equal(await lead.settle(), undefined);
+    assert.deepEqual(ownerLedger(lead), []);
+    assertNoExtraSends(lead);
+  } finally {
+    await lead.stop();
+    await cleanup([conversation]);
   }
 });

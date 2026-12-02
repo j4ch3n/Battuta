@@ -58,6 +58,14 @@ The scheduler asks CoS to call `memory_dream` at 05:30. The tool:
    the server dedupes by entry id;
 3. calls `memory_dream_start` and polls `memory_dream_status` until the worker ends.
 
+Steps 1 to 3 run in the background, so CoS keeps answering during the dream. The
+tool first creates `/tmp/battuta-memory-dream.lock` (`{pid, started_at}`) and
+returns at once. When the run ends, successfully or not, it deletes the lock and
+injects the result into CoS as a `memory-dream` message that starts a turn. A lock
+left by a CoS that stopped mid-run is reported as `lock_found`; CoS asks the owner
+whether to clear it and rerun. The window starts at the last run's `started_at`,
+so conversation held during a dream is uploaded by the next one.
+
 The worker (`battuta-memory dream run`, a detached process) runs five steps,
 recorded in `battuta-dream.json` as `step`:
 

@@ -47,6 +47,7 @@ def installed(tmp_path):
             (package / "dist/index.js").write_text("export default () => {}")
             if extension["name"] == "assignment-worker":
                 (package / "dist/claude-proxy.js").write_text("")
+                (package / "dist/harness-launcher.js").write_text("")
             (package / "package.json").write_text("{}")
             (package / "pnpm-lock.yaml").write_text("")
         (bot / "AGENTS.md").write_text("instructions")
@@ -98,9 +99,12 @@ def test_launch_cwd_private_state_and_credentials(installed, bot):
         stream.write('BATTUTA_WORKER_CAPABILITIES=["must-not-override"]\n')
     if bot in ("manager-bot", "worker-2"):
         (home / "bin/chromium-browser").unlink()
-    result = subprocess.run([sys.executable, "-m", "battuta_packaging.cli", "run-bot", "--root", str(root), "--bot", bot, "--env-file", str(env_file), "--node", str(node), "--mode", "service"], env={**os.environ, "HOME": str(home), "PATH": str(home / "bin") + os.pathsep + os.environ["PATH"]}, capture_output=True, text=True)
+    inherited = {key: value for key, value in os.environ.items() if key != "PI_AGY_HOME"}
+    result = subprocess.run([sys.executable, "-m", "battuta_packaging.cli", "run-bot", "--root", str(root), "--bot", bot, "--env-file", str(env_file), "--node", str(node), "--mode", "service"], env={**inherited, "HOME": str(home), "PATH": str(home / "bin") + os.pathsep + os.environ["PATH"]}, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
     output = json.loads(result.stdout)
+    # Only manifests using pi-agy-acp get a derived Antigravity home.
+    assert output["env"].get("PI_AGY_HOME") == (str(home / ".battuta/pi-bots" / bot / ".pi/antigravity-acp") if bot in ("cos-bot", "manager-bot") else None)
     assert unquote(output["env"]["BATTUTA_PROJECTS_ROOT_HEADER"]) == str(home / ".battuta/projects")
     assert output["cwd"] == str(root / "bots" / ("worker-influencer" if bot == "worker-2" else "worker" if bot.startswith("worker-") else bot))
     assert output["env"]["PI_CODING_AGENT_DIR"] == str(home / ".battuta/pi-bots" / bot / ".pi")
@@ -154,6 +158,70 @@ def test_nested_worker_runtime_directory_retains_logical_identity(installed):
     assert output["env"]["AGENT_ID"] == "worker-1"
     assert output["env"]["PI_CODING_AGENT_DIR"] == str(private / "runtime/.pi")
     assert json.loads((private / "runtime/.pi/settings.json").read_text())["defaultThinkingLevel"] == tomllib.loads((root / "bots/worker/bot.toml").read_text())["defaults"]["thinking"]
+
+
+def launch_env(installed, bot, extra=None):
+    root, home, env_file, node = installed
+    if bot == "manager-bot":
+        (home / "bin/chromium-browser").unlink(missing_ok=True)
+    result = subprocess.run([sys.executable, "-m", "battuta_packaging.cli", "run-bot", "--root", str(root), "--bot", bot, "--env-file", str(env_file), "--node", str(node), "--mode", "service"], env={**os.environ, **(extra or {}), "HOME": str(home), "PATH": str(home / "bin") + os.pathsep + os.environ["PATH"]}, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)["env"]
+
+
+@pytest.mark.parametrize("bot", ["cos-bot", "manager-bot"])
+def test_derived_antigravity_home_overrides_inherited_and_env_file(installed, bot):
+    from bot_setup.env import read_env
+    import hashlib
+    root, home, env_file, node = installed
+    with env_file.open("a") as stream:
+        stream.write("PI_AGY_HOME=$HOME/shared-agy\n")
+    digest = hashlib.sha256(env_file.read_bytes()).hexdigest()
+    env = launch_env(installed, bot, {"PI_AGY_HOME": str(home / "inherited-agy")})
+    derived = home / ".battuta/pi-bots" / bot / ".pi/antigravity-acp"
+    assert env["PI_AGY_HOME"] == str(derived)
+    assert hashlib.sha256(env_file.read_bytes()).hexdigest() == digest
+    assert read_env(env_file)["PI_AGY_HOME"] == "$HOME/shared-agy"
+    # A fresh derived home is never seeded with copied sign-in state.
+    assert not derived.exists()
+
+
+def test_worker_with_antigravity_package_gets_own_home(installed):
+    root, home, env_file, node = installed
+    manifest = root / "bots/worker/bot.toml"
+    manifest.write_text(manifest.read_text().replace('pi = [\n', 'pi = [\n  "npm:pi-agy-acp@0.2.4",\n', 1))
+    env = launch_env(installed, "worker-1")
+    assert env["PI_AGY_HOME"] == str(home / ".battuta/pi-bots/worker-1/.pi/antigravity-acp")
+
+
+def test_service_foreground_and_source_launch_share_antigravity_home(installed, monkeypatch):
+    from battuta_packaging import launch
+    from bot_setup import source_launch
+    from types import SimpleNamespace
+    root, home, env_file, node = installed
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("PI_AGY_HOME", str(home / "inherited-agy"))
+    monkeypatch.chdir(home)
+    monkeypatch.setattr(os, "umask", lambda mask: 0)
+    real_run = subprocess.run
+    monkeypatch.setattr(subprocess, "run", lambda args, *a, **k: SimpleNamespace(returncode=0, stdout="inactive\n") if args[0] == "systemctl" else real_run(args, *a, **k))
+    monkeypatch.setattr(launch, "acquire_instance_lock", lambda private: None)
+    captured = []
+
+    class Executed(Exception):
+        pass
+
+    def execve(path, args, env):
+        captured.append(env.get("PI_AGY_HOME"))
+        raise Executed
+
+    monkeypatch.setattr(os, "execve", execve)
+    for mode in ("service", "foreground-maintenance"):
+        with pytest.raises(Executed):
+            launch.run_bot(root, bot="manager-bot", env_file=env_file, node=node, mode=mode)
+    with pytest.raises(Executed):
+        source_launch.run_source_bot(root, bot="manager-bot", env_file=env_file)
+    assert captured == [str(home / ".battuta/pi-bots/manager-bot/.pi/antigravity-acp")] * 3
 
 
 def test_maintenance_refuses_active_service(installed, monkeypatch):

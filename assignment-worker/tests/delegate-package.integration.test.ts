@@ -75,6 +75,7 @@ describe.skipIf(!installed)(
         profileDir,
         projectsRoot: fixture.projectsRoot,
         proxyPath: stubProxy,
+        limits: () => ({ maxRuns: 3, inactivityMs: 300_000 }),
         log: (message) => {
           throw new Error(message);
         },
@@ -133,12 +134,15 @@ test("two workers each receive only their own proxy's messages", async () => {
   const received: Record<string, ProxyMessage[]> = { one: [], two: [] };
   const servers = await Promise.all(
     (["one", "two"] as const).map((name) =>
-      openChannel({ onMessage: (message) => received[name].push(message), onDisconnect: () => {} }),
+      openChannel({
+        onMessage: (_token, message) => received[name].push(message),
+        onDisconnect: () => {},
+      }),
     ),
   );
   try {
-    servers[0].expect("token-one");
-    servers[1].expect("token-two");
+    servers[0].allow("token-one");
+    servers[1].allow("token-two");
     const one = await connectChannel(servers[0].path, "token-one");
     const two = await connectChannel(servers[1].path, "token-two");
     one.send({ type: "started", sessionId: "s-one" });

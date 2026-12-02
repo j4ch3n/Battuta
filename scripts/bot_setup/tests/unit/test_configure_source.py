@@ -52,6 +52,7 @@ def test_source_configuration_has_role_appropriate_packages(tmp_path, role):
         dream = next(call for call in runtime.call_args_list if call.args[0] == "node")
         assert dream.args == ("node", str(tmp_path / "memory-client/configure-dream.mjs"), str(bot))
         assert dream.kwargs["env"]["PI_CODING_AGENT_DIR"] == str(tmp_path / "home/.battuta/pi-bots/cos-bot/.pi")
+        assert dream.kwargs["env"]["PI_AGY_HOME"] == str(tmp_path / "home/.battuta/pi-bots/cos-bot/.pi/antigravity-acp")
     else:
         assert all(call.args[0] == "pnpm" for call in runtime.call_args_list)
     pi = bot / ".pi"

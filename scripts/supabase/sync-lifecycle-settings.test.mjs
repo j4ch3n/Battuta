@@ -29,8 +29,19 @@ for (const [duration, seconds] of [
   });
 }
 
+test("delegate stores the inactivity timeout in seconds and max_runs as given", () => {
+  const settings = loadSettings(
+    edit((v) => (v.delegate = { inactivity_timeout: "5m", max_runs: 2 })),
+  );
+  assert.deepEqual(settings.delegate, { inactivity_timeout: 300, max_runs: 2 });
+});
+
 const invalid = {
   "missing key": (v) => delete v.ask,
+  "missing delegate": (v) => delete v.delegate,
+  "zero max_runs": (v) => (v.delegate.max_runs = 0),
+  "fractional max_runs": (v) => (v.delegate.max_runs = 1.5),
+  "string max_runs": (v) => (v.delegate.max_runs = "3"),
   "unknown top-level key": (v) => (v.extra = 1),
   "bad duration": (v) => (v.lease.duration = "10 minutes"),
   "zero duration": (v) => (v.ask.chase_after = "0m"),

@@ -8,6 +8,9 @@ progress:
   report_after: 10m # ask a worker to report after this long with no report or mail
 ask:
   chase_after: 30m # chase the Manager when a question has no answer
+delegate:
+  inactivity_timeout: 5m # a delegated run silent this long is stopped and resumed once
+  max_runs: 3 # delegated runs one worker may have at once
 roles:
   manager: manager # mail role for expiry notices and questions
 messages:

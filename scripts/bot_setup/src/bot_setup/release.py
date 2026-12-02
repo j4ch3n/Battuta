@@ -11,7 +11,7 @@ from .browser import browser_directories, browser_settings
 from .claude_mcp import register_doc_service
 from .claude_skills import CLAUDE_SKILLS, claude_dir, install_claude_skills, prepared_claude_skills
 from .env import read_env, required
-from .instances import deployment_workers, instance_paths, worker_environment
+from .instances import agy_home_environment, deployment_workers, instance_paths, worker_environment
 from .install import run
 from .json_config import read_config
 from .mcp import mcp_payload, validate_memory_url
@@ -118,8 +118,9 @@ def configure_release(root: Path, *, env_file: Path, home: Path, deployment: str
         results.extend(install_claude_skills(profile / CLAUDE_SKILLS, manifest, home))
         results.extend(prepare_files(root, profile, private, [rule.model_copy(update={"policy": "create-only"}) for rule in manifest.files if rule.destination == "private"]))
     if deployment == "main":
-        cos_private = instance_paths(root, home, "cos-bot")[2]
-        dream_env = {**os.environ, **values, "HOME": str(home), "PI_CODING_AGENT_DIR": str(cos_private / ".pi")}
+        _, cos_profile, cos_private = instance_paths(root, home, "cos-bot")
+        cos_packages = load_profile(cos_profile / "bot.toml", "cos").packages.pi
+        dream_env = {**os.environ, **values, "HOME": str(home), "PI_CODING_AGENT_DIR": str(cos_private / ".pi"), **agy_home_environment(cos_packages, cos_private / ".pi")}
         dream_result = run("node", str(dream), str(root / "bots/cos-bot"), "--release", env=dream_env, stdout=subprocess.PIPE, text=True)
         if dream_result is not None:
             results.extend((Path(item["path"]), item["created"]) for item in json.loads(dream_result.stdout))
