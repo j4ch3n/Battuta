@@ -10,7 +10,7 @@ ask:
   chase_after: 30m # chase the Manager when a question has no answer
 delegate:
   inactivity_timeout: 5m # a delegated run silent this long is stopped and resumed once
-  max_runs: 3 # delegated runs one worker may have at once
+  max_runs: 5 # delegated runs one worker may have at once
   effort: { easy: low, medium: medium, hard: high, hail_mary: xhigh } # reasoning effort by assignment difficulty
   models: # harness and model per worker type and phase
     coder:
