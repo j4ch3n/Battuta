@@ -1,0 +1,12 @@
+Third-party notices for the ponytail-debt skill
+
+Vendored from DietrichGebert/ponytail (https://github.com/DietrichGebert/ponytail)
+at commit ebd8654c2c627f721eb8f9c0d1bd4090a29f9e10.
+Licensed under the MIT License (see LICENSE).
+
+Vendored file: skills/ponytail-debt/SKILL.md -> SKILL.md (byte-identical, unmodified).
+
+Battuta vendors only the opt-in skills ponytail, ponytail-audit, and
+ponytail-debt. Upstream plugin manifests, hooks, the
+pi-extension, statusline, and the ponytail-gain and ponytail-help skills are
+omitted.
