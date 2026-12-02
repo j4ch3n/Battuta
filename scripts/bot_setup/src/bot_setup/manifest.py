@@ -139,8 +139,6 @@ def load_profile(path: Path, role: str) -> BotManifest:
     manifest = load_manifest(path)
     if manifest.bot is None or manifest.bot.role != role or manifest.setup is None:
         raise click.ClickException(f"Missing or conflicting bot/setup sections: {path}")
-    if manifest.worker is not None and role != "worker":
-        raise click.ClickException(f"A [worker] section is only allowed in worker profiles, not {role}: {path}")
     allowed = {
         "cos": {"telegram", "mcp", "browser", "dream"},
         "manager": {"mcp", "github"},

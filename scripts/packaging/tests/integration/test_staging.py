@@ -114,7 +114,6 @@ def test_staged_archive_separates_documentation_and_bots(source, tmp_path):
         assert not (bot / ".pi/skills/research").is_symlink()
         assert (bot / ".pi/skills/research/SKILL.md").read_text() == "SKILL.md"
         assert not any("pi-subagents" in package for package in settings["packages"])
-        assert "battutaClaudeInactivity" not in settings
         if profile == "worker":
             assert json.loads((bot / "abilities.json").read_text()) == json.loads(
                 (source / "supabase/functions/assignments/abilities.json").read_text()

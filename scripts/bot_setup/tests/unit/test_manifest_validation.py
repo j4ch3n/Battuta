@@ -7,7 +7,6 @@ import click
 import pytest
 
 from bot_setup import skills
-from bot_setup.manifest import load_profile, parse_manifest
 from skill_fixtures import manifest_catalog
 
 
@@ -59,32 +58,3 @@ def test_communication_profiles_select_only_their_outbound_skill(role, outbound,
     selected = skills.load_selection(root / f"bots/{role}-bot/bot.toml", root / "skills-hub")
     assert outbound in selected
     assert peer not in selected
-
-
-WORKER_HEAD = '[bot]\nrole="worker"\nenv_prefix="WORKER"\n[skills]\ninclude=[]\n[worker]\ncapabilities=[]\n'
-WORKER_TYPES = "[worker.types.general]\ncapabilities=[]\n"
-
-
-@pytest.mark.parametrize("text", [
-    WORKER_HEAD + "claude_inactivity_timeout_ms = 480000\n" + WORKER_TYPES,
-    'claude_inactivity_timeout_ms = 480000\n[bot]\nrole="cos"\nenv_prefix="COS"\n[skills]\ninclude=[]\n',
-    '[bot]\nrole="manager"\nenv_prefix="MANAGER"\nclaude_inactivity_timeout_ms = 480000\n[skills]\ninclude=[]\n',
-    WORKER_HEAD + "[worker.types.general]\ncapabilities=[]\nclaude_inactivity_timeout_ms = 480000\n",
-], ids=["worker-section", "top-level", "bot-section", "worker-type"])
-def test_inactivity_limit_is_not_a_manifest_setting(text):
-    with pytest.raises(click.ClickException):
-        parse_manifest(text, Path("bot.toml"))
-
-
-@pytest.mark.parametrize("role,step", [("cos", "telegram"), ("manager", "github")])
-def test_worker_section_is_rejected_outside_worker_profiles(tmp_path, role, step):
-    manifest = tmp_path / "bot.toml"
-    manifest.write_text(f'[bot]\nrole="{role}"\nenv_prefix="X"\n[setup]\nsteps=["{step}"]\n[skills]\ninclude=[]\n[worker]\ncapabilities=[]\n' + WORKER_TYPES)
-    with pytest.raises(click.ClickException, match=r"\[worker\]"):
-        load_profile(manifest, role)
-
-
-def test_worker_section_is_accepted_in_worker_profiles(tmp_path):
-    manifest = tmp_path / "bot.toml"
-    manifest.write_text(WORKER_HEAD.replace("[skills]", '[setup]\nsteps=["worker-profile"]\n[skills]') + WORKER_TYPES)
-    assert load_profile(manifest, "worker").worker is not None

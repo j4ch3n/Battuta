@@ -11,7 +11,6 @@ const DURATIONS = {
   expiry: ["check_interval"],
   progress: ["report_after"],
   ask: ["chase_after"],
-  claude_inactivity: ["timeout"],
 };
 const MESSAGES = [
   "expiry_blocker",
@@ -41,11 +40,15 @@ function seconds(value, path) {
   if (!match || Number(match[1]) === 0) fail(`${path} must be a positive <n>s|m|h duration`);
   return Number(match[1]) * UNITS[match[2]];
 }
+function count(value, path) {
+  if (!Number.isSafeInteger(value) || value <= 0) fail(`${path} must be a positive whole number`);
+  return value;
+}
 
 /** Parses and validates the YAML; returns the stored shape with durations in integer seconds. */
 export function loadSettings(text) {
   const value = object(parse(text), "settings");
-  exactKeys(value, [...Object.keys(DURATIONS), "roles", "messages"], "");
+  exactKeys(value, [...Object.keys(DURATIONS), "delegate", "roles", "messages"], "");
   const settings = {};
   for (const [section, keys] of Object.entries(DURATIONS)) {
     exactKeys(object(value[section], section), keys, `${section}.`);
@@ -63,6 +66,12 @@ export function loadSettings(text) {
     fail("expiry.check_interval must be a whole number of minutes up to 59m");
   if (settings.progress.report_after <= check)
     fail("progress.report_after must be longer than expiry.check_interval");
+
+  exactKeys(object(value.delegate, "delegate"), ["inactivity_timeout", "max_runs"], "delegate.");
+  settings.delegate = {
+    inactivity_timeout: seconds(value.delegate.inactivity_timeout, "delegate.inactivity_timeout"),
+    max_runs: count(value.delegate.max_runs, "delegate.max_runs"),
+  };
 
   exactKeys(object(value.roles, "roles"), ["manager"], "roles.");
   if (

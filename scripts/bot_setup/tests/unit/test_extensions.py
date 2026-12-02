@@ -127,17 +127,6 @@ def test_generated_settings_use_only_manifest_and_role_defaults(role):
     assert not {"extensions", "defaultModel", "deviceId"} & settings.keys()
 
 
-ROOT = Path(__file__).parents[4]
-
-
-@pytest.mark.parametrize("profile,role", [
-    ("cos-bot", "cos"), ("manager-bot", "manager"), ("worker", "worker"), ("worker-influencer", "worker"),
-])
-def test_profile_settings_have_no_inactivity_limit(profile, role):
-    manifest = load_profile(ROOT / f"bots/{profile}/bot.toml", role)
-    assert "battutaClaudeInactivity" not in profile_settings(manifest, browser=role == "cos")
-
-
 def test_cos_manifest_selects_only_existing_non_cos_extensions():
     root = Path(__file__).parents[4]
     manifest = load_profile(root / "bots/cos-bot/bot.toml", "cos")

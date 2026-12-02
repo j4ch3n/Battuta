@@ -141,7 +141,7 @@ const lifecycleSettings = z.object({
   expiry: z.object({ check_interval: seconds }),
   progress: z.object({ report_after: seconds }),
   ask: z.object({ chase_after: seconds }),
-  claude_inactivity: z.object({ timeout: seconds }),
+  delegate: z.object({ inactivity_timeout: seconds, max_runs: z.number().int().positive() }),
   roles: z.object({ manager: text }),
   messages: z.object({
     expiry_blocker: message,

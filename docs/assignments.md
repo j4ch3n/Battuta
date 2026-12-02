@@ -94,9 +94,9 @@ are synced.
   `related_messages`. The assignment ID and claim version go in the objective and
   body text, never as extra keys; a row with unknown keys would stop the Manager's
   mail reader.
-- **Claude inactivity.** `claude_inactivity.timeout` is required and synced as a
-  positive whole number of seconds (`8m`, 480 seconds, in the YAML). Workers stop a
-  direct Claude SDK model call that produces no output for that long.
+- **Delegated runs.** `delegate.inactivity_timeout` (whole seconds; `5m` in the
+  YAML) and `delegate.max_runs` are required. See
+  [delegation setup](delegation-setup.md#concurrent-and-stalled-runs).
 
 Workers read the same settings with `get_lifecycle_settings`.
 

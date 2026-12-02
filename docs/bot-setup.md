@@ -17,12 +17,6 @@ Pi consumes the prepared settings/resources, not the manifest itself.
 | `[runtime]`      | Private `pi_coding_agent_dir`, relative to the fixed private base          |
 | `[claude]`       | Catalog skills copied to Claude Code's user skills directory (workers)     |
 | `[defaults]`     | Pi model (`provider/model-id`) and initial thinking preference             |
-| `[worker]`       | Worker capabilities (workers only)                                         |
-
-The Claude SDK inactivity limit is not a manifest setting. It is
-`claude_inactivity.timeout` in `config/assignment-lifecycle.yaml` (stored as whole
-seconds), synced by `scripts/supabase/sync-lifecycle-settings.mjs`; see
-[Assignments](assignments.md#lease-lifecycle).
 
 Node dependency versions remain in `package.json` and lockfiles. Secrets stay in
 environment files and private state, never TOML. Browser/MCP configuration and
