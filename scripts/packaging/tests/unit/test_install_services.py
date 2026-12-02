@@ -15,7 +15,7 @@ def deployment(tmp_path, monkeypatch):
     """The bot setup boundary reads a private env and selects three workers."""
     env_file = tmp_path / ".env.prod"
     env_file.write_text("")
-    values = {f"BATTUTA_WORKER_{n}_TYPE": "general" for n in (1, 2, 3)} | {"COS_TELEGRAM_TOKEN": "private-sentinel"}
+    values = {f"BATTUTA_WORKER_{n}_TYPE": "coder" for n in (1, 2, 3)} | {"COS_TELEGRAM_TOKEN": "private-sentinel"}
     monkeypatch.setattr(services, "read_env", MagicMock(return_value=values))
     monkeypatch.setattr(services, "deployment_workers", MagicMock(return_value=["worker-1", "worker-2", "worker-3"]))
     monkeypatch.setattr(services, "worker_environment", MagicMock(return_value={"BATTUTA_WORKER_CAPABILITIES": '["research"]'}))

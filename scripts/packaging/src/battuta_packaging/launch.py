@@ -9,7 +9,7 @@ from bot_setup.browser import validate_browser, configure_browser
 from bot_setup.env import read_env, required
 from bot_setup.instances import acquire_instance_lock, agy_home_environment, instance_paths, worker_names, worker_environment, validate_mobile_device
 from bot_setup.release import validate_private_home
-from bot_setup.manifest import load_profile
+from bot_setup.manifest import has_step, load_profile
 from bot_setup.mcp import assignment_environment
 from bot_setup.runtime import initialize_settings_if_missing, model_args
 
@@ -43,7 +43,10 @@ def run_bot(root: Path, *, bot: str, env_file: Path, node: Path, mode: str) -> N
     for name in ("mcp.json", *(["telegram.json"] if role == "cos" else [])):
         if not (private / ".pi" / name).is_file():
             raise click.ClickException(f"Configure the private instance first: {private}")
-    if profile.name == "worker-influencer":
+    manifest = load_profile(profile / "bot.toml", role)
+    if manifest.defaults is None:
+        raise click.ClickException("Bot manifest requires defaults")
+    if has_step(manifest, "android"):
         validate_mobile_device({**os.environ, **values, "PATH": str(node.parent) + os.pathsep + os.environ.get("PATH", "")})
     cli = profile / "node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js"
     if not cli.is_file():
@@ -53,18 +56,15 @@ def run_bot(root: Path, *, bot: str, env_file: Path, node: Path, mode: str) -> N
             if (ancestor / name).exists():
                 raise click.ClickException(f"Unexpected ancestor instructions: {ancestor / name}")
     acquire_instance_lock(private)
-    manifest = load_profile(profile / "bot.toml", role)
-    if manifest.defaults is None:
-        raise click.ClickException("Bot manifest requires defaults")
     fresh = not (private / ".pi/settings.json").exists()
     initialize_settings_if_missing(private / ".pi", manifest.defaults)
-    if fresh and role != "manager" and profile.name != "worker-influencer":
+    if fresh and has_step(manifest, "browser"):
         configure_browser(profile, private, home=Path.home(), bot=bot)
     env = {**os.environ, **values, "AGENT_ROLE": role, "AGENT_ID": bot if role == "worker" else role, "PI_CODING_AGENT_DIR": str(private / ".pi"), **agy_home_environment(manifest.packages.pi, private / ".pi")}
     env.update(assignment_environment(Path.home()))
     env.update(capabilities)
     env["PATH"] = str(node.parent) + os.pathsep + env.get("PATH", "")
-    if role != "manager" and profile.name != "worker-influencer":
+    if has_step(manifest, "browser"):
         env.update(validate_browser(profile, private, home=Path.home(), bot=bot, path=env["PATH"]))
     env["BATTUTA_MEMORY_URL"] = values.get("BATTUTA_MEMORY_URL", "http://127.0.0.1:8901/mcp")
     if role == "cos":

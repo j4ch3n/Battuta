@@ -1,5 +1,6 @@
 import { build } from "esbuild";
-import { readFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { readFile, readdir } from "node:fs/promises";
 import { resolve, dirname, join } from "node:path";
 import { createRequire } from "node:module";
 
@@ -10,7 +11,15 @@ const entries = {
   "memory-client/configure-dream.mjs": "bots/_shared/memory-client/dist/configure-dream.js",
 };
 const builds = Object.entries(entries).map(([entry, output]) => ({ entry, output }));
-for (const profile of ["cos-bot", "manager-bot", "worker", "worker-influencer"]) {
+// Every staged profile records its extensions; other folders under bots/ (such as _shared) have none.
+const profiles = (await readdir(join(destination, "bots"), { withFileTypes: true }))
+  .filter(
+    (entry) =>
+      entry.isDirectory() &&
+      existsSync(join(destination, "bots", entry.name, ".pi/extension-build.json")),
+  )
+  .map((entry) => entry.name);
+for (const profile of profiles) {
   const map = JSON.parse(
     await readFile(join(destination, "bots", profile, ".pi/extension-build.json"), "utf8"),
   );

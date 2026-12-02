@@ -8,7 +8,7 @@ import pytest
 
 from bot_setup import skills
 from bot_setup.claude_skills import install_claude_skills
-from bot_setup.manifest import parse_manifest
+from bot_setup.manifest import load_manifest, parse_manifest
 from skill_fixtures import manifest_catalog
 
 
@@ -44,7 +44,7 @@ def test_escaping_or_missing_entry_is_rejected(tmp_path):
 def test_all_profiles_include_worker(tmp_path):
     manifest_catalog(tmp_path)
     skills.check_manifests(tmp_path)
-    worker = tmp_path / "bots/worker/bot.toml"
+    worker = tmp_path / "bots/worker-coder/bot.toml"
     worker.parent.mkdir()
     worker.write_text('[skills]\ninclude=["missing"]')
     with pytest.raises(click.ClickException):
@@ -65,17 +65,48 @@ def test_communication_profiles_select_only_their_outbound_skill(role, outbound,
 PONYTAIL = {"ponytail", "ponytail-audit", "ponytail-debt"}
 
 
-@pytest.mark.parametrize("profile", ["worker", "cos-bot", "manager-bot", "worker-influencer"])
-def test_ponytail_skills_are_shared_by_general_worker_only(tmp_path, monkeypatch, profile):
+@pytest.mark.parametrize("profile", ["worker-coder", "worker-researcher", "cos-bot", "manager-bot", "worker-influencer"])
+def test_ponytail_skills_are_shared_by_coder_only(tmp_path, monkeypatch, profile):
     root = Path(__file__).resolve().parents[4]
     manifest = root / "bots" / profile / "bot.toml"
-    expected = PONYTAIL if profile == "worker" else set()
+    expected = PONYTAIL if profile == "worker-coder" else set()
     selected = set(skills.load_selection(manifest, root / "skills-hub"))
     assert (selected & PONYTAIL) == expected
-    parsed = parse_manifest(manifest.read_text(), manifest)
+    parsed = load_manifest(manifest)
     assert (set(parsed.claude.skills if parsed.claude else []) & PONYTAIL) == expected
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
     install_claude_skills(root / "skills-hub", parsed, tmp_path)
     target = tmp_path / "claude/skills"
     installed = {path.name for path in target.iterdir()} if target.exists() else set()
     assert (installed & PONYTAIL) == expected
+
+
+BASE = '[setup]\nsteps = ["worker-profile"]\n[defaults]\nmodel = "a/base"\nthinking = "medium"\n[skills]\ninclude = ["todo"]\n'
+
+
+def parse_with_base(profile: str, base: str = BASE):
+    return parse_manifest(profile, Path("bots/worker-x/bot.toml"), lambda path: base)
+
+
+def test_profile_scalars_replace_and_lists_extend_base():
+    manifest = parse_with_base('extends = "../worker-base/base.toml"\n[defaults]\nthinking = "low"\n'
+                               '[setup]\nsteps = ["browser"]\n[skills]\ninclude = ["research"]\n')
+    assert (manifest.defaults.model, manifest.defaults.thinking) == ("a/base", "low")
+    assert manifest.setup.steps == ["worker-profile", "browser"]
+    assert manifest.skills.include == ["todo", "research"]
+
+
+@pytest.mark.parametrize("profile,base", [
+    ('extends = "../worker-base/base.toml"\n[skills]\ninclude = ["todo"]\n', BASE),
+    ('extends = "../worker-base/other.toml"\n[skills]\ninclude = []\n', BASE),
+    ('extends = "../worker-base/base.toml"\n[skills]\ninclude = []\n', 'extends = "base.toml"\n' + BASE),
+    ('extends = "../worker-base/base.toml"\n[skills]\ninclude = []\n', "{"),
+], ids=["repeated-list-entry", "not-base-toml", "nested-extends", "malformed-base"])
+def test_invalid_extends_is_rejected(profile, base):
+    with pytest.raises(click.ClickException, match="Invalid bot manifest"):
+        parse_with_base(profile, base)
+
+
+def test_extends_needs_a_readable_base():
+    with pytest.raises(click.ClickException):
+        parse_manifest('extends = "base.toml"\n[skills]\ninclude = []\n', Path("bot.toml"))

@@ -7,19 +7,18 @@ import click
 import pytest
 
 from battuta_packaging import services
-from skill_fixtures import manifest_text
+from skill_fixtures import write_manifest
 
 pytestmark = pytest.mark.integration
 
 
 @pytest.fixture
 def deployment(tmp_path, monkeypatch):
-    profile = tmp_path / "release/bots/worker"
-    profile.mkdir(parents=True)
-    (profile / "bot.toml").write_text(manifest_text("worker", []))
+    profile = tmp_path / "release/bots/worker-coder"
+    write_manifest(profile, "worker", [])
     (profile / "abilities.json").write_text('{"research": {}}')
     env_file = tmp_path / ".env.prod"
-    env_file.write_text("BATTUTA_WORKER_1_TYPE=general\n")
+    env_file.write_text("BATTUTA_WORKER_1_TYPE=coder\n")
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     monkeypatch.setattr(services, "check_node", lambda *a: {})
     monkeypatch.setattr(services.subprocess, "check_output", lambda *a, **k: str(tmp_path / "tool-bin") + "\n")
@@ -38,7 +37,7 @@ def test_unknown_type_fails_before_service_side_effects(deployment, monkeypatch)
     assert not units.exists()
 
 
-@pytest.mark.parametrize("selection", ["", "BATTUTA_WORKER_1_TYPE=general\n", "BATTUTA_WORKER_1_TYPE=influencer\nBATTUTA_WORKER_2_TYPE=influencer\n"],
+@pytest.mark.parametrize("selection", ["", "BATTUTA_WORKER_1_TYPE=coder\n", "BATTUTA_WORKER_1_TYPE=influencer\nBATTUTA_WORKER_2_TYPE=influencer\n"],
                          ids=["none", "general-type", "two-workers"])
 def test_influencer_rejects_invalid_service_selection(deployment, selection):
     root, env, node, units = deployment

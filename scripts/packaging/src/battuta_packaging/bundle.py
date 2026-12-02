@@ -6,15 +6,34 @@ import re
 import shutil
 import subprocess
 import tarfile
+import tomllib
 
 import click
 from bot_setup.claude_skills import CLAUDE_SKILLS
 from bot_setup.skills import load_selection
 from bot_setup.files import prepare_files
-from bot_setup.manifest import load_profile
+from bot_setup.manifest import BASE_NAME, load_profile
 from bot_setup.extensions import profile_settings, source_extension_links
 
-PROFILES = ("cos-bot", "manager-bot", "worker", "worker-influencer")
+
+
+def bot_profiles(root: Path) -> list[str]:
+    """Every bot profile: each folder under bots/ that holds a bot.toml."""
+    return sorted(path.parent.name for path in (root / "bots").glob("*/bot.toml"))
+
+
+def role_of(profile: str) -> str:
+    return "worker" if profile.startswith("worker-") else profile.removesuffix("-bot")
+
+
+def write_profile_manifest(original: Path, bot: Path) -> None:
+    """Copy a profile's bot.toml, with any shared base beside it so the bot stays relocatable."""
+    text = (original / "bot.toml").read_text()
+    extends = tomllib.loads(text).get("extends")
+    if isinstance(extends, str):
+        shutil.copy2(original / extends, bot / BASE_NAME)
+        text = re.sub(r"(?m)^extends\s*=.*$", f'extends = "{BASE_NAME}"', text, count=1)
+    (bot / "bot.toml").write_text(text)
 SHARED = ("memory-client",)
 ENTRY_OUTPUTS = (
     "bots/_shared/memory-client/dist/configure-scheduler.js", "bots/_shared/memory-client/dist/configure-dream.js",
@@ -63,8 +82,11 @@ def stage_bots(source: Path, destination: Path, *, tag: str, tool_version: str) 
         raise click.ClickException("Release tag and Python tool version must match")
     if destination.is_symlink() or (destination.exists() and (not destination.is_dir() or any(destination.iterdir()))):
         raise click.ClickException("Release destination must be an empty regular directory")
-    selections = {profile: load_selection(source / "bots" / profile / "bot.toml", source / "skills-hub") for profile in PROFILES}
-    manifests = {profile: load_profile(source / "bots" / profile / "bot.toml", "worker" if profile.startswith("worker") else profile.removesuffix("-bot")) for profile in PROFILES}
+    profiles = bot_profiles(source)
+    if not profiles:
+        raise click.ClickException("No bot profiles: expected bots/<profile>/bot.toml")
+    selections = {profile: load_selection(source / "bots" / profile / "bot.toml", source / "skills-hub") for profile in profiles}
+    manifests = {profile: load_profile(source / "bots" / profile / "bot.toml", role_of(profile)) for profile in profiles}
     for profile, manifest in manifests.items():
         source_extension_links(source, destination / "bots" / profile, manifest.extensions)
         for extension in manifest.extensions:
@@ -108,18 +130,18 @@ def stage_bots(source: Path, destination: Path, *, tag: str, tool_version: str) 
             write_json(package / "package.json", metadata)
         (package / "dist").mkdir()
     packages = {profile: manifest.packages.pi.copy() for profile, manifest in manifests.items()}
-    for profile in PROFILES:
+    for profile in profiles:
         bot = destination / "bots" / profile
         (bot / ".pi/extensions").mkdir(parents=True)
         original = source / "bots" / profile
-        runtime = source / "assignment-worker" if profile.startswith("worker") else original
+        runtime = source / "assignment-worker" if role_of(profile) == "worker" else original
         for name in ("package.json", "pnpm-lock.yaml"):
             shutil.copy2(runtime / name, bot / name)
         manifest = release_manifest(json.loads((bot / "package.json").read_text()))
         manifest["type"] = "module"
         write_json(bot / "package.json", manifest)
-        shutil.copy2(original / "bot.toml", bot / "bot.toml")
-        if profile.startswith("worker"):
+        write_profile_manifest(original, bot)
+        if role_of(profile) == "worker":
             shutil.copy2(source / "supabase/functions/assignments/abilities.json", bot / "abilities.json")
         prepare_files(source, bot, bot, [rule for rule in manifests[profile].files if rule.destination == "profile"], source_profile=original)
         for name in selections[profile]:
@@ -143,7 +165,7 @@ def stage_bots(source: Path, destination: Path, *, tag: str, tool_version: str) 
             metadata["pi"] = {"extensions": ["dist/index.js"]}
             write_json(package / "package.json", metadata)
         write_json(bot / ".pi/extension-build.json", [entry.model_dump() for entry in manifests[profile].extensions])
-        settings = profile_settings(manifests[profile], browser=profile not in ("manager-bot", "worker-influencer"))
+        settings = profile_settings(manifests[profile])
         write_json(bot / ".pi/settings.json", settings)
         for rule in manifests[profile].files:
             if rule.destination != "private":
@@ -157,7 +179,7 @@ def stage_bots(source: Path, destination: Path, *, tag: str, tool_version: str) 
         (destination / relative).parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(source / "LICENSE", destination / "bots/LICENSE")
     compile_bots(source, destination)
-    for profile in PROFILES:
+    for profile in profiles:
         (destination / "bots" / profile / ".pi/extension-build.json").unlink()
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=source, text=True).strip()
     write_json(destination / "bots/release.json", {"tag": tag, "commit": commit, "toolVersion": tool_version, "node": node_version, "packageManager": package_manager, "skills": selections, "packages": packages})
@@ -167,15 +189,16 @@ def stage_bots(source: Path, destination: Path, *, tag: str, tool_version: str) 
 def validate_bundle(root: Path) -> dict:
     try:
         metadata = json.loads((root / "bots/release.json").read_text())
-        if set(metadata["skills"]) != set(PROFILES):
+        profiles = bot_profiles(root)
+        if set(metadata["skills"]) != set(profiles):
             raise ValueError("profiles")
         for relative in ENTRY_OUTPUTS:
             path = root / relative
             if path.is_symlink() or not path.is_file():
                 raise ValueError(relative)
-        for profile in PROFILES:
+        for profile in profiles:
             bot = root / "bots" / profile
-            manifest = load_profile(bot / "bot.toml", "worker" if profile.startswith("worker") else profile.removesuffix("-bot"))
+            manifest = load_profile(bot / "bot.toml", role_of(profile))
             for extension in manifest.extensions:
                 package = bot / ".pi/extensions" / extension.name
                 # The worker extension starts its harness launcher and Claude proxy from beside its own bundle.

@@ -134,12 +134,17 @@ the worker workspace deliberately. `danger` is never used by workers.
 
 ```sh
 command -v claude && claude --version
-test -f bots/worker/.pi/npm/node_modules/pi-harness-delegate/package.json
-grep -q '"extensions": \[\]' bots/worker/.pi/settings.json
-test -f "$HOME/.battuta/pi-bots/worker-1/.pi/delegate/templates/claude/implement.md"
-test -f "$HOME/.battuta/pi-bots/worker-1/.pi/delegate/templates/claude/review.md"
-test -f "$HOME/.battuta/pi-bots/worker-1/.pi/delegate/templates/claude/plan.md"
-test -f "$HOME/.battuta/pi-bots/worker-1/.pi/delegate/templates/claude/research.md"
+profile=bots/worker-coder   # or bots/worker-researcher
+test -f "$profile/.pi/npm/node_modules/pi-harness-delegate/package.json"
+grep -q '"extensions": \[\]' "$profile/.pi/settings.json"
+templates="$HOME/.battuta/pi-bots/worker-1/.pi/delegate/templates/claude"
+test -f "$templates/plan.md" && test -f "$templates/review.md"
+test -f "$templates/implement.md"   # coder; a researcher has research.md instead
+```
+
+For a researcher, also check the shared Claude Code research skill:
+
+```sh
 test -f "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/research/SKILL.md"
 ```
 
@@ -148,8 +153,8 @@ inspect the equivalent files inside the installation, plus the worker's Claude p
 installation root:
 
 ```sh
-test -f bots/worker/.pi/extensions/assignment-worker/dist/claude-proxy.js
-test -f bots/worker/.pi/extensions/assignment-worker/dist/harness-launcher.js
+test -f bots/worker-coder/.pi/extensions/assignment-worker/dist/claude-proxy.js
+test -f bots/worker-coder/.pi/extensions/assignment-worker/dist/harness-launcher.js
 ```
 
 ## Separate manual functional check

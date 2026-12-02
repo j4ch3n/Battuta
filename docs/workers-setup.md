@@ -31,7 +31,7 @@ worker="$HOME/.battuta/pi-bots/worker-1"
 
 The source launcher copies missing settings, generated MCP and web-search files,
 rebasing resources to the source profile. It does not copy auth/model/session
-files or require private instructions. Explicit fuller source configuration uses:
+files or require private instructions. Explicit fuller source configuration, for a worker selected in `.env`, uses:
 
 ```sh
 uv run --project scripts/bot_setup --locked battuta-bot-setup configure \
@@ -44,7 +44,7 @@ skills remain shared with the checkout, not installed per private worker.
 
 ## Local selection and tmux
 
-Set `BATTUTA_WORKER_1_TYPE=general` in the selected `.env` or `.env.prod`.
+Set `BATTUTA_WORKER_1_TYPE=coder` (or `researcher`) in the selected `.env` or `.env.prod`.
 Use `BATTUTA_WORKER_2_TYPE=influencer` for a separate Android-capable worker.
 Run the worker source configuration after selecting it, and provide an authorized
 Android device with USB debugging and ADB on `PATH`. Pi-Droid uses

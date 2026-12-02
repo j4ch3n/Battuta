@@ -11,7 +11,7 @@ from battuta_packaging import runtime
 
 
 def test_install_is_frozen_and_install_local(tmp_path, monkeypatch):
-    monkeypatch.setattr(runtime, "validate_bundle", lambda root: {"node": "24.21.0", "packageManager": "pnpm@10.20.0", "packages": {"cos-bot": ["npm:example@1.2.3"], "manager-bot": [], "worker": [], "worker-influencer": []}})
+    monkeypatch.setattr(runtime, "validate_bundle", lambda root: {"node": "24.21.0", "packageManager": "pnpm@10.20.0", "packages": {"cos-bot": ["npm:example@1.2.3"], "manager-bot": [], "worker-coder": [], "worker-influencer": []}})
     calls = []
     def command(args, **kwargs):
         calls.append((args, kwargs))
@@ -20,10 +20,11 @@ def test_install_is_frozen_and_install_local(tmp_path, monkeypatch):
         return SimpleNamespace(returncode=0)
     monkeypatch.setattr(runtime.subprocess, "run", command)
     monkeypatch.setattr(runtime.shutil, "which", lambda name, **kwargs: "/tools/" + name)
-    for profile in ("cos-bot", "manager-bot", "worker", "worker-influencer"):
+    for profile in ("cos-bot", "manager-bot", "worker-coder", "worker-influencer"):
         pi = tmp_path / "bots" / profile / ".pi"
         pi.mkdir(parents=True)
         (pi / "settings.json").write_text("{}")
+        (pi.parent / "bot.toml").touch()
     runtime.install_runtime(tmp_path, node=Path("/tools/node"))
     installs = [(args, options) for args, options in calls if "install" in args]
     assert any("--frozen-lockfile" in args and "--prod" in args for args, _ in installs)

@@ -5,6 +5,20 @@ worker is an ordinary long-lived interactive Pi CLI instance. A fixed
 set of operator-started workers competes for whole assignments; no pool manager,
 dispatch queue, result queue, or scheduler daemon is introduced.
 
+## Worker types
+
+Each worker has one focus, chosen by `BATTUTA_WORKER_<N>_TYPE`:
+
+| Type         | Focus                                        | Works through                                 |
+| ------------ | -------------------------------------------- | --------------------------------------------- |
+| `coder`      | Plans, implements, tests and reviews code    | Delegated harness runs and a research browser |
+| `researcher` | Scopes questions and delivers cited findings | Delegated harness runs and a research browser |
+| `influencer` | Operates a phone for social and mobile work  | A connected Android phone; no delegated runs  |
+
+Only the researcher carries the `research` skill, and no worker writes PRDs. The
+main release bundles every type; the influencer deployment runs influencer workers
+only. See [bot setup](bot-setup.md#worker-types-and-capabilities) for selection.
+
 ## Responsibilities
 
 - CoS supplies the confirmed project, intended outcome, constraints, and authority.
@@ -27,11 +41,11 @@ and privilege contracts. Assignment completion is not product acceptance.
 
 ## Delegation and models
 
-A worker's own Pi model comes from `[defaults] model` in `bots/worker/bot.toml`
+A worker's own Pi model comes from `[defaults] model` in its type's manifest (`bots/worker-<type>/bot.toml`, falling back to the shared `bots/worker-base/base.toml`)
 ([bot setup](bot-setup.md)). Each assignment's difficulty (`easy` by default, `medium`,
 `hard`, `hail_mary`) is the Manager's advice only; it does not select a model.
 
-The worker delegates planning, implementing and reviewing to headless Claude Code runs
+Coder and researcher workers delegate hands-on work to headless harness runs
 (see [delegation setup](delegation-setup.md)) and decides each run's mode, model tier
 (`economy`, `balanced` or `max`), scope and objective. A session-start prompt section lists
 the tiers from `MODEL_FOR_EASY_TASKS`, `MODEL_FOR_MEDIUM_TASKS` and `MODEL_FOR_HARD_TASKS`
@@ -43,14 +57,14 @@ the objective continues, and starts a fresh session for review.
 
 ## Native Pi lifecycle
 
-The source launcher uses `bots/worker` as cwd and the manifest-derived private
+The source launcher uses the selected `bots/worker-<type>` profile as cwd and the manifest-derived private
 `.pi` as agentDir, then execs the normal pinned Pi CLI with terminal I/O intact.
 There is no custom SDK host. On first launch it creates settings from the shared
 profile and manifest defaults, rebasing settings resource paths. It also copies
-missing generated MCP configuration and `web-search.json` from `bots/worker`. Private auth
+missing generated MCP configuration and `web-search.json` from that profile. Private auth
 and instructions are not prerequisites. Missing shared MCP configuration stops
 launch with a setup command rather than synthesizing endpoints.
-Optional full setup prepares `bots/worker` from its `bot.toml` and copies its
+Optional full setup prepares each selected worker type's profile from its `bot.toml` and copies its
 configuration into instances. Instances share extension/dependency/catalog resources.
 The profile's manifest selects `assignment-worker/index.ts`; source setup links
 it into the profile's `.pi/extensions/`, while release assembly stages a compiled
@@ -65,8 +79,7 @@ installation's paths, preserving unrelated custom resources. Pi does not interpr
 that metadata at runtime. CoS/Manager configuration never rewrites worker MCP
 exposure; worker assignment mutations remain hidden from model/codemode tools.
 
-Installed releases instead use the selected compiled `bots/worker` or
-`bots/worker-influencer` profile as cwd and
+Installed releases instead use the selected compiled `bots/worker-<type>` profile as cwd and
 `~/.battuta/pi-bots/worker-N/.pi` as agentDir. Build-generated instructions/skills
 and installed dependencies stay in the installation; private configuration is
 generated separately without resource merges. `BATTUTA_WORKER_<N>_TYPE` selects the
@@ -90,7 +103,7 @@ that name as `claimed_by` for traceability. A missing or invalid name stops star
 rather than inventing an ID. Bot names must be distinct wherever operators need
 to distinguish workers across hosts.
 The launcher resolves base plus selected type capabilities from `bot.toml`;
-see [manifest configuration](bot-setup.md#worker-capabilities).
+see [manifest configuration](bot-setup.md#worker-types-and-capabilities).
 Each fresh Pi runtime reloads the same configuration without a model turn.
 Missing, malformed or unknown capabilities stop startup before network access.
 Availability signals, reconnects and fallback checks drive matching and claiming

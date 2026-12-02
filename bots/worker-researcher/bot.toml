@@ -1,0 +1,47 @@
+# Investigates questions and writes cited findings through delegated harness runs.
+extends = "../worker-base/base.toml"
+
+[worker]
+capabilities = ["research"]
+
+[setup]
+steps = ["browser"]
+
+[packages]
+pi = [
+  "npm:@amaster.ai/pi-browser-use@0.1.41",
+  "npm:pi-harness-delegate@0.9.0",
+]
+pi_library = ["npm:pi-harness-delegate@0.9.0"]
+
+[[files]]
+operation = "copy"
+sources = [{ root = "profile", path = ".pi/delegate/templates/claude/plan.md" }]
+target = ".pi/delegate/templates/claude/plan.md"
+destination = "private"
+policy = "create-only"
+
+[[files]]
+operation = "copy"
+sources = [{ root = "profile", path = ".pi/delegate/templates/claude/research.md" }]
+target = ".pi/delegate/templates/claude/research.md"
+destination = "private"
+policy = "create-only"
+
+[[files]]
+operation = "copy"
+sources = [{ root = "profile", path = ".pi/delegate/templates/claude/review.md" }]
+target = ".pi/delegate/templates/claude/review.md"
+destination = "private"
+policy = "create-only"
+
+# Skills shared with Claude Code sessions on the host, copied from the catalog independently of the selection below.
+[claude]
+skills = ["research", "read-documents", "artifacts"]
+
+[skills]
+include = [
+  "draft-writing",
+  "research",
+  "browser-evidence",
+]

@@ -36,17 +36,23 @@ def deployment_workers(values: dict[str, str], env_file: Path, deployment: str) 
     return workers
 
 
+def worker_profile(root: Path, values: dict[str, str], bot: str) -> Path:
+    """The profile a worker's BATTUTA_WORKER_<N>_TYPE selects: bots/worker-<type>."""
+    kind = values.get(f"BATTUTA_WORKER_{bot.removeprefix('worker-')}_TYPE", "")
+    profile = root / "bots" / f"worker-{kind}"
+    if not kind or "/" in kind or not (profile / "bot.toml").is_file():
+        known = sorted(path.parent.name.removeprefix("worker-") for path in (root / "bots").glob("worker-*/bot.toml"))
+        raise click.ClickException(f"Unknown worker type {kind!r} for {bot}; use one of: {', '.join(known)}")
+    return profile
+
+
 def worker_environment(root: Path, values: dict[str, str], env_file: Path, bot: str) -> dict[str, str]:
     if bot not in worker_names(values, env_file):
         raise click.ClickException("Worker is not selected by BATTUTA_WORKER_<N>_TYPE")
-    kind = values[f"BATTUTA_WORKER_{bot.removeprefix('worker-')}_TYPE"]
-    profile = root / "bots" / ("worker-influencer" if kind == "influencer" else "worker")
-    manifest = load_manifest(profile / "bot.toml")
-    worker = manifest.worker
+    profile = worker_profile(root, values, bot)
+    worker = load_manifest(profile / "bot.toml").worker
     if worker is None:
-        raise click.ClickException("Worker manifest requires capability types")
-    if kind not in worker.types:
-        raise click.ClickException(f"Unknown configured worker type for {bot}")
+        raise click.ClickException("Worker manifest requires capabilities")
     source = root / "supabase/functions/assignments/abilities.json"
     catalog_path = source if source.exists() else profile / "abilities.json"
     try:
@@ -55,12 +61,9 @@ def worker_environment(root: Path, values: dict[str, str], env_file: Path, bot: 
             raise ValueError("Expected capability catalog")
     except (OSError, ValueError) as error:
         raise click.ClickException("Cannot read the worker capability catalog") from error
-    for capabilities in [worker.capabilities, *(entry.capabilities for entry in worker.types.values())]:
-        unknown = set(capabilities) - catalog.keys()
-        if unknown:
-            raise click.ClickException("Unknown worker capabilities in bot.toml; use canonical catalog names")
-    capabilities = sorted(set(worker.capabilities) | set(worker.types[kind].capabilities))
-    return {"BATTUTA_WORKER_CAPABILITIES": json.dumps(capabilities)}
+    if set(worker.capabilities) - catalog.keys():
+        raise click.ClickException("Unknown worker capabilities in bot.toml; use canonical catalog names")
+    return {"BATTUTA_WORKER_CAPABILITIES": json.dumps(sorted(set(worker.capabilities)))}
 
 
 def _npm_package_name(spec: str) -> str | None:
@@ -96,7 +99,7 @@ def profile_identity(bot: str) -> tuple[str, str]:
         role = bot.removesuffix("-bot")
         profile = bot
     elif re.fullmatch(r"worker-[1-9][0-9]*", bot):
-        role, profile = "worker", "worker"
+        role, profile = "worker", ""
     else:
         raise click.ClickException("Bot must be cos-bot, manager-bot, or worker-N (N >= 1)")
     return role, profile
@@ -104,10 +107,14 @@ def profile_identity(bot: str) -> tuple[str, str]:
 
 def instance_paths(root: Path, home: Path, bot: str, values: dict[str, str] | None = None) -> tuple[str, Path, Path]:
     role, name = profile_identity(bot)
-    if role == "worker" and values and values.get(f"BATTUTA_WORKER_{bot.removeprefix('worker-')}_TYPE") == "influencer":
-        name = "worker-influencer"
     profile = root / "bots" / name
-    manifest = load_manifest(profile / "bot.toml")
+    manifest_path = profile / "bot.toml"
+    if role == "worker":
+        if values is None:
+            raise click.ClickException("Worker instances need the BATTUTA_WORKER_<N>_TYPE selection")
+        profile = worker_profile(root, values, bot)
+        manifest_path = profile / "bot.toml"
+    manifest = load_manifest(manifest_path)
     return role, profile, resolve_agent_dir(manifest, bot, home).parent
 
 

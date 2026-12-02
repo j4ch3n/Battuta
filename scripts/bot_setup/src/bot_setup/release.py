@@ -16,7 +16,7 @@ from .install import run
 from .json_config import read_config
 from .mcp import mcp_payload, validate_memory_url
 from .telegram import telegram_payload
-from .manifest import load_profile
+from .manifest import has_step, load_profile
 from .files import merged_json, prepare_files, write_file
 from .github import check_github
 from .runtime import initialize_settings_if_missing
@@ -75,7 +75,7 @@ def configure_release(root: Path, *, env_file: Path, home: Path, deployment: str
             check_github()
         prepared_claude_skills(profile / CLAUDE_SKILLS, manifest)
         instances.append((profile, private, manifest))
-        if role != "manager" and profile.name != "worker-influencer":
+        if has_step(manifest, "browser"):
             if not (private / ".pi/settings.json").exists():
                 browser_settings(profile, private, home=home, bot=bot)
             browsers[private] = (bot, profile)

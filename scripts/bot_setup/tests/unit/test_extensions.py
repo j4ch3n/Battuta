@@ -113,17 +113,18 @@ def test_library_package_must_be_installed():
         )
 
 
-@pytest.mark.parametrize("role", ["cos", "manager", "worker"])
-def test_generated_settings_use_only_manifest_and_role_defaults(role):
+@pytest.mark.parametrize("role,steps", [("cos", '["browser"]'), ("manager", "[]"), ("worker", '["worker-profile", "browser"]'), ("worker", '["worker-profile", "android"]')],
+                         ids=["cos", "manager", "browser-worker", "phone-worker"])
+def test_generated_settings_use_only_manifest_and_role_defaults(role, steps):
     manifest = parse_manifest(
-        f'[bot]\nrole="{role}"\nenv_prefix="BOT"\n'
+        f'[bot]\nrole="{role}"\nenv_prefix="BOT"\n[setup]\nsteps={steps}\n'
         '[skills]\ninclude=[]\n[packages]\npi=["npm:example@1"]\n',
         Path("bot.toml"),
     )
-    settings = profile_settings(manifest, browser=role != "manager")
+    settings = profile_settings(manifest)
     assert settings["packages"] == manifest.packages.pi
     assert settings["battutaMemoryCapture"]["enabled"] == (role == "cos")
-    assert ("pi-browser-use" in settings) == (role != "manager")
+    assert ("pi-browser-use" in settings) == ("browser" in steps)
     assert not {"extensions", "defaultModel", "deviceId"} & settings.keys()
 
 

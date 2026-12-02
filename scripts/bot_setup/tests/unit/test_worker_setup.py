@@ -10,7 +10,7 @@ import click
 import pytest
 
 from bot_setup.configure import configure_source, configure_worker
-from skill_fixtures import manifest_text, write_delegate_templates
+from skill_fixtures import write_delegate_templates, write_manifest
 
 
 class WorkerSource:
@@ -18,11 +18,10 @@ class WorkerSource:
 
     def __init__(self, root):
         self.root = root
-        self.profile = root / "bots/worker"
-        self.profile.mkdir(parents=True)
+        self.profile = root / "bots/worker-researcher"
+        write_manifest(self.profile, "worker", ["execute-assignment", "research"], "researcher")
+        (self.profile / "AGENTS_worker.md").write_text("worker fixture")
         (root / "bots/AGENTS_shared.md").write_text("shared fixture")
-        (self.profile / "AGENTS_dedicated.md").write_text("dedicated fixture")
-        (self.profile / "bot.toml").write_text(manifest_text("worker", ["execute-assignment", "research"]))
         for name in ("execute-assignment", "research"):
             skill = root / "skills-hub" / name
             skill.mkdir(parents=True)
@@ -30,7 +29,7 @@ class WorkerSource:
         self.home = root / "home"
         self.bot = self.home / ".battuta/pi-bots/worker-1"
         self.env = root / ".env"
-        self.env.write_text("SUPABASE_URL=http://127.0.0.1:54321\nSUPABASE_SECRET_KEY=private-key\n")
+        self.env.write_text("BATTUTA_WORKER_1_TYPE=researcher\nSUPABASE_URL=http://127.0.0.1:54321\nSUPABASE_SECRET_KEY=private-key\n")
         self.runtime = root / "assignment-worker"
         self.runtime.mkdir(parents=True)
         (self.runtime / "index.ts").write_text("export default () => {};")
@@ -40,7 +39,7 @@ class WorkerSource:
             path = self.runtime / f"node_modules/@earendil-works/pi-coding-agent/dist/extensions/{name}/index.js"
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("export default () => {};")
-        (self.profile / ".pi").mkdir()
+        (self.profile / ".pi").mkdir(exist_ok=True)
         (self.profile / ".pi/web-search.json").write_text('{"fetchContent":{"userAgent":"fixture mobile browser"}}')
         write_delegate_templates(self.profile)
 
@@ -120,7 +119,7 @@ def test_copies_prepared_settings_and_instructions_without_installing_or_copying
         path.write_text("source-private")
     for bot in (worker.bot, worker.home / ".battuta/pi-bots/worker-2"):
         with patch("bot_setup.configure.run") as run:
-            configure_worker(worker.root, bot_dir=bot, env_file=worker.env)
+            configure_worker(worker.root, profile=worker.profile, bot_dir=bot, env_file=worker.env)
         run.assert_not_called()
         assert (bot / "AGENTS.md").read_text() == (worker.profile / "AGENTS.md").read_text()
         settings = worker.settings(bot)
@@ -146,7 +145,7 @@ def test_explicit_reconfiguration_preserves_private_settings_and_custom_resource
     (worker.bot / ".pi/mcp.json").write_text(json.dumps({"mcpServers": {"custom": {"url": "https://example.com"}}}))
     (worker.bot / ".pi/web-search.json").write_text('{"fetchContent":{"userAgent":"private browser"}}')
     for _ in range(2):
-        configure_worker(worker.root, bot_dir=worker.bot)
+        configure_worker(worker.root, profile=worker.profile, bot_dir=worker.bot)
     settings = worker.settings(worker.bot)
     assert settings["defaultModel"] == "private-model"
     assert settings["extensions"] == ["/private/custom.ts"]
@@ -162,7 +161,7 @@ def test_explicit_reconfiguration_preserves_private_settings_and_custom_resource
 def test_failed_setup_does_not_install_or_write(worker, case):
     if case == "unprepared-profile":
         def attempt():
-            configure_worker(worker.root, bot_dir=worker.bot, env_file=worker.env)
+            configure_worker(worker.root, profile=worker.profile, bot_dir=worker.bot, env_file=worker.env)
         untouched = worker.bot
     else:
         (worker.root / "skills-hub/research/SKILL.md").unlink()
@@ -187,7 +186,7 @@ def test_unsafe_destination_settings_fail_before_any_write(worker, kind):
     else:
         settings.symlink_to(private)
     with pytest.raises(click.ClickException):
-        configure_worker(worker.root, bot_dir=worker.bot)
+        configure_worker(worker.root, profile=worker.profile, bot_dir=worker.bot)
     assert not (worker.bot / "AGENTS.md").exists()
     assert not (worker.bot / ".pi/mcp.json").exists()
     assert private.read_text() == "{}"
@@ -195,22 +194,22 @@ def test_unsafe_destination_settings_fail_before_any_write(worker, kind):
 
 def test_reconfiguration_replaces_only_previous_installation_owned_resources(worker):
     worker.prepare()
-    configure_worker(worker.root, bot_dir=worker.bot)
+    configure_worker(worker.root, profile=worker.profile, bot_dir=worker.bot)
     settings_path = worker.bot / ".pi/settings.json"
     settings = json.loads(settings_path.read_text())
     settings["extensions"].append("/private/custom.ts")
     settings_path.write_text(json.dumps(settings))
     second = worker.root / "installation B"
-    shutil.copytree(worker.profile, second / "bots/worker")
+    shutil.copytree(worker.profile, second / "bots/worker-researcher")
     shutil.copytree(worker.runtime, second / "assignment-worker")
     shutil.copytree(worker.root / "skills-hub", second / "skills-hub")
     # Both installations still exist; old owned paths must not load alongside B.
-    configure_worker(second, bot_dir=worker.bot)
+    configure_worker(second, bot_dir=worker.bot, profile=second / "bots/worker-researcher")
     configured = json.loads(settings_path.read_text())
     for key in ("packages", "skills"):
         paths = [path["source"] if isinstance(path, dict) else path for path in configured[key] if path != "/private/custom.ts"]
         assert paths
         assert all(path.startswith("npm:") or Path(path).is_relative_to(second) for path in paths), paths
     assert "/private/custom.ts" in configured["extensions"]
-    configure_worker(second, bot_dir=worker.bot)
+    configure_worker(second, bot_dir=worker.bot, profile=second / "bots/worker-researcher")
     assert json.loads(settings_path.read_text()) == configured

@@ -10,7 +10,7 @@ import { registerProjectDelegate } from "../project-delegate.ts";
 import { createProjectsFixture, type ProjectsFixture } from "./project-fixture.ts";
 
 // The real pi-harness-delegate, as worker setup installs it into the source worker profile.
-const profileDir = fileURLToPath(new URL("../../bots/worker/.pi", import.meta.url));
+const profileDir = fileURLToPath(new URL("../../bots/worker-coder/.pi", import.meta.url));
 const packageDir = join(profileDir, "npm/node_modules/pi-harness-delegate");
 const installed = existsSync(join(packageDir, "extensions/index.ts"));
 const stubProxy = join(dirname(fileURLToPath(import.meta.url)), "stub-proxy.ts");

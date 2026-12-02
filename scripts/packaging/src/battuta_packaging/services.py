@@ -43,7 +43,8 @@ def install_services(root: Path, *, env_file: Path, node: Path, replace: bool = 
     path_value = os.pathsep.join(map(str, (node.parent, tools, Path(uv).parent, Path("/usr/local/bin"), Path("/usr/bin"), Path("/bin"))))
     executable = tools / "battuta-packaging"
     units = {}
-    bots = [("worker@", "worker-%i", "worker")]
+    # One unit serves every worker type; run-bot changes into the instance's selected profile.
+    bots = [("worker@", "worker-%i", "")]
     if deployment == "main":
         bots = [("cos", "cos-bot", "cos-bot"), ("manager", "manager-bot", "manager-bot"), *bots]
     for name, bot, profile in bots:
@@ -56,7 +57,7 @@ Wants={dependencies}
 
 [Service]
 Type=simple
-WorkingDirectory={root}/bots/{profile}
+WorkingDirectory={root / "bots" / profile}
 Environment="PATH={path_value}"
 UMask=0077
 ExecStart=/usr/bin/script -q -e -c "{command}" /dev/null

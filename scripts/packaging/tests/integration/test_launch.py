@@ -6,14 +6,16 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
-import tomllib
 from urllib.parse import unquote
 
 import click
 import pytest
 
-from battuta_packaging.bundle import ENTRY_OUTPUTS, PROFILES
-from skill_fixtures import manifest_text, write_delegate_templates
+from battuta_packaging.bundle import ENTRY_OUTPUTS
+from bot_setup.manifest import load_manifest
+from skill_fixtures import manifest_text, write_delegate_templates, write_manifest
+
+PROFILES = ("cos-bot", "manager-bot", "worker-coder", "worker-influencer")
 
 pytestmark = pytest.mark.integration
 
@@ -29,23 +31,23 @@ def installed(tmp_path):
     for profile in PROFILES:
         bot = root / "bots" / profile
         (bot / ".pi/skills").mkdir(parents=True, exist_ok=True)
-        if profile == "worker-influencer":
-            manifest = (Path(__file__).resolve().parents[4] / "bots/worker-influencer/bot.toml").read_text().split("[skills]")[0] + "[skills]\ninclude = []"
+        if profile.startswith("worker-"):
+            write_manifest(bot, "worker", [], profile.removeprefix("worker-"))
         else:
-            manifest = manifest_text(profile.removesuffix("-bot"), [])
-        (bot / "bot.toml").write_text(manifest)
-        for name in tomllib.loads(manifest).get("claude", {}).get("skills", []):
+            (bot / "bot.toml").write_text(manifest_text(profile.removesuffix("-bot"), []))
+        manifest = load_manifest(bot / "bot.toml")
+        for name in manifest.claude.skills if manifest.claude else []:
             (bot / ".claude-skills" / name).mkdir(parents=True)
             (bot / ".claude-skills" / name / "SKILL.md").write_text(name)
-        if profile.startswith("worker"):
+        if profile.startswith("worker-"):
             (bot / "abilities.json").write_text('{"research": {}, "mobile-control": {}}')
-        if profile == "worker":
+        if profile == "worker-coder":
             write_delegate_templates(bot)
-        for extension in tomllib.loads((bot / "bot.toml").read_text())["extensions"]:
-            package = bot / ".pi/extensions" / extension["name"]
+        for extension in manifest.extensions:
+            package = bot / ".pi/extensions" / extension.name
             (package / "dist").mkdir(parents=True)
             (package / "dist/index.js").write_text("export default () => {}")
-            if extension["name"] == "assignment-worker":
+            if extension.name == "assignment-worker":
                 (package / "dist/claude-proxy.js").write_text("")
                 (package / "dist/harness-launcher.js").write_text("")
             (package / "package.json").write_text("{}")
@@ -64,7 +66,7 @@ def installed(tmp_path):
     (root / "bots/release.json").write_text(json.dumps({"node": version, "skills": {p: [] for p in PROFILES}, "packages": {p: ["npm:@example/extension@1.2.3"] for p in PROFILES}}))
     (root / "bots/runtime.json").write_text(json.dumps({"node": str(node)}))
     env = tmp_path / ".env.prod"
-    env.write_text("BATTUTA_WORKER_1_TYPE=general\nBATTUTA_WORKER_2_TYPE=influencer\nSUPABASE_URL=https://example.com\nSUPABASE_SECRET_KEY=private-key\nLINEAR_API_TOKEN=private-linear\nCOS_TELEGRAM_TOKEN=private-telegram\n")
+    env.write_text("BATTUTA_WORKER_1_TYPE=coder\nBATTUTA_WORKER_2_TYPE=influencer\nSUPABASE_URL=https://example.com\nSUPABASE_SECRET_KEY=private-key\nLINEAR_API_TOKEN=private-linear\nCOS_TELEGRAM_TOKEN=private-telegram\n")
     for name in ("cos-bot", "manager-bot", "worker-1", "worker-2"):
         pi = home / ".battuta/pi-bots" / name / ".pi"
         pi.mkdir(parents=True)
@@ -106,7 +108,7 @@ def test_launch_cwd_private_state_and_credentials(installed, bot):
     # Only manifests using pi-agy-acp get a derived Antigravity home.
     assert output["env"].get("PI_AGY_HOME") == (str(home / ".battuta/pi-bots" / bot / ".pi/antigravity-acp") if bot in ("cos-bot", "manager-bot") else None)
     assert unquote(output["env"]["BATTUTA_PROJECTS_ROOT_HEADER"]) == str(home / ".battuta/projects")
-    assert output["cwd"] == str(root / "bots" / ("worker-influencer" if bot == "worker-2" else "worker" if bot.startswith("worker-") else bot))
+    assert output["cwd"] == str(root / "bots" / ("worker-influencer" if bot == "worker-2" else "worker-coder" if bot.startswith("worker-") else bot))
     assert output["env"]["PI_CODING_AGENT_DIR"] == str(home / ".battuta/pi-bots" / bot / ".pi")
     assert any("TELEGRAM" in key for key in output["env"]) == (bot == "cos-bot")
     assert output["env"]["LINEAR_API_TOKEN"] == "private-linear"
@@ -121,7 +123,7 @@ def test_launch_cwd_private_state_and_credentials(installed, bot):
 @pytest.mark.parametrize("damage", ["incomplete", "missing", "wrong-version"])
 def test_launch_rejects_incomplete_packages_without_installing(installed, damage):
     root, home, env_file, node = installed
-    package = root / "bots/worker/.pi/npm/node_modules/@example/extension/package.json"
+    package = root / "bots/worker-coder/.pi/npm/node_modules/@example/extension/package.json"
     if damage == "incomplete":
         (root / "bots/runtime.json").unlink()
     elif damage == "missing":
@@ -137,8 +139,8 @@ def test_launch_rejects_incomplete_packages_without_installing(installed, damage
 
 def test_nested_worker_runtime_directory_retains_logical_identity(installed):
     root, home, env_file, node = installed
-    profile = root / "bots/worker"
-    manifest = profile / "bot.toml"
+    profile = root / "bots/worker-coder"
+    manifest = profile / "base.toml"
     manifest.write_text(manifest.read_text().replace(
         'pi_coding_agent_dir = "{instance}/.pi"',
         'pi_coding_agent_dir = "{instance}/runtime/.pi"',
@@ -157,7 +159,7 @@ def test_nested_worker_runtime_directory_retains_logical_identity(installed):
     output = json.loads(result.stdout)
     assert output["env"]["AGENT_ID"] == "worker-1"
     assert output["env"]["PI_CODING_AGENT_DIR"] == str(private / "runtime/.pi")
-    assert json.loads((private / "runtime/.pi/settings.json").read_text())["defaultThinkingLevel"] == tomllib.loads((root / "bots/worker/bot.toml").read_text())["defaults"]["thinking"]
+    assert json.loads((private / "runtime/.pi/settings.json").read_text())["defaultThinkingLevel"] == load_manifest(root / "bots/worker-coder/bot.toml").defaults.thinking
 
 
 def launch_env(installed, bot, extra=None):
@@ -188,7 +190,7 @@ def test_derived_antigravity_home_overrides_inherited_and_env_file(installed, bo
 
 def test_worker_with_antigravity_package_gets_own_home(installed):
     root, home, env_file, node = installed
-    manifest = root / "bots/worker/bot.toml"
+    manifest = root / "bots/worker-coder/bot.toml"
     manifest.write_text(manifest.read_text().replace('pi = [\n', 'pi = [\n  "npm:pi-agy-acp@0.2.4",\n', 1))
     env = launch_env(installed, "worker-1")
     assert env["PI_AGY_HOME"] == str(home / ".battuta/pi-bots/worker-1/.pi/antigravity-acp")

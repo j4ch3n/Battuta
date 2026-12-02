@@ -39,9 +39,11 @@ def workers(root, env_file):
 @main.command("agent-dir")
 @click.option("--root", type=DIRECTORY, required=True)
 @click.option("--bot", required=True)
-def agent_dir(root, bot):
+@click.option("--env-file", type=FILE, help="Worker type selection; required for worker-N.")
+def agent_dir(root, bot, env_file):
     """Print the manifest-derived private PI_CODING_AGENT_DIR."""
-    click.echo(instance_paths(root, Path.home(), bot)[2] / ".pi")
+    values = read_env(env_file) if env_file else None
+    click.echo(instance_paths(root, Path.home(), bot, values)[2] / ".pi")
 
 
 @main.command("run-source")
@@ -127,11 +129,12 @@ def release(root, env_file, deployment):
 
 @main.command("configure-worker")
 @click.option("--root", type=DIRECTORY, required=True)
+@click.option("--profile", type=DIRECTORY, required=True, help="The worker type's profile, such as bots/worker-coder.")
 @click.option("--bot-dir", type=click.Path(file_okay=False, path_type=Path, resolve_path=True))
 @click.option("--env-file", type=FILE)
-def worker(root, bot_dir, env_file):
-    """Prepare the release worker profile, or copy it to a private instance."""
-    configure_worker(root, bot_dir=bot_dir, env_file=env_file or root / ".env.prod", shared_catalog=True)
+def worker(root, profile, bot_dir, env_file):
+    """Prepare a release worker profile, or copy it to a private instance."""
+    configure_worker(root, profile=profile, bot_dir=bot_dir, env_file=env_file or root / ".env.prod", shared_catalog=True)
 
 
 @main.group("skills")

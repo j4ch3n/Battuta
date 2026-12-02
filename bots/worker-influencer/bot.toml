@@ -1,74 +1,20 @@
-[bot]
-role = "worker"
-env_prefix = "WORKER"
+# Works the team's Android phone itself; it does not delegate.
+extends = "../worker-base/base.toml"
 
 [worker]
-capabilities = []
-
-[worker.types.influencer]
 capabilities = ["mobile-control"]
 
-[runtime]
-pi_coding_agent_dir = "{instance}/.pi"
-
 [defaults]
-model = "claude-directsdk/claude-haiku-5-5"
 thinking = "low"
 
-[packages]
-pi = [
-  "npm:pi-claude-directsdk@1.0.2",
-  "npm:pi-web-access@0.48.0",
-  "npm:pi-droid@0.2.0",
-]
-node_projects = ["assignment-worker", "agent-mail"]
-
-[[extensions]]
-name = "assignment-worker"
-source = "assignment-worker/index.ts"
-
-[[extensions]]
-name = "agent-mail"
-source = "agent-mail/index.ts"
-
-[[files]]
-operation = "concatenate"
-sources = [
-  { root = "repository", path = "bots/AGENTS_shared.md" },
-  { root = "profile", path = "AGENTS_dedicated.md" },
-]
-target = "AGENTS.md"
-destination = "profile"
-policy = "replace"
-
-[[files]]
-operation = "copy"
-sources = [{ root = "profile", path = ".pi/web-search.json" }]
-target = ".pi/web-search.json"
-destination = "private"
-policy = "create-only"
-optional = true
-
-[[files]]
-operation = "copy"
-sources = [{ root = "profile", path = ".pi/mcp.json" }]
-target = ".pi/mcp.json"
-destination = "private"
-policy = "create-only"
-optional = true
-
 [setup]
-steps = ["worker-profile"]
+steps = ["android"]
+
+[packages]
+pi = ["npm:pi-droid@0.2.0"]
 
 [skills]
 include = [
-  "access-remote-files",
-  "todo",
-  "execution-note-taking",
   "draft-writing",
-  "execute-assignment",
   "operate-phone",
-  "research",
-  "artifacts",
-  "prd",
 ]

@@ -52,3 +52,25 @@ def test_staged_symlinks_are_not_regular_manifest_or_entry_files(tmp_path, targe
     run_git("add", ".", cwd=tmp_path, check=True)
     with pytest.raises(click.ClickException):
         skills.check_manifests(tmp_path, staged=True)
+
+
+def test_staged_profile_reads_its_base_from_the_index(tmp_path):
+    hub, _ = manifest_catalog(tmp_path)
+    profile = tmp_path / "bots/worker-coder/bot.toml"
+    profile.parent.mkdir(parents=True)
+    profile.write_text('extends = "../worker-base/base.toml"\n[skills]\ninclude=[]\n')
+    base = tmp_path / "bots/worker-base/base.toml"
+    base.parent.mkdir(parents=True)
+    base.write_text('[skills]\ninclude=["research"]\n')
+    git = lambda *args: run_git(*args, cwd=tmp_path, check=True, capture_output=True)
+    git("init", "-q")
+    git("add", "skills-hub", "bots/example", "bots/worker-coder")
+    with pytest.raises(click.ClickException):
+        skills.check_manifests(tmp_path, staged=True)
+    git("add", ".")
+    skills.check_manifests(tmp_path, staged=True)
+    base.write_text('[skills]\ninclude=["missing"]\n')
+    skills.check_manifests(tmp_path, staged=True)
+    git("add", ".")
+    with pytest.raises(click.ClickException):
+        skills.check_manifests(tmp_path, staged=True)
