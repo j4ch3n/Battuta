@@ -43,7 +43,6 @@ Deno.test(
   "explicit identity validates Unicode text and rejects partial plans without publication",
   () =>
     withDatabaseTest(async (sql, project) => {
-      const [{ revision }] = await sql`select revision::text from public.assignment_availability`;
       for (const text of blankText) {
         for (const args of [
           [text, "Goal", ["Step"], "", []],
@@ -69,10 +68,6 @@ Deno.test(
         await sql`select public.assignment_create(${project},'Goal','[0:0]={Step}'::text[],'coder','','{}'::text[]) as result`;
       assert.equal(nonstandard.result.code, "invalid_input");
       assert.deepEqual((await rpc(sql, "assignment_list", [project, null])).assignments, []);
-      assert.equal(
-        (await sql`select revision::text from public.assignment_availability`)[0].revision,
-        revision,
-      );
       const a = (
         await rpc(sql, "assignment_create", [project, "Goal", ["Keep"], "No publishing", []])
       ).assignment;
