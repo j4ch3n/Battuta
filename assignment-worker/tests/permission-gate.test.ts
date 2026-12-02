@@ -111,6 +111,17 @@ describe("createPermissionGate", () => {
     expect((await pending).behavior).toBe("deny");
   });
 
+  test("an answer arriving after expiry is ignored", async () => {
+    vi.useFakeTimers();
+    const { permissions, forwarded, onPendingChange } = gate(false, 1000);
+    const pending = permissions.canUseTool("Bash", { command: "ls" }, opts());
+    const { id } = forwarded[0] as { id: string };
+    await vi.advanceTimersByTimeAsync(1000);
+    permissions.answer({ type: "answer", id, allow: true, text: "" });
+    expect((await pending).behavior).toBe("deny");
+    expect(onPendingChange.mock.calls).toEqual([[1], [0]]);
+  });
+
   test("stop settles pending requests", async () => {
     const { permissions } = gate(false);
     const first = permissions.canUseTool("Bash", { command: "a" }, opts());

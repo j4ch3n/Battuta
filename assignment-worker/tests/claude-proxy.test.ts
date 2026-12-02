@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { createSessionInput, parseClaudeArgs, runProxy } from "../claude-proxy.ts";
+import {
+  createSessionInput,
+  parseClaudeArgs,
+  READONLY_DENIED_TOOLS,
+  runProxy,
+} from "../claude-proxy.ts";
 import { openChannel, type ChannelServer, type ProxyMessage } from "../delegate-channel.ts";
 import type { CanUseTool, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 
@@ -361,6 +366,39 @@ describe("runProxy", () => {
     const { code } = await run(query, env);
     expect(interrupt).toHaveBeenCalled();
     expect(code).not.toBe(0);
+  });
+
+  test.each(READONLY_DENIED_TOOLS.map((tool) => [tool]))(
+    "a plan-mode run denies %s without asking the worker",
+    async (tool) => {
+      const { messages, env } = await worker();
+      let decision: unknown;
+      const { query } = fakeQuery(async function* ({ input, canUseTool }) {
+        const first = (await input.next()).value as SDKUserMessage;
+        decision = await canUseTool(tool, {}, opts());
+        yield result(first.uuid);
+      });
+      const argv = BUILT_ARGS.map((arg) => (arg === "acceptEdits" ? "plan" : arg));
+      expect((await run(query, env, argv)).code).toBe(0);
+      expect(decision).toMatchObject({ behavior: "deny" });
+      expect(messages.some((m) => m.type === "request")).toBe(false);
+    },
+  );
+
+  test("a run that may edit forwards a Write request to the worker", async () => {
+    const { server, messages, env } = await worker();
+    let decision: unknown;
+    const { query } = fakeQuery(async function* ({ input, canUseTool }) {
+      const first = (await input.next()).value as SDKUserMessage;
+      decision = await canUseTool("Write", {}, opts());
+      yield result(first.uuid);
+    });
+    const running = run(query, env);
+    await vi.waitFor(() => expect(messages.some((m) => m.type === "request")).toBe(true));
+    const request = messages.find((m) => m.type === "request") as { id: string };
+    server.send("token-1", { type: "answer", id: request.id, allow: true, text: "" });
+    expect((await running).code).toBe(0);
+    expect(decision).toMatchObject({ behavior: "allow" });
   });
 
   test("without BATTUTA_DELEGATE_SOCKET every request is denied and the run completes", async () => {
