@@ -20,15 +20,15 @@ select is((select data_type from information_schema.columns where table_schema='
 select ok(not has_function_privilege('service_role','public.assignment_notes_ref(text,text,boolean)','EXECUTE'), 'notes helper private');
 select ok(not has_function_privilege('service_role','public.assignment_nonblank(text)','EXECUTE'), 'nonblank helper private');
 select ok((select relrowsecurity from pg_class where oid='public.assignment_dependencies'::regclass), 'dependency RLS enabled');
-select ok((select relrowsecurity from pg_class where oid='public.assignment_availability'::regclass), 'availability RLS enabled');
-select ok(not has_table_privilege('anon','public.assignment_availability','SELECT'), 'anonymous signal reads refused');
-select ok(not has_table_privilege('authenticated','public.assignment_availability','SELECT'), 'user signal reads refused');
-select ok(has_table_privilege('service_role','public.assignment_availability','SELECT'), 'backend can subscribe to signal');
+select ok(exists(select 1 from pg_publication_tables where pubname='supabase_realtime' and schemaname='public' and tablename='assignments'), 'assignments published');
+select is((select relreplident from pg_class where oid='public.assignments'::regclass), 'f'::"char", 'assignment events carry the old row');
+select ok(has_table_privilege('service_role','public.assignments','SELECT'), 'backend can subscribe to assignments');
+select ok(not has_table_privilege('authenticated','public.assignments','SELECT'), 'user assignment reads refused');
+select ok(not exists(select 1 from pg_publication_tables where pubname='supabase_realtime' and schemaname='public' and tablename in ('todos','assignment_dependencies')), 'todos and dependencies not published');
+select ok(to_regclass('public.assignment_availability') is null, 'availability table removed');
+select ok(to_regprocedure('public.assignment_signal()') is null, 'availability signal removed');
+select ok(not has_function_privilege('service_role','public.assignment_touch(text)','EXECUTE'), 'touch helper private');
 select ok(not has_table_privilege('service_role','public.assignment_dependencies','INSERT,UPDATE,DELETE'), 'dependency mutations use creation RPC only');
-select ok(not has_function_privilege('service_role','public.assignment_signal()','EXECUTE'), 'signal helper private');
-select ok(not has_table_privilege('service_role','public.assignments','SELECT'), 'real assignments remain RPC-only');
-select ok(not exists(select 1 from pg_publication_tables where pubname='supabase_realtime' and schemaname='public' and tablename in ('assignments','todos','assignment_dependencies')), 'private records not published');
-select ok(exists(select 1 from pg_publication_tables where pubname='supabase_realtime' and schemaname='public' and tablename='assignment_availability'), 'signal published');
 select ok(case when role_name = 'service_role' then has_function_privilege(role_name, signature, 'EXECUTE')
   else not has_function_privilege(role_name, signature, 'EXECUTE') end, role_name || ' operation privilege: ' || signature)
 from unnest(array['anon','authenticated','service_role']) role_name

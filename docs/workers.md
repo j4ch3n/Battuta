@@ -92,7 +92,7 @@ See [bot setup manifests](bot-setup.md) for the fixed private base, worker
 substitution and create-only model/thinking defaults.
 
 Startup creates a fresh idle conversation, never automatically resumes an old
-claimed crash session. Availability wakes `/worker-next`, a registered control
+claimed crash session. An assignment change wakes `/worker-next`, a registered control
 command that does not require a model call. Busy/pending contexts do not claim.
 One serialized coordinator owns at most one binding and one running TODO.
 
@@ -106,8 +106,8 @@ The launcher sets it from the worker's `BATTUTA_WORKER_<N>_TYPE` selection;
 see [worker types](bot-setup.md#worker-types).
 Each fresh Pi runtime reloads the same configuration without a model turn.
 A missing or unknown type stops startup before network access.
-Availability signals, reconnects and fallback checks drive matching and claiming
-in code. No registration tool or model declaration exists. The first execution
+The assignment change stream and reconnects drive matching and claiming in code;
+there is no polling timer. No registration tool or model declaration exists. The first execution
 turn follows a confirmed claim, prepared workspace and persisted TODO start.
 Configuration changes require a restart; restored claims still require the full
 configured subset.
@@ -115,7 +115,7 @@ configured subset.
 After claiming and safely preparing the local scratch workspace, `newSession`
 starts a fresh conversation at the same cwd/agentDir.
 Setup records the binding before the new extension restores it. Disposal stops
-the old coordinator and its availability connections. A failed/cancelled handoff
+the old coordinator and its change-stream connection. A failed/cancelled handoff
 blocks the assignment with its explanation and mails Manager.
 TODOs within an assignment retain one
 conversation; unrelated or reactivated assignments get a fresh one.
@@ -196,6 +196,10 @@ intent/receipt diagnostics. Known failure, ambiguous acknowledgement, or a lost
 local receipt is surfaced without blind retry, durable outbox, or automatic
 restart resend. Execution remains done/blocked if mail fails; Manager can inspect
 the board when a notification is missing. Never rerun completed work to resend mail.
+
+When Manager cancels an assignment a worker is running, the change stream stops
+the worker at once: its delegated runs and agent turn stop, and it mails Manager
+a cancelled report listing the unfinished TODOs.
 
 For blocked work, Manager may cancel/replace the assignment or cancel unfinished
 TODOs, append revised steps, and reactivate explicitly. Keep completed evidence.

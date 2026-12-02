@@ -6,6 +6,7 @@ import {
 } from "./client.ts";
 import { fill, messageText, parseExecutionResult, parseWorkerType } from "./contracts.ts";
 import type {
+  AssignmentChange,
   Coordinator,
   CoordinatorOptions,
   Binding,
@@ -75,6 +76,29 @@ export function createCoordinator(options: CoordinatorOptions): Coordinator {
       await runs.stop().catch((e: unknown) => diagnostics("Run stop failed", e));
     sessions.abort();
     unbind();
+  }
+  /** The Manager cancelled the bound claim: stop the work, report it once, return to idle. */
+  async function cancelled() {
+    if (stopped || !binding) return;
+    sessions.appendEntry("assignment-released", {
+      assignment_id: binding.assignment_id,
+      claimed_at: binding.claimed_at,
+      reason: "Assignment cancelled by the Manager",
+    });
+    phase = "reporting";
+    if (runs?.isRunActive())
+      await runs.stop().catch((e: unknown) => diagnostics("Run stop failed", e));
+    sessions.abort();
+    try {
+      const detail = await assignments.get(binding);
+      if (stopped) return;
+      const delivery = await notify(detail);
+      if (delivery.state !== "sent")
+        diagnostics(`Manager notification ${delivery.state}: ${delivery.explanation}`);
+    } catch (error) {
+      diagnostics("Cancellation report failed; the assignment stays cancelled", error);
+    }
+    if (!stopped) unbind();
   }
   const matches = (row: AssignmentView) =>
     binding !== undefined &&
@@ -380,6 +404,17 @@ export function createCoordinator(options: CoordinatorOptions): Coordinator {
     },
     leaseLost(reason) {
       return serial(() => release(reason));
+    },
+    assignmentChanged(row: AssignmentChange) {
+      return serial(async () => {
+        // Checked in the queue, not at socket time: a late event must not touch a later claim.
+        if (stopped || !binding || row.id !== binding.assignment_id) return;
+        if (row.claimed_at != null && row.claimed_at !== binding.claimed_at) return;
+        // in_process is a renewal or a TODO write; persisting/reporting is this worker's own write.
+        if (row.status === "in_process" || phase === "persisting" || phase === "reporting") return;
+        if (row.status === "cancelled") await cancelled();
+        else await release(`Assignment left in_process: ${row.status}`);
+      });
     },
     stop() {
       stopped = true;

@@ -15,6 +15,7 @@ runs:
           agent-mail/pnpm-lock.yaml
           project-spec/pnpm-lock.yaml
           usage-report/pnpm-lock.yaml
+          assignment-watch/pnpm-lock.yaml
           memory-client/pnpm-lock.yaml
           assignment-worker/pnpm-lock.yaml
           bots/cos-bot/pnpm-lock.yaml

@@ -1,5 +1,6 @@
 packages:
   - agent-mail
+  - assignment-watch
   - assignment-worker
   - memory-client
   - project-spec

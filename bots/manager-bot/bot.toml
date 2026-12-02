@@ -15,7 +15,7 @@ pi = [
   "npm:pi-agy-acp@0.2.4",
   "npm:pi-web-access@0.48.0",
 ]
-node_projects = ["agent-mail", "project-spec"]
+node_projects = ["agent-mail", "project-spec", "assignment-watch"]
 
 [[extensions]]
 name = "agent-mail"
@@ -24,6 +24,10 @@ source = "agent-mail/index.ts"
 [[extensions]]
 name = "project-spec"
 source = "project-spec/index.ts"
+
+[[extensions]]
+name = "assignment-watch"
+source = "assignment-watch/index.ts"
 
 [[files]]
 operation = "concatenate"

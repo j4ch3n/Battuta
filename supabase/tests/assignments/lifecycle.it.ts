@@ -32,13 +32,10 @@ Deno.test("claim and renew set the lease from lease.duration in the settings", (
   }),
 );
 
-Deno.test("renew is claim-checked and leaves updated_at and availability alone", () =>
+Deno.test("renew is claim-checked and leaves updated_at alone", () =>
   withDatabaseTest(async (sql, project) => {
     const claim = await claimed(sql, project);
     const { id, claimed_at, updated_at } = claim.assignment;
-    const revision = async () =>
-      (await sql`select revision from public.assignment_availability`)[0].revision;
-    const before = await revision();
     assert.equal(
       (await rpc(sql, "assignment_renew", [project, id, "2026-01-01T00:00:00Z"])).code,
       "stale_claim",
@@ -50,7 +47,6 @@ Deno.test("renew is claim-checked and leaves updated_at and availability alone",
     const renewed = await rpc(sql, "assignment_renew", [project, id, claimed_at]);
     assert.equal(renewed.ok, true);
     assert.equal(renewed.assignment.updated_at, updated_at);
-    assert.equal(await revision(), before);
     await sql`update public.assignments set lease_expired_at=now()-interval '1 second' where id=${id}`;
     assert.equal(
       (await rpc(sql, "assignment_renew", [project, id, claimed_at])).code,

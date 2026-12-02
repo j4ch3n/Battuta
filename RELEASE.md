@@ -436,24 +436,24 @@ the owner confirms it.
 
 ## Extension and skill setup index
 
-| Component                                            | Setup                                                                           |
-| ---------------------------------------------------- | ------------------------------------------------------------------------------- |
-| Pi, Telegram, agent mail, project-spec, usage report | Compiled bundle plus install-runtime; remote Supabase is provisioned separately |
-| Shared memory and nightly CoS dream                  | [Memory setup](docs/memory-service-setup.md)                                    |
-| Shared speech MCP                                    | [Speech setup](docs/speech-service-setup.md)                                    |
-| Document parsing MCP (main only)                     | [Document service setup](docs/doc-service-setup.md)                             |
-| Artifact service and CLI                             | [Artifact setup](docs/artifact-service-setup.md)                                |
-| Project-management CLI                               | Installed with the Python wheels above                                          |
-| Assignment MCP                                       | [Assignment setup](docs/assignments-setup.md)                                   |
-| Assignment remote files                              | [Remote files setup](docs/assignment-remote-files-setup.md)                     |
-| Workers and numbered instances                       | [Worker setup](docs/workers-setup.md)                                           |
-| Worker delegation (Claude Code and Antigravity)      | [Delegation setup](docs/delegation-setup.md)                                    |
-| Claude models for all bots                           | [Claude DirectSDK setup](docs/claude-directsdk-setup.md)                        |
-| Antigravity Neon (CoS/Manager default)               | [Antigravity setup](docs/antigravity-setup.md)                                  |
-| CoS and worker browsers                              | [Browser setup](docs/browser-setup.md)                                          |
-| Google CLI                                           | [Google setup](docs/gogcli-setup.md)                                            |
-| Luma                                                 | [Luma setup](docs/luma-setup.md)                                                |
-| CoS scheduler                                        | [Scheduler](docs/scheduler.md)                                                  |
-| Obsidian project notes (main only)                   | `OBSIDIAN_FOLDER` in [private configuration](#4-create-private-configuration)   |
-| Per-role skills                                      | [Skill management](docs/skill-management.md)                                    |
-| Source extensions/contributor tools                  | [Pi extensions](docs/pi-extensions.md), [OpenCode](docs/opencode.md)            |
+| Component                                                              | Setup                                                                           |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Pi, Telegram, agent mail, project-spec, usage report, assignment watch | Compiled bundle plus install-runtime; remote Supabase is provisioned separately |
+| Shared memory and nightly CoS dream                                    | [Memory setup](docs/memory-service-setup.md)                                    |
+| Shared speech MCP                                                      | [Speech setup](docs/speech-service-setup.md)                                    |
+| Document parsing MCP (main only)                                       | [Document service setup](docs/doc-service-setup.md)                             |
+| Artifact service and CLI                                               | [Artifact setup](docs/artifact-service-setup.md)                                |
+| Project-management CLI                                                 | Installed with the Python wheels above                                          |
+| Assignment MCP                                                         | [Assignment setup](docs/assignments-setup.md)                                   |
+| Assignment remote files                                                | [Remote files setup](docs/assignment-remote-files-setup.md)                     |
+| Workers and numbered instances                                         | [Worker setup](docs/workers-setup.md)                                           |
+| Worker delegation (Claude Code and Antigravity)                        | [Delegation setup](docs/delegation-setup.md)                                    |
+| Claude models for all bots                                             | [Claude DirectSDK setup](docs/claude-directsdk-setup.md)                        |
+| Antigravity Neon (CoS/Manager default)                                 | [Antigravity setup](docs/antigravity-setup.md)                                  |
+| CoS and worker browsers                                                | [Browser setup](docs/browser-setup.md)                                          |
+| Google CLI                                                             | [Google setup](docs/gogcli-setup.md)                                            |
+| Luma                                                                   | [Luma setup](docs/luma-setup.md)                                                |
+| CoS scheduler                                                          | [Scheduler](docs/scheduler.md)                                                  |
+| Obsidian project notes (main only)                                     | `OBSIDIAN_FOLDER` in [private configuration](#4-create-private-configuration)   |
+| Per-role skills                                                        | [Skill management](docs/skill-management.md)                                    |
+| Source extensions/contributor tools                                    | [Pi extensions](docs/pi-extensions.md), [OpenCode](docs/opencode.md)            |

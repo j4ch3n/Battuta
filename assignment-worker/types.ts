@@ -69,6 +69,12 @@ export interface CoordinatorOptions {
   /** The worker's question to the Manager, when one is waiting. */
   asks?: { readonly waiting: boolean; cancel(): void };
 }
+/** The fields of a pushed `assignments` row the worker reacts to. */
+export interface AssignmentChange {
+  id: string;
+  status: string;
+  claimed_at?: string | null;
+}
 export interface Coordinator {
   reconcile(reason: ReconcileReason): Promise<void>;
   restoreBinding(binding: Binding): Promise<void>;
@@ -80,6 +86,11 @@ export interface Coordinator {
   agentIdle(): Promise<void>;
   /** The claim is gone: stop the run and the agent, drop the binding. */
   leaseLost(reason: string): Promise<void>;
+  /**
+   * A pushed change to an assignment row. A cancel of the bound claim stops the work and reports it to
+   * the Manager; any other move away from in_process releases the claim.
+   */
+  assignmentChanged(row: AssignmentChange): Promise<void>;
   stop(): Promise<void>;
   on(event: "bound" | "unbound", listener: (binding: Binding) => void): void;
 }

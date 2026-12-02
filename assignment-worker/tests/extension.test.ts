@@ -124,7 +124,12 @@ test.each(["worker-1", "worker-2"])(
     vi.stubEnv("SUPABASE_SECRET_KEY", "local-test-key");
     await handlers.get("session_start")!({ reason: "startup" }, ctx);
     expect(backend.subscribe).toHaveBeenCalledTimes(1);
-    expect(vi.getTimerCount()).toBe(1);
+    expect(backend.on).toHaveBeenCalledWith(
+      "postgres_changes",
+      { event: "*", schema: "public", table: "assignments" },
+      expect.any(Function),
+    );
+    expect(vi.getTimerCount()).toBe(0);
     expect(sendUserMessage).toHaveBeenCalledWith("/worker-next", { expandPromptTemplates: true });
     await next!("", ctx);
     expect(backend.list).toHaveBeenCalledTimes(1);
@@ -150,8 +155,8 @@ test.each(["worker-1", "worker-2"])(
         claimed_by: workerId,
       },
     });
-    const signal = backend.on.mock.calls[0][2] as () => void;
-    signal();
+    const change = backend.on.mock.calls[0][2] as (event: unknown) => void;
+    change({ new: { id: row.assignment.id, status: "active" } });
     await next!("", ctx);
     expect(backend.claim).toHaveBeenCalledWith({
       project: row.assignment.project,
@@ -160,16 +165,17 @@ test.each(["worker-1", "worker-2"])(
       worker_type: "coder",
       conversation_id: expect.any(String) as string,
     });
-    await vi.advanceTimersByTimeAsync(30000);
-    expect(sendUserMessage).toHaveBeenCalledTimes(3);
+    // No polling: nothing wakes the worker until the stream reconnects.
+    await vi.advanceTimersByTimeAsync(60000);
+    expect(sendUserMessage).toHaveBeenCalledTimes(2);
     backend.subscribe.mock.calls[0][0]("SUBSCRIBED");
-    expect(sendUserMessage).toHaveBeenCalledTimes(4);
+    expect(sendUserMessage).toHaveBeenCalledTimes(3);
     await handlers.get("session_shutdown")!({}, ctx);
     await handlers.get("session_shutdown")!({}, ctx);
     expect(vi.getTimerCount()).toBe(0);
     expect(backend.close).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(60000);
-    expect(sendUserMessage).toHaveBeenCalledTimes(4);
+    expect(sendUserMessage).toHaveBeenCalledTimes(3);
     expect(sendMessage).not.toHaveBeenCalled();
     vi.unstubAllEnvs();
   },
@@ -348,7 +354,7 @@ test.each([undefined, "", "general", "Coder", "private-credential-sentinel"])(
   },
 );
 
-async function bootWorker() {
+async function bootWorker(sendUserMessage = vi.fn()) {
   backend.list.mockResolvedValue({ ok: true, assignments: [] });
   const handlers = new Map<string, (event: unknown, ctx: ExtensionContext) => Promise<void>>();
   const tools = new Map<string, { execute: (id: string, args: unknown) => Promise<unknown> }>();
@@ -362,7 +368,7 @@ async function bootWorker() {
     registerCommand: (_name: string, options: { handler: typeof next }) => {
       next = options.handler;
     },
-    sendUserMessage: vi.fn(),
+    sendUserMessage,
     setActiveTools,
   } as unknown as ExtensionAPI);
   const ctx = {
@@ -377,6 +383,22 @@ async function bootWorker() {
   await handlers.get("session_start")!({ reason: "startup" }, ctx);
   return { handlers, tools, setActiveTools, next: () => next("", ctx), ctx };
 }
+
+test.each([
+  ["active", true],
+  ["done", true],
+  ["in_process", false],
+  ["blocked", false],
+  ["cancelled", false],
+])("an idle worker given a %s assignment change wakes: %s", async (status, wakes) => {
+  const sendUserMessage = vi.fn();
+  const { handlers, ctx } = await bootWorker(sendUserMessage);
+  sendUserMessage.mockClear();
+  const change = backend.on.mock.calls[0][2] as (event: unknown) => void;
+  change({ new: { id: "ffffffff", status } });
+  expect(sendUserMessage).toHaveBeenCalledTimes(wakes ? 1 : 0);
+  await handlers.get("session_shutdown")!({}, ctx);
+});
 
 test("worker-next does nothing while a delegate run is active", async () => {
   const { next, handlers, ctx } = await bootWorker();
@@ -474,6 +496,19 @@ async function bootBound() {
   const shutdown = () => handlers.get("session_shutdown")!({}, ctx);
   return { handlers, tools, sendMessage, ctx, row, shutdown };
 }
+
+test("a cancel of the bound assignment from the stream stops the agent and reports it", async () => {
+  const { ctx, row, shutdown } = await bootBound();
+  row.assignment.status = "cancelled";
+  const change = backend.on.mock.calls[0][2] as (event: unknown) => void;
+  change({
+    new: { id: row.assignment.id, status: "cancelled", claimed_at: row.assignment.claimed_at },
+  });
+  const { abort } = ctx as unknown as { abort: ReturnType<typeof vi.fn> };
+  await vi.waitFor(() => expect(abort).toHaveBeenCalled());
+  await vi.waitFor(() => expect(backend.mail).toHaveBeenCalledTimes(1));
+  await shutdown();
+});
 
 test("ask_manager sends a question with requirements to the configured manager", async () => {
   const { tools, ctx, shutdown } = await bootBound();

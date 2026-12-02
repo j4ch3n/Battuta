@@ -11,25 +11,26 @@ function brief(value: string, limit = 300) {
 
 export function buildManagerContent(detail: Detail): MessageContent {
   const a = detail.assignment;
-  if (a.status !== "done" && a.status !== "blocked")
-    throw new Error("Only persisted done/blocked outcomes can be reported");
+  if (a.status !== "done" && a.status !== "blocked" && a.status !== "cancelled")
+    throw new Error("Only persisted done/blocked/cancelled outcomes can be reported");
   const blocked = a.status === "blocked";
+  const cancelled = a.status === "cancelled";
   const todos = [...detail.todos].sort((left, right) => left.position - right.position);
   const done = todos.filter((todo) => todo.status === "done");
   const unfinished = todos.filter((todo) => !["done", "cancelled"].includes(todo.status));
-  if (!blocked && (!todos.length || unfinished.length))
+  if (a.status === "done" && (!todos.length || unfinished.length))
     throw new Error("Recorded completion must have a nonempty terminal TODO set");
   const evidence = [...new Set(todos.flatMap((todo) => todo.evidence))].slice(0, 10);
   const lines = [
     `assignment_id: ${a.id}. Claim version: ${a.claimed_at ?? "not recorded"}. Outcomes and evidence are worker-reported, not Manager verification or owner acceptance; read each TODO's full outcome and evidence in the assignment with the exact project name.`,
-    ...(blocked
+    ...(blocked || cancelled
       ? unfinished
           .slice(0, 8)
           .map((todo) => brief(`TODO ${todo.position} (${todo.status}): ${todo.description}`))
       : []),
     ...(done.length
       ? done.slice(0, 10).map((todo) => brief(`TODO ${todo.position}: ${todo.outcome}`))
-      : blocked
+      : blocked || cancelled
         ? []
         : [
             "Recorded assignment closed with every TODO cancelled; no completed implementation is claimed.",
@@ -38,16 +39,24 @@ export function buildManagerContent(detail: Detail): MessageContent {
   ];
   const content: MessageContent = {
     project: a.project,
-    objective: brief(`Assignment ${a.id} ${blocked ? "blocked" : "completed"}: ${a.goal}`, 800),
+    objective: brief(
+      `Assignment ${a.id} ${blocked ? "blocked" : cancelled ? "cancelled" : "completed"}: ${a.goal}`,
+      800,
+    ),
     // brief counts code points; each is at most two UTF-16 units.
     body: brief(lines.join("\n"), MAX_BODY_LENGTH / 2),
-    result: {
-      state: blocked ? "blocked" : "complete",
-      checks: [],
-      ...(blocked
-        ? { blocker: brief(a.blocker ?? "Inspect the authoritative assignment", 300) }
-        : {}),
-    },
+    // A cancel is the Manager's own decision; the report says the work stopped, not a result state.
+    ...(cancelled
+      ? {}
+      : {
+          result: {
+            state: blocked ? ("blocked" as const) : ("complete" as const),
+            checks: [],
+            ...(blocked
+              ? { blocker: brief(a.blocker ?? "Inspect the authoritative assignment", 300) }
+              : {}),
+          },
+        }),
   };
   validate(Content, content);
   validateContent(content);

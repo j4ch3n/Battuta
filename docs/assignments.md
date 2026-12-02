@@ -19,11 +19,10 @@ registration. Unknown or mismatched project/ID returns `not_found`.
 | `assignments`             | ID, explicit project, nonblank goal, constraints, status, optional notes_path/blocker, created_at/updated_at/closed_at, claimed_by/claimed_at/lease_expired_at, worker_type_abilities |
 | `todos`                   | Composite key assignment_id + positive immutable position, nonblank description, status, outcome summary, evidence text array, optional blocker, created_at/updated_at                |
 | `assignment_dependencies` | Unique assignment_id + prerequisite_assignment_id; existing assignments only, no self-edge, immutable after creation                                                                  |
-| `assignment_availability` | One singleton row containing a monotonically increasing revision; no assignment payload or delivery ledger                                                                            |
 
 Multiple assignments may be open in one project. Creation atomically saves a
-nonempty initial TODO batch and deduplicated prerequisite IDs, then signals
-availability. Missing IDs reject the entire plan and return all missing IDs.
+nonempty initial TODO batch and deduplicated prerequisite IDs; the new row reaches
+workers through the change stream. Missing IDs reject the entire plan and return all missing IDs.
 Prerequisites may cross projects; only `done` satisfies them. Cancelling a
 prerequisite does not unlock its dependents. Existing-only, creation-time edges
 avoid cycles without a mutable dependency graph API.
@@ -128,15 +127,31 @@ replace an assignment to change immutable dependencies and inspect downstream pl
 
 ## Permissions, availability, and uncertainty
 
-Assignment/TODO/dependency tables are RPC-only even for the service role. RLS is
+Assignment/TODO/dependency writes are RPC-only even for the service role. RLS is
 enabled, helpers are private, and security-definer functions use qualified names
 with an empty search path. The shared backend secret is trusted same-owner
 authority, not per-worker authentication or a tenant boundary.
 
-Only the singleton revision is published through Realtime Postgres Changes;
-service-role subscribers can read it. Anonymous/authenticated users cannot read
-its row. Revision events are coalescible hints, not ownership, payloads, or queues.
-Workers reconcile on startup/reconnect/idle and through one fallback timer.
+`assignments` is the change stream: it is published through Realtime Postgres
+Changes with its old row, and only service-role subscribers can read it.
+Anonymous/authenticated users receive no rows; TODOs and dependencies are not
+published. TODO-only changes to active work touch the assignment row so they
+reach the stream. Events are hints, not ownership or queues:
+
+- Idle workers wake on an active or done row (new, reactivated, or unlocking work)
+  and on startup or reconnect, then read the board. There is no polling timer.
+- The worker holding an assignment stops when its row is cancelled: its
+  delegated runs and agent turn stop, and it mails Manager a cancelled report.
+  Any other move away from `in_process` releases the claim. A refused lease
+  renewal remains the fence when an event is missed.
+- Manager's `assignment-watch` extension turns a new claim (the claimant set
+  where the old row had none) into a one-line
+  `[Assignment system notice, for information only]` notice for Manager's next
+  turn. It never starts a turn. The model sees notices before the message that
+  started the turn, which is labelled `[Message from <sender>]`; the stored
+  session keeps its order. A notice missed while Manager is offline is not
+  replayed. Done, blocked and cancelled outcomes reach Manager as worker mail;
+  lease expiry as lifecycle-scan mail.
 
 Expected refusals carry human-readable model-facing text, structured recovery
 data and `isError`. Unknown worker types never partially save an assignment. Unexpected

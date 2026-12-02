@@ -26,6 +26,7 @@ import { registerProjectDelegate } from "./project-delegate.ts";
 import { createNotifier } from "./notify.ts";
 import { ensureAssignmentWorkspace } from "./workspace.ts";
 import type {
+  AssignmentChange,
   AssignmentClient,
   Coordinator,
   Detail,
@@ -52,8 +53,7 @@ const AskParameters = Type.Object({
 
 export default async function worker(pi: ExtensionAPI) {
   let coordinator: Coordinator | undefined, client: AssignmentClient | undefined;
-  let db: ReturnType<typeof createClient> | undefined,
-    timer: ReturnType<typeof setInterval> | undefined;
+  let db: ReturnType<typeof createClient> | undefined;
   let context: ExtensionContext | undefined, command: ExtensionCommandContext | undefined;
   let stopped = false,
     restored = false;
@@ -301,23 +301,35 @@ export default async function worker(pi: ExtensionAPI) {
         },
       },
     });
-    coordinator.on("bound", (binding) => heartbeat?.start(binding));
+    let boundId: string | undefined;
+    coordinator.on("bound", (binding) => {
+      boundId = binding.assignment_id;
+      heartbeat?.start(binding);
+    });
     coordinator.on("unbound", () => {
+      boundId = undefined;
       heartbeat?.stop();
       ask?.cancel();
     });
-    db.channel(`assignment-availability-${ctx.sessionManager.getSessionId()}`)
+    const live = coordinator;
+    db.channel(`assignments-${ctx.sessionManager.getSessionId()}`)
       .on(
         "postgres_changes",
-        { event: "UPDATE", schema: "public", table: "assignment_availability" },
-        wake,
+        { event: "*", schema: "public", table: "assignments" },
+        ({ new: row }: { new: Partial<AssignmentChange> }) => {
+          if (typeof row?.id !== "string" || typeof row.status !== "string") return;
+          if (row.id === boundId) void live.assignmentChanged(row as AssignmentChange);
+          // Only new, reactivated or newly unlocking (a finished prerequisite) work can be claimed.
+          else if (row.status === "active" || row.status === "done") wake();
+        },
       )
       .subscribe((state: string) => {
         if (state === "SUBSCRIBED") wake();
         else if (state === "CHANNEL_ERROR" || state === "TIMED_OUT")
-          diagnostic("Availability stream unavailable; fallback reconciliation remains active");
+          diagnostic(
+            "Assignment change stream unavailable; the lease heartbeat remains the fallback",
+          );
       });
-    timer = setInterval(wake, 30000);
     // A live replacement restores through its command before reconciling another assignment.
     if (event.reason !== "new") wake();
   });
@@ -368,7 +380,6 @@ export default async function worker(pi: ExtensionAPI) {
     } catch (error) {
       diagnostic(`Shutdown entry failed: ${String(error)}`);
     }
-    if (timer) clearInterval(timer);
     await coordinator?.stop();
     await db?.removeAllChannels();
     await client?.close();
