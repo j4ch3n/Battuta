@@ -233,7 +233,7 @@ def test_name_only_init_creates_discoverable_project_without_github(invoke, regi
         assert requests == []
     project = registry.load("linth")
     assert project.code.is_dir()
-    assert list(project.code.iterdir()) == []
+    assert (project.code / ".git").exists()
     assert project.config.github.repository is None
 
 
@@ -260,7 +260,7 @@ def test_malformed_linear_pairs_leave_configuration_unchanged(runner, registry, 
     assert not (registry.root / "linth").exists()
 
 
-def test_github_link_preserves_workspace_and_linear_metadata(invoke, registry, clone, linear_http):
+def test_github_link_preserves_workspace_and_sets_origin_remote(invoke, registry, clone, git_run, linear_http):
     invoke("init", "linth", "--linear", "project-1,team-1")
     project = registry.load("linth")
     marker = project.code / "notes.txt"
@@ -276,6 +276,7 @@ def test_github_link_preserves_workspace_and_linear_metadata(invoke, registry, c
         assert "https://github.com/team/other" in invoke("github", "link", "linth", "git@github.com:team/other.git")
         assert requests == []
     clone.assert_not_called()
+    assert git_run.remotes[str(project.code)] == "git@github.com:team/other.git"
     linked = registry.load("linth")
     assert linked.name == "linth"
     assert linked.config.github.repository == "team/other"

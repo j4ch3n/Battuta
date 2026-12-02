@@ -11,6 +11,7 @@ from pydantic import ValidationError
 import yaml
 
 from . import obsidian as vault
+from .git_repo import ensure_git_repo, set_origin_remote
 from .models import GithubConfig, LinearConfig, ObsidianConfig, ProjectConfig, ProjectContext, Repository, project_name
 from .discovery import ProjectDiscovery
 from .storage import atomic_write, check_registry_root, file_errors, regular_file
@@ -111,10 +112,16 @@ class ProjectRegistry:
             raise click.ClickException(str(error)) from error
         with file_errors():
             project = self.load(project.name)
+            previous = project.config
             config = project.config.model_copy(update={
                 "github": GithubConfig(repository=f"{repository.owner}/{repository.name}"),
             })
             self._write_project(project.root, config)
+            try:
+                set_origin_remote(project.code, repository.url)
+            except click.ClickException:
+                self._write_project(project.root, previous)
+                raise
             return project.model_copy(update={"config": config})
 
     def _obsidian_folder(self, name: str, folder: str) -> tuple[str, Path]:
@@ -158,6 +165,7 @@ class ProjectRegistry:
                     subprocess.run(["gh", "repo", "clone", repository.url, str(code)], check=True)
                 else:
                     code.mkdir()
+                    ensure_git_repo(code)
                 config = ProjectConfig(
                     github=GithubConfig(repository=f"{repository.owner}/{repository.name}" if repository else None),
                     linear=linear or LinearConfig(),

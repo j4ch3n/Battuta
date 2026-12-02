@@ -149,6 +149,27 @@ def worktree_delete(project_name: str, name: str, force: bool):
     click.echo(f"Deleted worktree: {path}")
 
 
+@worktree.command("merge")
+@click.argument("project_name")
+@click.argument("name")
+@click.option("--match-head-commit", required=True, callback=_trimmed, metavar="<sha>",
+              help="Require the worktree HEAD (and PR head when remote) to match this commit SHA.")
+@click.option("--method", type=click.Choice(worktrees.MERGE_METHODS), default="squash", show_default=True,
+              help="Merge strategy (squash, merge, or rebase).")
+def worktree_merge(project_name: str, name: str, match_head_commit: str, method: str):
+    """Merge a verified worktree into the project (via PR when linked to a remote, or locally) and remove it."""
+    result = worktrees.merge(
+        ProjectRegistry().load(project_name),
+        name,
+        match_head_commit=match_head_commit,
+        method=method,
+    )
+    if result["mode"] == "pr":
+        click.echo(f"Merged PR #{result['pr']} ({result['url']}) via {result['method']} at {result['head']}\nDeleted worktree: {result['worktree']}")
+    else:
+        click.echo(f"Merged {result['branch']} into {result['target']} locally via {result['method']} at {result['head']}\nDeleted worktree: {result['worktree']}")
+
+
 @main.group()
 def github():
     """Associate a GitHub repository with an explicit project."""
@@ -158,7 +179,7 @@ def github():
 @click.argument("project_name")
 @click.argument("repo_url")
 def github_link(project_name: str, repo_url: str):
-    """Record a repository URL without cloning or modifying workspace files."""
+    """Record a repository URL and set git remote 'origin' in the checkout."""
     registry = ProjectRegistry()
     project = registry.link_github(registry.load(project_name), repo_url)
     click.echo(render("github.md.j2", project))
