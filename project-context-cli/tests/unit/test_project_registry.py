@@ -241,11 +241,14 @@ def test_symlink_registry_and_owned_parent_cannot_redirect_operations(registry, 
     assert not (redirected_root / "harbor-web").exists()
 
 
-def test_name_only_initialization_does_not_run_git_or_gh(registry, clone, root):
+def test_name_only_initialization_initializes_local_git_without_gh(registry, clone, git_run, root):
     project = registry.init("linth")
     clone.assert_not_called()
     assert project.code == root / "linth" / "code"
     assert project.code.is_dir()
+    assert (project.code / ".git").exists()
+    assert any(call.args[0][3:5] == ["init", "-b"] for call in git_run.call_args_list)
+    assert any("--allow-empty" in call.args[0] for call in git_run.call_args_list)
     assert yaml.safe_load((project.root / "project.yaml").read_text())["github"] == {"repository": None}
     assert registry.load("linth").name == "linth"
     assert [p.name for p in registry.list_projects()] == ["linth"]

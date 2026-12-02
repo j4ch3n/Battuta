@@ -44,7 +44,34 @@ def memory_call():
 
 
 @pytest.fixture
-def registry(home, clone):
+def git_run():
+    """Stub git subprocess calls in unit tests without requiring a host git binary."""
+    remotes: dict[str, str] = {}
+
+    def run(args, **kwargs):
+        # args = ["git", "-C", str(directory), ...]
+        directory = Path(args[2])
+        sub = args[3:]
+        if sub[:1] == ["init"]:
+            (directory / ".git").mkdir(exist_ok=True)
+            return subprocess.CompletedProcess(args, 0, "", "")
+        if sub[:2] == ["remote", "get-url"]:
+            url = remotes.get(str(directory))
+            if url is None:
+                return subprocess.CompletedProcess(args, 2, "", "error: No such remote 'origin'")
+            return subprocess.CompletedProcess(args, 0, f"{url}\n", "")
+        if sub[:2] in (["remote", "add"], ["remote", "set-url"]):
+            remotes[str(directory)] = sub[3]
+            return subprocess.CompletedProcess(args, 0, "", "")
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    with patch("battuta_project.git_repo._run_subprocess", side_effect=run) as mocked:
+        mocked.remotes = remotes
+        yield mocked
+
+
+@pytest.fixture
+def registry(home, clone, git_run):
     return ProjectRegistry()
 
 
@@ -64,7 +91,7 @@ def project_file(project):
 
 
 @pytest.fixture
-def runner(monkeypatch, home, clone, memory_call):
+def runner(monkeypatch, home, clone, git_run, memory_call):
     monkeypatch.setenv("LINEAR_API_TOKEN", "test-token")
     return CliRunner()
 

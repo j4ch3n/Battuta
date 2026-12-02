@@ -113,11 +113,25 @@ test.each([
   );
 });
 
-test("a code folder that is not a git checkout cannot validate a worktree", async () => {
+test("a code folder without .git is initialized on demand with an initial commit", async () => {
   await fs.rm(join(fixture.bravoCode, ".git"), { recursive: true, force: true });
+  expect(await resolve("bravo", fixture.bravoCode)).toBe(fixture.bravoCode);
+  await expect(fs.stat(join(fixture.bravoCode, ".git"))).resolves.toBeDefined();
   await expect(resolve("bravo", fixture.bravoWorktree)).rejects.toThrow(
-    'git worktree list failed for project "bravo"',
+    `cwd "${fixture.bravoWorktree}" is not the code folder, a worktree, or the assignment work folder of project "bravo"`,
   );
+});
+
+test("git worktree list failure is reported clearly", async () => {
+  await expect(
+    resolveDelegationCwd({
+      project: "bravo",
+      assignmentId: ASSIGNMENT,
+      cwd: fixture.bravoWorktree,
+      projectsRoot: fixture.projectsRoot,
+      git: () => Promise.reject(new Error("git boom")),
+    }),
+  ).rejects.toThrow('git worktree list failed for project "bravo"');
 });
 
 test("the git checks ignore GIT_* variables that redirect them to another repository", async () => {

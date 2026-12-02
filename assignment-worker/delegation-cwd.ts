@@ -71,6 +71,27 @@ export async function resolveCodeFolder(projectsRoot: string, project: string): 
 }
 
 /**
+ * Ensures `codeFolder` is itself a git repository root with an initial commit so worktree
+ * validation and `battuta-project worktree create` work on local-only projects.
+ */
+async function ensureGitRepo(codeFolder: string, project: string, git: GitRunner): Promise<void> {
+  if (await lstatOrNull(join(codeFolder, ".git"))) return;
+  await git(["init", "-b", "main"], codeFolder).catch(() =>
+    refuse(`git init failed for project "${project}" code folder`),
+  );
+  const configuredEmail = await git(["config", "user.email"], codeFolder).then(
+    (value) => value.trim(),
+    () => "",
+  );
+  const identity = configuredEmail
+    ? ["-c", "user.name=Battuta"]
+    : ["-c", "user.name=Battuta", "-c", "user.email=battuta@local"];
+  await git([...identity, "commit", "--allow-empty", "-m", "Initial commit"], codeFolder).catch(
+    () => refuse(`git initial commit failed for project "${project}" code folder`),
+  );
+}
+
+/**
  * Validates a `cwd` supplied for `project`: an absolute path that resolves to the assignment's work folder, or to
  * a checkout listed by `git worktree list` in the project's code folder (which includes the code folder itself).
  */
@@ -115,12 +136,14 @@ export async function resolveDelegationCwd(input: {
   // The same assignment id rule as workspace.ts, so the work folder is a direct child of `work/`.
   if (!/^[0-9a-f]{8}$/.test(input.assignmentId))
     refuse(`assignment id "${input.assignmentId}" is not valid`);
+  const git = input.git ?? runGit;
   const codeFolder = await resolveCodeFolder(input.projectsRoot, input.project);
+  await ensureGitRepo(codeFolder, input.project, git);
   const workFolder = join(input.projectsRoot, input.project, "work", input.assignmentId);
   const cwd =
     input.cwd === undefined
       ? codeFolder
-      : await validateCwd(input.cwd, input.project, codeFolder, workFolder, input.git ?? runGit);
+      : await validateCwd(input.cwd, input.project, codeFolder, workFolder, git);
   return { cwd, codeFolder, workFolder };
 }
 

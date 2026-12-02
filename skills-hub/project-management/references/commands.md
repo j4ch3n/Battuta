@@ -17,7 +17,7 @@ battuta-project init <project-name> [--github <repo-url>] [--linear <project-id>
 `obsidian-note-taking` skill owns the vault folder commands and workflow. An unusable
 or already-bound folder fails before the project is created.
 
-Use `init` once to register a named project and create its managed workspace. GitHub is optional: without `--github`, the code directory is empty and repository metadata is null. With `--github`, the repository is cloned into that directory. The output reports managed project, code, and configuration locations. Initialization does not select an execution target.
+Use `init` once to register a named project and create its managed workspace. GitHub is optional: without `--github`, the code directory is initialized as a local Git repository (`main` with an empty initial commit) and repository metadata is null. With `--github`, the repository is cloned into that directory. The output reports managed project, code, and configuration locations. Initialization does not select an execution target.
 
 ```sh
 battuta-project init linth
@@ -53,7 +53,7 @@ The `--linear` option requires exactly two comma-separated, nonblank IDs in proj
 battuta-project github link linth https://github.com/team/linth.git
 ```
 
-Linking records or replaces GitHub metadata for the named project without a network request. It preserves the project directory, checkout, Linear association, memory, and specs. It does not clone or configure Git remotes; populating or connecting a local Git checkout is a separate operation. The same HTTPS/SSH repository URL forms accepted by `init --github` are supported.
+Linking records or replaces GitHub metadata for the named project and configures the checkout's `origin` remote (initializing a local Git repository first if `code/` is not yet tracked), without a network request or cloning. It preserves the project directory, workspace files, Linear association, memory, and specs. The same HTTPS/SSH repository URL forms accepted by `init --github` are supported.
 
 ## List registered projects
 
@@ -88,9 +88,10 @@ Create worktrees with `battuta-project worktree`, never `git worktree add|remove
 battuta-project worktree create atlas fix-login [--branch <branch>] [--base <commit-or-branch>]
 battuta-project worktree list atlas [--json]
 battuta-project worktree delete atlas fix-login [--force]
+battuta-project worktree merge atlas fix-login --match-head-commit <sha> [--method squash|merge|rebase]
 ```
 
-`create` prints the worktree path and its new branch (default `agent/<name>`, from the checkout's current HEAD unless `--base` is given). Names are lowercase kebab-case. `list` shows each worktree's name, path, branch, and `dirty` when it has uncommitted changes. `delete` removes the folder but keeps the branch, and refuses uncommitted changes unless `--force` discards them. Pass the printed path as `worktree` when delegating.
+`create` prints the worktree path and its new branch (default `agent/<name>`, from the checkout's current HEAD unless `--base` is given); if `code/` is not yet a Git repository, it is initialized on demand with an empty initial commit on `main`. Names are lowercase kebab-case. `list` shows each worktree's name, path, branch, and `dirty` when it has uncommitted changes. `delete` removes the folder but keeps the branch, and refuses uncommitted changes unless `--force` discards them. `merge` (Manager-only; workers never merge) verifies the worktree is clean and its HEAD matches `--match-head-commit`, merges via `gh pr merge` after verifying green PR checks when an `origin` remote is configured or merges locally into `code/` when there is no remote, and removes the worktree. Pass the printed path as `worktree` when delegating.
 
 ## Remove a project
 
