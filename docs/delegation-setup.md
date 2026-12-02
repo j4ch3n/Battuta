@@ -94,8 +94,26 @@ stream output, and connects back to its own worker. A `delegate` call returns on
 The worker keeps working while the run continues, and receives its questions, permission requests and
 result as messages. Each message starts a new turn when the worker is idle. Pi delivers it only after the
 worker's current tool calls end, so while a run is active the worker refuses a shell `sleep` longer than
-60 seconds. Each worker runs at most one Claude run at a time. `/delegate` typed by a person has
-no worker to answer it, so any request that needs approval is denied at once, as with `claude -p`.
+60 seconds. `/delegate` typed by a person has no worker to answer it, so any request that needs
+approval is denied at once, as with `claude -p`.
+
+## Concurrent and stalled runs
+
+- A worker may have up to `delegate.max_runs` runs at once (see `config/assignment-lifecycle.yaml`). The
+  package's own host-wide `maxConcurrent` limit still applies on top.
+- `delegate` returns a run id. `delegate_reply`, `delegate_status` and `delegate_stop` take it as `runId`;
+  without it, status and stop cover every run, and guidance is refused while more than one run is active.
+- Fan-out is refused: a `harness` of `all` or a comma list, and `resumeFanout`. Call `delegate` once per
+  harness instead.
+- Activity is any progress update from the package, any message from the run, or any reply the worker
+  sends it. While a question or permission request waits for the worker, the run is not counted as silent.
+- A run silent for `delegate.inactivity_timeout` (5 minutes) is stopped: it is asked to stop, given 10
+  seconds, then its process group is killed and its exit confirmed. It is then resumed once, from its
+  session, in a fresh process in the same folder, and the worker is told without starting a turn.
+- No replacement starts when the processes did not exit, the run reported no session, the run was being
+  stopped, the session is no longer bound to the assignment, or the run was already resumed once. The run
+  then fails, and the worker receives the failure as a turn-starting message.
+- A template's `timeout:` remains a separate wall-clock limit on each run.
 
 ## Permissions
 

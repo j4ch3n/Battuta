@@ -483,3 +483,17 @@ describe("inactivity", () => {
     two.attempt.resolve();
   });
 });
+
+test("stopping a run before its harness launched aborts it after the grace", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const { runs } = await setup();
+  const fake = fakeExecute();
+  const started = runs.start({ ...input(), execute: fake.execute }).catch((error: Error) => error);
+  await vi.waitFor(() => expect(fake.attempts).toHaveLength(1));
+  const stopping = runs.stop();
+  await vi.advanceTimersByTimeAsync(10_000);
+  await stopping;
+  expect(fake.attempts[0].signal.aborted).toBe(true);
+  expect(signalGroup).not.toHaveBeenCalled();
+  await started;
+});

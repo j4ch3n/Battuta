@@ -495,7 +495,7 @@ export async function createDelegateRuns(
             text: answer,
           })
         )
-          throw new Error("the Claude run is not connected");
+          throw new Error("the delegated run is not connected");
         run.pending.delete(requestId);
         return `Answer sent for request ${requestId}.`;
       }
@@ -503,7 +503,7 @@ export async function createDelegateRuns(
       touch(run);
       if (run.inputClosed) throw new Error(RUN_FINISHED);
       if (!channel.send(run.token, { type: "guide", text: answer }))
-        throw new Error("the Claude run is not connected");
+        throw new Error("the delegated run is not connected");
       return `Guidance sent to run ${run.id}.`;
     },
 
