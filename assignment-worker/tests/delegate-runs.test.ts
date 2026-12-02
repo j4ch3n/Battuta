@@ -428,6 +428,16 @@ describe("inactivity", () => {
     expect(resume).not.toHaveBeenCalled();
   });
 
+  test("a run that finishes during the stall grace keeps its result and is not resumed", async () => {
+    const { pi, resume, attempt, received } = await watched();
+    await vi.advanceTimersByTimeAsync(LIMIT);
+    await vi.waitFor(() => expect(received).toEqual([{ type: "stop" }]));
+    attempt.resolve("finished just in time");
+    await vi.waitFor(() => expect(turns(pi)).toHaveLength(1));
+    expect((turns(pi)[0][0] as { content: string }).content).toContain("finished just in time");
+    expect(resume).not.toHaveBeenCalled();
+  });
+
   test("a group that does not exit means no replacement", async () => {
     const { pi, resume, attempt, received } = await watched();
     vi.mocked(waitGroupGone).mockResolvedValueOnce(false);
@@ -496,4 +506,49 @@ test("stopping a run before its harness launched aborts it after the grace", asy
   expect(fake.attempts[0].signal.aborted).toBe(true);
   expect(signalGroup).not.toHaveBeenCalled();
   await started;
+});
+
+test.each([
+  ["stop(runId)", (runs: Awaited<ReturnType<typeof setup>>["runs"]) => runs.stop("run-2")],
+  ["close()", (runs: Awaited<ReturnType<typeof setup>>["runs"]) => runs.close()],
+])(
+  "a run cancelled by %s while queued behind another start never launches",
+  async (_name, cancel) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { runs } = await setup();
+    const fake = fakeExecute();
+    const first = runs.start({ ...input("/work/a"), execute: fake.execute }).catch((e: Error) => e);
+    await vi.waitFor(() => expect(fake.attempts).toHaveLength(1));
+    const second = runs
+      .start({ ...input("/work/b"), execute: fake.execute })
+      .catch((e: Error) => e);
+    await vi.waitFor(() => expect(runs.status()).toContain("run-2"));
+    const cancelling = cancel(runs);
+    await vi.advanceTimersByTimeAsync(10_000);
+    fake.attempts[0].reject(new Error("cancelled"));
+    await vi.advanceTimersByTimeAsync(30_000);
+    await cancelling;
+    await second;
+    await first;
+    expect(fake.attempts).toHaveLength(1);
+  },
+);
+
+test("launched from the harness's own connection, or with an unsafe pgid, is ignored", async () => {
+  const { runs } = await setup();
+  const fake = fakeExecute();
+  const started = runs.start({ ...input(), execute: fake.execute });
+  await vi.waitFor(() => expect(fake.attempts).toHaveLength(1));
+  const { socket, token } = fake.attempts[0].env;
+  const forged = await connectChannel(socket, token, "launcher");
+  forged.send({ type: "launched", pgid: 1 });
+  forged.close();
+  const { proxy } = await launch(fake.attempts[0], { pgid: 4242 });
+  await started;
+  proxy!.send({ type: "launched", pgid: 99 });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  const stopping = runs.stop();
+  fake.attempts[0].reject(new Error("stopped"));
+  await stopping;
+  for (const call of vi.mocked(signalGroup).mock.calls) expect(call[0]).toBe(4242);
 });

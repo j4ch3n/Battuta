@@ -93,6 +93,7 @@ export async function openChannel(handlers: {
     sockets.add(socket);
     socket.on("error", () => socket.destroy());
     let token: string | undefined;
+    let launcher = false;
     readLines(socket, (value) => {
       if (token === undefined) {
         token =
@@ -102,10 +103,13 @@ export async function openChannel(handlers: {
           socket.destroy();
           return;
         }
-        if (value.type === "hello" && value.role === "launcher") return;
+        launcher = value.type === "hello" && value.role === "launcher";
+        if (launcher) return;
         latest.set(token, socket);
         return;
       }
+      // Only a launcher reports a process group: the harness and its commands share the token, not the role.
+      if (value.type === "launched" && !launcher) return;
       if (token && allowed.has(token))
         handlers.onMessage(token, value as Exclude<ProxyMessage, { type: "hello" }>);
     });

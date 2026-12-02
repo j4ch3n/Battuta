@@ -182,8 +182,11 @@ export async function createDelegateRuns(
       if (!run) return;
       touch(run);
       if (message.type === "launched") {
+        // Once per attempt, and never a pgid that would signal every process (1) or the worker's own group (0).
+        if (!run.onLaunched || !Number.isInteger(message.pgid) || message.pgid <= 1) return;
         run.pgid = message.pgid;
-        run.onLaunched?.();
+        run.onLaunched();
+        run.onLaunched = undefined;
       } else if (message.type === "started") {
         run.sessionId = message.sessionId;
         pi.appendEntry("delegate-run", {
@@ -211,6 +214,16 @@ export async function createDelegateRuns(
   /** Runs one package call under the start lock, until its harness launched, it settled, or the wait ran out. */
   function launchAttempt(run: Run, execute: Execute) {
     const attempt = gate.then(async () => {
+      // Stopped or shut down while it waited for the lock: it never starts.
+      if (run.stopped) {
+        const outcome: Promise<Outcome> = Promise.resolve({
+          ok: false,
+          error: new Error(`delegated run ${run.id} was stopped before it started`),
+        });
+        run.attempt = outcome;
+        void outcome.then((settled) => run.settle(settled));
+        return { phase: "settled" as const, outcome };
+      }
       run.controller = new AbortController();
       run.pgid = undefined;
       // This attempt's own group: a later attempt replaces run.pgid before this one is reaped.
@@ -334,7 +347,10 @@ export async function createDelegateRuns(
       run.controller.abort();
     }
     await attempt;
-    return waitGroupGone(pgid, exitWaitMs);
+    const gone = await waitGroupGone(pgid, exitWaitMs);
+    // A confirmed-dead group is never signalled again, even while a resume waits for the lock.
+    if (gone && run.pgid === pgid) run.pgid = undefined;
+    return gone;
   }
 
   /**
@@ -362,7 +378,8 @@ export async function createDelegateRuns(
     const limit = `${Math.round(inactivityMs / 1000)} s`;
     const gone = await halt(run);
     const stopped = await run.attempt;
-    if (run.stopped) {
+    // Cancelled meanwhile, or it finished during the grace: its own outcome stands.
+    if (run.stopped || stopped.ok) {
       run.stalling = false;
       return run.settle(stopped);
     }
