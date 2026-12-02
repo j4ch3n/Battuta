@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
-select plan(88);
+select plan(89);
 select ok((select relrowsecurity from pg_class where oid = 'public.assignments'::regclass), 'assignments RLS enabled');
 select ok((select relrowsecurity from pg_class where oid = 'public.todos'::regclass), 'todos RLS enabled');
 select ok(not has_table_privilege('anon','public.assignments','SELECT'), 'no anonymous reads');
@@ -21,6 +21,7 @@ select ok(not has_function_privilege('service_role','public.assignment_notes_ref
 select ok(not has_function_privilege('service_role','public.assignment_nonblank(text)','EXECUTE'), 'nonblank helper private');
 select ok((select relrowsecurity from pg_class where oid='public.assignment_dependencies'::regclass), 'dependency RLS enabled');
 select ok(exists(select 1 from pg_publication_tables where pubname='supabase_realtime' and schemaname='public' and tablename='assignments'), 'assignments published');
+select is((select relreplident from pg_class where oid='public.assignments'::regclass), 'f'::"char", 'assignment events carry the old row');
 select ok(has_table_privilege('service_role','public.assignments','SELECT'), 'backend can subscribe to assignments');
 select ok(not has_table_privilege('authenticated','public.assignments','SELECT'), 'user assignment reads refused');
 select ok(not exists(select 1 from pg_publication_tables where pubname='supabase_realtime' and schemaname='public' and tablename in ('todos','assignment_dependencies')), 'todos and dependencies not published');

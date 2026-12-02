@@ -133,7 +133,7 @@ with an empty search path. The shared backend secret is trusted same-owner
 authority, not per-worker authentication or a tenant boundary.
 
 `assignments` is the change stream: it is published through Realtime Postgres
-Changes, and only service-role subscribers can read it.
+Changes with its old row, and only service-role subscribers can read it.
 Anonymous/authenticated users receive no rows; TODOs and dependencies are not
 published. TODO-only changes to active work touch the assignment row so they
 reach the stream. Events are hints, not ownership or queues:
@@ -144,8 +144,14 @@ reach the stream. Events are hints, not ownership or queues:
   delegated runs and agent turn stop, and it mails Manager a cancelled report.
   Any other move away from `in_process` releases the claim. A refused lease
   renewal remains the fence when an event is missed.
-- Manager does not subscribe. Done, blocked and cancelled outcomes reach it as
-  worker mail; lease expiry as lifecycle-scan mail.
+- Manager's `assignment-watch` extension turns a new claim (the claimant set
+  where the old row had none) into a one-line
+  `[Assignment system notice, for information only]` notice for Manager's next
+  turn. It never starts a turn. The model sees notices before the message that
+  started the turn, which is labelled `[Message from <sender>]`; the stored
+  session keeps its order. A notice missed while Manager is offline is not
+  replayed. Done, blocked and cancelled outcomes reach Manager as worker mail;
+  lease expiry as lifecycle-scan mail.
 
 Expected refusals carry human-readable model-facing text, structured recovery
 data and `isError`. Unknown worker types never partially save an assignment. Unexpected

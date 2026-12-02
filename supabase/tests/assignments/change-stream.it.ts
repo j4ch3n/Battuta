@@ -49,7 +49,7 @@ interface Change {
 }
 
 Deno.test(
-  "backend secret receives committed assignment changes; anonymous/users receive no rows",
+  "backend secret receives committed assignment changes with the old row; anonymous/users receive no rows",
   () =>
     withDatabaseTest(async (sql, project) => {
       const url = localEnv("SUPABASE_URL"),
@@ -111,7 +111,12 @@ Deno.test(
         await rpc(sql, "assignment_append_todos", [project, id, ["Another step"]]);
         await seen((change) => change.eventType === "UPDATE" && change.new.id === id);
         await rpc(sql, "assignment_close", [project, id, "cancelled"]);
-        await seen((change) => change.new.id === id && change.new.status === "cancelled");
+        await seen(
+          (change) =>
+            change.new.id === id &&
+            change.new.status === "cancelled" &&
+            change.old.status === "active",
+        );
         assert.equal(
           received[0].some((change) => change.new.goal === "Rolled back"),
           false,

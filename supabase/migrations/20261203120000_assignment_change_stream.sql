@@ -136,5 +136,7 @@ alter publication supabase_realtime drop table public.assignment_availability;
 drop table public.assignment_availability;
 
 -- Backend-only: RLS has no policies, so anon and authenticated subscribers receive no rows.
+-- Events carry the old row so Manager can tell a new claim from a lease renewal.
+alter table public.assignments replica identity full;
 grant select on public.assignments to service_role;
 alter publication supabase_realtime add table public.assignments;
