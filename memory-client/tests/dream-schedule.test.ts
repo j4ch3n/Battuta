@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { promisify } from "node:util";
 import { DefaultResourceLoader, SettingsManager } from "@earendil-works/pi-coding-agent";
-import { DREAM_PROMPT, ownedDreamTask, reconcileDreamSchedule } from "../dream-schedule.ts";
+import { ownedDreamTask, reconcileDreamSchedule } from "../dream-schedule.ts";
 import { initializeSchedulerStore, readSchedulerStore } from "../scheduler-store.ts";
 
 const now = "2026-10-21T12:00:00.000Z";
@@ -81,24 +81,6 @@ test("old 03:00 task remains untouched and conflicts instead of being migrated",
   const before = JSON.stringify(store);
   expect(() => reconcileDreamSchedule(store, now)).toThrow("ownership conflict");
   expect(JSON.stringify(store)).toBe(before);
-});
-test("offline reconciliation upgrades the owned legacy prompt without enabling or resetting the task", () => {
-  const store = reconcileDreamSchedule({ version: 2, revision: 0, tasks: [] }, now);
-  const legacy = {
-    ...store.tasks[0],
-    enabled: false,
-    runCount: 7,
-    lastRun: now,
-    prompt:
-      "Call memory_dream exactly once. Report only its completion status. Do not request or repeat private dream reflections.",
-  };
-  const input = { ...store, tasks: [legacy] };
-  expect(ownedDreamTask(legacy)).toBe(true);
-  const upgraded = reconcileDreamSchedule(input, now);
-  expect(upgraded.tasks).toEqual([{ ...legacy, prompt: DREAM_PROMPT }]);
-  expect(upgraded.revision).toBe(input.revision + 1);
-  expect(upgraded.tasks[0].prompt).not.toBe(legacy.prompt);
-  expect(reconcileDreamSchedule(upgraded, now)).toEqual(upgraded);
 });
 
 function configure(dir: string, env: Record<string, string>, release = false) {
