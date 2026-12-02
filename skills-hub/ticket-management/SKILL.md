@@ -107,8 +107,8 @@ without approval.
 Keep each ticket's status truthful as delivery progresses, in both foundation and
 routine work. Status reports where the outcome stands, not activity: assignment
 state belongs to the runtime, and a worker report is evidence, not a transition.
-Manager makes the routine transitions below itself, silently, without asking
-permission, as part of its own work.
+Make the routine transitions below as part of the delivery work, silently and
+without asking permission.
 
 | Observed event | Ticket action |
 | --- | --- |
@@ -132,8 +132,8 @@ permission, as part of its own work.
 - When GitHub or Linear automation already made the correct transition, verify
   it instead of repeating it. A premature automated close, such as a foundation
   ticket closed before owner approval, is a discrepancy to reverse or annotate and
-  report to CoS, not proof of delivery.
-- Do not report routine transitions to CoS. Report only discrepancies, failed or
+  report to the requester, not proof of delivery.
+- Do not report routine transitions. Report only discrepancies, failed or
   uncertain updates, unresolved tracker mismatches, and foundation approval
   gating.
 

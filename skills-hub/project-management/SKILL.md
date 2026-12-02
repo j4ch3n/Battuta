@@ -13,13 +13,12 @@ Maintain a coherent project from its registered context and requirements through
 credible delivery commitments, evidence-backed review, and accepted handover.
 Start at the current task or decision; do not restart a healthy project.
 
-CoS decides high-level intent, scope, priorities, and product acceptance within
-the owner's mandate. Manager develops complementary requirements, technical
-detail, executable briefs, and delivery recommendations. Plan the next useful
-milestone from current evidence; review results and adapt subsequent work.
-Questions that change product intent go to `cos`; CoS asks the owner when confirmed context and its
-mandate cannot establish the answer. These are authority and recipient roles,
-not invoker restrictions; loading this skill grants no tools or permissions.
+Keep high-level intent, scope, priorities and product acceptance separate from
+the complementary requirements, technical detail, executable briefs and delivery
+recommendations developed inside them. Plan the next useful milestone from
+current evidence; review results and adapt subsequent work. Return questions that
+change product intent to the requester rather than settling them in delivery.
+Loading this skill grants no tools or permissions.
 
 `battuta-project` owns project metadata, discovery, checkout context, summaries,
 repository guidance, GitHub/Linear association, and Obsidian folder binding. Project-spec tools own managed
@@ -46,10 +45,10 @@ project. Read only the references required by the current situation.
 | Situation | Operations and workflow | Observable result |
 | --- | --- | --- |
 | Discover or initialize | Use CLI `list`, `explain <project-name>`, or authorized `init`; use [GitHub linking](references/commands.md#link-github-later) and [Linear association](references/commands.md#linear-projects) for metadata. Read [engagement and initiation](references/engagement-and-initiation.md) for an unclear mandate. | Explicit project, checkout, memory overview, linked records, and authority gaps; initialization creates the workspace, not requirements |
-| Establish or refine scope | Use `inspect_specs` and `describe_spec` for authoritative documents; select the document responsibility below. Use the [product-decision workflow](references/product-decisions.md) for go/no-go/refine. | Reviewable requirements and an attributed decision or consequential question for CoS |
+| Establish or refine scope | Use `inspect_specs` and `describe_spec` for authoritative documents; select the document responsibility below. Use the [product-decision workflow](references/product-decisions.md) for go/no-go/refine. | Reviewable requirements and an attributed decision or consequential question for the requester |
 | Prepare delivery | Develop complementary PRD detail, plans, tasks, and canonical checklist/review through [project-spec tools](references/spec-tools.md). Assess uncertainty with [adaptive delivery](references/adaptive-delivery.md). | Explicit versions, readiness evidence, acceptance, exclusions, dependencies, and executable briefs |
 | Classify incoming work | Choose the [delivery path](#choose-the-delivery-path) for each request before writing tickets or briefs. | A named work type, its required documents, and its finish line |
-| Commission and coordinate | Inspect/reuse Linear records. Commission Manager to prepare assignments, or use ticket-management, define-assignments, todo, and coordinate-workers for commissioned planning. Use [dependency/handoff guidance](references/hybrid-and-dependencies.md). | Authorized assignments with ordered work, input paths, non-conflicting boundaries, and accountable dependencies |
+| Commission and coordinate | Inspect/reuse Linear records. Commission the delivery work, or plan it with ticket-management, define-assignments, todo, and coordinate-workers. Use [dependency/handoff guidance](references/hybrid-and-dependencies.md). | Authorized assignments with ordered work, input paths, non-conflicting boundaries, and accountable dependencies |
 | Review or recover | Compare evidence with commitments using [control and communication](references/control-and-communication.md); use [change and recovery](references/change-and-recovery.md) for slips or scope conflicts. | Honest progress, recovery options, affected commitments, and an accountable next decision |
 | Close or hand over | Use [closure and transition](references/closure-and-transition.md); distinguish accepted results from finished TODOs. | Acceptance evidence, carryovers, and explicit residual ownership |
 
@@ -64,7 +63,7 @@ type on its ticket through the `ticket-management` skill.
 
 | Type | Signals | Before building | Tickets | Finish line |
 | --- | --- | --- | --- | --- |
-| **Epic** | A new capability, open product questions, several independently useful outcomes, or more than one milestone | Problem framing, then a PRD whose version CoS approves, then a technical plan and tasks | A Linear project or parent issue with sub-issues sliced by outcome, each acceptable on its own | Every sub-issue accepted, then product acceptance against the PRD's success measures |
+| **Epic** | A new capability, open product questions, several independently useful outcomes, or more than one milestone | Problem framing, then an approved PRD version, then a technical plan and tasks | A Linear project or parent issue with sub-issues sliced by outcome, each acceptable on its own | Every sub-issue accepted, then product acceptance against the PRD's success measures |
 | **Feature** | One bounded outcome, one to a few PRs, no new product decisions | A ticket with acceptance criteria and a short plan: approach, affected areas, risks and how it will be verified. No PRD. | One ticket | Merged, reviewed, and acceptance met |
 | **Bug** | Behaviour that worked before, or that contradicts a stated requirement | Reproduce first. Capture observed versus expected behaviour and severity; confirm the root cause before proposing a fix. | One ticket, related to its cause when known | A failing test that reproduces the bug passes after a root-cause fix, and stays as a regression check |
 | **Chore** | Dependencies, refactoring, tooling or documentation with no change in behaviour | The ticket alone | One ticket | Checks pass and behaviour is unchanged |
@@ -83,11 +82,11 @@ type on its ticket through the `ticket-management` skill.
 - **Never fix what you cannot reproduce.** A bug without a reliable reproduction
   becomes a spike that reports what it found, not a guessed patch.
 - **Reclassify when evidence changes.** A feature that raises a product question
-  becomes an epic and returns to CoS; a bug that is really missing behaviour
+  becomes an epic and returns to the requester; a bug that is really missing behaviour
   becomes a feature; a spike that answers its question ends, and building on its
   answer is new work with its own path.
 - **Let severity override the queue.** Data loss, a security exposure or a
-  production outage goes ahead of planned work, with CoS informed.
+  production outage goes ahead of planned work, with the requester informed.
 
 ## Operating loop
 
@@ -95,7 +94,7 @@ type on its ticket through the `ticket-management` skill.
 2. Select the smallest adequate management approach and the delivery path for each piece of work. Preserve effective existing practices and specify any changed decision rights, cadence, and handoffs.
 3. Reuse existing project plans and Linear records. Maintain cycle goals, issue status, dependencies, remaining work, availability, risks, blockers, and decisions. Check for duplicate or completed work before proposing new issues. Give each Worker an explicit project, commissioned checkout, relevant PRD/version and input paths, ticket reference with needed content, exclusions, acceptance, and authority. Workers follow the brief, not an inferred mandate.
 4. Compare evidence with the agreed goal and commitments. Investigate contradictions; missing evidence means unknown, not green. Surface material changes promptly.
-5. Present feasible options when scope, capacity, cost, or dates conflict. Keep the history of previous commitments; an authorized change does not erase prior variance. Route high-level outcome, scope, and priority decisions to CoS within the owner's mandate. Develop complementary requirements and technical detail inside those boundaries; return product-changing choices to CoS. Cycle membership changes require owner approval; start a cycle only when the user explicitly says to start it.
+5. Present feasible options when scope, capacity, cost, or dates conflict. Keep the history of previous commitments; an authorized change does not erase prior variance. Route high-level outcome, scope, and priority decisions to the requester. Develop complementary requirements and technical detail inside those boundaries; return product-changing choices to the requester. Cycle membership changes require owner approval; start a cycle only when the user explicitly says to start it.
 6. Close only on accepted outcomes and explicit residual ownership. Distinguish cycle close, project closure, release readiness, service operation, and later benefit realization.
 
 ## Document responsibilities
@@ -114,12 +113,11 @@ provided. These are document methodologies, not automatic lifecycle gates.
 | [Constitution](references/constitution/prompt.md) | Adopted project-wide principles in the canonical versioned `Constitution` |
 
 Use prd for requirements, draft-writing for prose and research for investigation.
-Apply these methods within the invoking agent's existing mandate.
+Apply these methods within the existing mandate.
 This skill provides project lifecycle and document integration, not competing
-specialist workflows. CoS persists complete immutable document versions and
-terminal go/no-go with rationale. Manager commissions and reviews substantive
-detailed content and authors/saves its canonical checklist/review through its
-tools. Use the [metadata contract](references/spec-metadata.md) for returned details; do not patch managed files or JSON directly. Refinement creates a new
+specialist workflows. Documents are saved as complete immutable versions and a
+terminal go/no-go carries its rationale; the canonical checklist and review are
+replaced whole through their tools. Use the [metadata contract](references/spec-metadata.md) for returned details; do not patch managed files or JSON directly. Refinement creates a new
 version while open. No saved document or product decision authorizes execution.
 
 ## Workspace binding
@@ -141,10 +139,12 @@ it supplies locations and invocation context, not a replacement methodology.
    name document responsibilities, not required user syntax or shell commands.
    Implementation, convergence, and issue conversion are not active entries.
 4. Read the selected prompt and any `template.md`, but persist full managed outputs
-   through the owning role's tools. CoS creates immutable named versions; Manager
-   fully replaces the single canonical checklist/review. Both roles use
-   `read_constitution`; CoS uses `init_constitution`/`update_constitution` for
-   complete canonical versions. Do not install Spec Kit, initialize its infrastructure,
+   through the spec tools: `init_spec`/`update_spec` create immutable named
+   versions, `write_spec_checklist`/`write_spec_review` fully replace the single
+   canonical checklist and review, `read_constitution` reads principles, and
+   `init_constitution`/`update_constitution` save complete canonical versions.
+   When a needed tool is not available, return the complete content through the
+   originating exchange instead of writing files. Do not install Spec Kit, initialize its infrastructure,
    or create shared current-feature state.
 
 | Upstream name/path | Runtime reference |
@@ -176,29 +176,27 @@ or `.specify/` helper scripts participate in this runtime.
 Initialization creates the workspace, not adopted principles or spec storage.
 Older registrations may lack artifacts: `explain` stays read-only, while requested
 authoring creates only what is needed. The project overview comes from memory,
-written by the nightly dream; do not guess product context. CoS supplies
-prepared relevant memory; Manager asks CoS for missing/stale context. Project
-facts retain explicit membership/qualifications; personal owner understanding is
-separate and grants no authority. Workers return essential gaps through their
-assignment. There are no project-local memory files or conversational checkout
+written by the nightly dream; do not guess product context. Ask the requester
+for missing or stale context. Project facts retain explicit
+membership/qualifications; personal owner understanding is separate and grants
+no authority. Essential gaps found during an assignment return through it. There are no project-local memory files or conversational checkout
 bindings.
 
 ## Authority and completion
 
-CoS makes go/no-go/refine product decisions within the owner's mandate under AGENTS.md. It does not invent stakeholder consent, execution authorization, or cycle commitments. Apply existing authorization without asking repeatedly for the same scope. Keep drafts distinct from issued communications. Do not monitor people or turn activity counts into individual performance judgments.
+Make go/no-go/refine product decisions only within an established mandate. Never invent stakeholder consent, execution authorization, or cycle commitments. Apply existing authorization without asking repeatedly for the same scope. Keep drafts distinct from issued communications. Do not monitor people or turn activity counts into individual performance judgments.
 
 For a feasibility/scope assessment, prepare the evidence and recommendation using
-the product-decision workflow above; CoS establishes and records the decision
-through its authorized tools. Mail to Manager is only for additional context or a
-needed action, not a required decision announcement.
+the product-decision workflow above; the decision is recorded through the
+decision tools. Mail is only for additional context or a needed action, not a
+required decision announcement.
 
-For ticket authoring and status, use ticket-management when doing the commissioned work,
-or commission Manager to prepare it. Route technical assessment requests to
-`manager` and results/product questions to `cos` using the corresponding
-communication skill. TODO completion is not acceptance of a delivery milestone.
-Bound execution uses execute-assignment; execution-note-taking and artifact production use
-their respective skills. Return outcomes through the originating conversation;
-CoS's owner-facing summaries should not dump document templates.
+Use ticket-management for ticket authoring and status. Send technical assessment
+requests, results and product questions through the matching communication
+skill. TODO completion is not acceptance of a delivery milestone. Bound execution
+uses execute-assignment; execution-note-taking and artifact production use their
+respective skills. Return outcomes through the originating conversation;
+owner-facing summaries should not dump document templates.
 
 For example, report a slipping cycle with evidence-backed scope/date tradeoffs and
 an accountable next decision. Avoid treating an approved issue or forecast as a

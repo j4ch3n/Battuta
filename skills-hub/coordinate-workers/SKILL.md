@@ -14,17 +14,15 @@ produced, and let that evidence shape the next.
 ## Capabilities and boundaries
 
 Persistent workers execute whole assignments; the runtime owns scheduling and
-execution-state writes. Manager evaluates and integrates evidence, and CoS
-resolves product or authority decisions. These roles describe responsibilities,
-not who may use this skill or access its tools. The `project-management` skill
-chooses the delivery path; the `ticket-management` skill keeps each ticket's
-status and PR links in step with the work coordinated here.
+execution-state writes. This skill plans, reviews and integrates that work. The
+`project-management` skill chooses the delivery path; the `ticket-management`
+skill keeps each ticket's status and PR links in step with the work coordinated
+here.
 
 ## Plan the milestone
 
 Review the current milestone's evidence before publishing the next milestone's
 assignments. Adapt the plan to findings rather than guessing all later work.
-Follow the invoking agent's existing authority and escalation boundaries.
 
 Plan complete assignments using todo, with ordered initial TODOs and existing
 prerequisites. Persistent workers claim whole assignments: do not dispatch
@@ -43,8 +41,9 @@ runtime control and stalls independent work.
 Receive completed or blocked summaries through Agent Mail, then inspect
 authoritative state and the actual evidence; a summary is a claim, not proof.
 Worker extension code owns execution-state writes and mandatory result delivery.
-Manager reviews verification evidence, integrates results, and reports meaningful
-outcomes, risks and decisions to CoS; reported success is not owner acceptance.
+Review the verification evidence, integrate the results, and report meaningful
+outcomes, risks and decisions to the requester; reported success is not
+acceptance.
 
 When a review fails, commission the fix as a new implement assignment whose brief
 tells the worker to verify before implementing: check each finding against the
@@ -63,4 +62,5 @@ reopening, age-based reclaim, nested assignment, or original-worker affinity.
 When evidence changes the shape of the work, such as a bug that will not
 reproduce or a feature that raises a product question, stop and return it to
 the `project-management` delivery path instead of pushing the current plan
-through. Escalate product and authority decisions to CoS with a recommendation.
+through. Return product and authority decisions to the requester with a
+recommendation.
