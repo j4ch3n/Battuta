@@ -1,33 +1,44 @@
-# Worker Claude Code delegation setup
+# Worker delegation setup
 
-Workers delegate planning, implementing and review to headless Claude Code runs through
-`pi-harness-delegate@0.9.0`. Each run is a separate Claude Code session on the worker host.
-See [workers](workers.md) for how a worker uses it.
+Workers delegate planning, implementing, research and review to headless Claude Code and
+Antigravity (`agy`) runs through `pi-harness-delegate@0.9.0`. Each run is a separate harness
+session on the worker host. See [workers](workers.md) for how a worker uses it.
 
 ## Prerequisites
 
-- The `claude` binary on the worker's `PATH`, signed in by the host operator. This is a
-  new credential: keep it private and out of releases.
-- `MODEL_FOR_EASY_TASKS`, `MODEL_FOR_MEDIUM_TASKS` and `MODEL_FOR_HARD_TASKS` set to
-  `anthropic/<model-id>` (for example `anthropic/claude-haiku-5-5`), using Claude Code's
-  dashed ids. A tier that is unset or not Anthropic is shown to the worker as unavailable.
+- The `claude` binary on the worker's `PATH`, signed in by the host operator.
+- The `agy` binary on the worker's `PATH`, signed in with `agy acp --login` by the host operator.
+- Each is a private credential: keep both private and out of releases.
+
+## Model table and effort
+
+`config/assignment-lifecycle.yaml` defines `delegate.models` and `delegate.effort`
+(see [assignments](assignments.md#lease-lifecycle) for the settings shape and sync flow):
+
+- `delegate.models` maps each worker type with delegation rows (`coder` for `plan`, `implement`,
+  `review`; `researcher` for `plan`, `research`, `review`) to `{ harness, model }`, where
+  `harness` is `claude` or `agy`.
+- `delegate.effort` maps each assignment difficulty (`easy`, `medium`, `hard`, `hail_mary`) to
+  reasoning effort (`low`, `medium`, `high`, `xhigh`).
+- The worker chooses only the run's mode, scope and objective; the extension resolves the
+  harness, model and effort from the synced settings table.
 
 ## Source installation
 
 Run the normal worker setup; it installs the pinned package and creates the `implement`,
 `research`, `review` and `plan` templates under the worker's private
-`.pi/delegate/templates/claude/` when missing. Existing templates are left unchanged;
+`.pi/delegate/templates/` when missing. Existing templates are left unchanged;
 to pick up a source change, move the private file aside and rerun setup.
 
 ```sh
 uv run --project scripts/bot_setup --locked battuta-bot-setup configure --root . --role worker
 ```
 
-## Claude Code skills
+## Harness skills
 
-The worker manifest's `[claude] skills` list names skills that setup copies from the skill catalog (independent of the
-bot's own skill selection) into Claude Code's user directory, `~/.claude/skills/` (or `$CLAUDE_CONFIG_DIR`
-when set), so every delegated run on the host can use them. Files already present are left
+The worker manifest's `[harness] skills` list names skills that setup copies from the skill catalog (independent of the
+bot's own skill selection) into each delegated harness's user skills directory: Claude Code's `~/.claude/skills/` (or
+`$CLAUDE_CONFIG_DIR` when set) and the Antigravity CLI's `~/.gemini/antigravity-cli/skills/`, so every delegated run on the host can use them. Files already present are left
 unchanged; to pick up a source change, move the host copy aside and rerun setup. Research
 runs use the `research` template, which names the `research` skill.
 
@@ -61,13 +72,13 @@ one list serves Linux hosts and macOS development hosts. `XDG_*` variables are n
 | -------------------------------------------------- | -------------------------------------------------------------------------- |
 | The project code folder                            | A worktree's git data lives there, so commits from a worktree write to it. |
 | The assignment work folder                         | Deliverables the assignment produces, whatever the run's folder.           |
-| `os.tmpdir()`, `/tmp`, `/var/tmp`                  | Temporary files from test runners, build tools and Claude Code.            |
+| `os.tmpdir()`, `/tmp`, `/var/tmp`                  | Temporary files from test runners, build tools and delegated harnesses.    |
 | `/dev/shm`, `/run/user/<uid>`                      | Linux shared memory and per-user runtime files (sockets, locks).           |
 | `~/.cache`, `~/.local/share`, `~/.npm`             | Linux tool caches and stores (`uv`, `pip`, Playwright, `pnpm`, `npm`).     |
 | `/private/tmp`, `/var/folders`, `~/Library/Caches` | The macOS equivalents, for development hosts.                              |
 
 Everything else in the package behaves as documented: modes and templates (including the worker's own,
-where `{{cwd}}` is that folder), run records, transcripts and budgets. `/delegate` typed by a person
+where `{{cwd}}` is that folder), run records and transcripts. `/delegate` typed by a person
 still runs in the worker's own directory. A session that is not bound to an assignment, or a project or
 folder that cannot be validated, fails before anything starts; no default directory is used. A bot
 without the package, such as the influencer, has no `delegate` tool.
@@ -79,7 +90,7 @@ Claude Code also reads `CLAUDE.md` from every directory above the working direct
 exist in `~/.battuta/projects`, `~/.battuta` or the home directory: it would apply to every project.
 
 The worker extension loads the package installed in its own bot profile (`.pi/npm/node_modules/pi-harness-delegate/`)
-and wraps the `delegate` and deprecated `claude_delegate` tools by name. If the package is missing or fails to
+and wraps its `delegate` tool; it does not register the deprecated `claude_delegate`. If the package is missing or fails to
 load, the worker logs an error naming the path and registers no delegation tools. Recheck both after changing the
 package pin.
 
@@ -87,10 +98,12 @@ package pin.
 
 The worker starts every harness through a small launcher shipped beside its extension
 (`dist/harness-launcher.js` in a release, `assignment-worker/harness-launcher.ts` from source), which
-runs the harness in its own process group so the worker can stop it and everything it started. Claude
-Code itself runs through a proxy shipped the same way (`dist/claude-proxy.js`,
-`assignment-worker/claude-proxy.ts`), which the package runs in place of the `claude` executable. The proxy takes the same arguments and prints the same
-stream output, and connects back to its own worker. A `delegate` call returns once the run has started.
+runs the harness in its own process group so the worker can stop it and everything it started. Each
+harness runs through a proxy shipped the same way: Claude Code through `dist/claude-proxy.js`
+(`assignment-worker/claude-proxy.ts`), which the package runs in place of `claude`, and Antigravity
+through `dist/agy-proxy.js` (`assignment-worker/agy-proxy.ts`), which speaks ACP to `agy acp`. Both
+proxies print the stream output the package expects and connect back to their worker over the same
+permission bridge. A `delegate` call returns once the run has started.
 The worker keeps working while the run continues, and receives its questions, permission requests and
 result as messages. Each message starts a new turn when the worker is idle. Pi delivers it only after the
 worker's current tool calls end, so while a run is active the worker refuses a shell `sleep` longer than
@@ -103,8 +116,7 @@ approval is denied at once, as with `claude -p`.
   package's own host-wide `maxConcurrent` limit still applies on top.
 - `delegate` returns a run id. `delegate_reply`, `delegate_status` and `delegate_stop` take it as `runId`;
   without it, status and stop cover every run, and guidance is refused while more than one run is active.
-- Fan-out is refused: a `harness` of `all` or a comma list, and `resumeFanout`. Call `delegate` once per
-  harness instead.
+- Fan-out (`resumeFanout`) is refused. Call `delegate` once per mode instead.
 - Activity is any progress update from the package, any message from the run, or any reply the worker
   sends it. While a question or permission request waits for the worker, the run is not counted as silent.
 - A run silent for `delegate.inactivity_timeout` (5 minutes) is stopped: it is asked to stop, given 10
@@ -120,9 +132,9 @@ approval is denied at once, as with `claude -p`.
 Runs use the `edit` tier for implementing and `readonly` for planning and review.
 
 - A readonly run never edits files, whatever the worker answers.
-- A request that is not pre-approved goes to the worker. Examples are a shell command that Claude Code
-  does not allow, a folder outside the pre-approved list, web access, or a question from Claude.
-- An unanswered request is denied after 10 minutes, and the run continues with its best judgment.
+- A request that is not pre-approved goes to the worker. Examples are a shell command that the harness
+  does not allow, a folder outside the pre-approved list, web access, or a question from the run.
+- An unanswered request is denied after 3 minutes, and the run continues with its best judgment.
 - Extra directories that a model passes in `addDirs` outside the run's folder are refused at once,
   because no one is there to confirm them.
 
@@ -134,26 +146,29 @@ the worker workspace deliberately. `danger` is never used by workers.
 
 ```sh
 command -v claude && claude --version
+command -v agy
 profile=bots/worker-coder   # or bots/worker-researcher
 test -f "$profile/.pi/npm/node_modules/pi-harness-delegate/package.json"
 grep -q '"extensions": \[\]' "$profile/.pi/settings.json"
-templates="$HOME/.battuta/pi-bots/worker-1/.pi/delegate/templates/claude"
+templates="$HOME/.battuta/pi-bots/worker-1/.pi/delegate/templates"
 test -f "$templates/plan.md" && test -f "$templates/review.md"
 test -f "$templates/implement.md"   # coder; a researcher has research.md instead
 ```
 
-For a researcher, also check the shared Claude Code research skill:
+For a researcher, also check the shared research skill for each harness:
 
 ```sh
 test -f "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/research/SKILL.md"
+test -f "$HOME/.gemini/antigravity-cli/skills/research/SKILL.md"
 ```
 
 Missing output means setup is incomplete; stop rather than starting workers. For releases,
-inspect the equivalent files inside the installation, plus the worker's Claude proxy and harness launcher, from the
+inspect the equivalent files inside the installation, plus the worker's harness proxies and launcher, from the
 installation root:
 
 ```sh
 test -f bots/worker-coder/.pi/extensions/assignment-worker/dist/claude-proxy.js
+test -f bots/worker-coder/.pi/extensions/assignment-worker/dist/agy-proxy.js
 test -f bots/worker-coder/.pi/extensions/assignment-worker/dist/harness-launcher.js
 ```
 

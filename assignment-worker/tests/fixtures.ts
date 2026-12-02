@@ -47,7 +47,23 @@ export function settings(): LifecycleSettings {
     expiry: { check_interval: 60 },
     progress: { report_after: 600 },
     ask: { chase_after: 1800 },
-    delegate: { inactivity_timeout: 300, max_runs: 3 },
+    delegate: {
+      inactivity_timeout: 300,
+      max_runs: 3,
+      effort: { easy: "low", medium: "medium", hard: "high", hail_mary: "xhigh" },
+      models: {
+        coder: {
+          plan: { harness: "claude", model: "claude-opus-5-5" },
+          implement: { harness: "claude", model: "claude-sonnet-5-5" },
+          review: { harness: "agy", model: "gemini-4-neon" },
+        },
+        researcher: {
+          plan: { harness: "claude", model: "claude-sonnet-5-5" },
+          research: { harness: "agy", model: "gemini-4-neon" },
+          review: { harness: "agy", model: "gemini-4-hydrogen" },
+        },
+      },
+    },
     roles: { manager: "manager" },
     messages: {
       expiry_blocker: message("expiry_blocker"),

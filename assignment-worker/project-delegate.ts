@@ -4,7 +4,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { currentBinding } from "./contracts.ts";
+import { currentBinding, type DelegateSettings, type WorkerType } from "./contracts.ts";
+import { agyHarness, type Harness } from "./agy-harness.ts";
+import { delegatePlan } from "./delegation.ts";
 import type { RunTracker } from "./types.ts";
 import { preapprovedDirs, resolveDelegationCwd } from "./delegation-cwd.ts";
 import {
@@ -46,8 +48,8 @@ async function exists(path: string): Promise<boolean> {
   );
 }
 
-/** The tools of pi-harness-delegate that start a run; `claude_delegate` is its deprecated alias. */
-const RUN_TOOLS = new Set(["delegate", "claude_delegate"]);
+/** The package's deprecated alias always runs claude, whatever the table says, so workers never get it. */
+const DROPPED_TOOLS = new Set(["claude_delegate"]);
 
 function boundAssignment(ctx: Pick<ExtensionContext, "sessionManager">) {
   const binding = currentBinding(ctx);
@@ -58,16 +60,41 @@ function boundAssignment(ctx: Pick<ExtensionContext, "sessionManager">) {
   return binding;
 }
 
-/** A run tool that starts in the background in the assignment's code folder, a worktree, or its work folder. */
-function inProject(tool: Tool, projectsRoot: string, runs: () => DelegateRuns | undefined): Tool {
-  const schema = tool.parameters as unknown as { properties: Record<string, unknown> };
+/** The table picks harness and model, and the budget cap is not enforceable across harnesses: never passed on. */
+const TABLE_PARAMS = new Set(["harness", "model", "maxBudgetUsd"]);
+const withoutTableParams = (params: object) =>
+  Object.fromEntries(Object.entries(params).filter(([key]) => !TABLE_PARAMS.has(key)));
+
+/** The worker's delegate settings and type; undefined while the settings are not loaded. */
+type DelegateTable = () => { settings: DelegateSettings; workerType: WorkerType } | undefined;
+
+/**
+ * A run tool that starts in the background in the assignment's code folder, a worktree, or its work folder, on the
+ * harness and model the settings table gives the worker type and mode.
+ */
+function inProject(
+  tool: Tool,
+  projectsRoot: string,
+  runs: () => DelegateRuns | undefined,
+  table: DelegateTable,
+): Tool {
+  const schema = tool.parameters as unknown as {
+    properties: Record<string, unknown>;
+    required?: string[];
+  };
+  const properties = withoutTableParams(schema.properties);
   return {
     ...tool,
     description: `${tool.description} Starts in the background in the assignment project's code folder, or in \`cwd\`; questions and the result arrive as messages.`,
     parameters: {
       ...schema,
+      required: [...new Set([...(schema.required ?? []), "mode"])],
       properties: {
-        ...schema.properties,
+        ...properties,
+        mode: Type.String({
+          description:
+            "The phase of the work: one of the modes listed for this worker under delegation. It sets the harness and model.",
+        }),
         cwd: Type.String({
           description:
             "Absolute path to run in: the commissioned worktree or this assignment's work folder. Omit for the project code folder.",
@@ -77,18 +104,26 @@ function inProject(tool: Tool, projectsRoot: string, runs: () => DelegateRuns | 
     async execute(id, params, _signal, _onUpdate, ctx) {
       const active = runs();
       if (!active) throw new Error("Delegation cannot start: the worker session has not started.");
-      const { cwd: requested, ...rest } = params as {
+      const loaded = table();
+      if (!loaded) throw new Error("Delegation cannot start: lifecycle settings are not loaded.");
+      const {
+        cwd: requested,
+        mode,
+        ...rest
+      } = withoutTableParams(params as object) as {
         cwd?: string;
         sessionId?: string;
-        harness?: string;
+        mode: string;
         resumeFanout?: string;
       };
-      // Fan-out members would share one run's token and process group; run each harness as its own delegate.
-      if (rest.harness === "all" || rest.harness?.includes(",") || rest.resumeFanout !== undefined)
+      // Fan-out members would share one run's token and process group.
+      if (rest.resumeFanout !== undefined)
         throw new Error(
-          "Delegation cannot start: fan-out is not supported for workers; call delegate once per harness.",
+          "Delegation cannot start: fan-out is not supported for workers; call delegate once per mode.",
         );
       const binding = boundAssignment(ctx);
+      const plan = delegatePlan(loaded.settings, loaded.workerType, mode, binding.difficulty);
+      const call = { ...rest, mode, harness: plan.harness, model: plan.model };
       // A resumed session belongs to this assignment and continues in the folder it started in.
       const resumed =
         rest.sessionId === undefined ? undefined : sessionRecords(ctx).get(rest.sessionId);
@@ -98,6 +133,10 @@ function inProject(tool: Tool, projectsRoot: string, runs: () => DelegateRuns | 
         );
       if (resumed && resumed.assignment_id !== binding.assignment_id)
         throw new Error("Delegation cannot start: session belongs to another assignment.");
+      if (resumed && resumed.harness !== plan.harness)
+        throw new Error(
+          `Delegation cannot start: session ${rest.sessionId} ran on ${resumed.harness}, but mode "${mode}" runs on ${plan.harness}; start a new run instead.`,
+        );
       const { cwd, codeFolder, workFolder } = await resolveDelegationCwd({
         project: binding.project,
         assignmentId: binding.assignment_id,
@@ -122,11 +161,13 @@ function inProject(tool: Tool, projectsRoot: string, runs: () => DelegateRuns | 
         assignmentId: binding.assignment_id,
         cwd,
         dirs,
-        execute: execute(rest),
+        harness: plan.harness,
+        effort: plan.effort,
+        execute: execute(call),
         // Only while the session still works on this assignment.
         resume: (sessionId) =>
           currentBinding(ctx)?.assignment_id === binding.assignment_id
-            ? execute({ ...rest, sessionId, task: RESUME_TASK })
+            ? execute({ ...call, sessionId, task: RESUME_TASK })
             : undefined,
       }) as ReturnType<Tool["execute"]>;
     },
@@ -137,6 +178,8 @@ const ORIGINAL = Symbol.for("battuta.delegate.original");
 type BuildArgs = (opts: unknown) => string[];
 type LaunchableHarness = {
   binary: string;
+  parseLine?: unknown;
+  extractResult?: unknown;
   buildArgs: BuildArgs;
   buildAcpArgs?: BuildArgs;
   [ORIGINAL]?: { binary: string; buildArgs: BuildArgs; buildAcpArgs?: BuildArgs };
@@ -144,11 +187,11 @@ type LaunchableHarness = {
 
 /**
  * Makes the package start every harness through the launcher, under the worker's own Node, so a watched run's
- * harness leads its own process group. Claude's real command is the proxy in place of `claude`.
+ * harness leads its own process group. A harness with a proxy (claude, agy) runs that proxy in place of its binary.
  */
 export function routeThroughLauncher(
   harnesses: Record<string, LaunchableHarness>,
-  paths: { launcher: string; proxy: string },
+  paths: { launcher: string; proxies: Partial<Record<string, string>> },
 ): void {
   for (const [name, harness] of Object.entries(harnesses)) {
     const original = (harness[ORIGINAL] ??= {
@@ -156,7 +199,8 @@ export function routeThroughLauncher(
       buildArgs: harness.buildArgs,
       ...(harness.buildAcpArgs ? { buildAcpArgs: harness.buildAcpArgs } : {}),
     });
-    const real = name === "claude" ? [process.execPath, paths.proxy] : [original.binary];
+    const proxy = paths.proxies[name];
+    const real = proxy ? [process.execPath, proxy] : [original.binary];
     const wrap =
       (build: BuildArgs): BuildArgs =>
       (opts) => [paths.launcher, ...real, ...build.call(harness, opts)];
@@ -184,7 +228,7 @@ const RunControlParameters = {
     runId,
     text: Type.String({
       description:
-        "The answer, or guidance for the running Claude session when no requestId is given.",
+        "The answer, or guidance for the running delegated session when no requestId is given.",
     }),
     requestId: Type.Optional(
       Type.String({ description: "The id of the question or permission request being answered." }),
@@ -254,18 +298,24 @@ export async function registerProjectDelegate(
     projectsRoot,
     log = console.error,
     proxyPath,
+    agyProxyPath,
     launcherPath,
     limits,
+    delegate,
   }: {
     profileDir: string;
     projectsRoot: string;
     log?: (message: string) => void;
-    /** The proxy script; defaults to the one shipped beside this extension. */
+    /** The Claude proxy script; defaults to the one shipped beside this extension. */
     proxyPath?: string;
+    /** The agy proxy script; defaults to the one shipped beside this extension. */
+    agyProxyPath?: string;
     /** The harness launcher script; defaults to the one shipped beside this extension. */
     launcherPath?: string;
     /** From the worker's lifecycle settings; undefined while they are not loaded. */
     limits: () => { maxRuns: number; inactivityMs: number } | undefined;
+    /** The delegate settings table and the worker's type; undefined while the settings are not loaded. */
+    delegate: DelegateTable;
   },
 ): Promise<RunTracker | undefined> {
   const entry = join(profileDir, PACKAGE_ENTRY);
@@ -306,9 +356,21 @@ export async function registerProjectDelegate(
     );
     return;
   }
+  if (
+    typeof harnesses.devin?.parseLine === "function" &&
+    typeof harnesses.devin?.extractResult === "function"
+  )
+    harnesses.agy = agyHarness(harnesses.devin as Harness) as unknown as LaunchableHarness;
+  else
+    log(
+      `pi-harness-delegate at ${entry} has no devin harness to read ACP with: the agy harness is NOT registered, so no delegated run can start on Antigravity.`,
+    );
   routeThroughLauncher(harnesses, {
     launcher: launcherPath ?? (await beside("harness-launcher")),
-    proxy: proxyPath ?? (await beside("claude-proxy")),
+    proxies: {
+      claude: proxyPath ?? (await beside("claude-proxy")),
+      agy: agyProxyPath ?? (await beside("agy-proxy")),
+    },
   });
   // Runs and their socket belong to one Pi session: Pi reloads extensions when it replaces the session.
   let runs: DelegateRuns | undefined;
@@ -338,10 +400,12 @@ export async function registerProjectDelegate(
     new Proxy(pi, {
       get(target, property) {
         if (property === "registerTool")
-          return (tool: Tool) =>
+          return (tool: Tool) => {
+            if (DROPPED_TOOLS.has(tool.name)) return;
             target.registerTool(
-              RUN_TOOLS.has(tool.name) ? inProject(tool, projectsRoot, () => runs) : tool,
+              tool.name === "delegate" ? inProject(tool, projectsRoot, () => runs, delegate) : tool,
             );
+          };
         const value: unknown = Reflect.get(target, property);
         return typeof value === "function" ? (value as () => unknown).bind(target) : value;
       },

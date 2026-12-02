@@ -14,7 +14,12 @@ import { describeFailure } from "./errors.ts";
 import { createHeartbeat, type Heartbeat } from "./heartbeat.ts";
 import { delegationPromptSection } from "./delegation.ts";
 import { createCoordinator } from "./coordinator.ts";
-import { ExecutionResultParameters, currentBinding, parseWorkerType } from "./contracts.ts";
+import {
+  ExecutionResultParameters,
+  currentBinding,
+  parseWorkerType,
+  type WorkerType,
+} from "./contracts.ts";
 import { guardWorktreeCommand } from "./worktree-guard.ts";
 import { LONG_SLEEP, isLongSleep } from "./sleep-guard.ts";
 import { registerProjectDelegate } from "./project-delegate.ts";
@@ -52,6 +57,7 @@ export default async function worker(pi: ExtensionAPI) {
   let context: ExtensionContext | undefined, command: ExtensionCommandContext | undefined;
   let stopped = false,
     restored = false;
+  let workerType: WorkerType | undefined;
   let settings: LifecycleSettings | undefined,
     heartbeat: Heartbeat | undefined,
     ask: Ask | undefined;
@@ -59,7 +65,7 @@ export default async function worker(pi: ExtensionAPI) {
   let lastError: string | undefined;
   // Set once the delegate package loads (last, below); a run in progress keeps the worker busy.
   const delegation: { runs?: RunTracker } = {};
-  const RUN_ACTIVE = "a Claude run is still active; wait for its finished message or stop it";
+  const RUN_ACTIVE = "a delegated run is still active; wait for its finished message or stop it";
   const diagnostic = (event: string) => console.error(`[assignment-worker] ${event}`);
   const wake = () => {
     if (!stopped && context?.isIdle() && !context.hasPendingMessages())
@@ -135,9 +141,11 @@ export default async function worker(pi: ExtensionAPI) {
   });
   pi.on("before_agent_start", (event) => {
     // Only bots that install the delegate tool may be told to use it.
+    if (!workerType) return;
     const section = delegationPromptSection(
       pi.getAllTools().map((tool) => tool.name),
-      process.env,
+      settings?.delegate,
+      workerType,
     );
     if (section) event.systemPromptOptions.sections["delegation-models"] = section;
   });
@@ -145,7 +153,7 @@ export default async function worker(pi: ExtensionAPI) {
     if (client || stopped) return;
     const workerId = process.env.AGENT_ID?.trim();
     if (!workerId) throw new Error("AGENT_ID must identify the worker bot");
-    const workerType = parseWorkerType(process.env.BATTUTA_WORKER_TYPE);
+    workerType = parseWorkerType(process.env.BATTUTA_WORKER_TYPE);
     context = ctx;
     pi.setActiveTools([
       "codemode",
@@ -256,6 +264,7 @@ export default async function worker(pi: ExtensionAPI) {
             assignment_id: detail.assignment.id,
             claimed_at: detail.assignment.claimed_at!,
             claimed_by: detail.assignment.claimed_by,
+            difficulty: detail.assignment.difficulty,
             session_file: "",
           };
           const originalCwd = command.cwd;
@@ -377,5 +386,6 @@ export default async function worker(pi: ExtensionAPI) {
         maxRuns: settings.delegate.max_runs,
         inactivityMs: settings.delegate.inactivity_timeout * 1000,
       },
+    delegate: () => settings && workerType && { settings: settings.delegate, workerType },
   });
 }

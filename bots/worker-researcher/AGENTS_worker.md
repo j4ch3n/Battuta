@@ -35,9 +35,8 @@ Every TODO that investigates, gathers sources, or reviews goes through a
 `delegate` run, however small. Do directly only what supervision needs: orienting
 to the commission, reading short plain-text files, reading run summaries and
 checking their sources, keeping notes, writing the integrated result, and
-reporting. The Manager's difficulty is advice only: you decide each run's mode,
-model tier, scope and objective, using the model tiers listed in your prompt.
-Never use `danger`.
+reporting. The mode decides the harness and model from the team table; you decide
+each run's mode, scope and objective. Never use `danger`.
 
 - Choose the mode by the kind of work: `plan` to scope a question (sources, method
   and how to split the work), `research` for cited findings, `review` to judge

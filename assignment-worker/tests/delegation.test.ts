@@ -1,60 +1,54 @@
 import { expect, test } from "vitest";
-import {
-  delegationCatalog,
-  delegationPromptSection,
-  renderDelegationSection,
-} from "../delegation.ts";
+import { delegatePlan, delegationPromptSection } from "../delegation.ts";
+import type { DelegateSettings, Difficulty, Effort, WorkerType } from "../contracts.ts";
+import { settings } from "./fixtures.ts";
 
-test.each([
-  ["MODEL_FOR_EASY_TASKS", "economy"],
-  ["MODEL_FOR_MEDIUM_TASKS", "balanced"],
-  ["MODEL_FOR_HARD_TASKS", "max"],
-] as const)("%s maps to the %s tier with the provider stripped", (variable, tier) => {
-  expect(delegationCatalog({ [variable]: "anthropic/claude-x-1" })).toEqual([
-    { tier, variable, model: "claude-x-1" },
-  ]);
-});
-
-test("entries follow tier order and hail-mary is not offered", () => {
-  const catalog = delegationCatalog({
-    MODEL_FOR_HARD_TASKS: "anthropic/c",
-    MODEL_FOR_EASY_TASKS: "anthropic/a",
-    MODEL_FOR_HAIL_MARY_TASKS: "anthropic/h",
-  });
-  expect(catalog.map((entry) => entry.tier)).toEqual(["economy", "max"]);
-});
-
-test.each([undefined, "", "  "])("unset value %j leaves the tier out", (value) => {
-  expect(delegationCatalog({ MODEL_FOR_EASY_TASKS: value })).toEqual([]);
-});
-
-test.each(["openai/gpt-x", "gpt-x", "anthropic/", "/gpt-x", "anthropic/claude haiku"])(
-  "value %j is unusable and names its variable",
-  (value) => {
-    const [entry] = delegationCatalog({ MODEL_FOR_MEDIUM_TASKS: value });
-    expect(entry).toMatchObject({ tier: "balanced", variable: "MODEL_FOR_MEDIUM_TASKS" });
-    expect("error" in entry).toBe(true);
+// A test-local table: the behaviour is the lookup, not the configured models.
+const effort: Record<Difficulty, Effort> = {
+  easy: "xhigh",
+  medium: "low",
+  hard: "medium",
+  hail_mary: "high",
+};
+const models = {
+  coder: {
+    first: { harness: "claude", model: "model-a" },
+    second: { harness: "agy", model: "model-b" },
   },
+  researcher: { third: { harness: "agy", model: "model-c" } },
+} as const;
+const delegate: DelegateSettings = { ...settings().delegate, effort, models };
+
+const rows = Object.entries(models).flatMap(([type, modes]) =>
+  Object.entries(modes).map(([mode, row]) => [type as WorkerType, mode, row] as const),
 );
 
-test("section lists usable models, flags unusable variables and omits absent tiers", () => {
-  const section = renderDelegationSection(
-    delegationCatalog({
-      MODEL_FOR_EASY_TASKS: "anthropic/model-easy",
-      MODEL_FOR_MEDIUM_TASKS: "openai/model-medium",
-    }),
-  );
-  expect(section).toContain("model-easy");
-  expect(section).toContain("MODEL_FOR_MEDIUM_TASKS");
-  expect(section).not.toContain("model-medium");
-  expect(section).not.toContain("MODEL_FOR_HARD_TASKS");
+test.each(
+  rows.flatMap(([type, mode, row]) =>
+    (Object.keys(effort) as Difficulty[]).map(
+      (difficulty) => [type, mode, difficulty, { ...row, effort: effort[difficulty] }] as const,
+    ),
+  ),
+)("%s %s at %s difficulty runs on its table row", (type, mode, difficulty, plan) => {
+  expect(delegatePlan(delegate, type, mode, difficulty)).toEqual(plan);
 });
 
-test("the delegation prompt section is present only when the delegate tool is registered", () => {
-  const env = { MODEL_FOR_EASY_TASKS: "anthropic/claude-haiku-5-5" };
-  const section = delegationPromptSection(["read", "delegate", "delegate_modes"], env);
-  expect(section).toBe(renderDelegationSection(delegationCatalog(env)));
-  expect(section).toContain("- economy: --model claude-haiku-5-5");
-  expect(delegationPromptSection(["read", "bash", "delegate_modes"], env)).toBeUndefined();
-  expect(delegationPromptSection([], env)).toBeUndefined();
+test.each(["third", "toString", "danger"])("a coder has no %s mode", (mode) => {
+  expect(() => delegatePlan(delegate, "coder", mode, "easy")).toThrow(
+    new RegExp(`no "${mode}" mode.*first, second`),
+  );
+});
+
+test("an influencer does not delegate", () => {
+  expect(() => delegatePlan(delegate, "influencer", "first", "easy")).toThrow(/do not delegate/);
+});
+
+test("the prompt section needs the delegate tool and rows for the worker type", () => {
+  const tools = ["read", "delegate", "delegate_modes"];
+  const section = delegationPromptSection(tools, delegate, "researcher");
+  expect(section).toContain("- third: agy model-c");
+  expect(section).not.toContain("model-a");
+  expect(delegationPromptSection(["read", "delegate_modes"], delegate, "coder")).toBeUndefined();
+  expect(delegationPromptSection(tools, delegate, "influencer")).toBeUndefined();
+  expect(delegationPromptSection(tools, undefined, "coder")).toBeUndefined();
 });

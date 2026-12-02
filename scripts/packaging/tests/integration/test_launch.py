@@ -36,9 +36,9 @@ def installed(tmp_path):
         else:
             (bot / "bot.toml").write_text(manifest_text(profile.removesuffix("-bot"), []))
         manifest = load_manifest(bot / "bot.toml")
-        for name in manifest.claude.skills if manifest.claude else []:
-            (bot / ".claude-skills" / name).mkdir(parents=True)
-            (bot / ".claude-skills" / name / "SKILL.md").write_text(name)
+        for name in manifest.harness.skills if manifest.harness else []:
+            (bot / ".harness-skills" / name).mkdir(parents=True)
+            (bot / ".harness-skills" / name / "SKILL.md").write_text(name)
         if profile == "worker-coder":
             write_delegate_templates(bot)
         for extension in manifest.extensions:
@@ -47,6 +47,7 @@ def installed(tmp_path):
             (package / "dist/index.js").write_text("export default () => {}")
             if extension.name == "assignment-worker":
                 (package / "dist/claude-proxy.js").write_text("")
+                (package / "dist/agy-proxy.js").write_text("")
                 (package / "dist/harness-launcher.js").write_text("")
             (package / "package.json").write_text("{}")
             (package / "pnpm-lock.yaml").write_text("")

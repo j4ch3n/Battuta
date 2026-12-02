@@ -18,7 +18,7 @@ afterEach(async () => {
 
 /** One package call as the worker made it: the run env it saw, and handles to finish it. */
 type Attempt = {
-  env: { socket: string; token: string; dirs: string[] };
+  env: { socket: string; token: string; dirs: string[]; effort?: string };
   signal: AbortSignal;
   onUpdate: (partial: unknown) => void;
   resolve(text?: string): void;
@@ -34,6 +34,7 @@ function fakeExecute() {
           socket: process.env.BATTUTA_DELEGATE_SOCKET!,
           token: process.env.BATTUTA_DELEGATE_TOKEN!,
           dirs: JSON.parse(process.env.BATTUTA_DELEGATE_DIRS ?? "[]") as string[],
+          effort: process.env.BATTUTA_DELEGATE_EFFORT,
         },
         signal,
         onUpdate,
@@ -72,7 +73,13 @@ async function launch(
   return { proxy, received };
 }
 
-const input = (cwd = "/work/a") => ({ assignmentId: "0123abcd", cwd, dirs: [cwd] });
+const input = (cwd = "/work/a") => ({
+  assignmentId: "0123abcd",
+  cwd,
+  dirs: [cwd],
+  harness: "agy" as const,
+  effort: "xhigh" as const,
+});
 
 async function startRun(
   runs: Awaited<ReturnType<typeof setup>>["runs"],
@@ -118,6 +125,19 @@ test("a start at max_runs is refused and names the active runs", async () => {
   );
   expect(fake.attempts).toHaveLength(1);
   one.attempt.resolve();
+});
+
+test("the run's effort is set while its harness launches and cleared after", async () => {
+  const { pi, runs } = await setup();
+  const fake = fakeExecute();
+  const { attempt } = await startRun(runs, fake);
+  expect(attempt.env.effort).toBe("xhigh");
+  expect(process.env.BATTUTA_DELEGATE_EFFORT).toBeUndefined();
+  expect(pi.appendEntry).toHaveBeenCalledWith(
+    "delegate-run",
+    expect.objectContaining({ sessionId: "s-1", harness: "agy", state: "running" }),
+  );
+  attempt.resolve();
 });
 
 test("concurrent starts each get their own token and dirs", async () => {
@@ -240,9 +260,27 @@ test("the interrupted notice lists every unfinished session", () => {
   const notice = interruptedNotice({
     sessionManager: {
       getEntries: () => [
-        record({ sessionId: "s-a", assignment_id: "0123abcd", cwd: "/a", state: "running" }),
-        record({ sessionId: "s-b", assignment_id: "0123abcd", cwd: "/b", state: "running" }),
-        record({ sessionId: "s-c", assignment_id: "0123abcd", cwd: "/c", state: "running" }),
+        record({
+          sessionId: "s-a",
+          assignment_id: "0123abcd",
+          cwd: "/a",
+          harness: "claude",
+          state: "running",
+        }),
+        record({
+          sessionId: "s-b",
+          assignment_id: "0123abcd",
+          cwd: "/b",
+          harness: "claude",
+          state: "running",
+        }),
+        record({
+          sessionId: "s-c",
+          assignment_id: "0123abcd",
+          cwd: "/c",
+          harness: "claude",
+          state: "running",
+        }),
         record({ sessionId: "s-c", state: "finished" }),
       ],
     },

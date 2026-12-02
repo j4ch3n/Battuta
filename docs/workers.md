@@ -43,17 +43,17 @@ and privilege contracts. Assignment completion is not product acceptance.
 
 A worker's own Pi model comes from `[defaults] model` in its type's manifest (`bots/worker-<type>/bot.toml`, falling back to the shared `bots/worker-base/base.toml`)
 ([bot setup](bot-setup.md)). Each assignment's difficulty (`easy` by default, `medium`,
-`hard`, `hail_mary`) is the Manager's advice only; it does not select a model.
+`hard`, `hail_mary`) selects the run's reasoning effort through `delegate.effort` in
+`config/assignment-lifecycle.yaml`; it does not select a model.
 
-Coder and researcher workers delegate hands-on work to headless harness runs
-(see [delegation setup](delegation-setup.md)) and decides each run's mode, model tier
-(`economy`, `balanced` or `max`), scope and objective. A session-start prompt section lists
-the tiers from `MODEL_FOR_EASY_TASKS`, `MODEL_FOR_MEDIUM_TASKS` and `MODEL_FOR_HARD_TASKS`
-(`anthropic/<model-id>`); hail-mary work also uses `max`. A tier whose variable is unset
-or not Anthropic is shown as unavailable. Runs start in the background, one at a time, and the
-worker answers their questions and receives their results as messages while it keeps handling
-mail ([delegation setup](delegation-setup.md#how-runs-execute)). It resumes a session only when
-the objective continues, and starts a fresh session for review.
+Coder and researcher workers delegate hands-on work to headless Claude Code and Antigravity runs
+(see [delegation setup](delegation-setup.md)). The worker decides each run's mode, scope and
+objective; the extension resolves the harness and model from `delegate.models` in
+`config/assignment-lifecycle.yaml` for the worker's type and mode, and passes the effort for
+the assignment's difficulty. Up to `delegate.max_runs` runs can execute in the background at
+once, and the worker answers their questions and receives their results as messages while it
+keeps handling mail ([delegation setup](delegation-setup.md#how-runs-execute)). It resumes a
+session only when the objective continues, and starts a fresh session for review.
 
 ## Native Pi lifecycle
 
@@ -135,7 +135,7 @@ executing are refused.
 The coordinator reacts to events, never to a turn ending. An agent run that ends
 in a provider error or abort blocks the TODO with the described error (a retry
 that recovers clears it). An idle agent with no report gets one reminder, then
-the TODO is blocked; a running Claude delegate, pending messages or an unanswered
+the TODO is blocked; an active delegate run, pending messages or an unanswered
 Manager question defer both. `ask_manager` sends Manager a question with
 `requirements` and chases it every `ask.chase_after` until any Manager mail
 arrives. While bound, a heartbeat renews the lease every `heartbeat.interval`; a

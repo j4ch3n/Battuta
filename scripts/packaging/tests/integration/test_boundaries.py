@@ -52,7 +52,7 @@ def stub_missing(attribute):
 package = types.ModuleType("bot_setup")
 package.__path__ = []
 sys.modules["bot_setup"] = package
-for name in ("browser", "claude_skills", "env", "extensions", "files", "instances", "json_config",
+for name in ("browser", "harness_skills", "env", "extensions", "files", "instances", "json_config",
              "manifest", "mcp", "release", "runtime", "skills"):
     module = types.ModuleType(f"bot_setup.{name}")
     module.__getattr__ = lambda attribute, module=name: (

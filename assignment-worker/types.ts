@@ -10,7 +10,7 @@ export type AssignmentFailure = Static<typeof FailureSchema>;
 export type Target = { project: string; assignment_id: string };
 export type Claim = Target & { claimed_at: string; claimed_by: string | null };
 export type TodoTarget = Claim & { position: number; expected_updated_at: string };
-export type Binding = Claim & { session_file: string };
+export type Binding = Claim & { difficulty: AssignmentView["difficulty"]; session_file: string };
 export type Workspace = { directory: string; notePath: string };
 export type MailDelivery =
   | { state: "sent"; reference: { conversation_id: string; id: string } }

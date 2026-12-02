@@ -132,6 +132,14 @@ const item = {
 };
 const report = { ...item, summary: text, evidence: z.array(text) };
 const seconds = z.number().int().positive();
+const effort = z.enum(["low", "medium", "high", "xhigh"]);
+const modelRow = z.strictObject({
+  harness: z.enum(["claude", "agy"]),
+  model: z.string().regex(/^\S+$/u),
+});
+const modelPhases = z
+  .record(z.string().min(1), modelRow)
+  .refine((rows) => Object.keys(rows).length > 0, "at least one phase is required");
 const message = z.object({ objective: text, body: text });
 // Stored lifecycle settings: durations in integer seconds, synced from config/assignment-lifecycle.yaml.
 const lifecycleSettings = z.object({
@@ -140,7 +148,15 @@ const lifecycleSettings = z.object({
   expiry: z.object({ check_interval: seconds }),
   progress: z.object({ report_after: seconds }),
   ask: z.object({ chase_after: seconds }),
-  delegate: z.object({ inactivity_timeout: seconds, max_runs: z.number().int().positive() }),
+  delegate: z.strictObject({
+    inactivity_timeout: seconds,
+    max_runs: z.number().int().positive(),
+    effort: z.strictObject({ easy: effort, medium: effort, hard: effort, hail_mary: effort }),
+    models: z.strictObject({
+      coder: modelPhases.optional(),
+      researcher: modelPhases.optional(),
+    }),
+  }),
   roles: z.object({ manager: text }),
   messages: z.object({
     expiry_blocker: message,

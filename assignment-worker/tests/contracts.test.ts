@@ -1,11 +1,14 @@
 import { expect, test } from "vitest";
+import { Value } from "typebox/value";
 import {
+  LifecycleSettingsSchema,
   fill,
   messageText,
   parseBinding,
   parseExecutionResult,
   parseWorkerType,
 } from "../contracts.ts";
+import { settings } from "./fixtures.ts";
 
 test.each(["completed", "blocked"] as const)(
   "accepts truthful %s with exact nonblank evidence",
@@ -42,6 +45,7 @@ test("saved bindings preserve exact ownership tokens but use the current session
     assignment_id: "1234abcd",
     claimed_at: "2026-11-04T12:00:00.123456+00:00",
     claimed_by: "worker-a",
+    difficulty: "hard",
     session_file: "/old",
   };
   expect(parseBinding(saved, "/current")).toEqual({ ...saved, session_file: "/current" });
@@ -49,6 +53,7 @@ test("saved bindings preserve exact ownership tokens but use the current session
     project: saved.project,
     assignment_id: saved.assignment_id,
     claimed_at: saved.claimed_at,
+    difficulty: saved.difficulty,
   };
   expect(parseBinding(legacy, "/current").claimed_by).toBeNull();
   for (const value of [
@@ -56,6 +61,8 @@ test("saved bindings preserve exact ownership tokens but use the current session
     {},
     { ...saved, claimed_at: "not-time" },
     { ...saved, claimed_by: {} },
+    { ...saved, difficulty: undefined },
+    { ...saved, difficulty: "trivial" },
   ])
     expect(() => parseBinding(value, "/current")).toThrow();
 });
@@ -138,4 +145,19 @@ test.each([
 });
 test("messageText puts a blank line between objective and body", () => {
   expect(messageText({ objective: "Stop", body: "Reason" })).toBe("Stop\n\nReason");
+});
+
+test("lifecycle settings require the delegate effort table and strict model rows", () => {
+  const valid = settings();
+  expect(Value.Check(LifecycleSettingsSchema, valid)).toBe(true);
+  const rest: Record<string, unknown> = { ...valid.delegate };
+  delete rest.effort;
+  expect(Value.Check(LifecycleSettingsSchema, { ...valid, delegate: rest })).toBe(false);
+  const row = { harness: "codex", model: "x" };
+  expect(
+    Value.Check(LifecycleSettingsSchema, {
+      ...valid,
+      delegate: { ...valid.delegate, models: { coder: { plan: row } } },
+    }),
+  ).toBe(false);
 });
