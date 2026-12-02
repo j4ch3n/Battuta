@@ -25,10 +25,10 @@ for (const profile of profiles) {
   );
   for (const { name, source: entry } of map) {
     builds.push({ entry, output: `bots/${profile}/.pi/extensions/${name}/dist/index.js` });
-    // The worker extension starts delegated harnesses through the launcher and Claude through the proxy, both
-    // from beside its bundle.
+    // The worker extension starts delegated harnesses through the launcher, and Claude and agy through their
+    // proxies, all from beside its bundle.
     if (name === "assignment-worker")
-      for (const script of ["claude-proxy", "harness-launcher"])
+      for (const script of ["claude-proxy", "agy-proxy", "harness-launcher"])
         builds.push({
           entry: `assignment-worker/${script}.ts`,
           output: `bots/${profile}/.pi/extensions/${name}/dist/${script}.js`,

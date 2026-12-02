@@ -47,6 +47,7 @@ def installed(tmp_path):
             (package / "dist/index.js").write_text("export default () => {}")
             if extension.name == "assignment-worker":
                 (package / "dist/claude-proxy.js").write_text("")
+                (package / "dist/agy-proxy.js").write_text("")
                 (package / "dist/harness-launcher.js").write_text("")
             (package / "package.json").write_text("{}")
             (package / "pnpm-lock.yaml").write_text("")

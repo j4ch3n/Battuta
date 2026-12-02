@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { currentBinding, type DelegateSettings, type WorkerType } from "./contracts.ts";
+import { agyHarness, type Harness } from "./agy-harness.ts";
 import { delegatePlan } from "./delegation.ts";
 import type { RunTracker } from "./types.ts";
 import { preapprovedDirs, resolveDelegationCwd } from "./delegation-cwd.ts";
@@ -177,6 +178,7 @@ const ORIGINAL = Symbol.for("battuta.delegate.original");
 type BuildArgs = (opts: unknown) => string[];
 type LaunchableHarness = {
   binary: string;
+  parseLine?: unknown;
   buildArgs: BuildArgs;
   buildAcpArgs?: BuildArgs;
   [ORIGINAL]?: { binary: string; buildArgs: BuildArgs; buildAcpArgs?: BuildArgs };
@@ -184,11 +186,11 @@ type LaunchableHarness = {
 
 /**
  * Makes the package start every harness through the launcher, under the worker's own Node, so a watched run's
- * harness leads its own process group. Claude's real command is the proxy in place of `claude`.
+ * harness leads its own process group. A harness with a proxy (claude, agy) runs that proxy in place of its binary.
  */
 export function routeThroughLauncher(
   harnesses: Record<string, LaunchableHarness>,
-  paths: { launcher: string; proxy: string },
+  paths: { launcher: string; proxies: Partial<Record<string, string>> },
 ): void {
   for (const [name, harness] of Object.entries(harnesses)) {
     const original = (harness[ORIGINAL] ??= {
@@ -196,7 +198,8 @@ export function routeThroughLauncher(
       buildArgs: harness.buildArgs,
       ...(harness.buildAcpArgs ? { buildAcpArgs: harness.buildAcpArgs } : {}),
     });
-    const real = name === "claude" ? [process.execPath, paths.proxy] : [original.binary];
+    const proxy = paths.proxies[name];
+    const real = proxy ? [process.execPath, proxy] : [original.binary];
     const wrap =
       (build: BuildArgs): BuildArgs =>
       (opts) => [paths.launcher, ...real, ...build.call(harness, opts)];
@@ -294,6 +297,7 @@ export async function registerProjectDelegate(
     projectsRoot,
     log = console.error,
     proxyPath,
+    agyProxyPath,
     launcherPath,
     limits,
     delegate,
@@ -301,8 +305,10 @@ export async function registerProjectDelegate(
     profileDir: string;
     projectsRoot: string;
     log?: (message: string) => void;
-    /** The proxy script; defaults to the one shipped beside this extension. */
+    /** The Claude proxy script; defaults to the one shipped beside this extension. */
     proxyPath?: string;
+    /** The agy proxy script; defaults to the one shipped beside this extension. */
+    agyProxyPath?: string;
     /** The harness launcher script; defaults to the one shipped beside this extension. */
     launcherPath?: string;
     /** From the worker's lifecycle settings; undefined while they are not loaded. */
@@ -349,9 +355,18 @@ export async function registerProjectDelegate(
     );
     return;
   }
+  if (typeof harnesses.devin?.parseLine === "function")
+    harnesses.agy = agyHarness(harnesses.devin as Harness) as unknown as LaunchableHarness;
+  else
+    log(
+      `pi-harness-delegate at ${entry} has no devin harness to read ACP with: the agy harness is NOT registered, so no delegated run can start on Antigravity.`,
+    );
   routeThroughLauncher(harnesses, {
     launcher: launcherPath ?? (await beside("harness-launcher")),
-    proxy: proxyPath ?? (await beside("claude-proxy")),
+    proxies: {
+      claude: proxyPath ?? (await beside("claude-proxy")),
+      agy: agyProxyPath ?? (await beside("agy-proxy")),
+    },
   });
   // Runs and their socket belong to one Pi session: Pi reloads extensions when it replaces the session.
   let runs: DelegateRuns | undefined;

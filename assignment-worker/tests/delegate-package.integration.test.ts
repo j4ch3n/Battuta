@@ -15,6 +15,30 @@ const profileDir = fileURLToPath(new URL("../../bots/worker-coder/.pi", import.m
 const packageDir = join(profileDir, "npm/node_modules/pi-harness-delegate");
 const installed = existsSync(join(packageDir, "extensions/index.ts"));
 const stubProxy = join(dirname(fileURLToPath(import.meta.url)), "stub-proxy.ts");
+const stubAgy = join(dirname(fileURLToPath(import.meta.url)), "stub-agy.ts");
+
+/** A worker session bound to an atlas assignment. */
+const boundContext = () =>
+  ({
+    cwd: "/worker/bot",
+    hasUI: false,
+    ui: {},
+    sessionManager: {
+      getSessionFile: () => "/sessions/one.jsonl",
+      getEntries: () => [
+        {
+          type: "custom",
+          customType: "assignment-binding",
+          data: {
+            project: "atlas",
+            assignment_id: "0123abcd",
+            claimed_at: "2026-11-19T10:00:00Z",
+            difficulty: "medium",
+          },
+        },
+      ],
+    },
+  }) as unknown as ExtensionContext;
 
 let fixture: ProjectsFixture;
 let agentDir: string;
@@ -88,26 +112,7 @@ describe.skipIf(!installed)(
           throw new Error(message);
         },
       });
-      const ctx = {
-        cwd: "/worker/bot",
-        hasUI: false,
-        ui: {},
-        sessionManager: {
-          getSessionFile: () => "/sessions/one.jsonl",
-          getEntries: () => [
-            {
-              type: "custom",
-              customType: "assignment-binding",
-              data: {
-                project: "atlas",
-                assignment_id: "0123abcd",
-                claimed_at: "2026-11-19T10:00:00Z",
-                difficulty: "medium",
-              },
-            },
-          ],
-        },
-      } as unknown as ExtensionContext;
+      const ctx = boundContext();
       for (const handler of handlers.get("session_start") ?? [])
         await handler({ reason: "startup" }, ctx);
       try {
@@ -134,6 +139,70 @@ describe.skipIf(!installed)(
         );
       } finally {
         for (const handler of handlers.get("session_shutdown") ?? []) await handler({}, ctx);
+      }
+    });
+
+    test("a review on agy runs the real agy proxy over the stub and returns its text", async () => {
+      // `agy` on PATH is the stub; the package starts it through the launcher and the agy proxy.
+      const bin = await fs.mkdtemp(join(tmpdir(), "agy-bin-"));
+      await fs.writeFile(
+        join(bin, "agy"),
+        `#!/bin/sh\nexec "${process.execPath}" "${stubAgy}" "$@"\n`,
+        { mode: 0o755 },
+      );
+      vi.stubEnv("PATH", `${bin}:${process.env.PATH ?? ""}`);
+      const tools = new Map<string, { execute: (...args: unknown[]) => Promise<unknown> }>();
+      const handlers = new Map<string, ((event: unknown, ctx: unknown) => unknown)[]>();
+      const sendMessage = vi.fn();
+      const pi = new Proxy(
+        {
+          registerTool: (tool: { name: string; execute: never }) => tools.set(tool.name, tool),
+          on: (event: string, handler: (event: unknown, ctx: unknown) => unknown) =>
+            handlers.set(event, [...(handlers.get(event) ?? []), handler]),
+          sendMessage,
+          appendEntry: vi.fn(),
+        },
+        {
+          get: (target, property) =>
+            property in target ? target[property as keyof typeof target] : () => undefined,
+        },
+      ) as unknown as ExtensionAPI;
+      await registerProjectDelegate(pi, {
+        profileDir,
+        projectsRoot: fixture.projectsRoot,
+        limits: () => ({ maxRuns: 3, inactivityMs: 300_000 }),
+        delegate: () => ({
+          settings: {
+            ...settings().delegate,
+            models: { coder: { review: { harness: "agy", model: "gemini-test" } } },
+          },
+          workerType: "coder",
+        }),
+        log: (message) => {
+          throw new Error(message);
+        },
+      });
+      const ctx = boundContext();
+      for (const handler of handlers.get("session_start") ?? [])
+        await handler({ reason: "startup" }, ctx);
+      try {
+        await tools
+          .get("delegate")!
+          .execute("id", { task: "review it", mode: "review" }, undefined, vi.fn(), ctx);
+        await vi.waitFor(
+          () =>
+            expect(sendMessage).toHaveBeenCalledWith(
+              expect.objectContaining({
+                customType: "delegate-run",
+                content: expect.stringContaining("stub review: no findings") as string,
+              }),
+              { triggerTurn: true },
+            ),
+          { timeout: 20_000 },
+        );
+      } finally {
+        for (const handler of handlers.get("session_shutdown") ?? []) await handler({}, ctx);
+        await fs.rm(bin, { recursive: true, force: true });
       }
     });
   },

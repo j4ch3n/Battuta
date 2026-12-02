@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { connectChannel, type WorkerMessage } from "../delegate-channel.ts";
 import { sessionRecords } from "../delegate-runs.ts";
-import { registerProjectDelegate } from "../project-delegate.ts";
+import { registerProjectDelegate, routeThroughLauncher } from "../project-delegate.ts";
 import type { WorkerType } from "../contracts.ts";
 import { settings } from "./fixtures.ts";
 import { createProjectsFixture, type ProjectsFixture } from "./project-fixture.ts";
@@ -23,10 +23,11 @@ vi.mock("../process-group.ts", () => ({
 const FAKE_REGISTRY = `
 export const HARNESSES = {
   claude: { binary: "claude", buildArgs: (o: { prompt: string }) => ["-p", o.prompt] },
-  agy: {
-    binary: "agy",
-    buildArgs: (o: { prompt: string }) => ["exec", o.prompt],
-    buildAcpArgs: () => ["acp"],
+  devin: {
+    binary: "devin",
+    buildArgs: () => ["acp"],
+    parseLine: () => ({}),
+    extractResult: () => null,
   },
 };
 export const getHarness = (name: string) => (HARNESSES as Record<string, unknown>)[name];
@@ -51,8 +52,8 @@ export default function (pi: any) {
           params,
           hasUI: ctx.hasUI,
           peerWidth: visibleWidth("abc"),
-          command: [harness.binary, ...harness.buildArgs({ prompt: "p" })],
-          acpCommand: harness.buildAcpArgs && [harness.binary, ...harness.buildAcpArgs({ prompt: "p" })],
+          command: [harness.binary, ...harness.buildArgs({ prompt: "p", model: (params as any).model })],
+          acpCommand: [harness.binary, ...(harness.buildAcpArgs ?? harness.buildArgs)({ prompt: "p", model: (params as any).model })],
           env,
         };
         const result = { content: [{ type: "text", text: "package report" }], details };
@@ -131,7 +132,7 @@ const TABLE = {
 type Limits = { maxRuns: number; inactivityMs: number } | undefined;
 async function install(
   log = vi.fn(),
-  paths: { proxyPath?: string; launcherPath?: string } = {},
+  paths: { proxyPath?: string; agyProxyPath?: string; launcherPath?: string } = {},
   limits: () => Limits = () => ({ maxRuns: 3, inactivityMs: 300_000 }),
   workerType: WorkerType = "coder",
 ) {
@@ -466,28 +467,66 @@ test("a failed run is sent as a turn-starting message with the error", async () 
   );
 });
 
-const paths = { proxyPath: "/opt/proxy.js", launcherPath: "/opt/launcher.js" };
-test.each([
-  ["claude", [process.execPath, "/opt/launcher.js", process.execPath, "/opt/proxy.js", "-p", "p"]],
-  ["agy", [process.execPath, "/opt/launcher.js", "agy", "exec", "p"]],
-])(
-  "the %s harness runs process.execPath with the launcher, then its real command",
-  async (harness, command) => {
-    const { tools } = await install(vi.fn(), paths);
-    const mode = harness === "agy" ? "review" : "implement";
-    const { details } = await run(tools.get("delegate"), { task: "x", mode }, session("atlas"));
-    expect(details.command).toEqual(command);
-  },
-);
+const paths = {
+  proxyPath: "/opt/proxy.js",
+  agyProxyPath: "/opt/agy-proxy.js",
+  launcherPath: "/opt/launcher.js",
+};
+test("claude runs through the launcher and its proxy", async () => {
+  const { tools } = await install(vi.fn(), paths);
+  const { details } = await run(tools.get("delegate"), { task: "x" }, session("atlas"));
+  expect(details.command).toEqual([
+    process.execPath,
+    "/opt/launcher.js",
+    process.execPath,
+    "/opt/proxy.js",
+    "-p",
+    "p",
+  ]);
+});
 
-test("an ACP command also starts through the launcher", async () => {
+test("agy runs through the launcher and its proxy", async () => {
   const { tools } = await install(vi.fn(), paths);
   const { details } = await run(
     tools.get("delegate"),
     { task: "x", mode: "review" },
     session("atlas"),
   );
-  expect(details.acpCommand).toEqual([process.execPath, "/opt/launcher.js", "agy", "acp"]);
+  expect(details.acpCommand).toEqual([
+    process.execPath,
+    "/opt/launcher.js",
+    process.execPath,
+    "/opt/agy-proxy.js",
+    "acp",
+    "--model",
+    "model-b",
+  ]);
+});
+
+test("a harness without a proxy keeps its own binary", () => {
+  const devin = { binary: "devin", buildArgs: (_opts: unknown) => ["acp"] };
+  routeThroughLauncher({ devin }, { launcher: "/opt/launcher.js", proxies: { agy: "/opt/p.js" } });
+  expect([devin.binary, ...devin.buildArgs({})]).toEqual([
+    process.execPath,
+    "/opt/launcher.js",
+    "devin",
+    "acp",
+  ]);
+});
+
+test("a package without devin logs an error and leaves agy unregistered", async () => {
+  await fs.writeFile(
+    join(profileDir, "npm/node_modules/pi-harness-delegate/extensions/harnesses/registry.ts"),
+    FAKE_REGISTRY.replace("devin:", "notDevin:"),
+  );
+  const log = vi.fn();
+  const { tools } = await install(log, paths);
+  expect(log).toHaveBeenCalledWith(expect.stringContaining("agy"));
+  await expect(
+    run(tools.get("delegate"), { task: "x", mode: "review" }, session("atlas")),
+  ).rejects.toThrow();
+  const { details } = await run(tools.get("delegate"), { task: "x" }, session("atlas"));
+  expect(details.command[0]).toBe(process.execPath);
 });
 
 test("routing twice does not wrap twice", async () => {

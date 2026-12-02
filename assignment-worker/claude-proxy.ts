@@ -5,8 +5,12 @@ import {
   type PermissionMode,
   type SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
-import { EFFORTS, type Effort } from "./contracts.ts";
-import { connectChannel, type ChannelClient } from "./delegate-channel.ts";
+import {
+  connectChannel,
+  delegateDirs,
+  delegateEffort,
+  type ChannelClient,
+} from "./delegate-channel.ts";
 import { createPermissionGate } from "./permission-gate.ts";
 
 /** Tools a readonly (`plan`) run may never use, whatever the worker answers. */
@@ -131,14 +135,6 @@ export function parseClaudeArgs(argv: string[]): ProxyArgs {
   return parsed as ProxyArgs;
 }
 
-function delegateDirs(env: NodeJS.ProcessEnv): string[] {
-  if (!env.BATTUTA_DELEGATE_DIRS) return [];
-  const dirs: unknown = JSON.parse(env.BATTUTA_DELEGATE_DIRS);
-  if (!Array.isArray(dirs) || !dirs.every((dir) => typeof dir === "string"))
-    throw new Error("BATTUTA_DELEGATE_DIRS must be a JSON array of paths");
-  return dirs;
-}
-
 /**
  * Runs one delegated Claude session in place of `claude -p`: the same arguments in, the same `stream-json`
  * lines out, while questions and permission requests go to the supervising worker over its socket and the
@@ -156,9 +152,7 @@ export async function runProxy(options: {
   try {
     const args = parseClaudeArgs(options.argv);
     const dirs = delegateDirs(options.env);
-    const effort = options.env.BATTUTA_DELEGATE_EFFORT as Effort;
-    if (!EFFORTS.includes(effort))
-      throw new Error(`BATTUTA_DELEGATE_EFFORT must be one of ${EFFORTS.join(", ")}`);
+    const effort = delegateEffort(options.env);
     const { BATTUTA_DELEGATE_SOCKET: socket, BATTUTA_DELEGATE_TOKEN: token } = options.env;
     if (socket && token) channel = await connectChannel(socket, token);
     const input = createSessionInput(args.prompt);

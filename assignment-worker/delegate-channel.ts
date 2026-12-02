@@ -4,6 +4,7 @@ import { createServer, connect, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import { EFFORTS, type Effort } from "./contracts.ts";
 
 /** What a delegated run's launcher and Claude proxy tell their worker. */
 export type ProxyMessage =
@@ -171,4 +172,21 @@ export async function connectChannel(
     onClose: (handler) => void socket.on("close", handler),
     close: () => socket.end(),
   };
+}
+
+/** The pre-approved directories the worker gives a run, beyond its own `--add-dir` arguments. */
+export function delegateDirs(env: NodeJS.ProcessEnv): string[] {
+  if (!env.BATTUTA_DELEGATE_DIRS) return [];
+  const dirs: unknown = JSON.parse(env.BATTUTA_DELEGATE_DIRS);
+  if (!Array.isArray(dirs) || !dirs.every((dir) => typeof dir === "string"))
+    throw new Error("BATTUTA_DELEGATE_DIRS must be a JSON array of paths");
+  return dirs;
+}
+
+/** The reasoning effort the worker's table gives a run; a run never starts without one. */
+export function delegateEffort(env: NodeJS.ProcessEnv): Effort {
+  const effort = env.BATTUTA_DELEGATE_EFFORT as Effort;
+  if (!EFFORTS.includes(effort))
+    throw new Error(`BATTUTA_DELEGATE_EFFORT must be one of ${EFFORTS.join(", ")}`);
+  return effort;
 }

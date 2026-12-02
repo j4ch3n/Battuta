@@ -199,9 +199,11 @@ def validate_bundle(root: Path) -> dict:
             manifest = load_profile(bot / "bot.toml", role_of(profile))
             for extension in manifest.extensions:
                 package = bot / ".pi/extensions" / extension.name
-                # The worker extension starts its harness launcher and Claude proxy from beside its own bundle.
+                # The worker extension starts its harness launcher and Claude and agy proxies from beside its bundle.
                 outputs = (
-                    ("dist/claude-proxy.js", "dist/harness-launcher.js") if extension.name == "assignment-worker" else ()
+                    ("dist/claude-proxy.js", "dist/agy-proxy.js", "dist/harness-launcher.js")
+                    if extension.name == "assignment-worker"
+                    else ()
                 )
                 for name in ("dist/index.js", *outputs, "package.json", "pnpm-lock.yaml"):
                     path = package / name
