@@ -218,7 +218,7 @@ def validate_bundle(root: Path) -> dict:
                 raise ValueError(profile)
             for name in manifest.harness.skills if manifest.harness else []:
                 if not (bot / HARNESS_SKILLS / name / "SKILL.md").is_file():
-                    raise ValueError(f"claude skill: {name}")
+                    raise ValueError(f"harness skill: {name}")
             selected = bot / ".pi/skills"
             if {p.name for p in selected.iterdir()} != set(metadata["skills"][profile]):
                 raise ValueError("skills")

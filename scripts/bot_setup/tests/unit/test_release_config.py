@@ -100,12 +100,17 @@ def test_release_preserves_existing_files_and_reports_skips(deployment, capsys):
 
 def test_release_shares_research_skill_with_harnesses_once(deployment):
     root, home, env_file = deployment
-    skill = Path(os.environ["CLAUDE_CONFIG_DIR"]) / "skills/research/SKILL.md"
+    skills = [
+        Path(os.environ["CLAUDE_CONFIG_DIR"]) / "skills/research/SKILL.md",
+        home / ".gemini/antigravity-cli/skills/research/SKILL.md",
+    ]
     release.configure_release(root, env_file=env_file, home=home)
-    assert skill.read_text() == "research skill"
-    skill.write_text("customized")
+    for skill in skills:
+        assert skill.read_text() == "research skill"
+        skill.write_text("customized")
     release.configure_release(root, env_file=env_file, home=home)
-    assert skill.read_text() == "customized"
+    for skill in skills:
+        assert skill.read_text() == "customized"
 
 
 def test_main_release_registers_document_service_once_per_run(deployment):

@@ -396,7 +396,7 @@ test("report_execution_result refuses while a delegate run is active", async () 
     tools
       .get("report_execution_result")!
       .execute("id", { outcome: "completed", summary: "x", evidence: [] }),
-  ).rejects.toThrow("a Claude run is still active; wait for its finished message or stop it");
+  ).rejects.toThrow("a delegated run is still active; wait for its finished message or stop it");
   delegate.active = false;
   await handlers.get("session_shutdown")!({}, ctx);
 });

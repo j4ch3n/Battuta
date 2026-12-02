@@ -50,7 +50,7 @@ export function delegationPromptSection(
     ...Object.entries(rows).map(([mode, row]) => `- ${mode}: ${row.harness} ${row.model}`),
     `Reasoning effort follows the assignment's difficulty: ${effort}.`,
     "Modes plan, research and review are read-only; implement edits files.",
-    "A run starts in the background, one at a time; keep handling mail and follow-ups while it runs.",
+    `Up to ${settings.max_runs} runs can execute in the background at once; keep handling mail and follow-ups while they run.`,
     "To wait for a run, end your turn: its requests and result start a new turn. A shell sleep delays them until it ends, so sleep at most 60 seconds at a time and never send delegate_status alongside one.",
     "Questions, permission requests and the run's result arrive as messages: answer with delegate_reply, check with delegate_status, stop with delegate_stop.",
   ].join("\n");

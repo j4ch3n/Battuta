@@ -139,7 +139,7 @@ const modelRow = z.strictObject({
 });
 const modelPhases = z
   .record(z.string().min(1), modelRow)
-  .refine((rows) => Object.keys(rows).length > 0);
+  .refine((rows) => Object.keys(rows).length > 0, "at least one phase is required");
 const message = z.object({ objective: text, body: text });
 // Stored lifecycle settings: durations in integer seconds, synced from config/assignment-lifecycle.yaml.
 const lifecycleSettings = z.object({

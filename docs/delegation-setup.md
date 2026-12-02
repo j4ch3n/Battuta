@@ -116,8 +116,7 @@ approval is denied at once, as with `claude -p`.
   package's own host-wide `maxConcurrent` limit still applies on top.
 - `delegate` returns a run id. `delegate_reply`, `delegate_status` and `delegate_stop` take it as `runId`;
   without it, status and stop cover every run, and guidance is refused while more than one run is active.
-- Fan-out is refused: a `harness` of `all` or a comma list, and `resumeFanout`. Call `delegate` once per
-  harness instead.
+- Fan-out (`resumeFanout`) is refused. Call `delegate` once per mode instead.
 - Activity is any progress update from the package, any message from the run, or any reply the worker
   sends it. While a question or permission request waits for the worker, the run is not counted as silent.
 - A run silent for `delegate.inactivity_timeout` (5 minutes) is stopped: it is asked to stop, given 10

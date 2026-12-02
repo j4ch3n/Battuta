@@ -132,6 +132,13 @@ test("agy exiting before session/new ends the proxy with its stderr", async () =
   expect(proxy.errors.join("\n")).toContain("agy: not signed in");
 });
 
+test("agy exiting 0 before answering session/new fails the proxy", async () => {
+  const proxy = await start({ stub: { STUB_AGY_EXIT: "0-on-start" } });
+  proxy.request(1, "initialize", { protocolVersion: 1 });
+  proxy.request(2, "session/new", { cwd: "/srv/work", mcpServers: [] });
+  expect(await proxy.exit).toBe(1);
+});
+
 test("a session/load is configured too, and the worker hears the run started", async () => {
   const { messages, env } = await worker();
   const proxy = await start({ env });

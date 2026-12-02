@@ -56,7 +56,12 @@ function parse(line: string): Message | undefined {
 /** The first option whose kind starts with `preferred`, else with `fallback`. */
 function pick(options: Option[], preferred: string, fallback: string): Option | undefined {
   const starts = (prefix: string) =>
-    options.find((option) => typeof option.kind === "string" && option.kind.startsWith(prefix));
+    options.find(
+      (option) =>
+        typeof option.optionId === "string" &&
+        typeof option.kind === "string" &&
+        option.kind.startsWith(prefix),
+    );
   return starts(preferred) ?? starts(fallback);
 }
 
@@ -101,8 +106,11 @@ function relay(
   channel: ChannelClient | undefined,
   options: Parameters<typeof runAgyProxy>[0] & { model: string; effort: string },
 ): Promise<number> {
-  const toAgy = (message: object) =>
+  let done = false;
+  const toAgy = (message: object) => {
+    if (done || agy.stdin!.destroyed || agy.stdin!.writableEnded) return;
     agy.stdin!.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
+  };
   agy.stdin!.on("error", () => {});
   // The proxy's own requests to agy; their responses never reach the runner.
   let nextId = 0;
@@ -242,7 +250,7 @@ function relay(
     options.write(line);
   }
 
-  createInterface({ input: options.stdin })
+  const stdinLines = createInterface({ input: options.stdin })
     .on("line", (line) => {
       const message = parse(line);
       if (message?.method === "session/new") starts.set(message.id, undefined);
@@ -253,9 +261,12 @@ function relay(
         );
       else if (message?.method === "session/set_mode") readonly = message.params?.modeId === "plan";
       else if (message?.method === "session/prompt") prompt = { id: message.id, answered: false };
-      agy.stdin!.write(`${line}\n`);
+      if (!done && !agy.stdin!.destroyed && !agy.stdin!.writableEnded)
+        agy.stdin!.write(`${line}\n`);
     })
-    .on("close", () => agy.stdin!.end());
+    .on("close", () => {
+      if (!agy.stdin!.destroyed && !agy.stdin!.writableEnded) agy.stdin!.end();
+    });
 
   // In order, except the proxy's own responses, which an earlier line may be waiting for.
   let queue = Promise.resolve();
@@ -297,16 +308,16 @@ function relay(
   });
 
   return new Promise((resolve) => {
-    let done = false;
     const end = (code: number) => {
       if (done) return;
       done = true;
+      stdinLines.close();
       for (const answer of own.values()) answer({ error: { message: "agy exited" } });
       own.clear();
       gate.denyAll("agy exited");
       void queue.then(() => {
         if (prompt?.held) flush(prompt.held);
-        resolve(failed || lost ? 1 : code);
+        resolve(failed || lost || starts.size > 0 ? 1 : code);
       });
     };
     agy.on("error", (error) => {

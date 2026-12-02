@@ -145,12 +145,12 @@ function textOf(result: unknown): string {
     .join("\n");
 }
 
-function describeRequest(request: Request): string {
+function describeRequest(runId: string, request: Request): string {
   const how = `Answer with delegate_reply and requestId "${request.id}".`;
   if (request.kind === "question")
-    return `Claude asks (request ${request.id}):\n${JSON.stringify(request.questions, null, 2)}\n${how}`;
+    return `Run ${runId} asks (request ${request.id}):\n${JSON.stringify(request.questions, null, 2)}\n${how}`;
   const where = request.path ? ` outside the allowed folders (${request.path})` : "";
-  return `Claude requests permission (request ${request.id}) to use ${request.tool}${where}:\n${JSON.stringify(request.input, null, 2)}\n${how} Set allow to false to deny.`;
+  return `Run ${runId} requests permission (request ${request.id}) to use ${request.tool}${where}:\n${JSON.stringify(request.input, null, 2)}\n${how} Set allow to false to deny.`;
 }
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -219,7 +219,7 @@ export async function createDelegateRuns(
         run.onStarted?.();
       } else if (message.type === "request") {
         run.pending.set(message.id, message);
-        notify("delegate-request", `Run ${run.id}: ${describeRequest(message)}`, true);
+        notify("delegate-request", describeRequest(run.id, message), true);
       } else if (message.type === "expired") {
         run.pending.delete(message.id);
         notify(
@@ -337,7 +337,9 @@ export async function createDelegateRuns(
 
   function describe(run: Run): string {
     const minutes = Math.round((Date.now() - run.startedAt) / 60_000);
-    const pending = [...run.pending.values()].map((request) => `- ${describeRequest(request)}`);
+    const pending = [...run.pending.values()].map(
+      (request) => `- ${describeRequest(run.id, request)}`,
+    );
     return [
       `Run ${run.id} in ${run.cwd}, running ${minutes} min, session ${run.sessionId ?? "not reported yet"}.`,
       run.inputClosed ? "Its input is closed: it is finishing and takes no more guidance." : "",

@@ -179,6 +179,7 @@ type BuildArgs = (opts: unknown) => string[];
 type LaunchableHarness = {
   binary: string;
   parseLine?: unknown;
+  extractResult?: unknown;
   buildArgs: BuildArgs;
   buildAcpArgs?: BuildArgs;
   [ORIGINAL]?: { binary: string; buildArgs: BuildArgs; buildAcpArgs?: BuildArgs };
@@ -227,7 +228,7 @@ const RunControlParameters = {
     runId,
     text: Type.String({
       description:
-        "The answer, or guidance for the running Claude session when no requestId is given.",
+        "The answer, or guidance for the running delegated session when no requestId is given.",
     }),
     requestId: Type.Optional(
       Type.String({ description: "The id of the question or permission request being answered." }),
@@ -355,7 +356,10 @@ export async function registerProjectDelegate(
     );
     return;
   }
-  if (typeof harnesses.devin?.parseLine === "function")
+  if (
+    typeof harnesses.devin?.parseLine === "function" &&
+    typeof harnesses.devin?.extractResult === "function"
+  )
     harnesses.agy = agyHarness(harnesses.devin as Harness) as unknown as LaunchableHarness;
   else
     log(

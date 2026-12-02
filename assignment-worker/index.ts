@@ -65,7 +65,7 @@ export default async function worker(pi: ExtensionAPI) {
   let lastError: string | undefined;
   // Set once the delegate package loads (last, below); a run in progress keeps the worker busy.
   const delegation: { runs?: RunTracker } = {};
-  const RUN_ACTIVE = "a Claude run is still active; wait for its finished message or stop it";
+  const RUN_ACTIVE = "a delegated run is still active; wait for its finished message or stop it";
   const diagnostic = (event: string) => console.error(`[assignment-worker] ${event}`);
   const wake = () => {
     if (!stopped && context?.isIdle() && !context.hasPendingMessages())

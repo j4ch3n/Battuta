@@ -10,7 +10,7 @@ if (process.argv[2] === "--version") {
   process.stdout.write("agy 0.0.0-stub\n");
   process.exit(0);
 }
-if (STUB_AGY_EXIT) {
+if (STUB_AGY_EXIT && STUB_AGY_EXIT !== "0-on-start") {
   process.stderr.write("agy: not signed in\n");
   process.exit(3);
 }
@@ -44,7 +44,8 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   const { id, method, params = {} } = message;
   if (method === undefined) return permissionAnswer?.(message.result?.outcome?.optionId);
   if (method === "initialize") send({ id, result: { protocolVersion: 1, agentCapabilities: {} } });
-  else if (method === "session/new" || method === "session/load")
+  else if (method === "session/new" || method === "session/load") {
+    if (STUB_AGY_EXIT === "0-on-start") process.exit(0);
     send({
       id,
       result: {
@@ -55,7 +56,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
         },
       },
     });
-  else if (method === "session/set_mode") send({ id, result: {} });
+  } else if (method === "session/set_mode") send({ id, result: {} });
   else if (method === "session/set_config_option")
     send(
       params.configId === fail
