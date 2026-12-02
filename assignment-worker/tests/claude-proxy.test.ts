@@ -235,8 +235,6 @@ const BUILT_ARGS = [
   "acceptEdits",
   "--model",
   "claude-haiku-5-5",
-  "--max-budget-usd",
-  "2",
   "--add-dir",
   "/srv/a",
   "--add-dir",
@@ -250,7 +248,6 @@ describe("parseClaudeArgs", () => {
       permissionMode: "acceptEdits",
       persistSession: true,
       model: "claude-haiku-5-5",
-      maxBudgetUsd: 2,
       addDirs: ["/srv/a", "/srv/b"],
     });
   });
@@ -269,7 +266,6 @@ describe("parseClaudeArgs", () => {
     [["-p", "x", "--permission-mode", "plan", "--output-format", "json"]],
     [["-p", "x", "--permission-mode", "plan", "--model"]],
     [["--permission-mode", "plan"]],
-    [["-p", "x", "--permission-mode", "plan", "--max-budget-usd", "lots"]],
   ])("%j is refused", (argv) => {
     expect(() => parseClaudeArgs(argv)).toThrow("unsupported claude argument");
   });
@@ -364,7 +360,6 @@ describe("runProxy", () => {
       cwd: "/srv/work",
       permissionMode: "acceptEdits",
       model: "claude-haiku-5-5",
-      maxBudgetUsd: 2,
       resume: "s-0",
       persistSession: true,
       includePartialMessages: true,

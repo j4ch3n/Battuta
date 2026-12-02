@@ -16,7 +16,7 @@ See [workers](workers.md) for how a worker uses it.
 
 Run the normal worker setup; it installs the pinned package and creates the `implement`,
 `research`, `review` and `plan` templates under the worker's private
-`.pi/delegate/templates/claude/` when missing. Existing templates are left unchanged;
+`.pi/delegate/templates/` when missing. Existing templates are left unchanged;
 to pick up a source change, move the private file aside and rerun setup.
 
 ```sh
@@ -137,7 +137,7 @@ command -v claude && claude --version
 profile=bots/worker-coder   # or bots/worker-researcher
 test -f "$profile/.pi/npm/node_modules/pi-harness-delegate/package.json"
 grep -q '"extensions": \[\]' "$profile/.pi/settings.json"
-templates="$HOME/.battuta/pi-bots/worker-1/.pi/delegate/templates/claude"
+templates="$HOME/.battuta/pi-bots/worker-1/.pi/delegate/templates"
 test -f "$templates/plan.md" && test -f "$templates/review.md"
 test -f "$templates/implement.md"   # coder; a researcher has research.md instead
 ```

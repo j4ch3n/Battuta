@@ -61,13 +61,16 @@ function boundAssignment(ctx: Pick<ExtensionContext, "sessionManager">) {
 /** A run tool that starts in the background in the assignment's code folder, a worktree, or its work folder. */
 function inProject(tool: Tool, projectsRoot: string, runs: () => DelegateRuns | undefined): Tool {
   const schema = tool.parameters as unknown as { properties: Record<string, unknown> };
+  // The cap is not enforceable across harnesses, so the model is never offered it.
+  const properties = { ...schema.properties };
+  delete properties.maxBudgetUsd;
   return {
     ...tool,
     description: `${tool.description} Starts in the background in the assignment project's code folder, or in \`cwd\`; questions and the result arrive as messages.`,
     parameters: {
       ...schema,
       properties: {
-        ...schema.properties,
+        ...properties,
         cwd: Type.String({
           description:
             "Absolute path to run in: the commissioned worktree or this assignment's work folder. Omit for the project code folder.",

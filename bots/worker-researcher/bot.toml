@@ -13,22 +13,22 @@ pi_library = ["npm:pi-harness-delegate@0.9.0"]
 
 [[files]]
 operation = "copy"
-sources = [{ root = "profile", path = ".pi/delegate/templates/claude/plan.md" }]
-target = ".pi/delegate/templates/claude/plan.md"
+sources = [{ root = "profile", path = ".pi/delegate/templates/plan.md" }]
+target = ".pi/delegate/templates/plan.md"
 destination = "private"
 policy = "create-only"
 
 [[files]]
 operation = "copy"
-sources = [{ root = "profile", path = ".pi/delegate/templates/claude/research.md" }]
-target = ".pi/delegate/templates/claude/research.md"
+sources = [{ root = "profile", path = ".pi/delegate/templates/research.md" }]
+target = ".pi/delegate/templates/research.md"
 destination = "private"
 policy = "create-only"
 
 [[files]]
 operation = "copy"
-sources = [{ root = "profile", path = ".pi/delegate/templates/claude/review.md" }]
-target = ".pi/delegate/templates/claude/review.md"
+sources = [{ root = "profile", path = ".pi/delegate/templates/review.md" }]
+target = ".pi/delegate/templates/review.md"
 destination = "private"
 policy = "create-only"
 

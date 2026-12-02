@@ -202,7 +202,6 @@ export interface ProxyArgs {
   resume?: string;
   persistSession: boolean;
   model?: string;
-  maxBudgetUsd?: number;
   addDirs: string[];
 }
 
@@ -230,11 +229,7 @@ export function parseClaudeArgs(argv: string[]): ProxyArgs {
     else if (arg === "--no-session-persistence") parsed.persistSession = false;
     else if (arg === "--model") parsed.model = value();
     else if (arg === "--add-dir") parsed.addDirs.push(value());
-    else if (arg === "--max-budget-usd") {
-      const budget = Number(value());
-      if (!Number.isFinite(budget)) unsupported(arg);
-      parsed.maxBudgetUsd = budget;
-    } else unsupported(arg);
+    else unsupported(arg);
   }
   if (parsed.prompt === undefined || parsed.permissionMode === undefined) unsupported("-p");
   return parsed as ProxyArgs;
@@ -279,7 +274,6 @@ export async function runProxy(options: {
         cwd: options.cwd,
         permissionMode: args.permissionMode as PermissionMode,
         model: args.model,
-        maxBudgetUsd: args.maxBudgetUsd,
         resume: args.resume,
         persistSession: args.persistSession,
         additionalDirectories: [...args.addDirs, ...dirs],

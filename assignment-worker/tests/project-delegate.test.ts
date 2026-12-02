@@ -38,7 +38,7 @@ export default function (pi: any) {
       name,
       label: name,
       description: name + " tool.",
-      parameters: { type: "object", properties: { task: { type: "string" } }, required: ["task"] },
+      parameters: { type: "object", properties: { task: { type: "string" }, ...(name === "delegate" && { maxBudgetUsd: { type: "number" } }) }, required: ["task"] },
       execute: (_id: string, params: object, signal: AbortSignal, onUpdate: any, ctx: any) => {
         const harness = getHarness((params as any).harness ?? "claude") as any;
         const env = Object.fromEntries(
@@ -250,6 +250,11 @@ test("the run tool schema gains an optional cwd and keeps the package's own para
   expect(Object.keys(parameters.properties)).toEqual(["task", "cwd"]);
   expect(parameters.required).toEqual(["task"]);
   expect(description).toContain("delegate tool.");
+});
+
+test("the wrapped delegate takes no maxBudgetUsd", async () => {
+  const { tools } = await install();
+  expect(tools.get("delegate")!.parameters.properties).not.toHaveProperty("maxBudgetUsd");
 });
 
 test("tools that start no run and the package's commands are registered untouched", async () => {

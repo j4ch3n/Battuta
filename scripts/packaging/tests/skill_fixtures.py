@@ -8,7 +8,7 @@ from pathlib import Path
 
 def write_delegate_templates(profile: Path) -> None:
     """Fixture copies of the worker templates the real manifest ships into the private .pi."""
-    directory = profile / ".pi/delegate/templates/claude"
+    directory = profile / ".pi/delegate/templates"
     directory.mkdir(parents=True, exist_ok=True)
     for name in ("implement", "research", "review", "plan"):
         (directory / f"{name}.md").write_text(f"---\nname: {name}\n---\nfixture")

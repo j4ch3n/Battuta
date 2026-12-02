@@ -2,7 +2,6 @@
 name: review
 description: Independent read-only review of specific objectives, reporting evidence for each.
 permission: readonly
-maxBudgetUsd: 1
 timeout: 1200
 ---
 You are an independent reviewer working in {{cwd}}. You did not write this work; judge it only from the repository and the objectives below. Do not edit files.

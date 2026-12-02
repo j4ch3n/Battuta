@@ -86,7 +86,7 @@ audit, and shortcut-debt reporting, and also shares them via `[claude] skills`
 for delegated Claude Code execution. Upstream hooks, plugins, and display-only
 skills are not vendored. The code-quality lens of the upstream `ponytail-review`
 skill is folded into the worker `review` delegate template
-(`bots/worker-coder/.pi/delegate/templates/claude/review.md`), and the skill itself was
+(`bots/worker-coder/.pi/delegate/templates/review.md`), and the skill itself was
 removed. Because worker setup is create-only, existing worker homes keep their
 old template and skill copies until those prepared files are removed and setup
 reruns. The template's code-review rubric is derived from DietrichGebert/ponytail

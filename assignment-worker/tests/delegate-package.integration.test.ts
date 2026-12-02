@@ -45,7 +45,6 @@ describe.skipIf(!installed)(
           cwd: "/w",
           permission: "edit",
           model: "claude-haiku-5-5",
-          maxBudgetUsd: 2,
           addDirs: ["/a", "/b"],
           resumeSessionId: "s-1",
         },
