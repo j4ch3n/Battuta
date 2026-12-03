@@ -118,3 +118,24 @@ test("localIso keeps the instant and carries the local offset", () => {
   const date = new Date("2026-11-26T23:30:00Z");
   expect(Date.parse(localIso(date))).toBe(date.getTime());
 });
+
+test("excludes messages whose own timestamp predates since when the entry has none", async () => {
+  const dir = await sessions();
+  const entry = (id: string, at: number) => ({
+    type: "message",
+    id,
+    message: { role: "user", content: id, timestamp: at },
+  });
+  await conversation(
+    dir,
+    "a.jsonl",
+    "conv-a",
+    [
+      entry("old", Date.parse("2026-11-20T10:00:00Z")),
+      entry("new", Date.parse("2026-11-26T10:00:00Z")),
+    ],
+    new Date("2026-11-26T10:00:00Z"),
+  );
+  const lines = parseArchive(await extractConversation(dir, new Date("2026-11-25T00:00:00Z")));
+  expect(lines.map((l) => l.entry_id)).toEqual(["new"]);
+});

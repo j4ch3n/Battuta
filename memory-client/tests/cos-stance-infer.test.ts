@@ -266,6 +266,46 @@ describe("rendered size cap", () => {
     expect(result.events).toEqual([]);
     expect(renderStance(result.stance, NOW).length).toBeLessThanOrEqual(MAX_BODY);
   });
+
+  /** Three full core items plus a small one, sized so the core-only block is exactly `target` long. */
+  function coreNearLimit(target: number) {
+    const items = [full("c-0", "0"), full("c-1", "1"), full("c-2", "2")].map((item) => ({
+      ...item,
+      status: "confirmed" as const,
+    }));
+    for (let size = 1; size <= 200; size++) {
+      const small = stanceItem("c-3", "Small habit.", { reason: "z".repeat(size) });
+      const all = [...items, small];
+      if (renderStance(stanceWith(all), NOW).length === target) return all;
+    }
+    throw new Error("cannot size the fixture");
+  }
+
+  test("a demotion that would push the block over the limit retires the item instead", async () => {
+    const items = coreNearLimit(MAX_BODY - 3);
+    items[0] = { ...items[0], contradicted_days: ["2026-11-20", "2026-11-21"] };
+    expect(() => renderStance(stanceWith(items.slice(1), [items[0]]), NOW)).toThrow();
+    const result = run(stanceWith(items), []);
+    expect(result.stance.core.map((i) => i.id)).toEqual(["c-1", "c-2", "c-3"]);
+    expect(result.stance.evolving).toEqual([]);
+    expect(result.events.map((e) => [e.event, e.id])).toEqual([["retired", "c-0"]]);
+    await writeStance(await temp.make(), result.stance);
+  });
+
+  test("a promotion that fits now but not once stale is not made", () => {
+    const items = coreNearLimit(MAX_BODY - 10);
+    const first = { ...items[0], status: "adopted" as const, last_confirmed: "2026-11-15" };
+    const evolving = [{ ...first, first_seen: "2026-11-01" }];
+    const core = items.slice(1);
+    const promoted = { ...evolving[0], status: "confirmed" as const };
+    const stale = new Date("2027-01-15T00:00:00Z");
+    const staleStance = { ...stanceWith([...core, promoted]), updated_at: NOW.toISOString() };
+    expect(renderStance(staleStance, NOW).length).toBeLessThanOrEqual(MAX_BODY);
+    expect(() => renderStance(staleStance, stale)).toThrow(/limit/);
+    const result = run(stanceWith(core, evolving), [obs(first.statement, ["2026-11-16"], ["c"])]);
+    expect(result.stance.core).toHaveLength(core.length);
+    expect(result.events).toEqual([]);
+  });
 });
 
 describe("contradiction and demotion", () => {
@@ -349,6 +389,58 @@ describe("contradiction and demotion", () => {
     ]);
     expect(result.stance.core).toEqual([]);
     expect(result.events.map((e) => e.event)).toEqual(["demoted", "demoted"]);
+  });
+});
+
+describe("demotion cutoff across windows", () => {
+  const core = stanceItem("s-001", "Keep replies short.", {
+    contradicted_days: ["2026-11-20", "2026-11-26"],
+  });
+  const contradict = (days: string[]) =>
+    obs("Give fuller explanations.", days, ["c"], {
+      contradicts: "s-001",
+      reason: "Owner asked for fuller explanations on separate days.",
+    });
+  const later = (iso: string) => new Date(`${iso}T06:00:00Z`);
+  const second = { from: "2026-11-25", to: "2026-12-08" };
+
+  test("contradiction days from before the demotion do not retire the item on the next run", () => {
+    const demoted = run(stanceWith([core]), []);
+    expect(demoted.stance.evolving[0]).toEqual(
+      expect.objectContaining({ status: "demoted", demoted_on: WINDOW.to }),
+    );
+    const again = evolve(
+      demoted.stance,
+      demoted.candidates,
+      [contradict(["2026-11-26", "2026-12-01"])],
+      second,
+      later("2026-12-09"),
+    );
+    expect(again.stance.evolving.map((i) => i.id)).toEqual(["s-001"]);
+    expect(again.stance.evolving[0].contradicted_days).toEqual([]);
+    expect(again.events).toEqual([]);
+  });
+
+  test("contradictions after the demotion still retire it", () => {
+    const demoted = run(stanceWith([core]), []);
+    const again = evolve(
+      demoted.stance,
+      demoted.candidates,
+      [contradict(["2026-12-03", "2026-12-05"])],
+      second,
+      later("2026-12-09"),
+    );
+    expect(again.stance.evolving).toEqual([]);
+    expect(again.events.map((e) => e.event)).toEqual(["retired"]);
+  });
+
+  test("a stance file without demoted_on still parses and counts every day", () => {
+    const evolving = stanceItem("s-001", "Keep replies short.", {
+      status: "adopted",
+      contradicted_days: ["2026-11-20", "2026-11-26"],
+    });
+    const result = run(stanceWith([], [evolving]), []);
+    expect(result.stance.evolving).toEqual([]);
   });
 });
 

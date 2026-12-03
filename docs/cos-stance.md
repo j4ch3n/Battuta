@@ -22,7 +22,7 @@ Private files live in `cos-stance/` under the CoS Pi agent directory (`PI_CODING
 
 ### Schema (`cos-stance/1`)
 
-`stance.json` holds `schema`, `updated_at`, a `window` (`from`, `to`), and two lists, `core` and `evolving`, of at most 8 items each. An item has an id, a `statement` and a `reason` (each at most 200 characters), `first_seen`, `adopted_on`, `last_confirmed`, `evidence_days`, `contradicted_days`, a `status` (`adopted`, `confirmed`, `demoted`) and an optional `retired_reason`. Unknown keys are rejected at every level, and the rendered prompt block is capped at 1,500 characters.
+`stance.json` holds `schema`, `updated_at`, a `window` (`from`, `to`), and two lists, `core` and `evolving`, of at most 8 items each. An item has an id, a `statement` and a `reason` (each at most 200 characters), `first_seen`, `adopted_on`, `last_confirmed`, `evidence_days`, `contradicted_days`, a `status` (`adopted`, `confirmed`, `demoted`), an optional `retired_reason` and an optional `demoted_on` (contradictions on or before that day are not counted again). Unknown keys are rejected at every level, and the rendered prompt block is capped at 1,500 characters.
 
 ### Inference boundary
 

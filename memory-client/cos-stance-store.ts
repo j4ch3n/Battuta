@@ -70,7 +70,7 @@ export async function loadStance(dir: string): Promise<StanceLoad> {
 /** Validates the schema and the rendered size before replacing the active file. */
 export async function writeStance(dir: string, stance: Stance): Promise<void> {
   const valid = stanceSchema.parse(stance);
-  renderStance(valid);
+  renderStance(valid, new Date(valid.updated_at));
   await atomicPrivateWrite(join(dir, STANCE_FILE), JSON.stringify(valid, null, 2) + "\n");
 }
 

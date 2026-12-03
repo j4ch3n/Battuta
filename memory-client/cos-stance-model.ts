@@ -14,6 +14,24 @@ Rules:
 - Praise, thanks or flattery are not evidence. Skip them.
 - Return [] when nothing clear and repeated stands out.`;
 
+/** Upper bounds on one inference call; the newest lines are kept. */
+export const MAX_INFERENCE_LINES = 400;
+export const MAX_INFERENCE_CHARS = 60_000;
+export const INFERENCE_TIMEOUT_MS = 120_000;
+
+/** The newest lines within both caps, oldest first. */
+export function capLines<T>(lines: readonly T[]): T[] {
+  const kept = lines.slice(-MAX_INFERENCE_LINES);
+  let size = 0;
+  let start = kept.length;
+  while (start > 0) {
+    size += JSON.stringify(kept[start - 1]).length;
+    if (size > MAX_INFERENCE_CHARS) break;
+    start--;
+  }
+  return kept.slice(start);
+}
+
 type Host = Pick<ExtensionContext, "model"> & {
   modelRegistry: Pick<ExtensionContext["modelRegistry"], "complete">;
 };
@@ -46,9 +64,15 @@ export function modelInfer(host: Host, signal?: AbortSignal): InferStance {
       model,
       {
         systemPrompt: SYSTEM_PROMPT,
-        messages: [{ role: "user", content: JSON.stringify(request), timestamp: Date.now() }],
+        messages: [
+          {
+            role: "user",
+            content: JSON.stringify({ ...request, lines: capLines(request.lines) }),
+            timestamp: Date.now(),
+          },
+        ],
       },
-      { signal },
+      { signal: signal ?? AbortSignal.timeout(INFERENCE_TIMEOUT_MS) },
     );
     if (reply.stopReason === "error" || reply.stopReason === "aborted")
       throw new Error(`the model request ${reply.stopReason}`);

@@ -24,6 +24,8 @@ export const stanceItemSchema = z
     evidence_days: z.number().int().positive(),
     contradicted_days: z.array(day).max(16).default([]),
     status: z.enum(["adopted", "confirmed", "demoted"]),
+    // Last day of the run that demoted the item; contradictions on or before it are not counted again.
+    demoted_on: day.optional(),
     retired_reason: text.optional(),
   })
   .strict();

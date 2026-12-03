@@ -81,7 +81,13 @@ export async function extractArchiveLines(sessionDir: string, since: Date): Prom
     }
     for (const message of collectMessages(recent)) {
       const at = message.mentioned_at ? new Date(message.mentioned_at) : undefined;
-      if (!at || !Number.isFinite(at.getTime()) || lines.has(message.entry_id)) continue;
+      if (
+        !at ||
+        !Number.isFinite(at.getTime()) ||
+        at.getTime() < since.getTime() ||
+        lines.has(message.entry_id)
+      )
+        continue;
       lines.set(message.entry_id, {
         entry_id: message.entry_id,
         conversation_id: header?.id ?? file.path,

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { redact } from "./privacy.ts";
 import {
   MAX_ITEMS,
+  STALE_DAYS,
   emptyStance,
   renderStance,
   type Candidate,
@@ -281,18 +282,19 @@ export function evolve(
     });
   const find = (id: string) => [...core, ...evolving].find((item) => item.id === id);
   // The rendered block is capped (MAX_BODY); an adoption or promotion that would exceed it is not made.
+  // The block must also fit once stale, when the dated note is added.
   const fits = (nextCore: StanceItem[], nextEvolving: StanceItem[]) => {
+    const next = {
+      ...current,
+      updated_at: now.toISOString(),
+      window,
+      core: nextCore,
+      evolving: nextEvolving,
+    };
+    const stale = new Date(now.getTime() + (STALE_DAYS + 1) * 86_400_000);
     try {
-      renderStance(
-        {
-          ...current,
-          updated_at: now.toISOString(),
-          window,
-          core: nextCore,
-          evolving: nextEvolving,
-        },
-        now,
-      );
+      renderStance(next, now);
+      renderStance(next, stale);
       return true;
     } catch {
       return false;
@@ -303,7 +305,8 @@ export function evolve(
     if (obs.contradicts) {
       const item = find(obs.contradicts);
       if (!item) continue;
-      item.contradicted_days = merge(item.contradicted_days, obs.days).slice(-16);
+      const counted = obs.days.filter((d) => !item.demoted_on || d > item.demoted_on);
+      item.contradicted_days = merge(item.contradicted_days, counted).slice(-16);
       contradiction.set(item.id, obs.reason);
       continue;
     }
@@ -339,7 +342,8 @@ export function evolve(
 
   // Contradictions: evolving items fall away; core items are demoted within the core-change budget.
   evolving = evolving.filter((item) => {
-    if (item.contradicted_days.length < DEMOTE_CONTRADICTIONS) return true;
+    const counted = item.contradicted_days.filter((d) => !item.demoted_on || d > item.demoted_on);
+    if (counted.length < DEMOTE_CONTRADICTIONS) return true;
     event("retired", item);
     return false;
   });
@@ -348,22 +352,31 @@ export function evolve(
     if (item.contradicted_days.length < DEMOTE_CONTRADICTIONS || coreChanges >= MAX_CORE_CHANGES)
       continue;
     core.splice(core.indexOf(item), 1);
+    let kept = evolving;
+    let weakest: StanceItem | undefined;
     if (evolving.length >= MAX_ITEMS) {
-      const weakest = [...evolving].sort(
+      weakest = [...evolving].sort(
         (a, b) =>
           a.evidence_days - b.evidence_days || a.last_confirmed.localeCompare(b.last_confirmed),
       )[0];
-      evolving.splice(evolving.indexOf(weakest), 1);
-      event("retired", weakest);
+      kept = evolving.filter((other) => other !== weakest);
     }
-    evolving.push({
+    const demoted: StanceItem = {
       ...item,
       status: "demoted",
       contradicted_days: [],
+      demoted_on: window.to,
       retired_reason: (contradiction.get(item.id) ?? "Contradicted on separate days").slice(0, 200),
-    });
+    };
     coreChanges++;
-    event("demoted", item);
+    // The "Recent" section adds length; an item that no longer fits is retired rather than demoted.
+    if (fits(core, [...kept, demoted])) {
+      if (weakest) event("retired", weakest);
+      evolving = [...kept, demoted];
+      event("demoted", item);
+    } else {
+      event("retired", item);
+    }
   }
 
   // Adoption.

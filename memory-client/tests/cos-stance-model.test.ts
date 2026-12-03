@@ -1,6 +1,13 @@
 import { describe, expect, test, vi } from "vitest";
 import type { InferenceRequest } from "../cos-stance-infer.ts";
-import { modelInfer, parseObservations } from "../cos-stance-model.ts";
+import {
+  INFERENCE_TIMEOUT_MS,
+  MAX_INFERENCE_CHARS,
+  MAX_INFERENCE_LINES,
+  capLines,
+  modelInfer,
+  parseObservations,
+} from "../cos-stance-model.ts";
 
 const request: InferenceRequest = {
   lines: [{ conversation: "abc123def456", day: "2026-11-25", speaker: "cos", text: "Done." }],
@@ -53,5 +60,38 @@ describe("model-backed inference", () => {
     const secret = "private conversation text";
     await expect(modelInfer(host(secret).host)(request)).rejects.not.toThrow(secret);
     expect(() => parseObservations(secret)).toThrow(/^(?!.*private)/);
+  });
+
+  test("keeps only the newest lines within the line and character caps", async () => {
+    const line = (n: number, text = "x") => ({ ...request.lines[0], day: `d${n}`, text });
+    const many = Array.from({ length: MAX_INFERENCE_LINES + 5 }, (_, n) => line(n));
+    const byCount = capLines(many);
+    expect(byCount).toHaveLength(MAX_INFERENCE_LINES);
+    expect(byCount.at(-1)).toBe(many.at(-1));
+    expect(byCount[0]).toBe(many[5]);
+    const big = Array.from({ length: 5 }, (_, n) => line(n, "y".repeat(MAX_INFERENCE_CHARS / 2)));
+    expect(capLines(big)).toEqual([big[4]]);
+    const { complete, host: fake } = host("[]");
+    await modelInfer(fake)({ ...request, lines: many });
+    const [, context] = complete.mock.calls[0] as unknown as [
+      unknown,
+      { messages: { content: string }[] },
+    ];
+    const sent = JSON.parse(context.messages[0].content) as {
+      lines: unknown[];
+      existing: unknown;
+    };
+    expect(sent.lines).toHaveLength(MAX_INFERENCE_LINES);
+    expect(sent.existing).toEqual(request.existing);
+  });
+
+  test("applies a timeout signal when none is passed", async () => {
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    const { complete, host: fake } = host("[]");
+    await modelInfer(fake)(request);
+    expect(timeout).toHaveBeenCalledWith(INFERENCE_TIMEOUT_MS);
+    const options = (complete.mock.calls[0] as unknown[])[2] as { signal: AbortSignal };
+    expect(options.signal).toBeInstanceOf(AbortSignal);
+    timeout.mockRestore();
   });
 });
