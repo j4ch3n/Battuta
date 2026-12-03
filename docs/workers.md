@@ -60,10 +60,11 @@ session only when the objective continues, and starts a fresh session for review
 The source launcher uses the selected `bots/worker-<type>` profile as cwd and the manifest-derived private
 `.pi` as agentDir, then execs the normal pinned Pi CLI with terminal I/O intact.
 There is no custom SDK host. On first launch it creates settings from the shared
-profile and manifest defaults, rebasing settings resource paths. It also copies
-missing generated MCP configuration and `web-search.json` from that profile. Private auth
-and instructions are not prerequisites. Missing shared MCP configuration stops
-launch with a setup command rather than synthesizing endpoints.
+profile and manifest defaults, rebasing settings resource paths. It also copies a
+missing `web-search.json` from that profile. Each instance's MCP configuration is generated
+when it is configured, not copied from the profile. Private auth and instructions are not
+prerequisites. A missing instance MCP configuration stops launch with a setup command rather
+than synthesizing endpoints.
 Optional full setup prepares each selected worker type's profile from its `bot.toml` and copies its
 configuration into instances. Instances share extension/dependency/catalog resources.
 The profile's manifest selects `assignment-worker/index.ts`; source setup links

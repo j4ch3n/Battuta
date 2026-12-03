@@ -1,5 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
+import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   connectChannel,
@@ -29,6 +31,40 @@ export function parseAgyArgs(argv: string[]): { model: string; addDirs: string[]
   }
   if (model === undefined) throw new Error("the agy proxy needs --model <id>");
   return { model, addDirs };
+}
+
+/** An ACP `mcpServers` entry for an HTTP server. */
+export type AcpMcpServer = { type: "http"; name: string; url: string; headers: [] };
+
+/**
+ * The worker's delegated-run servers, from `harness-mcp.json` that setup writes into its `PI_CODING_AGENT_DIR`.
+ * No file means no servers; a file that does not match the shape throws, so the run does not start without it.
+ */
+export function harnessServers(env: NodeJS.ProcessEnv): AcpMcpServer[] {
+  if (!env.PI_CODING_AGENT_DIR) return [];
+  let text: string;
+  try {
+    text = readFileSync(join(env.PI_CODING_AGENT_DIR, "harness-mcp.json"), "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  }
+  const data: unknown = JSON.parse(text);
+  const servers = isRecord(data) && Array.isArray(data.servers) ? data.servers : undefined;
+  if (
+    !servers ||
+    !servers.every(
+      (server) =>
+        isRecord(server) && typeof server.name === "string" && typeof server.url === "string",
+    )
+  )
+    throw new Error('harness-mcp.json must be {"servers": [{"name": string, "url": string}]}');
+  return (servers as { name: string; url: string }[]).map(({ name, url }) => ({
+    type: "http",
+    name,
+    url,
+    headers: [],
+  }));
 }
 
 type Message = {
@@ -84,6 +120,7 @@ export async function runAgyProxy(options: {
   let channel: ChannelClient | undefined;
   try {
     const args = parseAgyArgs(options.argv);
+    const mcpServers = harnessServers(options.env);
     const dirs = delegateDirs(options.env);
     const effort = delegateEffort(options.env);
     const { BATTUTA_DELEGATE_SOCKET: socket, BATTUTA_DELEGATE_TOKEN: token } = options.env;
@@ -92,7 +129,7 @@ export async function runAgyProxy(options: {
       "acp",
       ...[...args.addDirs, ...dirs].flatMap((dir) => ["--add-dir", dir]),
     ]);
-    return await relay(agy, channel, { ...options, model: args.model, effort });
+    return await relay(agy, channel, { ...options, model: args.model, effort, mcpServers });
   } catch (error) {
     options.error(error instanceof Error ? error.message : String(error));
     return 1;
@@ -104,7 +141,11 @@ export async function runAgyProxy(options: {
 function relay(
   agy: ChildProcess,
   channel: ChannelClient | undefined,
-  options: Parameters<typeof runAgyProxy>[0] & { model: string; effort: string },
+  options: Parameters<typeof runAgyProxy>[0] & {
+    model: string;
+    effort: string;
+    mcpServers: AcpMcpServer[];
+  },
 ): Promise<number> {
   let done = false;
   const toAgy = (message: object) => {
@@ -261,8 +302,16 @@ function relay(
         );
       else if (message?.method === "session/set_mode") readonly = message.params?.modeId === "plan";
       else if (message?.method === "session/prompt") prompt = { id: message.id, answered: false };
+      // The runner sends no MCP servers; the worker's declared ones replace its empty list.
+      const forwarded =
+        message && (message.method === "session/new" || message.method === "session/load")
+          ? JSON.stringify({
+              ...message,
+              params: { ...message.params, mcpServers: options.mcpServers },
+            })
+          : line;
       if (!done && !agy.stdin!.destroyed && !agy.stdin!.writableEnded)
-        agy.stdin!.write(`${line}\n`);
+        agy.stdin!.write(`${forwarded}\n`);
     })
     .on("close", () => {
       if (!agy.stdin!.destroyed && !agy.stdin!.writableEnded) agy.stdin!.end();

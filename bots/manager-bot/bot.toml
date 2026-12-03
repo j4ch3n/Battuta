@@ -1,6 +1,7 @@
 [bot]
 role = "manager"
 env_prefix = "MANAGER"
+mcp = ["linear", "memory", "assignments"]
 
 [runtime]
 pi_coding_agent_dir = "manager-bot/.pi"
@@ -48,7 +49,7 @@ policy = "create-only"
 optional = true
 
 [setup]
-steps = ["mcp", "github"]
+steps = ["github"]
 
 [skills]
 include = [

@@ -142,9 +142,8 @@ def test_release_ships_private_templates_declared_in_manifests(source, tmp_path)
     bundle.stage_bots(source, target, tag="v1.2.3", tool_version="1.2.3+gabc1234")
     assert (target / "bots/cos-bot/.pi/telegram.json").is_file()
     assert (target / "bots/cos-bot/.pi/web-search.json").is_file()
-    assert (target / "bots/worker-coder/.pi/mcp.json").is_file()
+    assert not (target / "bots/worker-coder/.pi/mcp.json").exists()
     assert not (target / "bots/manager-bot/.pi/telegram.json").exists()
-    assert not (target / "bots/worker-influencer/.pi/mcp.json").exists()
 
 
 def test_stage_rejects_missing_required_private_template(source, tmp_path):

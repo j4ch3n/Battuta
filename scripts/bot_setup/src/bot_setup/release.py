@@ -8,13 +8,12 @@ import subprocess
 import click
 
 from .browser import browser_directories, browser_settings
-from .claude_mcp import register_doc_service
-from .harness_skills import HARNESS_SKILLS, claude_dir, install_harness_skills, prepared_harness_skills
+from .harness_skills import HARNESS_SKILLS, install_harness_skills, prepared_harness_skills
 from .env import read_env, required
 from .instances import agy_home_environment, deployment_workers, instance_paths, worker_environment
 from .install import run
 from .json_config import read_config
-from .mcp import mcp_payload, validate_memory_url
+from .setup_mcp import configure_bot_mcp, register_harness_mcp, validate_memory_url, write_harness_config
 from .telegram import telegram_payload
 from .manifest import has_step, load_profile
 from .files import merged_json, prepare_files, write_file
@@ -57,7 +56,7 @@ def configure_release(root: Path, *, env_file: Path, home: Path, deployment: str
     if deployment == "main":
         telegram = telegram_payload(env_file, "COS", values)
         telegram["profiles"]["default"]["botToken"] = "${COS_TELEGRAM_TOKEN}"
-    outputs = []
+    mcp_bots = []
     telegram_files = []
     browsers = {}
     instances = []
@@ -79,8 +78,7 @@ def configure_release(root: Path, *, env_file: Path, home: Path, deployment: str
             if not (private / ".pi/settings.json").exists():
                 browser_settings(profile, private, home=home, bot=bot)
             browsers[private] = (bot, profile)
-        payload = mcp_payload(role=role, supabase_url=values["SUPABASE_URL"], memory_url=url, speech=deployment == "main")
-        outputs.append((private / ".pi/mcp.json", payload))
+        mcp_bots.append((role, private, manifest))
         read_config(profile / ".pi/web-search.json")
         if role == "cos":
             telegram_files.append((private / ".pi/telegram.json", merged_json(private / ".pi/telegram.json", profile / ".pi/telegram.json", telegram)))
@@ -94,13 +92,15 @@ def configure_release(root: Path, *, env_file: Path, home: Path, deployment: str
     # Provision only after every instance has passed preflight; never start a bot.
     results = []
     skipped = []
-    if deployment == "main" and workers and register_doc_service(home, deployment=deployment):
-        results.append((claude_dir(home) / "mcp: battuta-doc", True))
+    declared = sorted({name for _, _, manifest in instances if manifest.harness for name in manifest.harness.mcp})
+    if declared:
+        results.extend(register_harness_mcp(home, declared))
     # Generated MCP is written before private templates so release servers win over template copies.
-    for path, payload in outputs:
-        path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
-        content = (json.dumps(payload, indent=2, allow_nan=False) + "\n").encode()
-        results.append((path, write_file(path, content, policy="create-only")))
+    for role, private, manifest in mcp_bots:
+        (private / ".pi").mkdir(parents=True, mode=0o700, exist_ok=True)
+        results.append((private / ".pi/mcp.json", configure_bot_mcp(private, manifest.bot.mcp, role=role, supabase_url=values["SUPABASE_URL"], memory_url=url, speech=deployment == "main")))
+        if role == "worker":
+            results.append((private / ".pi/harness-mcp.json", write_harness_config(private / ".pi", manifest.harness.mcp if manifest.harness else [])))
     for profile, private, manifest in instances:
         path = private / ".pi/settings.json"
         settings = {}

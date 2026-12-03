@@ -29,8 +29,9 @@ Choose a flat private instance:
 worker="$HOME/.battuta/pi-bots/worker-1"
 ```
 
-The source launcher copies missing settings, generated MCP and web-search files,
-rebasing resources to the source profile. It does not copy auth/model/session
+The source launcher copies missing settings and web-search files, rebasing resources to the
+source profile. It does not copy MCP files: each worker's `mcp.json` and `harness-mcp.json` are
+generated when its instance is configured. It does not copy auth/model/session
 files or require private instructions. Explicit fuller source configuration, for a worker selected in `.env`, uses:
 
 ```sh

@@ -1,8 +1,9 @@
 # Document service operations
 
 One local server at `http://127.0.0.1:8903` (`/mcp`, `/health`) converts documents into Markdown
-folders with Docling. It is registered only in Claude Code's user configuration on the main
-bundle, so only Claude Code sessions that Workers delegate to can call it. CoS, Manager and Pi
+folders with Docling. It is registered for the delegated harnesses of researcher and coder
+workers only: Claude Code in its user configuration, and Antigravity runs through each worker's
+`harness-mcp.json` ([delegation setup](delegation-setup.md#document-service)). CoS, Manager and Pi
 Workers do not see it. Conversion runs on this host and never sends document bytes to a hosted
 parser. Text a delegated session then reads from the result reaches its own model.
 

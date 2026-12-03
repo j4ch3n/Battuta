@@ -124,7 +124,7 @@ for value in data['requires']:
         agent.mkdir(parents=True)
         (agent / "settings.json").write_text("{}")
         configure()
-        assert "mcp add-json --scope user battuta-doc" in claude_log.read_text()
+        assert "mcp add-json --scope user" in claude_log.read_text()
         assert (Path(env["HOME"]) / ".battuta/pi-bots/worker-2/.pi/mcp.json").is_file()
         assert not (root / "skills-hub").exists()
         # Only disposable schedule/config files: no scheduler or model is running.

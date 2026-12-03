@@ -6,17 +6,17 @@ Pi consumes the prepared settings/resources, not the manifest itself.
 
 ## Sections
 
-| Section          | Responsibility                                                                    |
-| ---------------- | --------------------------------------------------------------------------------- |
-| `[bot]`          | Role and environment-variable prefix                                              |
-| `[skills]`       | Ordered `include` selection from the runtime skill catalog                        |
-| `[packages]`     | Pinned Pi package sources and repository-relative Node projects to install        |
-| `[[extensions]]` | Named repository-owned extension entry points                                     |
-| `[[files]]`      | File preparation operations with explicit ownership policy                        |
-| `[setup]`        | Ordered, known Python setup steps, restricted by role                             |
-| `[runtime]`      | Private `pi_coding_agent_dir`, relative to the fixed private base                 |
-| `[harness]`      | Catalog skills copied to each delegated harness's user skills directory (workers) |
-| `[defaults]`     | Pi model (`provider/model-id`) and initial thinking preference                    |
+| Section          | Responsibility                                                                                  |
+| ---------------- | ----------------------------------------------------------------------------------------------- |
+| `[bot]`          | Role, environment-variable prefix, and `mcp` server ids generated into the bot's `.pi/mcp.json` |
+| `[skills]`       | Ordered `include` selection from the runtime skill catalog                                      |
+| `[packages]`     | Pinned Pi package sources and repository-relative Node projects to install                      |
+| `[[extensions]]` | Named repository-owned extension entry points                                                   |
+| `[[files]]`      | File preparation operations with explicit ownership policy                                      |
+| `[setup]`        | Ordered, known Python setup steps, restricted by role                                           |
+| `[runtime]`      | Private `pi_coding_agent_dir`, relative to the fixed private base                               |
+| `[harness]`      | Catalog skills and `mcp` server ids shared with each delegated harness (workers only)           |
+| `[defaults]`     | Pi model (`provider/model-id`) and initial thinking preference                                  |
 
 Node dependency versions remain in `package.json` and lockfiles. Secrets stay in
 environment files and private state, never TOML. Browser/MCP configuration and
@@ -169,9 +169,10 @@ policy = "replace"
   never overwritten. Invalid JSON fails before any write.
 - `optional = true` skips a rule if an input is missing. Required private
   templates must be present in the release bundle, or staging fails.
-- Release generates each bot's MCP configuration before copying or merging
-  private templates, so the generated servers win over a shipped worker
-  `mcp.json` template.
+- Release generates each bot's `.pi/mcp.json` from its `[bot] mcp` declarations
+  before copying or merging private templates. Servers owned by the catalog are
+  replaced on each run; custom entries are kept. Workers also get a generated
+  `.pi/harness-mcp.json` from `[harness] mcp`. No profile ships an MCP template.
 - Paths are relative, cannot traverse upward, and cannot follow symlinks.
   File operations preflight their selected rules before writing.
 
@@ -190,9 +191,11 @@ Telegram separately.
 ## Setup and validation
 
 Setup steps select known Python functions, not shell commands or imports:
-CoS supports Telegram, MCP, memory settings, browser and dream provisioning;
-Manager supports MCP and memory settings, and a GitHub CLI sign-in check for merging;
-Worker uses the specialised worker-profile preparation step.
+CoS supports Telegram, browser and dream provisioning; Manager supports a GitHub CLI
+sign-in check for merging; Worker uses the specialised worker-profile preparation step.
+MCP servers are declared by id in `[bot] mcp` (the bot's own `.pi/mcp.json`) and
+`[harness] mcp` (delegated harnesses). The catalog in `scripts/bot_setup/src/bot_setup/setup_mcp.py`
+defines each server.
 
 Use [development commands](commands.md) for configuration/launch and
 [skill management](skill-management.md) for selection and staged Git validation.

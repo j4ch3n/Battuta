@@ -12,7 +12,7 @@ import pytest
 from bot_setup.browser import configure_browser
 from bot_setup.extensions import prepare_source_extensions, profile_settings
 from bot_setup.manifest import load_profile
-from bot_setup.mcp import configure_mcp
+from bot_setup.setup_mcp import configure_bot_mcp
 from fixtures import ROOT
 from skill_fixtures import write_delegate_templates, write_manifest
 
@@ -89,7 +89,7 @@ def test_launch_exports_worker_context_without_telegram_or_scheduler(checkout, h
     assert "private-sentinel" not in failed.stdout + failed.stderr
 
 
-def test_first_launch_copies_generated_mcp_and_rebases_shared_settings(checkout, home):
+def test_first_launch_keeps_generated_mcp_and_rebases_shared_settings(checkout, home):
     root = checkout
     profile = root / "bots/worker-coder"
     write_manifest(profile, "worker", [])
@@ -104,7 +104,6 @@ def test_first_launch_copies_generated_mcp_and_rebases_shared_settings(checkout,
     (root / "agent-mail").mkdir()
     (root / "agent-mail/index.ts").write_text("export default () => {}")
     prepare_source_extensions(root, profile, manifest.extensions)
-    configure_mcp(profile, role="worker", supabase_url="http://127.0.0.1:54321")
     (profile / ".pi/web-search.json").write_text('{"fetchContent":{"userAgent":"fixture mobile browser"}}')
     write_delegate_templates(profile)
     (profile / ".pi/auth.json").write_text("never-copy")
@@ -112,6 +111,7 @@ def test_first_launch_copies_generated_mcp_and_rebases_shared_settings(checkout,
     stub_command(root, "chromium-browser", "#!/bin/sh\nexit 99\n")
     (root / ".env").write_text("BATTUTA_WORKER_1_TYPE=coder\nSUPABASE_URL=http://127.0.0.1:54321\nSUPABASE_SECRET_KEY=private-sentinel\n")
     bot = home / ".battuta/pi-bots/worker-1/runtime"
+    configure_bot_mcp(bot, ["assignments", "assignment-files", "speech"], role="worker", supabase_url="http://127.0.0.1:54321")
     env = with_stubs(root)
     first = launch(root, env, "--bot-dir", str(bot))
     assert first.returncode == 0, first.stderr
@@ -124,7 +124,7 @@ def test_first_launch_copies_generated_mcp_and_rebases_shared_settings(checkout,
     assert [entry["source"] if isinstance(entry, dict) else entry for entry in settings["packages"]] == manifest.packages.pi
     assert (profile / ".pi/extensions/assignment-worker.ts").resolve() == source
     assert not (bot / "AGENTS.md").exists()
-    assert (bot / ".pi/mcp.json").read_bytes() == (profile / ".pi/mcp.json").read_bytes()
+    assert isinstance(json.loads((bot / ".pi/mcp.json").read_text())["mcpServers"], dict)
     assert (bot / ".pi/web-search.json").read_bytes() == (profile / ".pi/web-search.json").read_bytes()
     assert "private-sentinel" not in (bot / ".pi/mcp.json").read_text()
     assert not (bot / ".pi/auth.json").exists()
@@ -134,8 +134,11 @@ def test_first_launch_copies_generated_mcp_and_rebases_shared_settings(checkout,
     (bot / ".pi/mcp.json").unlink()
     (bot / ".pi/web-search.json").unlink()
     missing_mcp = launch(root, env, "--bot-dir", str(bot))
-    assert missing_mcp.returncode == 0, missing_mcp.stderr
-    assert (bot / ".pi/mcp.json").read_bytes() == (profile / ".pi/mcp.json").read_bytes()
+    assert missing_mcp.returncode != 0
+    assert "--role worker" in missing_mcp.stderr
+    configure_bot_mcp(bot, ["assignments", "assignment-files", "speech"], role="worker", supabase_url="http://127.0.0.1:54321")
+    relaunch = launch(root, env, "--bot-dir", str(bot))
+    assert relaunch.returncode == 0, relaunch.stderr
     assert (bot / ".pi/web-search.json").read_bytes() == (profile / ".pi/web-search.json").read_bytes()
     assert (bot / ".pi/settings.json").read_text() == private_settings
     for name in ("auth.json", "web-search.json"):

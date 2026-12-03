@@ -8,7 +8,7 @@ import pytest
 
 from bot_setup import skills
 from bot_setup.harness_skills import install_harness_skills
-from bot_setup.manifest import load_manifest, parse_manifest
+from bot_setup.manifest import load_manifest, load_profile, parse_manifest
 from skill_fixtures import manifest_catalog
 
 
@@ -110,3 +110,25 @@ def test_invalid_extends_is_rejected(profile, base):
 def test_extends_needs_a_readable_base():
     with pytest.raises(click.ClickException):
         parse_manifest('extends = "base.toml"\n[skills]\ninclude = []\n', Path("bot.toml"))
+
+
+@pytest.mark.parametrize("section", ['[bot]\nrole = "cos"\nenv_prefix = "COS"\nmcp = ["not-a-server"]\n', '[bot]\nrole = "cos"\nenv_prefix = "COS"\n[harness]\nmcp = ["not-a-server"]\n'], ids=["bot", "harness"])
+def test_unknown_mcp_server_ids_are_rejected(section):
+    with pytest.raises(click.ClickException, match="Invalid bot manifest"):
+        parse_manifest(section + "[skills]\ninclude = []\n", Path("fixture.toml"))
+
+
+def test_declared_mcp_ids_are_validated_against_the_catalog(monkeypatch):
+    from bot_setup import manifest as manifest_module
+    monkeypatch.setattr(manifest_module, "BOT_SERVERS", {"fixture-bot": None})
+    monkeypatch.setattr(manifest_module, "HARNESS_SERVERS", {"fixture-harness": None})
+    parsed = parse_manifest('[bot]\nrole = "cos"\nenv_prefix = "COS"\nmcp = ["fixture-bot"]\n[harness]\nmcp = ["fixture-harness"]\n[skills]\ninclude = []\n', Path("fixture.toml"))
+    assert parsed.bot.mcp == ["fixture-bot"]
+    assert parsed.harness.mcp == ["fixture-harness"]
+
+
+def test_harness_section_is_only_for_worker_profiles(tmp_path):
+    profile = tmp_path / "bot.toml"
+    profile.write_text('[bot]\nrole = "cos"\nenv_prefix = "COS"\n[setup]\nsteps = []\n[harness]\nskills = []\n[skills]\ninclude = []\n')
+    with pytest.raises(click.ClickException, match="Only worker bots declare"):
+        load_profile(profile, "cos")

@@ -130,10 +130,8 @@ def test_copies_prepared_settings_and_instructions_without_installing_or_copying
         assert json.loads((bot / ".pi/web-search.json").read_text()) == {"fetchContent": {"userAgent": "fixture mobile browser"}}
         for private in (".pi/auth.json", ".pi/models.json", ".pi/sessions", ".pi/mail-sessions", "node_modules"):
             assert not (bot / private).exists()
-        config = json.loads((bot / ".pi/mcp.json").read_text())["mcpServers"]
-        assert "linear" not in config
-        assert not config["memory"]["enabled"]
         assert "private-key" not in (bot / ".pi/mcp.json").read_text()
+        assert not (worker.profile / ".pi/mcp.json").exists()
 
 
 def test_explicit_reconfiguration_preserves_private_settings_and_custom_resources(worker):
@@ -153,7 +151,6 @@ def test_explicit_reconfiguration_preserves_private_settings_and_custom_resource
     assert (worker.bot / ".pi/skills/custom/SKILL.md").read_text() == "private custom"
     servers = json.loads((worker.bot / ".pi/mcp.json").read_text())["mcpServers"]
     assert "custom" in servers
-    assert not servers["memory"]["enabled"]
     assert json.loads((worker.bot / ".pi/web-search.json").read_text()) == {"fetchContent": {"userAgent": "private browser"}}
 
 
@@ -204,12 +201,12 @@ def test_reconfiguration_replaces_only_previous_installation_owned_resources(wor
     shutil.copytree(worker.runtime, second / "assignment-worker")
     shutil.copytree(worker.root / "skills-hub", second / "skills-hub")
     # Both installations still exist; old owned paths must not load alongside B.
-    configure_worker(second, bot_dir=worker.bot, profile=second / "bots/worker-researcher")
+    configure_worker(second, bot_dir=worker.bot, profile=second / "bots/worker-researcher", env_file=worker.env)
     configured = json.loads(settings_path.read_text())
     for key in ("packages", "skills"):
         paths = [path["source"] if isinstance(path, dict) else path for path in configured[key] if path != "/private/custom.ts"]
         assert paths
         assert all(path.startswith("npm:") or Path(path).is_relative_to(second) for path in paths), paths
     assert "/private/custom.ts" in configured["extensions"]
-    configure_worker(second, bot_dir=worker.bot, profile=second / "bots/worker-researcher")
+    configure_worker(second, bot_dir=worker.bot, profile=second / "bots/worker-researcher", env_file=worker.env)
     assert json.loads(settings_path.read_text()) == configured

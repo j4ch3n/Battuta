@@ -55,8 +55,8 @@ mutating remote task state:
 python3 - <<'PY'
 import json
 from pathlib import Path
-for profile in ('cos-bot', 'manager-bot', 'worker'):
-    path = Path('bots') / profile / '.pi/mcp.json'
+for profile in ('cos-bot', 'manager-bot', 'worker-1'):
+    path = Path.home() / '.battuta/pi-bots' / profile / '.pi/mcp.json'
     entry = json.loads(path.read_text())['mcpServers']['assignments']
     assert entry['url'].endswith('/functions/v1/assignments')
     assert entry['headers'] == {
@@ -74,7 +74,8 @@ PY
 ```
 
 Expected: the success line only; any assertion/missing file fails setup. Release
-setup creates missing private MCP files and leaves existing files untouched. Review
+setup generates each bot's private MCP file, replacing the servers setup owns and keeping
+custom entries. Review
 skipped configuration before starting bots. Restart bots separately only when authorized. Neither source nor release
 configuration starts worker sessions.
 

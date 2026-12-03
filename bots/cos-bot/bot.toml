@@ -1,6 +1,7 @@
 [bot]
 role = "cos"
 env_prefix = "COS"
+mcp = ["linear", "memory", "assignments", "speech", "luma"]
 
 [runtime]
 pi_coding_agent_dir = "cos-bot/.pi"
@@ -71,7 +72,7 @@ policy = "create-only"
 optional = true
 
 [setup]
-steps = ["telegram", "mcp", "browser", "dream"]
+steps = ["telegram", "browser", "dream"]
 
 [skills]
 include = [

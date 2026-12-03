@@ -73,26 +73,13 @@ def test_source_configuration_has_role_appropriate_packages(tmp_path, role):
         assert "userDataDir" not in project_browser
     else:
         assert "pi-browser-use" not in json.loads((pi / "settings.json").read_text())
-    servers = json.loads((runtime_pi / "mcp.json").read_text())["mcpServers"]
-    assert "assignments" in servers
-    memory = servers["memory"]
-    if role == "cos":
-        assert memory["enabled"] is True
-        assert memory["url"].endswith("/mcp") and not memory["url"].endswith("/read")
-        assert "memory_forget" in memory["toolExposure"]
-        assert "memory_recall" not in memory["toolExposure"]
-    elif role == "manager":
-        assert memory["enabled"] is True
-        assert memory["url"].endswith("/read")
-        assert "memory_forget" not in memory.get("toolExposure", {})
-    else:
-        assert memory["enabled"] is False
+    assert isinstance(json.loads((runtime_pi / "mcp.json").read_text())["mcpServers"], dict)
     assert not (tmp_path / "bots/worker-coder/.pi/mcp.json").exists()
 
 
 @pytest.mark.parametrize("role", ["cos", "manager"])
 def test_other_bot_setup_preserves_prepared_worker_tool_restrictions(tmp_path, role):
-    from bot_setup.mcp import configure_mcp
+    from bot_setup.setup_mcp import configure_bot_mcp
 
     skill_catalog(tmp_path, role)
     bot = tmp_path / f"bots/{role}-bot"
@@ -103,7 +90,7 @@ def test_other_bot_setup_preserves_prepared_worker_tool_restrictions(tmp_path, r
         copy_telegram_template(bot)
     (tmp_path / ".env").write_text("LINEAR_API_TOKEN=private-linear\nSUPABASE_URL=http://localhost:54321\nSUPABASE_SECRET_KEY=private-supabase\nCOS_TELEGRAM_TOKEN=101:private-token\nTELEGRAM_ALLOWED_USER_ID=123\n")
     worker = tmp_path / "bots/worker-coder"
-    configure_mcp(worker, role="worker", supabase_url="http://localhost:54321")
+    configure_bot_mcp(worker, ["assignments", "speech"], role="worker", supabase_url="http://localhost:54321")
     before = (worker / ".pi/mcp.json").read_bytes()
     with patch("bot_setup.configure.run"), patch("bot_setup.install.run"):
         configure_source(tmp_path, role=role)

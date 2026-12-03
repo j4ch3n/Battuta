@@ -7,6 +7,8 @@ from typing import Annotated, Callable, Literal
 import click
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, field_validator, model_validator
 
+from .setup_mcp import BOT_SERVERS, HARNESS_SERVERS
+
 
 class Section(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid", hide_input_in_errors=True)
@@ -23,13 +25,47 @@ class Skills(Section):
         return names
 
 
+def _unique(names: list[str], label: str) -> list[str]:
+    if len(names) != len(set(names)):
+        raise ValueError(f"Duplicate {label}")
+    return names
+
+
+def _check_servers(names: list[str], catalog: dict, label: str) -> None:
+    unknown = sorted(set(names) - set(catalog))
+    if unknown:
+        raise ValueError(f"Unknown {label} MCP server ids: {', '.join(unknown)}")
+
+
 class Harness(Section):
-    skills: list[Annotated[str, StringConstraints(pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$")]]
+    """Resources shared with the delegated sub-harnesses (Claude Code and the Antigravity CLI) on the host."""
+
+    skills: list[Annotated[str, StringConstraints(pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$")]] = Field(default_factory=list)
+    mcp: list[str] = Field(default_factory=list)
+
+    @field_validator("skills")
+    @classmethod
+    def unique_skills(cls, names: list[str]) -> list[str]:
+        return _unique(names, "skill names")
+
+    @field_validator("mcp")
+    @classmethod
+    def known_harness_servers(cls, names: list[str]) -> list[str]:
+        _check_servers(names, HARNESS_SERVERS, "harness")
+        return _unique(names, "harness MCP server ids")
 
 
 class Identity(Section):
     role: Literal["cos", "manager", "worker"]
     env_prefix: Annotated[str, StringConstraints(pattern=r"^[A-Z][A-Z0-9_]*$")]
+    # The Pi bot's own MCP servers, generated into its `.pi/mcp.json`.
+    mcp: list[str] = Field(default_factory=list)
+
+    @field_validator("mcp")
+    @classmethod
+    def known_bot_servers(cls, names: list[str]) -> list[str]:
+        _check_servers(names, BOT_SERVERS, "bot")
+        return _unique(names, "bot MCP server ids")
 
 
 class Packages(Section):
@@ -66,7 +102,7 @@ class FileRule(Section):
 
 
 class Setup(Section):
-    steps: list[Literal["telegram", "mcp", "browser", "dream", "github", "worker-profile", "android"]]
+    steps: list[Literal["telegram", "browser", "dream", "github", "worker-profile", "android"]]
 
 
 class Runtime(Section):
@@ -169,10 +205,12 @@ def load_profile(path: Path, role: str) -> BotManifest:
     if manifest.bot is None or manifest.bot.role != role or manifest.setup is None:
         raise click.ClickException(f"Missing or conflicting bot/setup sections: {path}")
     allowed = {
-        "cos": {"telegram", "mcp", "browser", "dream"},
-        "manager": {"mcp", "github"},
+        "cos": {"telegram", "browser", "dream"},
+        "manager": {"github"},
         "worker": {"worker-profile", "browser", "android"},
     }[role]
     if len(set(manifest.setup.steps)) != len(manifest.setup.steps) or not set(manifest.setup.steps) <= allowed:
         raise click.ClickException(f"Invalid setup steps for {role}: {path}")
+    if manifest.harness is not None and role != "worker":
+        raise click.ClickException(f"Only worker bots declare [harness]: {path}")
     return manifest
