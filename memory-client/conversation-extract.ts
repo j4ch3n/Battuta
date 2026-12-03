@@ -29,7 +29,7 @@ export function localIso(date: Date): string {
   );
 }
 
-interface ArchiveLine {
+export interface ArchiveLine {
   entry_id: string;
   conversation_id: string;
   speaker: "owner" | "cos";
@@ -42,13 +42,13 @@ function entryTime(entry: unknown): number {
   return typeof value === "string" ? Date.parse(value) : NaN;
 }
 
-/** Owner and CoS messages of every persistent conversation since `since`, as NDJSON. */
-export async function extractConversation(sessionDir: string, since: Date): Promise<string> {
+/** Owner and CoS messages of every persistent conversation since `since`, oldest first. */
+export async function extractArchiveLines(sessionDir: string, since: Date): Promise<ArchiveLine[]> {
   let names: string[];
   try {
     names = (await readdir(sessionDir)).filter((name) => name.endsWith(".jsonl"));
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return "";
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
     throw error;
   }
   const files = await Promise.all(
@@ -81,7 +81,13 @@ export async function extractConversation(sessionDir: string, since: Date): Prom
     }
     for (const message of collectMessages(recent)) {
       const at = message.mentioned_at ? new Date(message.mentioned_at) : undefined;
-      if (!at || !Number.isFinite(at.getTime()) || lines.has(message.entry_id)) continue;
+      if (
+        !at ||
+        !Number.isFinite(at.getTime()) ||
+        at.getTime() < since.getTime() ||
+        lines.has(message.entry_id)
+      )
+        continue;
       lines.set(message.entry_id, {
         entry_id: message.entry_id,
         conversation_id: header?.id ?? file.path,
@@ -91,8 +97,12 @@ export async function extractConversation(sessionDir: string, since: Date): Prom
       });
     }
   }
-  return [...lines.values()]
-    .sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp))
+  return [...lines.values()].sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
+}
+
+/** The same lines as NDJSON, the dream's upload format. */
+export async function extractConversation(sessionDir: string, since: Date): Promise<string> {
+  return (await extractArchiveLines(sessionDir, since))
     .map((line) => JSON.stringify(line) + "\n")
     .join("");
 }

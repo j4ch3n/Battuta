@@ -38,6 +38,10 @@ name = "dream"
 source = "memory-client/dream-extension.ts"
 
 [[extensions]]
+name = "cos-stance"
+source = "memory-client/cos-stance.ts"
+
+[[extensions]]
 name = "usage-report"
 source = "usage-report/index.ts"
 

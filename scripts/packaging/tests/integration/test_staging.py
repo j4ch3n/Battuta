@@ -41,6 +41,7 @@ def source(tmp_path, monkeypatch):
         (path / "pnpm-lock.yaml").write_text("lockfileVersion: '9.0'\n")
         (path / "index.ts").write_text("export default () => {}")
     (root / "memory-client/dream-extension.ts").write_text("export default () => {}")
+    (root / "memory-client/cos-stance.ts").write_text("export default () => {}")
     for profile in PROFILES:
         path = root / "bots" / profile
         path.mkdir(parents=True, exist_ok=True)

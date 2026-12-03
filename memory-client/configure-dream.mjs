@@ -1,6 +1,7 @@
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { atomicPrivateWrite } from "./dream-files.ts";
+import { reconcileStanceSchedule } from "./cos-stance-schedule.ts";
 import { reconcileDreamSchedule } from "./dream-schedule.ts";
 import { schedulerStorePath } from "./scheduler-config.ts";
 import { initializeSchedulerStore, readSchedulerStore } from "./scheduler-store.ts";
@@ -20,9 +21,10 @@ export async function configureDream(_directory, { release = false } = {}) {
         if (error.code !== "ENOENT") throw error;
       }
     }
-    const initial = reconcileDreamSchedule(
-      { version: 2, revision: 0, tasks: [] },
-      new Date().toISOString(),
+    const now = new Date().toISOString();
+    const initial = reconcileStanceSchedule(
+      reconcileDreamSchedule({ version: 2, revision: 0, tasks: [] }, now),
+      now,
     );
     const created = await atomicPrivateWrite(storePath, JSON.stringify(initial, null, 2) + "\n", {
       createOnly: true,
@@ -35,7 +37,8 @@ export async function configureDream(_directory, { release = false } = {}) {
   }
   await initializeSchedulerStore(storePath);
   const store = await readSchedulerStore(storePath);
-  const result = reconcileDreamSchedule(store, new Date().toISOString());
+  const now = new Date().toISOString();
+  const result = reconcileStanceSchedule(reconcileDreamSchedule(store, now), now);
   if (result !== store)
     await atomicPrivateWrite(storePath, JSON.stringify(result, null, 2) + "\n", {
       preserveParentMode: true,
