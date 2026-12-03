@@ -1,7 +1,8 @@
 import { readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import cosStance from "../cos-stance.ts";
+import cosStance, { STANCE_TOOL } from "../cos-stance.ts";
+import type { InferStance } from "../cos-stance-infer.ts";
 import { PRECEDENCE_LINE, STANCE_HEADING, renderStance } from "../cos-stance-schema.ts";
 import { loadStance, stanceDir, writeStance } from "../cos-stance-store.ts";
 import { NOW, fakePi, stanceItem, tempDirs, validStance } from "./cos-stance-fixtures.ts";
@@ -119,26 +120,28 @@ describe("role gating", () => {
     "AGENT_ROLE=%s registers nothing",
     (role) => {
       vi.stubEnv("AGENT_ROLE", role);
-      const { pi, handlers } = fakePi();
+      const { pi, handlers, tools } = fakePi();
       cosStance(
         pi,
         () => "/nonexistent",
         () => NOW,
       );
       expect(handlers.size).toBe(0);
+      expect(tools.size).toBe(0);
     },
   );
 
   test("an unset role registers nothing", () => {
     vi.stubEnv("AGENT_ROLE", undefined);
-    const { pi, handlers } = fakePi();
+    const { pi, handlers, tools } = fakePi();
     cosStance(pi);
     expect(handlers.size).toBe(0);
+    expect(tools.size).toBe(0);
   });
 
-  test("cos registers the four stance hooks and nothing else", () => {
+  test("cos registers the four stance hooks and the update tool, nothing else", () => {
     vi.stubEnv("AGENT_ROLE", "cos");
-    const { pi, handlers } = fakePi();
+    const { pi, handlers, tools } = fakePi();
     cosStance(
       pi,
       () => undefined,
@@ -147,6 +150,112 @@ describe("role gating", () => {
     expect([...handlers.keys()].sort()).toEqual(
       ["before_agent_start", "context_with_system", "session_compact", "session_start"].sort(),
     );
+    expect([...tools.keys()]).toEqual([STANCE_TOOL]);
+  });
+});
+
+describe("cos_stance_update tool", () => {
+  const archive = (day: string, conversation: string, text: string) => ({
+    entry_id: `${day}-${conversation}`,
+    conversation_id: conversation,
+    speaker: "owner" as const,
+    text,
+    timestamp: `${day}T09:00:00Z`,
+  });
+  const lines = ["2026-11-25", "2026-11-26", "2026-11-27"].map((day, i) =>
+    archive(day, `c-${i % 2}`, "that was too long"),
+  );
+  /** Cites exactly the days and conversations present in the request, as a real model would. */
+  const infer: InferStance = ({ lines: safe }) =>
+    Promise.resolve([
+      {
+        statement: "Keep replies short.",
+        reason: "Owner asked for shorter replies in separate chats.",
+        kind: "conduct",
+        source_days: [...new Set(safe.map((l) => l.day))],
+        conversation_ids: [...new Set(safe.map((l) => l.conversation))],
+      },
+    ]);
+
+  function toolSetup(dir: string, source: unknown[] = lines) {
+    vi.stubEnv("AGENT_ROLE", "cos");
+    const { pi, tools } = fakePi();
+    const since: Date[] = [];
+    cosStance(
+      pi,
+      () => dir,
+      () => NOW,
+      {
+        lines: (_sessionDir, from) => {
+          since.push(from);
+          return Promise.resolve(source as never);
+        },
+        infer: () => infer,
+      },
+    );
+    const ctx = { sessionManager: { getSessionDir: () => "/sessions" } };
+    const run = () =>
+      tools.get(STANCE_TOOL)!.execute("id", {}, undefined, undefined, ctx) as Promise<{
+        isError: boolean;
+        details: { status: string; events?: { event: string }[]; error?: string };
+      }>;
+    return { run, since };
+  }
+
+  test("persists the stance through runStanceUpdate and reports events without text", async () => {
+    const dir = join(await temp.make(), "cos-stance");
+    const { run, since } = toolSetup(dir);
+    const result = await run();
+    expect(result.isError).toBe(false);
+    expect(result.details.status).toBe("updated");
+    expect(result.details.events?.map((e) => e.event)).toEqual(["adopted"]);
+    expect(JSON.stringify(result)).not.toContain("Keep replies short");
+    const loaded = await loadStance(dir);
+    expect(loaded.status === "ok" && loaded.stance.evolving.map((i) => i.statement)).toEqual([
+      "Keep replies short.",
+    ]);
+    expect(since).toHaveLength(1);
+    expect(NOW.getTime() - since[0].getTime()).toBeGreaterThan(13 * 86_400_000);
+  });
+
+  test("with no usable lines the run is skipped and writes nothing", async () => {
+    const dir = join(await temp.make(), "cos-stance");
+    const result = await toolSetup(dir, []).run();
+    expect(result.details).toEqual({ status: "skipped", events: [] });
+    await expect(stat(dir)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  test("a corrupt stance aborts with an error and is not overwritten", async () => {
+    const dir = await temp.make();
+    await writeRaw(dir, "{ broken");
+    const result = await toolSetup(dir).run();
+    expect(result.isError).toBe(true);
+    expect(result.details.status).toBe("failed");
+    expect(await readFile(stancePath(dir), "utf8")).toBe("{ broken");
+    expect(await readdir(dir)).toEqual(["stance.json"]);
+  });
+
+  test("a failing model request is reported as an error and changes nothing", async () => {
+    vi.stubEnv("AGENT_ROLE", "cos");
+    const dir = join(await temp.make(), "cos-stance");
+    const { pi, tools } = fakePi();
+    cosStance(
+      pi,
+      () => dir,
+      () => NOW,
+      {
+        lines: () => Promise.resolve(lines),
+        infer: () => () => Promise.reject(new Error("the model request error")),
+      },
+    );
+    const ctx = { sessionManager: { getSessionDir: () => "/sessions" } };
+    const result = (await tools.get(STANCE_TOOL)!.execute("id", {}, undefined, undefined, ctx)) as {
+      isError: boolean;
+      details: { error: string };
+    };
+    expect(result.isError).toBe(true);
+    expect(result.details.error).toBe("the model request error");
+    await expect(stat(dir)).rejects.toMatchObject({ code: "ENOENT" });
   });
 });
 

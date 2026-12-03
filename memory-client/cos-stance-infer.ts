@@ -4,6 +4,7 @@ import { redact } from "./privacy.ts";
 import {
   MAX_ITEMS,
   emptyStance,
+  renderStance,
   type Candidate,
   type Candidates,
   type Stance,
@@ -73,13 +74,14 @@ const hash = (value: string) => createHash("sha256").update(value).digest("hex")
 
 /**
  * Candidate intake. Keeps CoS lines, and owner lines only when they are feedback on CoS conduct.
- * Everything passes through `redact()` and the personal-content filter first. The owner profile,
- * recall output and `memory_profile` are never inputs.
+ * Everything passes through `redact()` and the personal-statement filter (personal content, dates,
+ * names, human-life claims) first, so the model never sees what `validateObservations` would drop.
+ * The owner profile, recall output and `memory_profile` are never inputs.
  */
 export function safeLines(lines: readonly ArchiveLine[]): SafeLine[] {
   return lines.flatMap((line) => {
     const text = redact(line.text).trim();
-    if (!text || isPersonalContent(text)) return [];
+    if (!text || isPersonalStatement(text)) return [];
     if (line.speaker === "owner" && !isConductFeedback(text)) return [];
     return [
       {
@@ -278,6 +280,24 @@ export function evolve(
       evidence_days: item.evidence_days,
     });
   const find = (id: string) => [...core, ...evolving].find((item) => item.id === id);
+  // The rendered block is capped (MAX_BODY); an adoption or promotion that would exceed it is not made.
+  const fits = (nextCore: StanceItem[], nextEvolving: StanceItem[]) => {
+    try {
+      renderStance(
+        {
+          ...current,
+          updated_at: now.toISOString(),
+          window,
+          core: nextCore,
+          evolving: nextEvolving,
+        },
+        now,
+      );
+      return true;
+    } catch {
+      return false;
+    }
+  };
 
   for (const obs of observations) {
     if (obs.contradicts) {
@@ -293,7 +313,7 @@ export function evolve(
       [...core, ...evolving].find((item) => key(item.statement) === wanted);
     if (target) {
       const last = obs.days.at(-1) as string;
-      if (last >= target.last_confirmed) confirmed.add(target.id);
+      if (last > target.last_confirmed) confirmed.add(target.id);
       const fresh = obs.days.filter((d) => d > target.last_confirmed);
       target.evidence_days += fresh.length;
       if (fresh.length) target.last_confirmed = fresh.at(-1) as string;
@@ -351,18 +371,18 @@ export function evolve(
   for (const item of candidates.sort((a, b) => a.first_seen.localeCompare(b.first_seen))) {
     const ready =
       item.days.length >= ADOPT_DAYS && item.conversations.length >= ADOPT_CONVERSATIONS;
-    if (ready && evolving.length < MAX_ITEMS) {
-      const adoptedItem: StanceItem = {
-        id: item.id,
-        statement: item.statement,
-        reason: item.reason,
-        first_seen: item.first_seen,
-        adopted_on: today,
-        last_confirmed: item.days.at(-1) as string,
-        evidence_days: item.days.length,
-        contradicted_days: [],
-        status: "adopted",
-      };
+    const adoptedItem: StanceItem = {
+      id: item.id,
+      statement: item.statement,
+      reason: item.reason,
+      first_seen: item.first_seen,
+      adopted_on: today,
+      last_confirmed: item.days.at(-1) as string,
+      evidence_days: item.days.length,
+      contradicted_days: [],
+      status: "adopted",
+    };
+    if (ready && evolving.length < MAX_ITEMS && fits(core, [...evolving, adoptedItem])) {
       evolving.push(adoptedItem);
       adopted.add(item.id);
       event("adopted", adoptedItem);
@@ -381,8 +401,11 @@ export function evolve(
       item.contradicted_days.length === 0 &&
       span(item.first_seen, item.last_confirmed) >= PROMOTE_SPAN_DAYS;
     if (!eligible) continue;
-    evolving.splice(evolving.indexOf(item), 1);
-    core.push({ ...item, status: "confirmed" });
+    const promoted: StanceItem = { ...item, status: "confirmed" };
+    const rest = evolving.filter((other) => other !== item);
+    if (!fits([...core, promoted], rest)) continue;
+    evolving = rest;
+    core.push(promoted);
     coreChanges++;
     event("promoted", item);
   }

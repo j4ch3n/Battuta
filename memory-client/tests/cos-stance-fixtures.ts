@@ -54,9 +54,12 @@ type Handler = (event: unknown, ctx: unknown) => unknown;
 
 export function fakePi() {
   const handlers = new Map<string, Handler>();
+  const tools = new Map<string, { execute: (...args: unknown[]) => Promise<unknown> }>();
   const pi = {
     on: (name: string, fn: Handler) => handlers.set(name, fn),
+    registerTool: (tool: { name: string; execute: (...args: unknown[]) => Promise<unknown> }) =>
+      tools.set(tool.name, tool),
   } as unknown as ExtensionAPI;
   const ctx = { ui: { setStatus: vi.fn() } };
-  return { pi, handlers, ctx };
+  return { pi, handlers, tools, ctx };
 }

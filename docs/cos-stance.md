@@ -28,8 +28,8 @@ Private files live in `cos-stance/` under the CoS Pi agent directory (`PI_CODING
 
 The weekly update (`cos-stance-infer.ts`) separates what code decides from what a model proposes.
 
-1. **Safe intake (code).** CoS lines are kept. Owner lines are kept only when they are feedback on CoS conduct ("too long", "ask fewer questions"). Everything passes through secret redaction and a personal-content filter (health, money, family, contact details, personal facts). The owner profile, recall output and `memory_profile` are never inputs. Conversation ids are hashed.
-2. **Inference (model, injected).** A function of type `InferStance` receives the safe lines and the existing items and returns unvalidated candidate observations. No model is wired yet (see Not implemented).
+1. **Safe intake (code).** CoS lines are kept. Owner lines are kept only when they are feedback on CoS conduct ("too long", "ask fewer questions"). Everything passes through secret redaction first. A line is then dropped when `isPersonalStatement` is true for it: personal content (health, money, family, contact details, personal facts), a date, a name (a capitalised word away from a sentence start, or a title such as "Dr"), or a first-person human-life claim. These are the same predicates that validate model output, so the model never sees what validation would reject. The name check also drops lines that contain ordinary proper nouns outside a short allow list, which is the safe side. The owner profile, recall output and `memory_profile` are never inputs. Conversation ids are hashed.
+2. **Inference (model, injected).** A function of type `InferStance` receives the safe lines and the existing items and returns unvalidated candidate observations. Production uses `modelInfer` (`cos-stance-model.ts`): one completion through `ctx.modelRegistry.complete` with the session's current model, which resolves credentials at request time. The request carries the safe lines and existing items as JSON; the reply must be a JSON array (a code fence is tolerated). A missing model, a failed or aborted request, or a reply that is not a JSON array raises an error and nothing is written. Tests use a fake registry and a fake `InferStance`; no real model is called in tests.
 3. **Validation (code).** Malformed output is dropped, and so are statements that name a person, date, employer, health fact or other personal fact, and bare approval or flattery. First-person claims of a human body, biography or experience (body parts, childhood, schooling, career history, years of experience, age, "as a human") are also dropped; this filter is implemented and tested (`claimsHumanLife`). It is pattern-based and over-matches by design, since a dropped candidate is the safe side, and it will not catch every phrasing. Evidence is narrowed to the days and conversations that the safe lines support.
 4. **Evidence gate (code).** `evolve` is a pure function that applies the thresholds below and returns the new stance, candidates and history events.
 
@@ -43,14 +43,29 @@ The weekly update (`cos-stance-infer.ts`) separates what code decides from what 
 | Core to evolving (demotion) | Contradictions on 2 separate days. The item keeps its text with status `demoted` and a `retired_reason`; it is not deleted.                            |
 | Evolving item contradicted  | Two contradiction days retire it, with a history event.                                                                                                |
 | Rate limit                  | At most 2 core changes (promotions plus demotions) per run.                                                                                            |
+| Rendered size               | An adoption or promotion that would push the rendered block over 1,500 characters is not made; a ready candidate stays a candidate.                    |
+
+A confirmation counts only when an observation's latest day is later than the item's `last_confirmed`, so an overlapping window that repeats the last day gives no promotion progress.
 
 ### Weekly job
 
-`cos-stance-schedule.ts` defines a native Pi scheduler task: id `battuta-cos-stance-weekly`, a global cron prompt, Mondays 06:15 local time (after the 05:30 dream window). `reconcileStanceSchedule` follows the dream reconciler's ownership rules: it creates the task if missing, leaves an owned task alone, and throws on any task with the same id or name that differs. It shares no id, name, prompt or state path with the dream job.
+`cos-stance-schedule.ts` defines a native Pi scheduler task: id `battuta-cos-stance-weekly`, name `weekly-cos-stance`, a global cron prompt, Mondays 06:15 local time (after the 05:30 dream window). `reconcileStanceSchedule` follows the dream reconciler's ownership rules: it creates the task if missing, leaves an owned task alone, and throws on any task with the same id or name that differs. It shares no id, name, prompt or state path with the dream job.
+
+`memory-client/configure-dream.mjs` (the CoS scheduler setup) calls it after the dream reconciler, in both the development path (read, reconcile, write only when changed) and the release path (initial store). Setup is idempotent, and an ownership conflict stops it before anything is written.
+
+### Update tool
+
+`cos-stance.ts` registers the CoS-only tool `cos_stance_update` (no parameters). When the weekly prompt arrives, CoS calls it. The tool:
+
+1. reads owner and CoS messages from the last 14 days of the session directory (`extractArchiveLines` in `conversation-extract.ts`, the same extraction the dream uploads);
+2. calls `runStanceUpdate` with the stance directory and `modelInfer`;
+3. returns `status` (`updated` or `skipped` when no line passes intake) and the history events (event kind, item id, window, evidence-day count), never statement text, or `failed` with a bounded error and `isError` set.
+
+A corrupt `stance.json` fails the run and is not overwritten. A second call while one is running returns `already_running`. The prompt layer reloads the file only at the next `session_start` or `session_compact`, so an update applies from the next session start. The tool is the only code that writes the stance files.
 
 ### Startup loading
 
-`cos-stance.ts` registers only when `AGENT_ROLE` is `cos`. It reloads the file on `session_start` and `session_compact`, adds a `cos-stance` system-prompt section in `before_agent_start`, and inserts a system message after the leading system messages in `context_with_system` so a compaction-continued loop keeps the block. A change on disk is visible only after the next of those hooks. Loading is read-only and never throws.
+`cos-stance.ts` registers only when `AGENT_ROLE` is `cos`. It reloads the file on `session_start` and `session_compact`, adds a `cos-stance` system-prompt section in `before_agent_start`, and inserts a system message after the leading system messages in `context_with_system` so a compaction-continued loop keeps the block. A change on disk is visible only after the next of those hooks. Loading is read-only and never throws; only the update tool writes.
 
 | File state                                                             | Behaviour                                                                                                             |
 | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
@@ -117,9 +132,8 @@ These are design analogies, checked by metadata only; they are not evidence abou
 
 ## Not implemented
 
-- A model-backed `InferStance`. The weekly update runs only with an injected function; tests use a fake.
-- A runner that executes the weekly prompt and calls `runStanceUpdate` with archive lines.
-- Scheduler wiring: `reconcileStanceSchedule` exists but `configure-dream.mjs` does not call it, so no task is created.
+- A test against a real model. `modelInfer` is tested with a fake registry only, so reply quality and provider behaviour are unchecked.
+- A size check on demotion. A demotion that moves a core item into the recent section can add that section's heading; only adoption and promotion are checked against the 1,500-character cap.
 - Owner-confirmed reset or archive of the stance.
 - A permission check on `stance.json` at load time. Files are created private but loose permissions are not detected.
 - Expiry of evolving items that stay unconfirmed for a long time. Only candidates expire (28 days).

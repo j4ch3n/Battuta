@@ -18,7 +18,13 @@ import {
   type Observation,
   type SafeLine,
 } from "../cos-stance-infer.ts";
-import { emptyCandidates, emptyStance, type Stance } from "../cos-stance-schema.ts";
+import {
+  MAX_BODY,
+  emptyCandidates,
+  emptyStance,
+  renderStance,
+  type Stance,
+} from "../cos-stance-schema.ts";
 import {
   CANDIDATES_FILE,
   HISTORY_FILE,
@@ -195,6 +201,17 @@ describe("evolving to core", () => {
     expect(result.stance.evolving[0].evidence_days).toBe(4);
   });
 
+  test("an overlapping window that repeats the last confirmed day gives no promotion progress", () => {
+    const item = adopted({ last_confirmed: "2026-11-15" });
+    const repeated = run(stanceWith([], [item]), [
+      obs("Keep replies short.", ["2026-11-15"], ["c"]),
+    ]);
+    expect(repeated.stance.core).toEqual([]);
+    expect(repeated.events).toEqual([]);
+    const later = run(stanceWith([], [item]), [obs("Keep replies short.", ["2026-11-16"], ["c"])]);
+    expect(later.stance.core.map((i) => i.id)).toEqual(["s-001"]);
+  });
+
   test("at most 2 core promotions per run", () => {
     const items = ["Alpha habit.", "Bravo habit.", "Charlie habit."].map((statement, i) =>
       adopted({ id: `s-00${i + 1}`, statement }),
@@ -206,6 +223,48 @@ describe("evolving to core", () => {
     expect(MAX_CORE_CHANGES).toBe(2);
     expect(result.stance.core).toHaveLength(2);
     expect(result.stance.evolving).toHaveLength(1);
+  });
+});
+
+describe("rendered size cap", () => {
+  const full = (id: string, mark: string) =>
+    stanceItem(id, `${mark}${"x".repeat(199)}`, { status: "adopted", reason: "y".repeat(150) });
+  /** Three full items plus a small one whose reason is sized so the block is exactly `target` long. */
+  function nearLimit(target: number, firstItem = full("e-0", "0")) {
+    const items = [firstItem, full("e-1", "1"), full("e-2", "2")];
+    for (let size = 1; size <= 200; size++) {
+      const small = stanceItem("e-3", "Small habit.", {
+        status: "adopted",
+        reason: "z".repeat(size),
+        first_seen: "2026-11-02",
+      });
+      const length = renderStance(stanceWith([], [...items, small]), NOW).length;
+      if (length === target) return [...items, small];
+    }
+    throw new Error("cannot size the fixture");
+  }
+
+  test("a ready candidate that would push the block over the limit is kept as a candidate", async () => {
+    const evolving = nearLimit(MAX_BODY - 10);
+    const days = ["2026-11-25", "2026-11-26", "2026-11-27"];
+    const result = run(stanceWith([], evolving), [obs("Keep replies short.", days, ["a", "b"])]);
+    expect(result.events).toEqual([]);
+    expect(result.stance.evolving).toHaveLength(evolving.length);
+    expect(result.candidates.candidates.map((c) => c.statement)).toEqual(["Keep replies short."]);
+    expect(renderStance(result.stance, NOW).length).toBeLessThanOrEqual(MAX_BODY);
+    await writeStance(await temp.make(), result.stance);
+  });
+
+  test("a promotion that would push the block over the limit is not made", () => {
+    // Moving one item to core adds a "Core:" heading, which does not fit in the last few characters.
+    const first = { ...full("e-0", "0"), first_seen: "2026-11-01", last_confirmed: "2026-11-15" };
+    const evolving = nearLimit(MAX_BODY - 3, first);
+    const promoted = stanceWith([{ ...first, status: "confirmed" }], evolving.slice(1));
+    expect(() => renderStance(promoted, NOW)).toThrow();
+    const result = run(stanceWith([], evolving), [obs(first.statement, ["2026-11-16"], ["c"])]);
+    expect(result.stance.core).toEqual([]);
+    expect(result.events).toEqual([]);
+    expect(renderStance(result.stance, NOW).length).toBeLessThanOrEqual(MAX_BODY);
   });
 });
 
@@ -474,8 +533,20 @@ describe("intake filter", () => {
   });
 
   test("redacts secrets in kept lines", () => {
-    const [line] = safeLines([cos("Use token Bearer abcdefghijklmnop1234567890 for this.")]);
+    const [line] = safeLines([cos("Set password = abcdefghijklmnop1234567890 for this.")]);
     expect(line.text).not.toContain("abcdefghijklmnop1234567890");
+  });
+
+  test.each([
+    ["a line naming a person", cos("I told Alice Johnson that it was done.")],
+    ["a dated line", cos("The review is due 2026-12-14.")],
+    ["a written date", cos("We agreed on March 5 for this.")],
+    ["a human-life claim", cos("As a human I get tired by evening.")],
+  ])("%s never reaches the model request", async (_name, line) => {
+    const dir = await temp.make();
+    const infer = vi.fn<InferStance>(() => Promise.resolve([]));
+    await runStanceUpdate({ dir, infer, now: NOW, lines: [line, cos("Done.")] });
+    expect(infer.mock.calls[0][0].lines.map((l) => l.text)).toEqual(["Done."]);
   });
 
   test.each([

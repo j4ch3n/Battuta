@@ -147,7 +147,9 @@ test("concurrent release dream setups create the store once", async () => {
   );
   const results = outputs.flatMap(({ stdout }) => JSON.parse(stdout) as { created: boolean }[]);
   expect(results.filter((item) => item.created)).toHaveLength(1);
-  expect((await readSchedulerStore(store)).tasks).toHaveLength(1);
+  const tasks = (await readSchedulerStore(store)).tasks;
+  expect(tasks.filter(ownedDreamTask)).toHaveLength(1);
+  expect(tasks).toHaveLength(2);
 });
 
 test("Pi discovers the prepared project-local dream extension", async () => {
@@ -173,5 +175,5 @@ test("Pi discovers the prepared project-local dream extension", async () => {
   const loaded = loader.getExtensions();
   expect(loaded.errors).toEqual([]);
   expect(loaded.extensions.some((extension) => extension.tools.has("memory_dream"))).toBe(true);
-  expect((await readSchedulerStore(store)).tasks).toHaveLength(1);
+  expect((await readSchedulerStore(store)).tasks.filter(ownedDreamTask)).toHaveLength(1);
 });
