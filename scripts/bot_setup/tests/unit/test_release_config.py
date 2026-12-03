@@ -41,7 +41,7 @@ def deployment(tmp_path, monkeypatch):
     monkeypatch.setenv("PATH", f"{gh.parent}:{os.environ['PATH']}")
     monkeypatch.setattr(release, "run", lambda *args, **kwargs: None)
     registrations.clear()
-    monkeypatch.setattr(release, "register_doc_service", lambda home, *, deployment: registrations.append(deployment) or True)
+    monkeypatch.setattr(release, "register_harness_mcp", lambda home, names: registrations.append(names) or [])
     return root, home, env_file
 
 
@@ -69,11 +69,10 @@ def test_release_preserves_existing_files_and_reports_skips(deployment, capsys):
         path.parent.mkdir(exist_ok=True)
         path.write_text(data)
     (pi / "mcp.json").write_text('{"mcpServers":{"obsolete":{}}}')
-    mcp = (pi / "mcp.json").read_bytes()
     release.configure_release(root, env_file=env_file, home=home)
     output = capsys.readouterr().out
     assert (pi / "settings.json").read_text() == private["settings.json"]
-    assert (pi / "mcp.json").read_bytes() == mcp
+    assert "obsolete" in json.loads((pi / "mcp.json").read_text())["mcpServers"]
     assert str(pi / "settings.json") in output
     assert str(pi / "mcp.json") in output
     assert "skipped" in output.lower()
@@ -113,10 +112,18 @@ def test_release_shares_research_skill_with_harnesses_once(deployment):
         assert skill.read_text() == "customized"
 
 
-def test_main_release_registers_document_service_once_per_run(deployment):
+def test_main_release_registers_declared_harness_servers_once_per_run(deployment):
     root, home, env_file = deployment
     release.configure_release(root, env_file=env_file, home=home)
-    assert registrations == ["main"]
+    assert len(registrations) == 1 and registrations[0]
+
+
+def test_harness_config_is_written_for_workers_only(deployment):
+    root, home, env_file = deployment
+    release.configure_release(root, env_file=env_file, home=home)
+    worker = json.loads((home / ".battuta/pi-bots/worker-1/.pi/harness-mcp.json").read_text())
+    assert worker["servers"]
+    assert not (home / ".battuta/pi-bots/cos-bot/.pi/harness-mcp.json").exists()
 
 
 def test_release_generated_mcp_wins_over_shipped_worker_template(deployment):
@@ -212,7 +219,7 @@ def test_influencer_release_configures_only_worker(deployment):
     assert (cos / "auth.json").read_text() == "existing"
     assert not (cos / "mcp.json").exists()
     servers = json.loads((home / ".battuta/pi-bots/worker-1/.pi/mcp.json").read_text())["mcpServers"]
-    assert servers["speech"] == {"enabled": False}
+    assert "speech" not in servers
 
 
 @pytest.mark.parametrize("deployment_kwargs,selection,signed_in,match", [

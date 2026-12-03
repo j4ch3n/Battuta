@@ -13,10 +13,10 @@ from .env import read_env, required
 from .install import install_packages, run, warn_running_session
 from .instances import agy_home_environment
 from .files import prepare_files, safe_path
-from .manifest import load_profile
+from .manifest import BotManifest, load_profile
 from .json_config import read_config, write_config
 from .github import check_github
-from .mcp import assignment_server, configure_mcp, validate_memory_url
+from .setup_mcp import supabase_origin, configure_bot_mcp, validate_memory_url, write_harness_config
 from .release import validate_private_home
 from .telegram import prepare_telegram_config
 from .skills import load_selection, link_selected_skills, prepare_worker_skill
@@ -59,7 +59,7 @@ def configure_source(root: Path, *, role: str, bot_dir: Path | None = None, env_
     required(values, "LINEAR_API_TOKEN", env_file)
     supabase_url = required(values, "SUPABASE_URL", env_file)
     required(values, "SUPABASE_SECRET_KEY", env_file)
-    assignment_server(supabase_url)
+    supabase_origin(supabase_url)
     private = resolve_agent_dir(manifest, f"{role}-bot", Path.home()).parent
     validate_private_home(private)
     url = validate_memory_url(values.get("BATTUTA_MEMORY_URL"))
@@ -97,12 +97,12 @@ def configure_source(root: Path, *, role: str, bot_dir: Path | None = None, env_
 
     handlers = {
         "telegram": telegram_config,
-        "mcp": lambda: configure_mcp(private, role=role, memory_url=url, supabase_url=supabase_url),
         "browser": browser, "dream": dream,
         "github": lambda: None,  # checked during preflight, before any write
     }
     for step in steps:
         handlers[step]()
+    configure_bot_mcp(private, manifest.bot.mcp, role=role, memory_url=url, supabase_url=supabase_url)
     packages = [
         telegram_package if telegram_package and package.startswith("npm:@llblab/pi-telegram@") else package
         for package in manifest.packages.pi
@@ -111,12 +111,29 @@ def configure_source(root: Path, *, role: str, bot_dir: Path | None = None, env_
     warn_running_session(bot_dir)
 
 
+def _worker_mcp_inputs(root: Path, *, profile: Path, env_file: Path | None) -> tuple[BotManifest, str]:
+    """Validate what a worker instance's MCP configuration needs, before any instance write."""
+    env_file = (env_file or root / ".env").resolve()
+    values = read_env(env_file)
+    supabase_url = required(values, "SUPABASE_URL", env_file)
+    required(values, "SUPABASE_SECRET_KEY", env_file)
+    supabase_origin(supabase_url)
+    return load_profile(profile / "bot.toml", "worker"), supabase_url
+
+
+def _write_worker_mcp(bot_dir: Path, manifest: BotManifest, supabase_url: str) -> None:
+    configure_bot_mcp(bot_dir, manifest.bot.mcp, role="worker", supabase_url=supabase_url)
+    write_harness_config(bot_dir / ".pi", manifest.harness.mcp if manifest.harness else [])
+
+
 def configure_worker(root: Path, *, profile: Path, bot_dir: Path | None = None, env_file: Path | None = None, shared_catalog: bool = False) -> None:
     root = root.resolve()
     profile = profile.resolve()
     bot_dir = (bot_dir or profile).resolve()
     if bot_dir != profile:
+        manifest, supabase_url = _worker_mcp_inputs(root, profile=profile, env_file=env_file)
         copy_worker_profile(profile, bot_dir)
+        _write_worker_mcp(bot_dir, manifest, supabase_url)
         return
     env_file = (env_file or root / ".env").resolve()
     manifest = load_profile(profile / "bot.toml", "worker")
@@ -125,8 +142,8 @@ def configure_worker(root: Path, *, profile: Path, bot_dir: Path | None = None, 
     values = read_env(env_file)
     supabase_url = required(values, "SUPABASE_URL", env_file)
     required(values, "SUPABASE_SECRET_KEY", env_file)
-    assignment_server(supabase_url)
-    memory_url = validate_memory_url(values.get("BATTUTA_MEMORY_URL"))
+    supabase_origin(supabase_url)
+    validate_memory_url(values.get("BATTUTA_MEMORY_URL"))
     names = load_selection(profile / "bot.toml", root / "skills-hub")
     source_extension_links(root, bot_dir, manifest.extensions)
     path = bot_dir / ".pi/settings.json"
@@ -147,7 +164,6 @@ def configure_worker(root: Path, *, profile: Path, bot_dir: Path | None = None, 
     prepare_files(root, profile, bot_dir, [rule for rule in manifest.files if rule.destination == "profile"])
     write_config(path, settings, ".settings-")
     install_harness_skills(root / "skills-hub", manifest, Path.home())
-    configure_mcp(bot_dir, role="worker", memory_url=memory_url, supabase_url=supabase_url)
     if not shared_catalog:
         agent_env = {**os.environ, "PI_CODING_AGENT_DIR": str(bot_dir / ".pi"), **agy_home_environment(manifest.packages.pi, bot_dir / ".pi")}
         for package in manifest.packages.pi:

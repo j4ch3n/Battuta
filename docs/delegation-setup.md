@@ -44,10 +44,16 @@ runs use the `research` template, which names the `research` skill.
 
 ## Document service
 
-Main-bundle worker configuration also registers the shared `battuta-doc` MCP server in Claude
-Code's user configuration (timeout 1020000 ms, above the service's 15-minute blocking cap) when it
-is not already registered; an existing entry is kept. The server is never added to a Pi
-`.pi/mcp.json`. See [document service setup](doc-service-setup.md).
+A worker's `[harness] mcp` list names the servers its delegated runs can call. Setup registers
+`battuta-doc` and `speech` for the researcher and coder workers, and their review runs use the same list:
+
+- Claude Code: added to the user configuration with `claude mcp add-json` (timeout 1020000 ms,
+  above the service's 15-minute blocking cap). An existing entry is kept.
+- Antigravity: setup writes the worker's `.pi/harness-mcp.json`. The Antigravity proxy sends
+  those servers on each ACP session, so they apply to that worker's runs only. The ACP session has
+  no timeout setting, so none is set for Antigravity.
+
+The server is never added to a Pi `.pi/mcp.json`. See [document service setup](doc-service-setup.md).
 
 ## Working directory for assignment runs
 

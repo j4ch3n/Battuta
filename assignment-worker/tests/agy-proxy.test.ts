@@ -233,3 +233,48 @@ test.each([
   expect(proxy.errors.join("\n")).toContain(message);
   expect(proxy.spawned).toEqual([]);
 });
+
+/** A worker's `harness-mcp.json` in a fresh PI_CODING_AGENT_DIR, the way setup writes it. */
+async function agentDir(content?: string) {
+  const dir = await fs.mkdtemp(join(tmpdir(), "agy-agent-"));
+  cleanups.push(() => fs.rm(dir, { recursive: true, force: true }));
+  if (content !== undefined) await fs.writeFile(join(dir, "harness-mcp.json"), content);
+  return dir;
+}
+
+const DOC_SERVER = {
+  type: "http",
+  name: "battuta-doc",
+  url: "http://127.0.0.1:8903/mcp",
+  headers: [],
+};
+
+test("the worker's declared servers replace the runner's empty list on session/new and session/load", async () => {
+  const dir = await agentDir(
+    JSON.stringify({ servers: [{ name: "battuta-doc", url: DOC_SERVER.url }] }),
+  );
+  const proxy = await start({ env: { PI_CODING_AGENT_DIR: dir } });
+  const sessionId = await proxy.handshake();
+  proxy.request(4, "session/load", { sessionId, cwd: "/srv/work", mcpServers: [] });
+  await proxy.response(4);
+  const started = (await proxy.received()).filter(
+    (line) => line.method === "session/new" || line.method === "session/load",
+  );
+  expect(started.map((line) => line.params?.mcpServers)).toEqual([[DOC_SERVER], [DOC_SERVER]]);
+});
+
+test("without a harness file the runner's servers pass through unchanged", async () => {
+  const proxy = await start({ env: { PI_CODING_AGENT_DIR: await agentDir() } });
+  await proxy.handshake();
+  const created = (await proxy.received()).find((line) => line.method === "session/new");
+  expect(created?.params?.mcpServers).toEqual([]);
+});
+
+test("a harness file that does not match the shape fails the run before agy starts", async () => {
+  const proxy = await start({
+    env: { PI_CODING_AGENT_DIR: await agentDir('{"servers":"battuta-doc"}') },
+  });
+  expect(await proxy.exit).toBe(1);
+  expect(proxy.errors.join("\n")).toContain("harness-mcp.json must be");
+  expect(proxy.spawned).toEqual([]);
+});

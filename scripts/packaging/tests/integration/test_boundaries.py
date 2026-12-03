@@ -53,7 +53,7 @@ package = types.ModuleType("bot_setup")
 package.__path__ = []
 sys.modules["bot_setup"] = package
 for name in ("browser", "harness_skills", "env", "extensions", "files", "instances", "json_config",
-             "manifest", "mcp", "release", "runtime", "skills"):
+             "manifest", "release", "runtime", "setup_mcp", "skills"):
     module = types.ModuleType(f"bot_setup.{name}")
     module.__getattr__ = lambda attribute, module=name: (
         Recorder(f"{module}.{attribute}") if not attribute.startswith("__") else stub_missing(attribute))

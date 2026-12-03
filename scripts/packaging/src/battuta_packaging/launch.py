@@ -10,7 +10,7 @@ from bot_setup.env import read_env, required
 from bot_setup.instances import acquire_instance_lock, agy_home_environment, instance_paths, worker_names, worker_environment, validate_mobile_device
 from bot_setup.release import validate_private_home
 from bot_setup.manifest import has_step, load_profile
-from bot_setup.mcp import assignment_environment
+from bot_setup.setup_mcp import assignment_environment
 from bot_setup.runtime import initialize_settings_if_missing, model_args
 
 from .runtime import check_node, check_packages
@@ -40,7 +40,7 @@ def run_bot(root: Path, *, bot: str, env_file: Path, node: Path, mode: str) -> N
     validate_private_home(private)
     for key in ("SUPABASE_URL", "SUPABASE_SECRET_KEY", *(["LINEAR_API_TOKEN"] if role != "worker" else [])):
         required(values, key, env_file)
-    for name in ("mcp.json", *(["telegram.json"] if role == "cos" else [])):
+    for name in ("mcp.json", *(["telegram.json"] if role == "cos" else []), *(["harness-mcp.json"] if role == "worker" else [])):
         if not (private / ".pi" / name).is_file():
             raise click.ClickException(f"Configure the private instance first: {private}")
     manifest = load_profile(profile / "bot.toml", role)

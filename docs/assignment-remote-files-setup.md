@@ -16,7 +16,7 @@ printing credentials or contacting bots:
 python3 - <<'PY'
 import json
 from pathlib import Path
-profile = Path("bots/worker-coder/.pi")
+profile = Path.home() / ".battuta/pi-bots/worker-1/.pi"
 server = json.loads((profile / "mcp.json").read_text())["mcpServers"]["assignment-files"]
 assert server["url"].endswith("/functions/v1/assignment-files")
 assert server["headers"] == {"apikey": "${SUPABASE_SECRET_KEY}"}

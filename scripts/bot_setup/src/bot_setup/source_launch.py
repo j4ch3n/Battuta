@@ -10,7 +10,7 @@ from .browser import validate_browser, configure_browser
 from .env import read_env, required
 from .instances import acquire_instance_lock, agy_home_environment, worker_names, instance_paths, worker_environment, validate_mobile_device
 from .manifest import has_step, load_profile
-from .mcp import assignment_environment
+from .setup_mcp import assignment_environment
 from .runtime import initialize_settings_if_missing, model_args
 from .workers import prepare_launch_worker
 

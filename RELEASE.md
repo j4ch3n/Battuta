@@ -307,6 +307,7 @@ if [[ "$deployment" == influencer ]]; then
   for worker in $workers; do
     test -f "$HOME/.battuta/pi-bots/$worker/.pi/settings.json"
     test -f "$HOME/.battuta/pi-bots/$worker/.pi/mcp.json"
+    test -f "$HOME/.battuta/pi-bots/$worker/.pi/harness-mcp.json"
   done
 fi
 ```

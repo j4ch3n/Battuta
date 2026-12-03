@@ -1,62 +1,56 @@
-"""Shared MCP setup preserves custom/private state and validates before writes."""
+"""Bot MCP setup generates owned servers from declarations and preserves custom and private state."""
 
 import json
 
 import click
 import pytest
 
-from bot_setup.mcp import configure_mcp
+from bot_setup.setup_mcp import configure_bot_mcp
+
+DECLARED = {
+    "cos": ["linear", "memory", "assignments", "speech", "luma"],
+    "manager": ["linear", "memory", "assignments"],
+    "worker": ["assignments", "assignment-files"],
+}
+SUPABASE = "http://localhost:54321"
 
 
 @pytest.mark.parametrize("role", ["cos", "manager", "worker"])
-def test_native_configuration_preserves_custom_and_private_state(tmp_path, role):
+def test_owned_servers_are_generated_and_custom_and_private_state_preserved(tmp_path, role):
     pi = tmp_path / ".pi"
     pi.mkdir()
-    (pi / "mcp.json").write_text('{"custom":true,"mcpServers":{"other":{"command":"custom"},"memory":{"url":"http://localhost:8901/mcp","exposure":"codemode"}}}')
+    (pi / "mcp.json").write_text('{"custom":true,"mcpServers":{"other":{"command":"custom"},"stale":{"url":"https://old.example"},"memory":{"url":"http://localhost:8901/mcp","exposure":"codemode"},"luma":{"url":"https://old.example/luma"}}}')
     (pi / "settings.json").write_text('{"theme":"dark","packages":["npm:custom@1"]}')
     auth = pi / "mcp-auth.json"
     auth.write_bytes(b'{"private":"oauth"}\n')
-    for _ in range(2):
-        configure_mcp(tmp_path, role=role, memory_url="http://localhost:8989/mcp", supabase_url="http://localhost:54321")
-        config = json.loads((pi / "mcp.json").read_text())
-        assert config["custom"] is True
-        assert config["mcpServers"]["other"] == {"command": "custom"}
-        assert ("luma" in config["mcpServers"]) == (role == "cos")
-        expected_memory = (
-            {
-                "url": "http://localhost:8989/mcp/read",
-                "enabled": True,
-                "exposure": "codemode",
-                "description": "Read-only project memory: recall and project overviews",
-            }
-            if role == "manager"
-            else {
-                "url": "http://localhost:8989/mcp",
-                "enabled": True,
-                "exposure": "hidden",
-                "toolExposure": {name: "codemode" for name in ("memory_forget", "memory_project_overview", "memory_project_descriptions")},
-                "description": "Owner-confirmed memory forget plus project memory reads",
-            }
-            if role == "cos"
-            else {"enabled": False}
-        )
-        assert config["mcpServers"]["memory"] == expected_memory
-        if role == "cos":
-            assert "memory_forget" in config["mcpServers"]["memory"]["toolExposure"]
-            assert "memory_recall" not in config["mcpServers"]["memory"]["toolExposure"]
-            assert not config["mcpServers"]["memory"]["url"].endswith("/read")
-        elif role == "manager":
-            assert "toolExposure" not in config["mcpServers"]["memory"]
-        assert json.loads((pi / "settings.json").read_text()) == {"theme": "dark", "packages": ["npm:custom@1"]}
-        assert auth.read_bytes() == b'{"private":"oauth"}\n'
-        assert (pi / "mcp.json").stat().st_mode & 0o777 == 0o600
+    assert configure_bot_mcp(tmp_path, DECLARED[role], role=role, memory_url="http://localhost:8989/mcp", supabase_url=SUPABASE) is True
+    first = (pi / "mcp.json").read_bytes()
+    assert configure_bot_mcp(tmp_path, DECLARED[role], role=role, memory_url="http://localhost:8989/mcp", supabase_url=SUPABASE) is False
+    assert (pi / "mcp.json").read_bytes() == first
+    config = json.loads(first)
+    servers = config["mcpServers"]
+    assert config["custom"] is True
+    assert servers["other"] == {"command": "custom"}
+    assert servers["stale"] == {"url": "https://old.example"}
+    assert set(servers) == {"other", "stale", *DECLARED[role]}
+    assert json.loads((pi / "settings.json").read_text()) == {"theme": "dark", "packages": ["npm:custom@1"]}
+    assert auth.read_bytes() == b'{"private":"oauth"}\n'
+    assert (pi / "mcp.json").stat().st_mode & 0o777 == 0o600
+
+
+def test_owned_server_no_longer_declared_is_removed(tmp_path):
+    pi = tmp_path / ".pi"
+    pi.mkdir()
+    (pi / "mcp.json").write_text('{"mcpServers":{"luma":{"url":"https://mcp.luma.com"}}}')
+    configure_bot_mcp(tmp_path, ["linear"], role="manager", supabase_url=SUPABASE)
+    assert set(json.loads((pi / "mcp.json").read_text())["mcpServers"]) == {"linear"}
 
 
 @pytest.mark.parametrize("role", ["cos", "manager"])
 @pytest.mark.parametrize("url", ["https://localhost/mcp", "http://example.com/mcp", "http://user:private-password@localhost/mcp", "invalid", ""], ids=["https", "remote-host", "credentials", "not-a-url", "empty"])
 def test_invalid_endpoint_has_no_writes_or_secret_in_error(tmp_path, role, url):
     with pytest.raises(click.ClickException, match="loopback HTTP") as error:
-        configure_mcp(tmp_path, role=role, memory_url=url, supabase_url="http://localhost:54321")
+        configure_bot_mcp(tmp_path, DECLARED[role], role=role, memory_url=url, supabase_url=SUPABASE)
     assert "private-password" not in str(error.value)
     assert not (tmp_path / ".pi").exists()
 
@@ -70,20 +64,32 @@ def test_invalid_json_config_does_not_modify_either_file(tmp_path, name, value):
     for file, text in before.items():
         (pi / file).write_text(text)
     with pytest.raises(click.ClickException) as error:
-        configure_mcp(tmp_path, role="cos", supabase_url="http://localhost:54321")
+        configure_bot_mcp(tmp_path, DECLARED["cos"], role="cos", supabase_url=SUPABASE)
     assert "secret-value" not in str(error.value)
     assert {file: (pi / file).read_text() for file in before} == before
 
 
 @pytest.mark.parametrize("url", [None, "http://127.0.0.1:8901/mcp", "http://localhost:8901/mcp", "http://[::1]:8901/mcp"], ids=["default", "loopback-ip", "localhost", "ipv6-loopback"])
 def test_loopback_endpoints_are_supported(tmp_path, url):
-    configure_mcp(tmp_path, role="cos", memory_url=url, supabase_url="http://localhost:54321")
+    configure_bot_mcp(tmp_path, DECLARED["cos"], role="cos", memory_url=url, supabase_url=SUPABASE)
     assert (tmp_path / ".pi/mcp.json").is_file()
 
 
 def test_unknown_role_is_rejected(tmp_path):
     with pytest.raises(click.ClickException, match="role"):
-        configure_mcp(tmp_path, role="unknown", supabase_url="http://localhost:54321")
+        configure_bot_mcp(tmp_path, DECLARED["cos"], role="unknown", supabase_url=SUPABASE)
+    assert not (tmp_path / ".pi").exists()
+
+
+def test_unknown_bot_server_id_is_rejected_before_writes(tmp_path):
+    with pytest.raises(click.ClickException, match="Unknown bot MCP server ids: nope"):
+        configure_bot_mcp(tmp_path, ["nope"], role="cos", supabase_url=SUPABASE)
+    assert not (tmp_path / ".pi").exists()
+
+
+def test_server_not_available_to_the_role_is_rejected_before_writes(tmp_path):
+    with pytest.raises(click.ClickException, match="not available to manager bots"):
+        configure_bot_mcp(tmp_path, ["assignment-files"], role="manager", supabase_url=SUPABASE)
     assert not (tmp_path / ".pi").exists()
 
 
@@ -96,7 +102,7 @@ def test_nonfinite_json_rejected_before_any_configuration_write(tmp_path, number
     (pi / "mcp.json").write_text(original)
     (pi / "settings.json").write_text(settings)
     with pytest.raises(click.ClickException, match="Invalid JSON"):
-        configure_mcp(tmp_path, role="cos", supabase_url="http://localhost:54321")
+        configure_bot_mcp(tmp_path, DECLARED["cos"], role="cos", supabase_url=SUPABASE)
     assert (pi / "mcp.json").read_text() == original
     assert (pi / "settings.json").read_text() == settings
 

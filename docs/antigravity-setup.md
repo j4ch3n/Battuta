@@ -66,3 +66,10 @@ leave them as they are, and do not re-run sign-in for them.
 Rollout: the legacy systemd drop-ins
 `~/.config/systemd/user/battuta-{cos,manager}.service.d/agy-home.conf` set the same paths
 and become redundant. Remove them in a separate, operator-run step.
+
+## Delegated runs and MCP servers
+
+A worker's delegated Antigravity runs get the MCP servers listed in its `[harness] mcp` declaration.
+Setup writes them to the worker's `.pi/harness-mcp.json`, and the Antigravity proxy sends them on each
+ACP session. Antigravity's own global MCP configuration is not used for these runs, so the servers apply
+to that worker's runs only. Antigravity sessions take no per-server timeout.

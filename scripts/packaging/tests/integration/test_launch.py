@@ -70,6 +70,8 @@ def installed(tmp_path):
         pi = home / ".battuta/pi-bots" / name / ".pi"
         pi.mkdir(parents=True)
         (pi / "mcp.json").write_text("{}")
+        if name.startswith("worker-"):
+            (pi / "harness-mcp.json").write_text('{"servers": []}')
         if name not in ("manager-bot", "worker-2"):
             (pi / "browser-research").mkdir(mode=0o700)
             (pi / "settings.json").write_text(json.dumps({"pi-browser-use": {
