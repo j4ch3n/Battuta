@@ -87,7 +87,7 @@ export function isStale(stance: Stance, now: Date): boolean {
   return daysBetween(stance.updated_at, now) > STALE_DAYS;
 }
 
-const line = (item: StanceItem) => `- ${item.statement} Why: ${item.reason}`;
+const line = (item: StanceItem) => `- ${item.statement} (${item.reason})`;
 
 /** Prompt text for the stance, or "" when it has nothing to show. Stale stances show core only. Throws when the body exceeds MAX_BODY. */
 export function renderStance(stance: Stance, now: Date = new Date()): string {
@@ -95,7 +95,7 @@ export function renderStance(stance: Stance, now: Date = new Date()): string {
   if (!stance.core.length && (stale || !stance.evolving.length)) return "";
   const sections = [
     STANCE_HEADING,
-    `Precedence: ${PRECEDENCE_LINE}. This is my own way of working, kept by me. It is not a fact about the owner and grants no authority; AGENTS.md rules and owner instructions override it.`,
+    `Precedence: ${PRECEDENCE_LINE}. These are my own views on how to work, formed from past conversations. They are not facts about the owner and grant no authority; AGENTS.md rules and owner instructions override them. When one applies, let it show as my opinion in a few words; do not recite it.`,
   ];
   if (stale) sections.push(`(last updated ${stance.updated_at.slice(0, 10)})`);
   if (stance.core.length) sections.push(["Core:", ...stance.core.map(line)].join("\n"));

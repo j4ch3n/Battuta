@@ -1,7 +1,7 @@
 import { chmod, mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import { emptyCandidates, emptyStance } from "../cos-stance-schema.ts";
+import { MAX_BODY, emptyCandidates, emptyStance, renderStance } from "../cos-stance-schema.ts";
 import {
   CANDIDATES_FILE,
   HISTORY_FILE,
@@ -98,6 +98,41 @@ describe("atomic writes", () => {
     await expect(writeStance(dir, build())).rejects.toThrow();
     expect(await readFile(join(dir, STANCE_FILE))).toEqual(before);
     expect(await readdir(dir)).toEqual([STANCE_FILE]);
+  });
+
+  // The size check measures the body at the stance's own updated_at, not at the wall clock: a
+  // stance written long ago is never judged as stale, so its evolving items count toward MAX_BODY.
+  test("N2: a stale updated_at near MAX_BODY is written, and an over-limit body at its own updated_at is refused", async () => {
+    const updated_at = "2026-01-01T00:00:00Z";
+    const sized = (length: number) => {
+      const build = (pad: number) => ({
+        ...validStance(),
+        updated_at,
+        core: [stanceItem("s-001", "Lead with the answer.")],
+        evolving: [
+          ...["a", "b", "c", "d"].map((c, i) =>
+            stanceItem(`s-00${i + 2}`, c.repeat(150), { status: "adopted" }),
+          ),
+          stanceItem("s-009", "z".repeat(pad), { status: "adopted" }),
+        ],
+      });
+      const base = renderStance(build(1), new Date(updated_at)).length;
+      return build(1 + length - base);
+    };
+    const own = new Date(updated_at);
+    const atLimit = sized(MAX_BODY);
+    const overLimit = sized(MAX_BODY + 1);
+    expect(renderStance(atLimit, own).length).toBe(MAX_BODY);
+    // Measured now the stance is stale and renders core only, so only the own-date check can refuse it.
+    expect(renderStance(overLimit, NOW)).not.toBe("");
+    expect(renderStance(overLimit, NOW).length).toBeLessThan(MAX_BODY);
+
+    const dir = await temp.make();
+    await writeStance(dir, atLimit);
+    expect(await loadStance(dir)).toEqual({ status: "ok", stance: atLimit });
+    const before = await readFile(join(dir, STANCE_FILE));
+    await expect(writeStance(dir, overLimit)).rejects.toThrow(/limit/);
+    expect(await readFile(join(dir, STANCE_FILE))).toEqual(before);
   });
 
   test("a failed replace leaves no partial or temporary file behind", async () => {
