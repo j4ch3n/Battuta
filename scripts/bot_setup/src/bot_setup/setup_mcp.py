@@ -12,7 +12,8 @@ from ipaddress import ip_address
 import re
 import shutil
 import subprocess
-from typing import Callable
+import tomllib
+from typing import Any
 from urllib.parse import quote, urlsplit
 
 import click
@@ -44,7 +45,8 @@ def read_endpoint(url: str) -> str:
     return url.rstrip("/") + "/read"
 
 
-def assignment_server(supabase_url: str) -> dict:
+def supabase_origin(supabase_url: str) -> str:
+    """Validate the Supabase origin the assignment servers use; returns it without a trailing slash."""
     try:
         endpoint = urlsplit(supabase_url)
         valid = bool(endpoint.hostname) and (endpoint.scheme == "https" or endpoint.scheme == "http" and endpoint.hostname in {"127.0.0.1", "localhost", "::1"})
@@ -61,7 +63,24 @@ def assignment_server(supabase_url: str) -> dict:
         valid = False
     if not valid:
         raise click.ClickException("SUPABASE_URL must be an HTTPS origin or loopback HTTP origin without credentials, query, or fragment")
-    return {"url": supabase_url.rstrip("/") + "/functions/v1/assignments", "headers": {"apikey": "${SUPABASE_SECRET_KEY}", "X-Battuta-Projects-Root": "${BATTUTA_PROJECTS_ROOT_HEADER}"}, "exposure": "codemode", "description": "Shared project assignments, ordered TODOs, and local note paths"}
+    return supabase_url.rstrip("/")
+
+
+def _load_config() -> dict:
+    config = tomllib.loads(Path(__file__).with_name("setup_mcp.toml").read_text())
+    for name, entry in config["bot"].items():
+        unknown_roles = set(entry["roles"]) - set(ROLES)
+        if unknown_roles:
+            raise ValueError(f"setup_mcp.toml: bot.{name} names unknown roles {sorted(unknown_roles)}")
+    for name, entry in config["harness"].items():
+        if "url" not in entry:
+            raise ValueError(f"setup_mcp.toml: harness.{name} needs a url")
+    return config
+
+
+CONFIG = _load_config()
+# Bot-scope ids (the keys of each bot's `.pi/mcp.json`) and harness-scope ids, as the manifest validators check them.
+BOT_SERVERS: dict[str, dict] = CONFIG["bot"]
 
 
 @dataclass(frozen=True)
@@ -72,87 +91,47 @@ class Context:
     speech: bool
 
 
-def _require(context: Context, roles: tuple[str, ...], name: str) -> None:
-    if context.role not in roles:
+def _fill(value: Any, placeholders: dict[str, str]) -> Any:
+    if isinstance(value, str):
+        for name, replacement in placeholders.items():
+            value = value.replace("{" + name + "}", replacement)
+        return value
+    if isinstance(value, dict):
+        return {key: _fill(item, placeholders) for key, item in value.items()}
+    return value
+
+
+def render_bot_server(name: str, context: Context) -> dict | None:
+    """The `.pi/mcp.json` entry for one bot-scope id, or None when the deployment does not provide it."""
+    entry = BOT_SERVERS[name]
+    if context.role not in entry["roles"]:
         raise click.ClickException(f"MCP server {name} is not available to {context.role} bots")
-
-
-def _assignments(context: Context) -> dict:
-    server = assignment_server(context.supabase_url)
-    if context.role == "worker":
-        server["exposure"] = "hidden"
-        server["toolExposure"] = {name: "codemode" for name in ("list_assignments", "get_assignment", "prepare_notes", "locate_notes")}
-    return server
-
-
-def _assignment_files(context: Context) -> dict:
-    _require(context, ("worker",), "assignment-files")
-    return {"url": context.supabase_url.rstrip("/") + "/functions/v1/assignment-files", "headers": {"apikey": "${SUPABASE_SECRET_KEY}"}, "exposure": "hidden", "toolExposure": {name: "codemode" for name in ("list_assignment_files", "download_assignment_file")}}
-
-
-def _linear(context: Context) -> dict:
-    _require(context, ("cos", "manager"), "linear")
-    return {"url": "https://mcp.linear.app/mcp", "headers": {"Authorization": "Bearer ${LINEAR_API_TOKEN}"}, "exposure": "codemode", "description": "Manage Linear issues, projects, and cycles"}
-
-
-def _memory(context: Context) -> dict:
-    _require(context, ("cos", "manager"), "memory")
-    if context.role == "manager":
-        return {
-            "url": read_endpoint(context.memory_url or ""),
-            "enabled": True,
-            "exposure": "codemode",
-            "description": "Read-only project memory: recall and project overviews",
-        }
-    # CoS gets the full endpoint for owner-confirmed memory_forget plus the project reads memory-client does not
-    # already register (it provides memory_recall and memory_types); other full-endpoint tools stay hidden.
-    return {
-        "url": context.memory_url,
-        "enabled": True,
-        "exposure": "hidden",
-        "toolExposure": {name: "codemode" for name in ("memory_forget", "memory_project_overview", "memory_project_descriptions")},
-        "description": "Owner-confirmed memory forget plus project memory reads",
-    }
-
-
-def _speech(context: Context) -> dict | None:
-    _require(context, ("cos", "worker"), "speech")
-    if not context.speech:
-        return None  # The deployment does not provision speech, so the server is omitted.
-    return {"url": "http://127.0.0.1:8902/mcp", "exposure": "codemode"}
-
-
-def _luma(context: Context) -> dict:
-    _require(context, ("cos",), "luma")
-    return {"url": "https://mcp.luma.com", "oauth": {"clientRegistration": "cimd"}, "exposure": "hidden", "toolExposure": {f"{verb}_*": "codemode" for verb in ("search", "lookup", "get", "list", "find")}, "description": "Discover Luma events and look up event/account details; read-only use"}
-
-
-# Bot-scope servers: each id is its key in the bot's `.pi/mcp.json`, and its builder returns the definition for a role.
-BOT_SERVERS: dict[str, Callable[[Context], dict | None]] = {
-    "assignments": _assignments,
-    "assignment-files": _assignment_files,
-    "linear": _linear,
-    "luma": _luma,
-    "memory": _memory,
-    "speech": _speech,
-}
+    if entry.get("requires_speech") and not context.speech:
+        return None
+    shared = {key: value for key, value in entry.items() if key not in {"roles", "requires_speech", *ROLES}}
+    placeholders = {**CONFIG["endpoints"], "supabase": context.supabase_url}
+    if context.memory_url is not None:
+        placeholders.update(memory=context.memory_url, memory_read=read_endpoint(context.memory_url))
+    return _fill({**shared, **entry.get(context.role, {})}, placeholders)
 
 
 @dataclass(frozen=True)
 class HarnessServer:
     url: str
-    # Claude Code's per-server timeout, above the service's 900 s blocking cap. The Antigravity ACP session has
-    # no timeout field, so the Antigravity side omits it.
+    # Claude Code's per-server timeout. The Antigravity ACP session has no timeout field, so it is not set there.
     timeout_ms: int | None = None
 
 
-HARNESS_SERVERS: dict[str, HarnessServer] = {"battuta-doc": HarnessServer(url="http://127.0.0.1:8903/mcp", timeout_ms=1_020_000)}
+HARNESS_SERVERS: dict[str, HarnessServer] = {
+    name: HarnessServer(url=_fill(entry["url"], CONFIG["endpoints"]), timeout_ms=entry.get("timeout_ms"))
+    for name, entry in CONFIG["harness"].items()
+}
 
 
 def _context(role: str, supabase_url: str, memory_url: str | None, speech: bool) -> Context:
     if role not in ROLES:
         raise click.ClickException("Bot role must be cos, manager or worker")
-    return Context(role=role, supabase_url=supabase_url, memory_url=validate_memory_url(memory_url) if role != "worker" else None, speech=speech)
+    return Context(role=role, supabase_url=supabase_origin(supabase_url), memory_url=validate_memory_url(memory_url) if role != "worker" else None, speech=speech)
 
 
 def _check_ids(names: list[str], catalog: dict, label: str) -> None:
@@ -189,7 +168,7 @@ def configure_bot_mcp(bot_dir: Path, names: list[str], *, role: str, supabase_ur
     kept = {name: value for name, value in servers.items() if name not in BOT_SERVERS}
     declared = {}
     for name in names:
-        definition = BOT_SERVERS[name](context)
+        definition = render_bot_server(name, context)
         if definition is not None:
             declared[name] = definition
     config["mcpServers"] = {**kept, **declared}

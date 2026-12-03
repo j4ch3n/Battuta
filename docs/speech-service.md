@@ -1,8 +1,9 @@
 # Shared speech operations
 
-One local server at `http://127.0.0.1:8902` serves CoS and Workers through MCP at
-`/mcp`, and a plain REST route at `POST /tts` for text-to-OGG callers;
-Manager's speech connection is disabled. `transcribe_audio` accepts a base64
+One local server at `http://127.0.0.1:8902` serves CoS through MCP at `/mcp`, and the delegated
+runs of researcher and coder workers through their harness configuration
+([delegation setup](delegation-setup.md#document-service)). It also serves a plain REST route at
+`POST /tts` for text-to-OGG callers. Manager and the worker bots' own Pi sessions do not get it. `transcribe_audio` accepts a base64
 audio file and returns a transcript. `synthesize_speech` accepts Chinese, English
 or mixed text and returns base64 OGG/Opus audio. The tools do not send Telegram messages.
 The service loads SenseVoice Small INT8 (through sherpa-onnx) and Kokoro

@@ -111,7 +111,7 @@ def test_first_launch_keeps_generated_mcp_and_rebases_shared_settings(checkout, 
     stub_command(root, "chromium-browser", "#!/bin/sh\nexit 99\n")
     (root / ".env").write_text("BATTUTA_WORKER_1_TYPE=coder\nSUPABASE_URL=http://127.0.0.1:54321\nSUPABASE_SECRET_KEY=private-sentinel\n")
     bot = home / ".battuta/pi-bots/worker-1/runtime"
-    configure_bot_mcp(bot, ["assignments", "assignment-files", "speech"], role="worker", supabase_url="http://127.0.0.1:54321")
+    configure_bot_mcp(bot, ["assignments", "assignment-files"], role="worker", supabase_url="http://127.0.0.1:54321")
     env = with_stubs(root)
     first = launch(root, env, "--bot-dir", str(bot))
     assert first.returncode == 0, first.stderr
@@ -136,7 +136,7 @@ def test_first_launch_keeps_generated_mcp_and_rebases_shared_settings(checkout, 
     missing_mcp = launch(root, env, "--bot-dir", str(bot))
     assert missing_mcp.returncode != 0
     assert "--role worker" in missing_mcp.stderr
-    configure_bot_mcp(bot, ["assignments", "assignment-files", "speech"], role="worker", supabase_url="http://127.0.0.1:54321")
+    configure_bot_mcp(bot, ["assignments", "assignment-files"], role="worker", supabase_url="http://127.0.0.1:54321")
     relaunch = launch(root, env, "--bot-dir", str(bot))
     assert relaunch.returncode == 0, relaunch.stderr
     assert (bot / ".pi/web-search.json").read_bytes() == (profile / ".pi/web-search.json").read_bytes()

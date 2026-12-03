@@ -10,7 +10,7 @@ from bot_setup.setup_mcp import configure_bot_mcp
 DECLARED = {
     "cos": ["linear", "memory", "assignments", "speech", "luma"],
     "manager": ["linear", "memory", "assignments"],
-    "worker": ["assignments", "assignment-files", "speech"],
+    "worker": ["assignments", "assignment-files"],
 }
 SUPABASE = "http://localhost:54321"
 

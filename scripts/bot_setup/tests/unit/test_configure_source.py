@@ -90,7 +90,7 @@ def test_other_bot_setup_preserves_prepared_worker_tool_restrictions(tmp_path, r
         copy_telegram_template(bot)
     (tmp_path / ".env").write_text("LINEAR_API_TOKEN=private-linear\nSUPABASE_URL=http://localhost:54321\nSUPABASE_SECRET_KEY=private-supabase\nCOS_TELEGRAM_TOKEN=101:private-token\nTELEGRAM_ALLOWED_USER_ID=123\n")
     worker = tmp_path / "bots/worker-coder"
-    configure_bot_mcp(worker, ["assignments", "speech"], role="worker", supabase_url="http://localhost:54321")
+    configure_bot_mcp(worker, ["assignments"], role="worker", supabase_url="http://localhost:54321")
     before = (worker / ".pi/mcp.json").read_bytes()
     with patch("bot_setup.configure.run"), patch("bot_setup.install.run"):
         configure_source(tmp_path, role=role)

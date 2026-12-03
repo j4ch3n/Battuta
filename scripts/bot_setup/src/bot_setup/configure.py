@@ -16,7 +16,7 @@ from .files import prepare_files, safe_path
 from .manifest import BotManifest, load_profile
 from .json_config import read_config, write_config
 from .github import check_github
-from .setup_mcp import assignment_server, configure_bot_mcp, validate_memory_url, write_harness_config
+from .setup_mcp import supabase_origin, configure_bot_mcp, validate_memory_url, write_harness_config
 from .release import validate_private_home
 from .telegram import prepare_telegram_config
 from .skills import load_selection, link_selected_skills, prepare_worker_skill
@@ -59,7 +59,7 @@ def configure_source(root: Path, *, role: str, bot_dir: Path | None = None, env_
     required(values, "LINEAR_API_TOKEN", env_file)
     supabase_url = required(values, "SUPABASE_URL", env_file)
     required(values, "SUPABASE_SECRET_KEY", env_file)
-    assignment_server(supabase_url)
+    supabase_origin(supabase_url)
     private = resolve_agent_dir(manifest, f"{role}-bot", Path.home()).parent
     validate_private_home(private)
     url = validate_memory_url(values.get("BATTUTA_MEMORY_URL"))
@@ -117,7 +117,7 @@ def _worker_mcp_inputs(root: Path, *, profile: Path, env_file: Path | None) -> t
     values = read_env(env_file)
     supabase_url = required(values, "SUPABASE_URL", env_file)
     required(values, "SUPABASE_SECRET_KEY", env_file)
-    assignment_server(supabase_url)
+    supabase_origin(supabase_url)
     return load_profile(profile / "bot.toml", "worker"), supabase_url
 
 
@@ -142,7 +142,7 @@ def configure_worker(root: Path, *, profile: Path, bot_dir: Path | None = None, 
     values = read_env(env_file)
     supabase_url = required(values, "SUPABASE_URL", env_file)
     required(values, "SUPABASE_SECRET_KEY", env_file)
-    assignment_server(supabase_url)
+    supabase_origin(supabase_url)
     validate_memory_url(values.get("BATTUTA_MEMORY_URL"))
     names = load_selection(profile / "bot.toml", root / "skills-hub")
     source_extension_links(root, bot_dir, manifest.extensions)

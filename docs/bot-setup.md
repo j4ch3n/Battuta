@@ -194,8 +194,9 @@ Setup steps select known Python functions, not shell commands or imports:
 CoS supports Telegram, browser and dream provisioning; Manager supports a GitHub CLI
 sign-in check for merging; Worker uses the specialised worker-profile preparation step.
 MCP servers are declared by id in `[bot] mcp` (the bot's own `.pi/mcp.json`) and
-`[harness] mcp` (delegated harnesses). The catalog in `scripts/bot_setup/src/bot_setup/setup_mcp.py`
-defines each server.
+`[harness] mcp` (delegated harnesses). The global server configuration in
+`scripts/bot_setup/src/bot_setup/setup_mcp.toml` defines each server: its URL, roles, exposure, tool
+exposure, and any Claude Code timeout.
 
 Use [development commands](commands.md) for configuration/launch and
 [skill management](skill-management.md) for selection and staged Git validation.

@@ -45,7 +45,7 @@ runs use the `research` template, which names the `research` skill.
 ## Document service
 
 A worker's `[harness] mcp` list names the servers its delegated runs can call. Setup registers
-`battuta-doc` for the researcher and coder workers, and their review runs use the same list:
+`battuta-doc` and `speech` for the researcher and coder workers, and their review runs use the same list:
 
 - Claude Code: added to the user configuration with `claude mcp add-json` (timeout 1020000 ms,
   above the service's 15-minute blocking cap). An existing entry is kept.

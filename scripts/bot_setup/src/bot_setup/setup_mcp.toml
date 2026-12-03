@@ -1,0 +1,82 @@
+# Global MCP server configuration read by setup_mcp.py.
+#
+# [bot.<id>]     A server the Pi bot itself uses. Setup writes `<id>` into the bot's `.pi/mcp.json` when the
+#                bot's manifest lists it under `[bot] mcp`, and replaces it on each run. Other entries are kept.
+#                `roles` lists the bot roles that may use the server. A `[bot.<id>.<role>]` table overrides the
+#                shared fields for that role. `requires_speech = true` omits the server when the deployment does
+#                not provision speech.
+# [harness.<id>] A server delegated harness runs (Claude Code and the Antigravity CLI) can call. It is declared
+#                under `[harness] mcp` in a worker manifest. `timeout_ms` applies to Claude Code only; the
+#                Antigravity ACP session has no timeout field.
+#
+# Placeholders in url and header values: {supabase} is SUPABASE_URL without a trailing slash, {memory} is
+# BATTUTA_MEMORY_URL, {memory_read} is its read-only endpoint, and {speech} and {doc} are the endpoints below.
+# ${VAR} values are environment placeholders that Pi or the harness expands at launch; setup never reads them.
+
+[endpoints]
+speech = "http://127.0.0.1:8902/mcp"
+doc = "http://127.0.0.1:8903/mcp"
+
+[bot.assignments]
+roles = ["cos", "manager", "worker"]
+url = "{supabase}/functions/v1/assignments"
+headers = { apikey = "${SUPABASE_SECRET_KEY}", "X-Battuta-Projects-Root" = "${BATTUTA_PROJECTS_ROOT_HEADER}" }
+exposure = "codemode"
+description = "Shared project assignments, ordered TODOs, and local note paths"
+
+[bot.assignments.worker]
+exposure = "hidden"
+toolExposure = { list_assignments = "codemode", get_assignment = "codemode", prepare_notes = "codemode", locate_notes = "codemode" }
+
+[bot.assignment-files]
+roles = ["worker"]
+url = "{supabase}/functions/v1/assignment-files"
+headers = { apikey = "${SUPABASE_SECRET_KEY}" }
+exposure = "hidden"
+toolExposure = { list_assignment_files = "codemode", download_assignment_file = "codemode" }
+
+[bot.linear]
+roles = ["cos", "manager"]
+url = "https://mcp.linear.app/mcp"
+headers = { Authorization = "Bearer ${LINEAR_API_TOKEN}" }
+exposure = "codemode"
+description = "Manage Linear issues, projects, and cycles"
+
+# CoS gets the full endpoint for owner-confirmed memory_forget plus the project reads memory-client does not
+# already register (it provides memory_recall and memory_types); other full-endpoint tools stay hidden.
+[bot.memory]
+roles = ["cos", "manager"]
+
+[bot.memory.cos]
+url = "{memory}"
+enabled = true
+exposure = "hidden"
+toolExposure = { memory_forget = "codemode", memory_project_overview = "codemode", memory_project_descriptions = "codemode" }
+description = "Owner-confirmed memory forget plus project memory reads"
+
+[bot.memory.manager]
+url = "{memory_read}"
+enabled = true
+exposure = "codemode"
+description = "Read-only project memory: recall and project overviews"
+
+[bot.speech]
+roles = ["cos"]
+requires_speech = true
+url = "{speech}"
+exposure = "codemode"
+
+[bot.luma]
+roles = ["cos"]
+url = "https://mcp.luma.com"
+oauth = { clientRegistration = "cimd" }
+exposure = "hidden"
+toolExposure = { "search_*" = "codemode", "lookup_*" = "codemode", "get_*" = "codemode", "list_*" = "codemode", "find_*" = "codemode" }
+description = "Discover Luma events and look up event/account details; read-only use"
+
+[harness.battuta-doc]
+url = "{doc}"
+timeout_ms = 1020000 # Above the document service's 900 s blocking cap.
+
+[harness.speech]
+url = "{speech}"
