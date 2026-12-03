@@ -21,3 +21,5 @@ bots/**/.pi/*
 !bots/**/.pi/skills/
 # Runtime skill sources/resources retain their upstream and migrated formatting.
 skills-hub/
+# Legacy Claude templates are historical bytes that the cleanup matches exactly; never reformat them.
+scripts/bot_setup/tests/fixtures/legacy_claude/

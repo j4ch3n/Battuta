@@ -18,6 +18,7 @@ from .mcp import mcp_payload, validate_memory_url
 from .telegram import telegram_payload
 from .manifest import has_step, load_profile
 from .files import merged_json, prepare_files, write_file
+from .legacy_templates import remove_legacy_claude_templates
 from .github import check_github
 from .runtime import initialize_settings_if_missing
 
@@ -116,6 +117,7 @@ def configure_release(root: Path, *, env_file: Path, home: Path, deployment: str
         elif private in browsers:
             skipped.append(f"Browser setup skipped for {path}; review browser configuration before launch.")
         results.extend(install_harness_skills(profile / HARNESS_SKILLS, manifest, home))
+        remove_legacy_claude_templates(private)
         results.extend(prepare_files(root, profile, private, [rule.model_copy(update={"policy": "create-only"}) for rule in manifest.files if rule.destination == "private"]))
     if deployment == "main":
         _, cos_profile, cos_private = instance_paths(root, home, "cos-bot")

@@ -7,6 +7,7 @@ import click
 
 from .browser import browser_settings, configure_browser
 from .json_config import read_config, write_config
+from .legacy_templates import remove_legacy_claude_templates
 from .manifest import has_step, load_manifest
 from .runtime import initialize_settings_if_missing
 from .files import prepare_files
@@ -51,6 +52,7 @@ def prepare_launch_worker(root: Path, profile: Path, private: Path, *, bot: str)
             "Missing generated worker MCP configuration. From the source root run:\n"
             "  uv run --project scripts/bot_setup --locked battuta-bot-setup configure --root . --role worker"
         )
+    remove_legacy_claude_templates(private)
     prepare_files(root, profile, private, [rule for rule in manifest.files if rule.destination == "private"])
     initialize_settings_if_missing(private / ".pi", manifest.defaults, initial_settings=settings)
     if fresh and has_step(manifest, "browser"):
