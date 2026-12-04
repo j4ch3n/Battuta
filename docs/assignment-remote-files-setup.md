@@ -33,3 +33,5 @@ PY
 
 The success line is the expected result; stop if any check fails. Review skipped
 private configuration during release setup rather than overwriting it.
+See [remote file behavior](assignment-remote-files.md) for upload and delivery
+boundaries.

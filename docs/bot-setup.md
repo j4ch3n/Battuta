@@ -120,9 +120,8 @@ Current initial defaults:
 | Manager | `antigravity-acp/gemini-4-neon`     | medium   |
 | Worker  | `claude-directsdk/claude-haiku-5-5` | medium   |
 
-The `antigravity-acp` provider comes from the pinned `pi-agy-acp` package; see
-[Antigravity setup](antigravity-setup.md). The `claude-directsdk` provider comes from the
-pinned `pi-claude-directsdk` package; see [Claude DirectSDK setup](claude-directsdk-setup.md).
+The `antigravity-acp` and `claude-directsdk` providers come from the pinned
+`pi-agy-acp` and `pi-claude-directsdk` plugins.
 
 Setup does not authenticate, check provider model availability or invoke a model;
 confirm each manifest model matches the operator's account.
@@ -141,9 +140,35 @@ Each type keeps its own `AGENTS_worker.md`, which the base's concatenate rule jo
 after `bots/AGENTS_shared.md`. Releases ship `base.toml` beside each worker's
 `bot.toml`, so every bundled worker stays relocatable.
 
-Setup steps declare behaviour that profile names used to imply: `browser` prepares
+Setup steps declare behaviour that profile names imply: `browser` prepares
 and checks the research browser, and `android` checks for a ready phone with `adb`
 before launch.
+
+### Source worker preparation
+
+The source launcher copies missing settings and web-search files, rebasing their
+resource paths to the selected checkout profile. It does not copy MCP files:
+`mcp.json` and `harness-mcp.json` are generated when the private instance is
+configured. Authentication, models, and sessions are never copied, and private
+instructions are not required. Explicit instance configuration preserves private
+preferences/custom resources; extension code, dependencies, and skills remain
+shared with the checkout. Releases instead use compiled profile resources and
+separate private agent directories.
+
+## Browser settings
+
+The extension's [shared loader](https://cdn.jsdelivr.net/npm/@amaster.ai/pi-shared@0.1.41/dist/settings.js)
+merges global < private agent < trusted project settings. It supports
+`PI_CODING_AGENT_DIR` but offers no switch to disable global reads. Environment
+references expand only in private settings, not trusted project settings.
+Consequently project settings contain only shared defaults, never
+`${CHROME_PATH}`: a project value would override the expanded private value.
+
+Battuta sets private profile/connection values and shared project defaults.
+Optional unset keys can inherit global values; malformed global JSON can prevent
+loading. Setup never edits the owner's global file, substitutes HOME, wraps the
+loader, or patches the extension. Existing unrelated private preferences are
+preserved; conflicting browser values fail rather than being overwritten.
 
 ## File rules
 
@@ -198,17 +223,15 @@ MCP servers are declared by id in `[bot] mcp` (the bot's own `.pi/mcp.json`) and
 `scripts/bot_setup/src/bot_setup/setup_mcp.toml` defines each server: its URL, roles, exposure, tool
 exposure, and any Claude Code timeout.
 
-Use [development commands](commands.md) for configuration/launch and
+Use [development commands](commands.md#configuration-verification) for
+configuration/launch and contributor checks, and
 [skill management](skill-management.md) for selection and staged Git validation.
-Filesystem-only checks:
 
-```sh
-pnpm check:skills
-uv run --project scripts/bot_setup --locked battuta-bot-setup agent-dir --root . --bot cos-bot
-pnpm check:support
-```
+## Model acceptance
 
-The manifest check must pass, the path command must print the expected absolute
-private directory without creating it, and supporting suites must pass using
-disposable workspaces/stub executables. These checks do not start bots, invoke
-models or validate authentication.
+After owner authentication/catalog preparation, separately confirm that CoS and
+Manager each answer a short message and complete a harmless tool call with the
+Antigravity provider. For DirectSDK, confirm the selected bot answers using its
+manifest model. These are owner-approved live functional checks, not installation
+validation. Models requiring usage credits can incur separate charges; review
+the plugin's usage-credit guard.

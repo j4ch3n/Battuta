@@ -5,7 +5,7 @@ office files and plain images, into Markdown folders with Docling, and stores re
 already has. Every result has a `doc_id`, so a bot can hand a document on instead of converting or
 fetching it again. CoS, Manager, and the coder and researcher Pi workers reach it as the `battuta-doc`
 MCP server; the delegated harnesses of those workers reach it through Claude Code's user configuration
-and each worker's `harness-mcp.json` ([delegation setup](delegation-setup.md#document-service)).
+and each worker's `harness-mcp.json` ([harness MCP contract](delegation.md#harness-mcp-servers)).
 Conversion runs on this host and never sends document bytes to a hosted parser. Text a bot then reads
 from the result reaches its own model.
 
@@ -73,6 +73,12 @@ Models download on first start into `~/.battuta/doc-service/models`, and `/healt
 `retry_after_seconds`. Afterwards the service sets `HF_HUB_OFFLINE=1`, so conversions use no
 network; the optional picture-description model is the only later download, on first use of
 `figures="describe"`. Hugging Face telemetry is always disabled.
+
+`/health` returns HTTP 503 with `state: "warming_up"` during download.
+`state.json` appears after the first model group is installed. A download
+failure reports `state: "failed"` with its error; a subsequent service start
+retries the download. A restart is an operator recovery decision, not a setup
+validation action.
 
 ## Recovery
 

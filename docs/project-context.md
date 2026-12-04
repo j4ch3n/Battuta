@@ -52,7 +52,3 @@ Assignments/TODOs remain in Supabase, memories in the memory service, and manage
 documents in their existing stores. Their project labels are references to
 filesystem identity, not duplicate project registration catalogs. Renaming a
 directory changes that identity and does not rename those references.
-
-Existing installations must adopt this YAML shape and fixed location before use.
-There is no automatic conversion, relocation, or private-file deletion. The old
-root `.config.json` is ignored; nested document metadata files remain in use.

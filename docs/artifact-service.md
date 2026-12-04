@@ -6,11 +6,21 @@ The service exposes published artifacts and explicitly allowlisted host files at
 
 - FastAPI/Uvicorn binds only to `127.0.0.1:8000` by default. The existing tunnel must forward `/artifacts/...` unchanged.
 - The local Click CLI owns SQLite writes; HTTP exposes no management API. An exact file allowlist is checked on every artifact request.
-- Alembic creates/upgrades the schema only during explicit setup. Startup checks its revision and fails with setup guidance if missing or incompatible. Stop the service and back up the registry before an upgrade; destructive downgrades are unsupported.
-- The registry has `artifacts` and `artifact_files` tables, plus Alembic's revision table. Status is constrained to `draft`/`published`, with a draft database default. Migration `0002_publication_status` preserves existing registrations as published and adds optional template/project/name identity; it does not relocate files. Updates, publication and file-list replacement are transactional; optional expected revisions detect conflicting changes.
+- Alembic creates/upgrades the schema only during explicit setup. Startup checks its revision and fails with setup guidance if missing or incompatible.
+- The registry has `artifacts` and `artifact_files` tables, plus Alembic's revision table. Status is constrained to `draft`/`published`, with a draft database default. Updates, publication and file-list replacement are transactional; optional expected revisions detect conflicting changes.
 - A persistent read-only aiosqlite connection checks SQLite `data_version` every second. SSE refresh hints update open indexes; a five-second browser fetch also covers silently buffered streams. Every catalog request queries SQLite, so no event delivery is required for correctness.
 
 The default registry is `~/.battuta/artifacts/registry.sqlite3`. `BATTUTA_ARTIFACT_DB` overrides it for setup, CLI, and service; all must use the same value. `BATTUTA_ARTIFACT_BASE_URL` supplies published URLs and is validated before publication; set it in `.env.prod` from the `.env.example` entry and load it for direct CLI use. Initialization and draft inspection do not need it. It does not rewrite HTTP routes: preserve the `/artifacts` prefix.
+
+## Service operation
+
+The release user unit restarts on failure and mounts the filesystem read-only
+within its namespace. It runs installed `battuta-packaging run-component`, which
+loads the private environment and executes `battuta-artifact serve`. User-service
+sandbox support depends on host namespaces; inspect errors rather than silently
+disabling protection. Ask the operator to enable lingering if needed.
+Use `systemctl --user status battuta-artifacts.service` and
+`journalctl --user -u battuta-artifacts.service -n 50` for diagnostics.
 
 ## Project-owned initialization and publication
 
@@ -32,7 +42,7 @@ The separately published artifact wheel includes starter/catalog/style resources
 licenses, and migrations. It declares `battuta-project` as a dependency; release
 installation supplies that release's project wheel explicitly to uv, rather than
 embedding it inside the artifact wheel or bot archive. Provisioning invokes the
-installed `battuta-artifact setup`, which upgrades Alembic to head. Startup still
+installed `battuta-artifact setup`, which applies pending Alembic migrations. Startup still
 never migrates.
 
 Installed-wheel resource acceptance runs with `uv run --project artifact-service --locked python -m pytest artifact-service/tests/integration/test_resources.py`. It uses disposable files, not bot/model calls or production state. Real browser/CDN behavior requires separate authored-artifact review; mocked/offline tests do not verify it.

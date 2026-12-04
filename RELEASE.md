@@ -1,13 +1,13 @@
 # Battuta release setup
 
-Fresh Battuta installation on **AArch64** as the ordinary bot user: **Oracle Linux 9**
+Battuta installation on **AArch64** as the ordinary bot user: **Oracle Linux 9**
 (platform `oracle-ampere`, main bundle) or **Raspberry Pi OS 13 / Debian trixie**
 (platform `raspberry-pi`, influencer bundle). nvm and uv must already be configured. Do not install them, replace system
 Python, or run Battuta with sudo. Remote Supabase migrations and Edge Functions
 must already be provisioned separately.
 
 Stop on any failed command or incompatible existing configuration. Never print
-credentials, invent repairs, copy an old deployment, or start bots to validate
+credentials, invent repairs, copy another deployment, or start bots to validate
 setup. Authentication, model selection, bot messages, and actual work belong to
 human acceptance, not agent-run setup checks.
 
@@ -24,8 +24,10 @@ configuration and generated services, not the files included in the archive.
 | Main machine       | `main`       | CoS, Manager, selected coder and researcher workers | memory, artifacts, speech, documents, CoS, Manager, selected workers | Bundle validation, private configuration and named service status                          |
 | Influencer machine | `influencer` | Exactly one influencer worker                       | selected worker                                                      | Bundle validation, worker private configuration, ADB availability and named service status |
 
-Set `deployment=main` or `deployment=influencer` in the trusted shell before
-continuing. Pass that same value to both configuration and service generation.
+Set both `deployment` and `platform` in the trusted shell before continuing:
+`deployment=main platform=oracle-ampere` or
+`deployment=influencer platform=raspberry-pi`. Keep the bootstrap's values if
+already set. Pass the same deployment to configuration and service generation.
 Do not infer a selection or activate services from another bundle. Existing
 services are not removed, disabled or stopped by choosing a bundle.
 
@@ -41,7 +43,8 @@ services are not removed, disabled or stopped by choosing a bundle.
   _shared/<component>/dist/             # Compiled shared extensions/helpers
   cos-bot/                             # Generated AGENTS.md, .pi/skills and extensions
   manager-bot/
-  worker/                              # General worker profile
+  worker-coder/                        # Worker type profiles
+  worker-researcher/
   worker-influencer/                   # Influencer worker profile
 
 ~/.battuta/
@@ -64,7 +67,7 @@ Existing settings also skip browser configuration; review skipped steps before
 launch. Unexpected private resources, instructions, symlinks, or malformed
 settings stop setup for an owner decision.
 
-Fresh CoS and worker settings include browser configuration. Browser profiles
+Setup-created CoS and worker settings include browser configuration. Browser profiles
 live under each bot's `.pi/browser-research/`, not inside the installation.
 Manager receives no browser configuration. Battuta does not provision global Pi
 settings; the browser extension's lower-priority global fallback is documented in
@@ -74,14 +77,6 @@ Everything under the installation is replaceable. It must be empty for extractio
 setup never clears it automatically. Never clear `~/.battuta` or service data.
 Replacement requires stopping affected services and explicit owner approval; this
 guide does not migrate deployments or provide database rollback.
-
-**The active release is always `~/battuta/latest`.** Pi continues a bot's session
-only from the same working directory (`<install-path>/bots/<profile>`), and CoS's
-Telegram connection and scheduled tasks are bound to that directory and session.
-A different path starts fresh sessions, so CoS must be reconnected with
-`/telegram-connect` from the Pi UI. Symlinks do not help: the working directory
-resolves to the link target. Private state under `~/.battuta`, including
-`.pi/telegram.json` and `.pi/tmp/pi-telegram/`, is preserved either way.
 
 To upgrade, after owner approval, stop the services and rename the active
 release to its own tag, then continue from step 1 with the same `install_path`:
@@ -98,6 +93,14 @@ mv "$install_path" "${install_path%/latest}/$previous"
 
 To roll back, stop the services, rename the new `latest` to its tag the same way,
 and rename the previous tag directory back to `latest`.
+
+**The active release is always `~/battuta/latest`.** Pi continues a bot's session
+only from the same working directory (`<install-path>/bots/<profile>`), and CoS's
+Telegram connection and scheduled tasks are bound to that directory and session.
+A different path starts fresh sessions, so CoS must be reconnected with
+`/telegram-connect` from the Pi UI. Symlinks do not help: the working directory
+resolves to the link target. Private state under `~/.battuta`, including
+`.pi/telegram.json` and `.pi/tmp/pi-telegram/`, is preserved either way.
 
 ## 1. Check prerequisites and download
 
@@ -132,7 +135,8 @@ needed. Unicode input requires ADBKeyboard. Device readiness is checked on launc
 not by starting a bot during setup.
 
 Download these assets from the selected GitHub Release into a separate download
-directory, not the installation:
+directory, not the installation. If you followed the rendered release instructions,
+keep using that download directory and its verified assets:
 
 - `battuta-vX.Y.Z-<platform>-arm64.tar.gz` and its `.sha256`, for your platform.
 - Wheels for your bundle (filenames use underscores): `battuta-project`, `battuta-bot-setup`,
@@ -154,8 +158,10 @@ sha256sum -c python-tools-SHA256SUMS
 tool_version="$(cat python-tools-version.txt)"
 ```
 
-Both checksum checks must report `OK` for every asset. Never extract or install an
-unverified download.
+Both checksum checks must report `OK` for every asset. If the rendered instructions
+already verified these unchanged assets and installed the selected Python tools,
+retain their variables and continue at step 3 after checking host prerequisites.
+Never extract or install an unverified download.
 
 ## 2. Install self-describing Python wheels
 
@@ -275,7 +281,7 @@ task; a missed run may execute when CoS next starts. The dream runs in a Claude 
 the memory service host, so `claude` must be installed and signed in for the service user.
 Coder and researcher workers delegate to both `claude` and `agy`, so both must be on `PATH` and
 signed in for the service user (`agy acp --login` for Antigravity; see
-[delegation setup](docs/delegation-setup.md)).
+[harness setup](docs/harness-setup.md)).
 Manager merges routine pull requests with `gh`, so for `main` it must be signed in as the
 service user to an account with merge rights on managed repositories. Configuration stops if
 `gh auth status` fails.
@@ -320,6 +326,18 @@ Setup does not copy or rewrite private model/authentication files or start bots.
 CoS alone receives Telegram configuration. Repeating configuration preserves
 existing private files.
 
+Before activation, the owner must prepare provider authentication and each bot's
+private model catalog using the model-proxy entry in the setup index. For main,
+CoS and Manager need distinct Antigravity homes; selected workers use DirectSDK.
+The influencer bundle needs only its worker provider. Use provider-only
+preparation sessions, never a second process beside an active bot, and exit
+without sending a message. Authentication/catalog preparation is not an
+automated setup check; configuration alone does not establish readiness.
+
+Complete any selected optional Google/Luma owner authorization through the setup
+index. Luma's all-server connectivity check belongs after approved local-service
+activation, not before those services exist.
+
 ## 5. Provision application services
 
 In the same trusted private shell, load the same environment used by services.
@@ -343,9 +361,8 @@ fi
 ```
 
 These provision the selected memory model/data, artifact schema, and (main only) speech assets without starting bots.
-When a release changes the pinned speech models, `verify-speech` fails until
-`install-speech` runs again; it upgrades `~/.battuta/speech-service/` in place
-and keeps files from earlier releases (see [speech setup](docs/speech-service-setup.md)).
+If verification reports a mismatch, stop and report it; do not repair installed
+data as a setup check.
 Every command must succeed. Optional offline model input and detailed native
 prerequisites belong to the component guides below. Do not invoke a model provider,
 authenticate Pi, or message bots as a setup check.
@@ -448,9 +465,8 @@ the owner confirms it.
 | Assignment MCP                                                         | [Assignment setup](docs/assignments-setup.md)                                   |
 | Assignment remote files                                                | [Remote files setup](docs/assignment-remote-files-setup.md)                     |
 | Workers and numbered instances                                         | [Worker setup](docs/workers-setup.md)                                           |
-| Worker delegation (Claude Code and Antigravity)                        | [Delegation setup](docs/delegation-setup.md)                                    |
-| Claude models for all bots                                             | [Claude DirectSDK setup](docs/claude-directsdk-setup.md)                        |
-| Antigravity Neon (CoS/Manager default)                                 | [Antigravity setup](docs/antigravity-setup.md)                                  |
+| Delegated harnesses (Claude Code and Antigravity)                      | [Harness setup](docs/harness-setup.md)                                          |
+| Pi model proxies (Antigravity and Claude DirectSDK)                    | [Model proxy setup](docs/model-proxy-setup.md)                                  |
 | CoS and worker browsers                                                | [Browser setup](docs/browser-setup.md)                                          |
 | Google CLI                                                             | [Google setup](docs/gogcli-setup.md)                                            |
 | Luma                                                                   | [Luma setup](docs/luma-setup.md)                                                |

@@ -17,7 +17,7 @@ tokens, callback URLs, or keyring passwords in chat or setup logs.
 - Keyring password: `GOG_KEYRING_PASSWORD`, supplied privately in the runtime environment
 - Required services: Gmail and Calendar
 
-## 1. Install the correct release
+## 1. Owner installation
 
 **Already done?** Check the installed command and version:
 
@@ -185,7 +185,7 @@ unset CALLBACK_URL
 
 Use the same account, service selection, client, and config root as step 5. Complete one account's flow before starting another.
 
-## 7. Verify Google access
+## 7. Owner authentication and read-access acceptance
 
 ```bash
 gog auth list --check
@@ -201,7 +201,8 @@ gog --account "$ACCOUNT" gmail --help
 gog --account "$ACCOUNT" calendar --help
 ```
 
-Then verify actual read access:
+Separately, the owner verifies actual read access. These calls read private
+account data and are not automated installation checks:
 
 ```bash
 gog --readonly --no-input --account "$ACCOUNT" gmail search 'newer_than:1d' --max 1 --json --wrap-untrusted
@@ -216,7 +217,7 @@ installed version's command help rather than guessing.
 To authorize another account, ask for its email and repeat steps 2 and 5–7.
 The OAuth client and keyring setup can be reused.
 
-## 8. Verify the command environment
+## 8. Non-launch command-environment checks
 
 In a new terminal for the bot user, with the selected account and keyring
 environment available, run:
@@ -227,14 +228,18 @@ gog auth list --check --json --no-input >/dev/null
 ```
 
 Both commands must exit zero. The first must print the expected executable
-path; the second must produce no error. Stop here if either check fails.
+path; the second must produce no error. Stop and report if either check fails;
+do not retry login or repair the keyring as part of validation.
 
 For a CoS user service, make `gog` and the file-keyring variables available in
 that service's environment before enabling it. Shell startup files do not
 configure systemd user services. Keep `GOG_KEYRING_PASSWORD` private; do not
 inspect or print service environment values as a setup check.
 
-## Troubleshooting
+## Owner authentication recovery
+
+These are separate owner actions after a reported failure, not automatic setup
+retries.
 
 ### No TTY available for keyring password prompt
 

@@ -47,12 +47,12 @@ A worker's own Pi model comes from `[defaults] model` in its type's manifest (`b
 `config/assignment-lifecycle.yaml`; it does not select a model.
 
 Coder and researcher workers delegate hands-on work to headless Claude Code and Antigravity runs
-(see [delegation setup](delegation-setup.md)). The worker decides each run's mode, scope and
+(see [delegation](delegation.md)). The worker decides each run's mode, scope and
 objective; the extension resolves the harness and model from `delegate.models` in
 `config/assignment-lifecycle.yaml` for the worker's type and mode, and passes the effort for
 the assignment's difficulty. Up to `delegate.max_runs` runs can execute in the background at
 once, and the worker answers their questions and receives their results as messages while it
-keeps handling mail ([delegation setup](delegation-setup.md#how-runs-execute)). It resumes a
+keeps handling mail ([delegation](delegation.md#how-runs-execute)). It resumes a
 session only when the objective continues, and starts a fresh session for review.
 
 ## Native Pi lifecycle
@@ -116,7 +116,7 @@ configured subset.
 After claiming and safely preparing the local scratch workspace, `newSession`
 starts a fresh conversation at the same cwd/agentDir.
 Setup records the binding before the new extension restores it. Disposal stops
-the old coordinator and its change-stream connection. A failed/cancelled handoff
+the coordinator and its change-stream connection. A failed/cancelled handoff
 blocks the assignment with its explanation and mails Manager.
 TODOs within an assignment retain one
 conversation; unrelated or reactivated assignments get a fresh one.
@@ -150,7 +150,7 @@ arrives through the commission; workers do not connect to memory MCP.
 Claim/status/control mutations are excluded from model tool
 registration, including native MCP/codemode discovery. Workers keep
 `send_agent_message` and `reply_agent_message` (Manager-only routing, see
-[agent mail](agent-mail.md)); `delegate` is active where its package is installed and runs in the assignment project's folder or worktree (see [delegation setup](delegation-setup.md)). Shell and the backend
+[agent mail](agent-mail.md)); `delegate` is active where its package is installed and runs in the assignment project's folder or worktree (see [delegation](delegation.md)). Shell and the backend
 secret still make this a trusted process, **not a security sandbox**. No Telegram,
 worker inbox, nested assignment creation, owner-profile preload, or memory capture runs.
 The worker's custom types load no assignment lifecycle extension. The worker retains
@@ -181,7 +181,7 @@ boundaries or dependencies. No locking or file synchronization is added; missing
 local input must be reported honestly rather than assumed to exist elsewhere.
 The bound execution message includes the resolved local workspace paths.
 Shared note tools return full local paths resolved for the calling bot;
-old absolute metadata must never be used as a local write target. Persist complete
+absolute paths stored in metadata must never be used as local write targets. Persist complete
 handoff content in TODO results; local notes alone are not cross-host evidence.
 
 ## Notification and manual operations
@@ -213,3 +213,11 @@ normal blocked-work workflow. Do not start another worker as an implicit
 takeover. Unconfirmed writes or mail require inspection, not automatic retry.
 Exiting Pi stops the heartbeat and cleans up timers/connections without
 releasing the claim. Age-based reclaim and a dynamic pool remain out of scope.
+
+## Manual acceptance
+
+The human commissions an explicitly approved assignment and observes the normal
+Pi UI and Manager result. This is runtime acceptance, not an agent-run setup
+test. Stopping/restarting Pi does not release an unfinished assignment claim.
+Inspect the authoritative assignment before deciding how to recover; do not
+automatically resume/reclaim it or treat a model turn as verified completion.
