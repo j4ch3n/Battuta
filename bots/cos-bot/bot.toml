@@ -1,7 +1,7 @@
 [bot]
 role = "cos"
 env_prefix = "COS"
-mcp = ["linear", "memory", "assignments", "speech", "luma"]
+mcp = ["linear", "memory", "assignments", "speech", "luma", "battuta-doc"]
 
 [runtime]
 pi_coding_agent_dir = "cos-bot/.pi"
@@ -86,6 +86,7 @@ include = [
   "obsidian-note-taking",
   "obsidian-markdown",
   "obsidian-bases",
+  "read-documents",
   "design-principles",
   "impeccable",
 ]

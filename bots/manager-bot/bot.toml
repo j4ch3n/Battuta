@@ -1,7 +1,7 @@
 [bot]
 role = "manager"
 env_prefix = "MANAGER"
-mcp = ["linear", "memory", "assignments"]
+mcp = ["linear", "memory", "assignments", "battuta-doc"]
 
 [runtime]
 pi_coding_agent_dir = "manager-bot/.pi"
@@ -67,6 +67,7 @@ include = [
   "project-memory",
   "ticket-management",
   "research",
+  "read-documents",
   "artifact-review",
   "impeccable",
   "problem-framing",
