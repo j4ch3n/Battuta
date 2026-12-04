@@ -1,0 +1,31 @@
+[project]
+name = "battuta-location"
+version = "0.1.0"
+description = "Battuta local location MCP service: places, trails, routes and exports"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "click>=8.1,<9",
+  "httpx>=0.27,<1",
+  "mcp>=1.26,<2",
+  "uvicorn>=0.30,<1",
+]
+
+[dependency-groups]
+dev = ["pytest>=8,<10"]
+
+[project.scripts]
+battuta-location = "battuta_location.server:main"
+
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/battuta_location"]
+
+[tool.pytest.ini_options]
+addopts = "-p no:cacheprovider --import-mode=importlib"
+testpaths = ["tests"]
+pythonpath = ["tests"]
+filterwarnings = ["error"]
+markers = ["integration: crosses packages or processes; lives in tests/integration/"]

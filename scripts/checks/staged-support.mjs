@@ -10,6 +10,7 @@ const prefixes = {
   "artifact-service": "artifact-service/",
   "project-context-cli": "project-context-cli/",
   "doc-service": "doc-service/",
+  "location-service": "location-service/",
 };
 const staged = execFileSync("git", ["diff", "--cached", "--no-renames", "--name-only", "-z"], {
   cwd: root,

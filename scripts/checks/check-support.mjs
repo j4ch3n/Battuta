@@ -22,6 +22,7 @@ const groups = {
   "memory-service": ["memory-service"],
   "speech-service": ["speech-service"],
   "doc-service": ["doc-service"],
+  "location-service": ["location-service"],
   "artifact-service": ["artifact-service"],
   "project-context-cli": ["project-context-cli"],
 };
