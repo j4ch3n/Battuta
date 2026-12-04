@@ -1,5 +1,6 @@
 import asyncio
 import json
+from urllib.parse import unquote_plus
 
 import httpx
 import pytest
@@ -91,3 +92,64 @@ def test_trail_output_never_carries_the_owner_coordinates(tmp_path):
     result = find_trail(store, overpass, origin={"lat": 55.1234, "lng": -3.4567})
     text = json.dumps(result)
     assert "55.1234" not in text and "3.4567" not in text
+
+
+def overpass_by_host(tmp_path, responses):
+    """responses maps an Overpass host to a status code (or 'error' for a connection failure)."""
+    store = Store(tmp_path / "location.sqlite3", now=lambda: 1_700_000_000.0)
+    hosts = []
+
+    def handler(request):
+        hosts.append(request.url.host)
+        status = responses[request.url.host]
+        if status == "error":
+            raise httpx.ConnectError("refused", request=request)
+        return httpx.Response(status, json={"elements": [NEAR]})
+
+    overpass = Overpass(httpx.AsyncClient(transport=httpx.MockTransport(handler)), store)
+    return store, overpass, hosts
+
+
+def test_failover_uses_the_next_server_when_one_is_down(tmp_path):
+    store, overpass, hosts = overpass_by_host(tmp_path, {"overpass-api.de": 502, "overpass.kumi.systems": 200,
+                                                        "maps.mail.ru": 200})
+    result = find_trail(store, overpass)
+    assert [i["name"] for i in result["items"]] == ["Near loop"]
+    assert hosts[:2] == ["overpass-api.de", "overpass.kumi.systems"]
+
+
+def test_connection_errors_also_fail_over(tmp_path):
+    store, overpass, hosts = overpass_by_host(tmp_path, {"overpass-api.de": "error", "overpass.kumi.systems": 200,
+                                                        "maps.mail.ru": 200})
+    assert find_trail(store, overpass)["items"]
+    assert hosts[:2] == ["overpass-api.de", "overpass.kumi.systems"]
+
+
+def test_requests_rotate_round_robin_across_servers(tmp_path):
+    store, overpass, hosts = overpass_by_host(tmp_path, {"overpass-api.de": 200, "overpass.kumi.systems": 200,
+                                                        "maps.mail.ru": 200})
+    for _ in range(3):
+        find_trail(store, overpass)
+    assert hosts[0::1][:3] == ["overpass-api.de", "overpass.kumi.systems", "maps.mail.ru"]
+
+
+def test_all_servers_down_is_upstream_error(tmp_path):
+    store, overpass, _ = overpass_by_host(tmp_path, {"overpass-api.de": 502, "overpass.kumi.systems": "error",
+                                                    "maps.mail.ru": 503})
+    with pytest.raises(LocationError) as error:
+        find_trail(store, overpass)
+    assert error.value.code == "upstream_error"
+
+
+def test_query_returns_relation_members_so_trails_have_geometry(tmp_path):
+    """Overpass sends relation members only for `out body`; `out tags` returns tags and bounds alone."""
+    store = Store(tmp_path / "location.sqlite3", now=lambda: 1_700_000_000.0)
+
+    def handler(request):
+        query = unquote_plus(request.content.decode())
+        members = [] if "out body" not in query else NEAR["members"]
+        return httpx.Response(200, json={"elements": [{**NEAR, "members": members}]})
+
+    overpass = Overpass(httpx.AsyncClient(transport=httpx.MockTransport(handler)), store)
+    result = find_trail(store, overpass)
+    assert result["items"][0]["length_m"] > 0
