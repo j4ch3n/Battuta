@@ -46,6 +46,14 @@ TOOLS = [
         "charts": {"type": "boolean", "default": True, "description": "Extract chart data to CSV"},
         "formulas": {"type": "boolean", "default": False},
     }, ["source"])),
+    types.Tool(name="doc_import", description=(
+        "Store readable Markdown you already have, such as a fetched web page, as a converted document with a doc_id "
+        "that other bots can read. Returns the same result as a finished doc_convert. Identical imports return the same doc_id."),
+               inputSchema=_schema({
+                   "markdown": {"type": "string", "description": "The readable content"},
+                   "origin": {"type": "string", "description": "Where it came from: an http(s) URL or an absolute path"},
+                   "title": {"type": "string"},
+               }, ["markdown", "origin"])),
     types.Tool(name="doc_job", description="Report the progress or final result of a conversion by doc_id. Never waits.",
                inputSchema=_schema({"doc_id": {"type": "string"}}, ["doc_id"])),
     types.Tool(name="doc_page_image", description="Render one page of a converted PDF to a PNG to check tables, OCR or charts visually.",
@@ -89,6 +97,13 @@ async def dispatch(name: str, arguments: dict, *, settings: Settings, jobs, mode
         source = resolve_source(settings, str(arguments["source"]))
         options = ConvertOptions.from_args(**{k: v for k, v in arguments.items() if k != "source"})
         data = result_payload(await jobs.convert(source, options, heartbeat or silent))
+    elif name == "doc_import":
+        _only(arguments, {"markdown", "origin", "title"})
+        if not isinstance(arguments.get("markdown"), str) or not isinstance(arguments.get("origin"), str):
+            raise DocError("invalid_option", "markdown and origin are required strings")
+        title = arguments.get("title")
+        data = result_payload(await asyncio.to_thread(jobs.import_markdown, arguments["markdown"], arguments["origin"],
+                                                      title if isinstance(title, str) else None))
     elif name == "doc_job":
         _only(arguments, {"doc_id"})
         data = result_payload(jobs.job(str(arguments.get("doc_id", ""))))

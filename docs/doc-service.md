@@ -1,17 +1,20 @@
 # Document service operations
 
-One local server at `http://127.0.0.1:8903` (`/mcp`, `/health`) converts documents into Markdown
-folders with Docling. It is registered for the delegated harnesses of researcher and coder
-workers only: Claude Code in its user configuration, and Antigravity runs through each worker's
-`harness-mcp.json` ([delegation setup](delegation-setup.md#document-service)). CoS, Manager and Pi
-Workers do not see it. Conversion runs on this host and never sends document bytes to a hosted
-parser. Text a delegated session then reads from the result reaches its own model.
+One local server at `http://127.0.0.1:8903` (`/mcp`, `/health`) converts documents, including PDFs,
+office files and plain images, into Markdown folders with Docling, and stores readable Markdown a bot
+already has. Every result has a `doc_id`, so a bot can hand a document on instead of converting or
+fetching it again. CoS, Manager, and the coder and researcher Pi workers reach it as the `battuta-doc`
+MCP server; the delegated harnesses of those workers reach it through Claude Code's user configuration
+and each worker's `harness-mcp.json` ([delegation setup](delegation-setup.md#document-service)).
+Conversion runs on this host and never sends document bytes to a hosted parser. Text a bot then reads
+from the result reaches its own model.
 
 ## Tools
 
 | Tool                 | Purpose                                                                                       |
 | -------------------- | --------------------------------------------------------------------------------------------- |
 | `doc_convert`        | Convert a file and block until done (up to 15 minutes). Repeating an identical call joins it. |
+| `doc_import`         | Store Markdown plus its `origin` (URL or absolute path) as a finished document.               |
 | `doc_job`            | Progress or final result for a `doc_id`. Never waits.                                         |
 | `doc_page_image`     | Render one page of a converted PDF to PNG, for checking tables, OCR and charts.               |
 | `doc_service_status` | Readiness, models, running and queued jobs, cache size, limits.                               |
@@ -26,6 +29,11 @@ progress notification every 15 seconds. A job still running at the wait cap retu
 `status: "running"` with a `next_step` telling the caller to repeat the call.
 
 A non-contiguous `pages` list converts the range from its first to its last page.
+
+`doc_import` takes `markdown`, `origin` and an optional `title`. Its `doc_id` hashes the origin and
+the Markdown, so an identical import returns the existing result. Its folder holds `document.md`
+unchanged, a short `INDEX.md` with the origin and size, and `status.json`. CoS's `source_keep` tool
+fetches a web page through pi-web-access and imports it this way.
 
 ## Result folder
 
@@ -43,15 +51,15 @@ and Docling version, so the same file with the same options is converted once.
 
 ## Limits and safety
 
-| Limit               | Variable                          | Default               |
-| ------------------- | --------------------------------- | --------------------- |
-| Input size          | `BATTUTA_DOC_MAX_BYTES`           | 104857600             |
-| Pages per document  | `BATTUTA_DOC_MAX_PAGES`           | 500                   |
-| Blocking wait       | `BATTUTA_DOC_MAX_WAIT_SECONDS`    | 900                   |
-| Job timeout         | `BATTUTA_DOC_JOB_TIMEOUT_SECONDS` | 3600                  |
-| Queued jobs         | `BATTUTA_DOC_MAX_QUEUE`           | 4                     |
-| Retention           | `BATTUTA_DOC_RETENTION_DAYS`      | 14                    |
-| Allowed input roots | `BATTUTA_DOC_INPUT_ROOTS`         | `~/.battuta/projects` |
+| Limit               | Variable                          | Default                                                     |
+| ------------------- | --------------------------------- | ----------------------------------------------------------- |
+| Input size          | `BATTUTA_DOC_MAX_BYTES`           | 104857600                                                   |
+| Pages per document  | `BATTUTA_DOC_MAX_PAGES`           | 500                                                         |
+| Blocking wait       | `BATTUTA_DOC_MAX_WAIT_SECONDS`    | 900                                                         |
+| Job timeout         | `BATTUTA_DOC_JOB_TIMEOUT_SECONDS` | 3600                                                        |
+| Queued jobs         | `BATTUTA_DOC_MAX_QUEUE`           | 4                                                           |
+| Retention           | `BATTUTA_DOC_RETENTION_DAYS`      | 14                                                          |
+| Allowed input roots | `BATTUTA_DOC_INPUT_ROOTS`         | `~/.battuta/projects` and CoS's Telegram attachments folder |
 
 One conversion runs at a time. Sources must be absolute local paths under an input root after
 symlinks are resolved; URLs are rejected. A restart marks any job left running as

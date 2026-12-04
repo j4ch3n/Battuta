@@ -201,3 +201,53 @@ def test_sweep_removes_only_expired_folders(tmp_path):
     assert m.sweep() == 1
     assert not (m.docs_dir / old).exists() and (m.docs_dir / new).exists()
     assert [r["doc_id"] for r in m.list()] == [new]
+
+
+@pytest.mark.parametrize("name", ["photo.png", "scan.jpg"])
+def test_image_source_converts_like_a_pdf(tmp_path, name):
+    m, conv = setup(tmp_path)
+    status = asyncio.run(m.convert(src(tmp_path, name, b"\x89PNG"), OPTS, noop))
+    assert status.status == "done" and conv.calls == 1
+    assert not (m.folder(status.doc_id) / "source.pdf").exists()
+    with pytest.raises(DocError) as error:
+        m.page_image(status.doc_id, 1)
+    assert error.value.code == "unsupported_format"
+
+
+ORIGIN = "https://x.test/a"
+
+
+def test_import_writes_a_done_result(tmp_path):
+    m, conv = setup(tmp_path)
+    status = m.import_markdown("# T\n\nbody", ORIGIN, "T")
+    folder = m.folder(status.doc_id)
+    assert status.status == "done" and conv.calls == 0
+    assert (folder / "document.md").read_text() == "# T\n\nbody"
+    assert ORIGIN in (folder / "INDEX.md").read_text()
+    assert status.result["output_dir"] == str(folder) and status.result["counts"] == {"lines": 3, "chars": 9}
+    assert m.job(status.doc_id).status == "done"
+    assert [row["source_name"] for row in m.list()] == [ORIGIN]
+
+
+def test_import_is_idempotent(tmp_path):
+    m, _ = setup(tmp_path)
+    first = m.import_markdown("body", ORIGIN, None)
+    stamp = (m.folder(first.doc_id) / "status.json").stat().st_mtime_ns
+    second = m.import_markdown("body", ORIGIN, None)
+    assert second.doc_id == first.doc_id and second.result == first.result
+    assert (m.folder(first.doc_id) / "status.json").stat().st_mtime_ns == stamp
+    assert m.import_markdown("body", "https://x.test/b", None).doc_id != first.doc_id
+
+
+@pytest.mark.parametrize("markdown,origin,code", [
+    ("", ORIGIN, "invalid_option"),
+    (" \n ", ORIGIN, "invalid_option"),
+    ("x" * 11, ORIGIN, "too_large"),
+    ("body", "relative/path.md", "invalid_source"),
+    ("body", "ftp://x.test/a", "invalid_source"),
+], ids=["empty", "whitespace", "too-large", "relative-origin", "other-scheme"])
+def test_import_rejects_bad_input(tmp_path, markdown, origin, code):
+    m, _ = setup(tmp_path, max_bytes=10)
+    with pytest.raises(DocError) as error:
+        m.import_markdown(markdown, origin, None)
+    assert error.value.code == code and m.list() == []

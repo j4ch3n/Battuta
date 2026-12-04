@@ -5,6 +5,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 import gc
+import hashlib
 from importlib.metadata import version
 import json
 import os
@@ -15,7 +16,7 @@ import time
 
 from .config import DocError, Settings
 from .options import ConvertOptions, file_sha256, make_doc_id
-from .results import write_result
+from .results import clean, write_result
 
 DOC_ID = re.compile(r"[0-9a-f]{16}")
 HEARTBEAT_SECONDS = 15
@@ -89,6 +90,32 @@ class JobManager:
                 return JobStatus(doc_id, "done", result=existing.get("result"))
             self._enqueue(doc_id, source, options)
         return await self._wait(doc_id, heartbeat)
+
+    def import_markdown(self, markdown: str, origin: str, title: str | None) -> JobStatus:
+        """Store readable Markdown the caller already has (a fetched web page) as a finished document."""
+        if not markdown.strip():
+            raise DocError("invalid_option", "markdown is empty")
+        if len(markdown.encode()) > self.settings.max_bytes:
+            raise DocError("too_large", f"markdown exceeds {self.settings.max_bytes} bytes")
+        if not (re.match(r"https?://\S+$", origin) or os.path.isabs(origin)):
+            raise DocError("invalid_source", "origin must be an http(s) URL or an absolute path")
+        doc_id = hashlib.sha256(f"import\0{origin}\0{markdown}".encode()).hexdigest()[:16]
+        folder = self.docs_dir / doc_id
+        existing = self._read_status_file(doc_id)
+        if (folder / "INDEX.md").exists() and existing.get("status") == "done":
+            return JobStatus(doc_id, "done", result=existing.get("result"))
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "document.md").write_text(markdown, encoding="utf-8")
+        counts = {"lines": markdown.count("\n") + 1, "chars": len(markdown)}
+        (folder / "INDEX.md").write_text(
+            f"# {clean(title or origin)}\n\nSource: {origin}\n\n{counts['lines']} lines, {counts['chars']} characters.\n\n"
+            "| File | Purpose |\n| --- | --- |\n| `document.md` | the imported Markdown, unchanged |\n"
+            "| `status.json` | origin and import time |\n", encoding="utf-8")
+        result = {"output_dir": str(folder), "index": str(folder / "INDEX.md"), "tree": "document.md\nINDEX.md\nstatus.json",
+                  "counts": counts, "warnings": []}
+        job = JobStatus(doc_id, "done", stage="import", result=result)
+        self._write_status(doc_id, job, source_name=origin, finished=datetime.now(timezone.utc).isoformat())
+        return job
 
     def job(self, doc_id: str) -> JobStatus:
         self.folder(doc_id)
