@@ -16,11 +16,11 @@ def make_app(tmp_path):
     return store, create_mcp_app(Settings(data_dir=tmp_path), store, [], no_tools)
 
 
-def get(app, path):
+def get(app, path, headers=None):
     async def run():
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8904") as client:
-            return await client.get(path)
+            return await client.get(path, headers=headers)
     return asyncio.run(run())
 
 
@@ -44,3 +44,10 @@ def test_missing_map_is_404_with_code(tmp_path):
     response = get(app, "/maps/m_000000000000")
     assert response.status_code == 404
     assert response.json()["code"] == "map_not_found"
+
+
+def test_rebound_host_cannot_read_a_map(tmp_path):
+    store, app = make_app(tmp_path)
+    map_id = store.save_map("route", {"days": []}, [])
+    response = get(app, f"/maps/{map_id}", headers={"host": "attacker.example:8904"})
+    assert response.status_code == 403

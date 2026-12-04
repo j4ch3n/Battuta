@@ -27,6 +27,14 @@ from .store import Store
 Dispatch = Callable[[str, dict], Awaitable[list[types.TextContent]]]
 
 
+LOCAL_HOSTS = {"127.0.0.1", "localhost", "[::1]"}
+
+
+def _local(request) -> bool:
+    """Refuses DNS-rebinding requests: the Host header must name this machine."""
+    return request.headers.get("host", "").rsplit(":", 1)[0] in LOCAL_HOSTS
+
+
 def create_mcp_app(settings: Settings, store: Store, tools: list[types.Tool], dispatch: Dispatch) -> Starlette:
     protocol = Server("battuta-location")
 
@@ -56,9 +64,13 @@ def create_mcp_app(settings: Settings, store: Store, tools: list[types.Tool], di
             yield
 
     async def health(request):
+        if not _local(request):
+            return JSONResponse({"code": "forbidden"}, status_code=403)
         return JSONResponse({"status": "ok"})
 
     async def maps(request):
+        if not _local(request):
+            return JSONResponse({"code": "forbidden"}, status_code=403)
         try:
             payload = store.load_map(request.path_params["map_id"])
         except LocationError as error:

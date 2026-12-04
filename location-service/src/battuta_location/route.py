@@ -33,20 +33,17 @@ def chunk(stops: list[Item], per_day_max: int) -> list[list[Item]]:
     return [stops[i:i + per_day_max] for i in range(0, len(stops), per_day_max)]
 
 
-def directions_url(origin: tuple[float, float] | None, day: list[Item], mode: str) -> str:
+def directions_url(day: list[Item], mode: str) -> str:
+    """Starts at the day's first stop. The owner's coordinates never reach the link, because artifacts publish it."""
     if mode not in MODES:
         raise LocationError("invalid_input", f"mode must be one of {', '.join(MODES)}")
-    if origin is None:
-        start, path = day[0], day[1:]
-        query = [("origin", start.name), ("origin_place_id", start.source_id)]
-    else:
-        path = day
-        query = [("origin", f"{origin[0]},{origin[1]}")]
-    destination = path[-1] if path else day[0]
+    start, path = day[0], day[1:]
+    destination = path[-1] if path else start
     waypoints = path[:-1]
-    query += [("destination", destination.name), ("destination_place_id", destination.source_id)]
+    query = [("api", "1"), ("origin", start.name), ("origin_place_id", start.source_id),
+             ("destination", destination.name), ("destination_place_id", destination.source_id)]
     if waypoints:
         query += [("waypoints", "|".join(w.name for w in waypoints)),
                   ("waypoint_place_ids", "|".join(w.source_id for w in waypoints))]
-    query = [("api", "1")] + query + [("travelmode", mode)]
+    query.append(("travelmode", mode))
     return "https://www.google.com/maps/dir/?" + "&".join(f"{k}={quote(v, safe='')}" for k, v in query)

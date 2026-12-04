@@ -7,10 +7,10 @@ from mcp import types
 
 from .config import LocationError
 from .export import FORMATS, write_export
-from .geo import directions_url, distance_m, maps_search_url
+from .geo import distance_m, maps_search_url
 from .google import MAX_RADIUS_M, Google
 from .overpass import ROUTE_TYPES, Overpass, length_m, member_ways, nearest_point
-from .route import MODES, chunk, order_stops
+from .route import MAX_STOPS_PER_DAY, MODES, chunk, order_stops
 from .route import directions_url as day_directions_url
 from .store import Store, new_item
 
@@ -19,6 +19,8 @@ TRAIL_ATTRIBUTION = ["Map data © Google", "Trail data © OpenStreetMap contribu
 DEFAULT_RADIUS_M = 10_000
 MAX_LIMIT = 20
 MAX_QUERY_CHARS = 200
+INT_BOUNDS = {"radius_m": (1, MAX_RADIUS_M), "limit": (1, MAX_LIMIT), "min_reviews": (0, 10**9),
+              "per_day_max": (1, MAX_STOPS_PER_DAY)}
 
 
 def _schema(properties: dict, required=()) -> dict:
@@ -178,7 +180,7 @@ async def find_trail(arguments: dict, google: Google | None, overpass: Overpass,
         "map_id": map_id,
         "items": [{
             "item_id": item.item_id, "name": item.name, "length_m": length_m(best[0]), "distance_m": best[1],
-            "maps_url": directions_url(origin, (item.lat, item.lng)),
+            "maps_url": maps_search_url(f"{item.lat},{item.lng}"),
         } for item in items],
         "maps_url": maps_search_url(activity),
         "attribution": TRAIL_ATTRIBUTION,
@@ -231,23 +233,35 @@ async def route_stops(arguments: dict, google: Google | None, store: Store) -> d
     ordered = order_stops(origin, stops)
     days = chunk(ordered, int(arguments.get("per_day_max", 9)))
     order = {stop.item_id: n for n, stop in enumerate(ordered, start=1)}
-    day_links = [day_directions_url(origin, day, mode) for day in days]
+    day_links = [day_directions_url(day, mode) for day in days]
     map_id = store.save_map("route", {
         "items": [{"item_id": s.item_id, "place_id": s.source_id, "name": s.name, "order": order[s.item_id]}
                   for s in ordered],
-        "days": [{"item_ids": [s.item_id for s in day], "directions_url": link} for day, link in zip(days, day_links)],
+        "days": [{"item_ids": [s.item_id for s in day], "directions_url": link} for day, link in zip(days, day_links, strict=True)],
         "attribution": ATTRIBUTION,
     }, new_items)
     return {
         "map_id": map_id,
         "days": [{"day": n, "stops": [{"item_id": s.item_id, "name": s.name} for s in day], "directions_url": link}
-                 for n, (day, link) in enumerate(zip(days, day_links), start=1)],
+                 for n, (day, link) in enumerate(zip(days, day_links, strict=True), start=1)],
         "summary": {"stops": len(ordered), "days": len(days)},
     }
 
 
+def _check_arguments(arguments: dict) -> None:
+    """The server does not validate against the schema, so bounds are checked here, before any upstream call."""
+    for key, (low, high) in INT_BOUNDS.items():
+        value = arguments.get(key)
+        if key in arguments and not (isinstance(value, int) and not isinstance(value, bool) and low <= value <= high):
+            raise LocationError("invalid_input", f"{key} must be a whole number from {low} to {high}")
+    exclude = arguments.get("exclude")
+    if "exclude" in arguments and not (isinstance(exclude, list) and all(isinstance(x, str) for x in exclude)):
+        raise LocationError("invalid_input", "exclude must be a list of item_ids")
+
+
 async def dispatch(name: str, arguments: dict, *, google: Google | None, store: Store,
                    overpass: Overpass | None = None, export_dir: Path | None = None) -> list[types.TextContent]:
+    _check_arguments(arguments)
     if name == "location_route":
         data = await route_stops(arguments, google, store)
     elif name == "location_export":

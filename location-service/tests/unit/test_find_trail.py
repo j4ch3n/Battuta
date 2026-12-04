@@ -84,3 +84,10 @@ def test_trail_without_origin_is_invalid_input(tmp_path):
         asyncio.run(dispatch("location_find", {"kind": "trail", "query": "hiking"},
                              google=None, store=store, overpass=overpass))
     assert error.value.code == "invalid_input"
+
+
+def test_trail_output_never_carries_the_owner_coordinates(tmp_path):
+    store, overpass, _ = overpass_for(tmp_path, lambda call: [NEAR])
+    result = find_trail(store, overpass, origin={"lat": 55.1234, "lng": -3.4567})
+    text = json.dumps(result)
+    assert "55.1234" not in text and "3.4567" not in text

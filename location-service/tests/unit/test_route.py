@@ -36,7 +36,7 @@ def test_chunk_rejects_out_of_range_per_day(per_day):
 
 def test_directions_url_encodes_names_and_ids():
     day = [item("p-a", "Cafe & Bar"), item("p-b", "Shop"), item("p-c", "Park"), item("p-d", "Museum")]
-    url = directions_url(None, day, "walking")
+    url = directions_url(day, "walking")
     assert "origin=Cafe%20%26%20Bar" in url
     assert "origin_place_id=p-a" in url
     assert "waypoint_place_ids=p-b%7Cp-c" in url
@@ -44,10 +44,11 @@ def test_directions_url_encodes_names_and_ids():
     assert "travelmode=walking" in url
 
 
-def test_directions_url_uses_coordinates_when_origin_given():
-    url = directions_url((55.95, -3.19), [item("p-a", "A"), item("p-b", "B")], "transit")
-    assert "origin=55.95%2C-3.19" in url
+def test_directions_link_never_carries_coordinates():
+    url = directions_url([item("p-a", "A"), item("p-b", "B")], "transit")
+    assert "origin=A" in url
     assert "travelmode=transit" in url
+    assert "%2C" not in url
 
 
 def test_unknown_item_id_is_invalid_input(tmp_path):
@@ -67,6 +68,7 @@ def test_route_splits_into_days_in_nearest_order(tmp_path):
     assert [[s["name"] for s in day["stops"]] for day in result["days"]] == [["a", "b"], ["c"]]
     assert result["summary"] == {"stops": 3, "days": 2}
     assert all(day["directions_url"].startswith("https://www.google.com/maps/dir/") for day in result["days"])
+    assert all("54.9" not in day["directions_url"] and "-3.19" not in day["directions_url"] for day in result["days"])
 
 
 def test_query_stop_is_resolved_and_saved_as_new_item(tmp_path):
