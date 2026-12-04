@@ -96,6 +96,16 @@ const failure = z.discriminatedUnion("code", [
 ]);
 const assigned = z.object({ ok: z.literal(true), assignment });
 const detail = assigned.extend({ todos: z.array(todo) });
+const earlierNote = z
+  .strictObject({ assignment_id: id, goal: text, folder: text })
+  .refine((note) => {
+    const suffix = `/work/${note.assignment_id}`;
+    return (
+      note.folder.endsWith(suffix) &&
+      project.safeParse(note.folder.slice(0, -suffix.length)).success
+    );
+  }, "Expected folder <project>/work/<assignment_id>");
+const claimed = detail.extend({ earlierNotes: z.array(earlierNote).optional() });
 const progressed = assigned.extend({ todo });
 export const absolutePath = z
   .string()
@@ -250,7 +260,7 @@ export const toolContracts = {
       worker_type: workerType,
       conversation_id: z.uuid(),
     }),
-    output: z.union([detail, failure]),
+    output: z.union([claimed, failure]),
   },
   start_todo: {
     input: z.strictObject(item),

@@ -35,11 +35,13 @@ Wait for the bound TODO and supplied output paths before executing work;
 report missing essential inputs. Assignment selection and claiming are automatic,
 not model actions.
 
-1. Read the bound project, goal, current TODO, prerequisite results, constraints,
-   exclusions, acceptance, authority, Manager's input paths and the assignment's
-   `sources`: read a `doc_cache` with `doc_job`, an `assignment_file` with
+1. Read the bound project, goal, current TODO, constraints, exclusions, acceptance,
+   authority, Manager's input paths and the assignment's `sources`: read a `doc_cache` with `doc_job`, an `assignment_file` with
    `download_assignment_file` and its `path`, and fall back to `origin` when an id
-   has expired. Use assignment MCP to inspect the bound context as needed. Retain context across ordered TODOs;
+   has expired. When the TODO message has `earlier_notes`, read those notes; they
+   are read-only. When briefing a delegated run, pass the useful findings, or the
+   paths to the note or other files in that assignment's folder. Use assignment MCP
+   to inspect the bound context as needed. Retain context across ordered TODOs;
    unrelated assignments do not inherit this project's mandate.
 2. For work needing project context, inspect only the named project:
 

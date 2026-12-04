@@ -293,3 +293,39 @@ Deno.test("execution requires exact bound tokens and actionable refusal metadata
     false,
   );
 });
+
+Deno.test("claim earlier notes need a folder that matches the project and assignment", () => {
+  const assignment = {
+    id: "a3f91c2e",
+    project: "Atlas",
+    goal: "Goal",
+    constraints: "",
+    status: "in_process",
+    notes_path: null,
+    created_at: "2026-11-04T12:00:00+00:00",
+    updated_at: "2026-11-04T12:00:00+00:00",
+    closed_at: null,
+    claimed_at: "2026-11-04T12:00:00+00:00",
+    claimed_by: "w",
+    worker_type: "coder",
+    difficulty: "easy",
+    lease_expired_at: null,
+    lease_expired: false,
+    blocker: null,
+    dependencies: [],
+    ready: true,
+    sources: [],
+  };
+  const parse = (folder: string, assignment_id = "b1b1b1b1") =>
+    toolContracts.claim_assignment.output.safeParse({
+      ok: true,
+      assignment,
+      todos: [],
+      earlierNotes: [{ assignment_id, goal: "G", folder }],
+    }).success;
+  assert.equal(parse("Atlas 地图/work/b1b1b1b1"), true);
+  assert.equal(parse("Atlas/work/../x"), false);
+  assert.equal(parse("Atlas/work/c2c2c2c2"), false);
+  assert.equal(parse("a/b/work/b1b1b1b1"), false);
+  assert.equal(parse("/work/b1b1b1b1"), false);
+});

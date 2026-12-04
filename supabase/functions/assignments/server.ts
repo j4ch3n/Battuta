@@ -23,7 +23,7 @@ const operations: Record<ToolName, { rpc: string; description: string }> = {
   get_assignment: {
     rpc: "assignment_get",
     description:
-      "Read assignment details and every TODO in position order, including exact update tokens.",
+      "Describe an assignment: status, goal, constraints, dependencies and every TODO in position order, with exact update tokens. Read-only; never claims or changes work.",
   },
   append_todos: {
     rpc: "assignment_append_todos",
@@ -53,7 +53,7 @@ const operations: Record<ToolName, { rpc: string; description: string }> = {
   claim_assignment: {
     rpc: "assignment_claim",
     description:
-      "Atomically claim a ready active assignment. The lease is set by the database and renewed by the worker's heartbeat; a lapsed lease blocks the assignment.",
+      "Claim a ready active assignment for execution. The lease is set by the database and renewed by the worker's heartbeat; a lapsed lease blocks the assignment. The response also returns earlierNotes: finished earlier assignments this one builds on that have notes.",
   },
   start_todo: {
     rpc: "assignment_start_todo",
@@ -191,6 +191,29 @@ export function createAssignmentHandler(rpc: Rpc): (request: Request) => Promise
               result = contract.output.parse(
                 root?.success ? resolveNotePath(data, root.data) : data,
               );
+              if (name === "claim_assignment" && result.ok) {
+                // The lookup is best effort: any failure leaves the confirmed claim untouched.
+                try {
+                  const notes = await rpc("assignment_earlier_notes", {
+                    p_project: params.p_project,
+                    p_assignment_id: params.p_assignment_id,
+                  });
+                  const found = notes.data as { ok?: boolean; earlier_notes?: unknown } | null;
+                  const list = found?.earlier_notes;
+                  if (
+                    !notes.error &&
+                    found?.ok === true &&
+                    !(Array.isArray(list) && !list.length)
+                  ) {
+                    result = contract.output.parse({
+                      ...result,
+                      earlierNotes: list,
+                    });
+                  }
+                } catch {
+                  // keep the claim result
+                }
+              }
             } catch {
               if (isNotes)
                 return noteReply({

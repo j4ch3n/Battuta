@@ -579,3 +579,91 @@ Deno.test("complete large reads and collision retries never overwrite existing r
     );
   }),
 );
+
+Deno.test("earlier notes list each finished note-taking ancestor once, nearest first", () =>
+  withDatabaseTest(async (sql, project) => {
+    await withDatabaseTest(async (other, secondProject) => {
+      const create = async (db: postgres.Sql, p: string, goal: string, deps: string[]) =>
+        (await rpc(db, "assignment_create", [p, goal, ["Step"], "", deps])).assignment;
+      const finishWithNotes = async (db: postgres.Sql, p: string, id: string, notes = true) => {
+        const claim = await rpc(db, "assignment_claim", [p, id]);
+        const token = claim.assignment.claimed_at;
+        const started = await rpc(db, "assignment_start_todo", [
+          p,
+          id,
+          token,
+          1,
+          claim.todos[0].updated_at,
+        ]);
+        await rpc(db, "assignment_record_todo_result", [
+          p,
+          id,
+          token,
+          1,
+          started.todo.updated_at,
+          "completed",
+          "Done",
+          [],
+          null,
+        ]);
+        if (notes) await rpc(db, "assignment_prepare_notes", [p, id]);
+        assert.equal((await rpc(db, "assignment_finish", [p, id, token])).ok, true);
+      };
+      const a = await create(sql, project, "Root", []);
+      await finishWithNotes(sql, project, a.id);
+      const b1 = await create(sql, project, "Left", [a.id]);
+      const b2 = await create(sql, project, "Right", [a.id]);
+      await finishWithNotes(sql, project, b1.id);
+      await rpc(sql, "assignment_close", [project, b2.id, "cancelled"]);
+      const x = await create(other, secondProject, "Elsewhere", []);
+      await finishWithNotes(other, secondProject, x.id);
+      const c = await create(sql, project, "Tip", [b1.id, b2.id, x.id]);
+
+      // Distinct creation times (each RPC is its own transaction) make the order independent of id.
+      const ids = [a.id, b1.id, b2.id, c.id];
+      const [{ n }] =
+        await sql`select count(distinct created_at)::int as n from public.assignments where id = any(${ids})`;
+      assert.equal(n, ids.length);
+
+      const earlier = (await rpc(sql, "assignment_earlier_notes", [project, c.id])).earlier_notes;
+      assert.deepEqual(
+        earlier.map((e: { assignment_id: string }) => e.assignment_id),
+        [x.id, b1.id, a.id],
+      );
+      assert.deepEqual(earlier, [
+        { assignment_id: x.id, goal: "Elsewhere", folder: `${secondProject}/work/${x.id}` },
+        { assignment_id: b1.id, goal: "Left", folder: `${project}/work/${b1.id}` },
+        { assignment_id: a.id, goal: "Root", folder: `${project}/work/${a.id}` },
+      ]);
+      assert.deepEqual(
+        (await rpc(sql, "assignment_earlier_notes", [project, a.id])).earlier_notes,
+        [],
+      );
+
+      // The only route to an ancestor runs through a skipped link: cancelled, or done without notes.
+      for (const skipped of ["cancelled", "no-notes"]) {
+        const root = await create(sql, project, `Root ${skipped}`, []);
+        await finishWithNotes(sql, project, root.id);
+        const mid = await create(sql, project, `Mid ${skipped}`, [root.id]);
+        if (skipped === "cancelled")
+          await rpc(sql, "assignment_close", [project, mid.id, "cancelled"]);
+        else await finishWithNotes(sql, project, mid.id, false);
+        const tip = await create(sql, project, `Tip ${skipped}`, [mid.id]);
+        assert.deepEqual(
+          (await rpc(sql, "assignment_earlier_notes", [project, tip.id])).earlier_notes.map(
+            (e: { assignment_id: string }) => e.assignment_id,
+          ),
+          [root.id],
+        );
+      }
+      assert.equal(
+        (await rpc(sql, "assignment_earlier_notes", [project, "zz"])).code,
+        "invalid_input",
+      );
+      assert.equal(
+        (await rpc(sql, "assignment_earlier_notes", [project, "aabbccdd"])).code,
+        "not_found",
+      );
+    });
+  }),
+);

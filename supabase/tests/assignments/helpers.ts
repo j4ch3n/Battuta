@@ -42,6 +42,7 @@ export interface Result {
   notes_ref: string | null;
   notes_path: string | null;
   editable: boolean;
+  earlier_notes: { assignment_id: string; goal: string; folder: string }[];
   reason?: string;
   nextStep?: string;
   missing_assignment_ids?: string[];

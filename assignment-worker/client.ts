@@ -2,6 +2,7 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 import type { Static, TSchema } from "typebox";
 import {
   AssignedSchema,
+  ClaimedSchema,
   DetailSchema,
   ProgressSchema,
   ListSchema,
@@ -105,7 +106,7 @@ export class AssignmentService implements AssignmentClient {
     return this.call(
       "claim_assignment",
       { project, assignment_id, claimed_by, worker_type, conversation_id },
-      DetailSchema,
+      ClaimedSchema,
     );
   }
   renew({ project, assignment_id, claimed_at, claimed_by }: Claim) {

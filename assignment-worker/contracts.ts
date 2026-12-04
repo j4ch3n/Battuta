@@ -23,6 +23,7 @@ const SavedBindingSchema = Type.Object(
     claimed_by: Type.Optional(Type.Union([text, Type.Null()])),
     difficulty,
     session_file: Type.Optional(Type.String()),
+    earlier_notes: Type.Optional(Type.String()),
   },
   { additionalProperties: false },
 );
@@ -102,6 +103,32 @@ export const AssignedSchema = Type.Object(
 );
 export const DetailSchema = Type.Object(
   { ...AssignedSchema.properties, todos: Type.Array(TodoSchema) },
+  { additionalProperties: false },
+);
+// Mirrors the project and id rules of ensureAssignmentWorkspace.
+const EarlierNoteSchema = Type.Refine(
+  Type.Object(
+    { assignment_id: id, goal: Type.String(), folder: Type.String() },
+    { additionalProperties: false },
+  ),
+  ({ assignment_id, folder }) => {
+    const [project, work, folderId, ...rest] = folder.split("/");
+    return (
+      rest.length === 0 &&
+      work === "work" &&
+      folderId === assignment_id &&
+      /\S/u.test(project) &&
+      !project.startsWith(".") &&
+      !/[\\\p{Cc}]/u.test(project)
+    );
+  },
+);
+export type EarlierNote = Static<typeof EarlierNoteSchema>;
+/** Keeps the valid entries; a bad one must never fail a claim. */
+export const validEarlierNotes = (notes: unknown[] | undefined): EarlierNote[] =>
+  (notes ?? []).filter((entry): entry is EarlierNote => Value.Check(EarlierNoteSchema, entry));
+export const ClaimedSchema = Type.Object(
+  { ...DetailSchema.properties, earlierNotes: Type.Optional(Type.Array(Type.Unknown())) },
   { additionalProperties: false },
 );
 export const ProgressSchema = Type.Object(

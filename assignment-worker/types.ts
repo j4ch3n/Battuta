@@ -1,16 +1,27 @@
 import type { Static } from "typebox";
-import type { AssignmentSchema, TodoSchema, DetailSchema, FailureSchema } from "./contracts.ts";
+import type {
+  AssignmentSchema,
+  TodoSchema,
+  DetailSchema,
+  ClaimedSchema,
+  FailureSchema,
+} from "./contracts.ts";
 export type { ExecutionResult, LifecycleSettings, LifecycleMessage } from "./contracts.ts";
 import type { LifecycleSettings } from "./contracts.ts";
 import type { ExecutionResult } from "./contracts.ts";
 export type AssignmentView = Static<typeof AssignmentSchema>;
 export type TodoRow = Static<typeof TodoSchema>;
 export type Detail = Static<typeof DetailSchema>;
+export type Claimed = Static<typeof ClaimedSchema>;
 export type AssignmentFailure = Static<typeof FailureSchema>;
 export type Target = { project: string; assignment_id: string };
 export type Claim = Target & { claimed_at: string; claimed_by: string | null };
 export type TodoTarget = Claim & { position: number; expected_updated_at: string };
-export type Binding = Claim & { difficulty: AssignmentView["difficulty"]; session_file: string };
+export type Binding = Claim & {
+  difficulty: AssignmentView["difficulty"];
+  session_file: string;
+  earlier_notes?: string;
+};
 export type Workspace = { directory: string; notePath: string };
 export type MailDelivery =
   | { state: "sent"; reference: { conversation_id: string; id: string } }
@@ -24,7 +35,7 @@ export interface AssignmentClient {
   get(target: Target): Promise<Detail>;
   claim(
     target: Target & { claimed_by: string; worker_type: string; conversation_id: string },
-  ): Promise<Detail>;
+  ): Promise<Claimed>;
   renew(input: Claim): Promise<{ ok: true; assignment: AssignmentView }>;
   settings(): Promise<LifecycleSettings>;
   start(target: TodoTarget): Promise<{ ok: true; assignment: AssignmentView; todo: TodoRow }>;
@@ -39,7 +50,7 @@ export interface ExecutionSessions {
   prepareWorkspace(target: Target): Promise<Workspace>;
   isIdle(): boolean;
   hasPendingMessages(): boolean;
-  openAssignmentSession(detail: Detail): Promise<Binding>;
+  openAssignmentSession(detail: Claimed): Promise<Binding>;
   runTodo(binding: Binding, todo: TodoRow, detail: Detail, workspace: Workspace): void;
   /** Sends the agent a reminder that starts a turn. */
   remind(text: string): void;

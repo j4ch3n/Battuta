@@ -24,12 +24,12 @@ import { guardWorktreeCommand } from "./worktree-guard.ts";
 import { LONG_SLEEP, isLongSleep } from "./sleep-guard.ts";
 import { registerProjectDelegate } from "./project-delegate.ts";
 import { createNotifier } from "./notify.ts";
-import { ensureAssignmentWorkspace } from "./workspace.ts";
+import { ensureAssignmentWorkspace, renderEarlierNotes } from "./workspace.ts";
 import type {
   AssignmentChange,
   AssignmentClient,
   Coordinator,
-  Detail,
+  Claimed,
   LifecycleSettings,
   RunTracker,
 } from "./types.ts";
@@ -257,8 +257,12 @@ export default async function worker(pi: ExtensionAPI) {
             { triggerTurn: true, deliverAs: "followUp" },
           );
         },
-        async openAssignmentSession(detail: Detail) {
+        async openAssignmentSession(detail: Claimed) {
           if (!command) throw new Error("Session replacement requires command context");
+          const earlier_notes = await renderEarlierNotes(
+            join(homedir(), ".battuta", "projects"),
+            detail.earlierNotes,
+          );
           const binding = {
             project: detail.assignment.project,
             assignment_id: detail.assignment.id,
@@ -266,6 +270,7 @@ export default async function worker(pi: ExtensionAPI) {
             claimed_by: detail.assignment.claimed_by,
             difficulty: detail.assignment.difficulty,
             session_file: "",
+            ...(earlier_notes && { earlier_notes }),
           };
           const originalCwd = command.cwd;
           pi.appendEntry("assignment-handoff", binding);
@@ -283,7 +288,7 @@ export default async function worker(pi: ExtensionAPI) {
           if (result.cancelled) throw new Error("Assignment conversation replacement cancelled");
           return binding;
         },
-        runTodo(_binding, todo, detail, workspace) {
+        runTodo(binding, todo, detail, workspace) {
           if (stopped) throw new Error("Worker session was disposed");
           pi.sendMessage(
             {
@@ -293,6 +298,7 @@ export default async function worker(pi: ExtensionAPI) {
                 todos: detail.todos,
                 current_todo: todo,
                 workspace,
+                ...(binding.earlier_notes && { earlier_notes: binding.earlier_notes }),
               }),
               display: true,
             },
