@@ -34,6 +34,7 @@ export default defineConfig(
       "agent-mail/**/*.ts",
       "project-spec/**/*.ts",
       "usage-report/**/*.ts",
+      "location-client/**/*.ts",
       "assignment-watch/**/*.ts",
       "memory-client/**/*.ts",
       "assignment-worker/**/*.ts",

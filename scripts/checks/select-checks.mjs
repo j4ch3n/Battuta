@@ -41,6 +41,7 @@ const node = [
   "project-spec",
   "memory-client",
   "usage-report",
+  "location-client",
   "assignment-watch",
   worker,
 ];
