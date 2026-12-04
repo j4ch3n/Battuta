@@ -21,7 +21,10 @@ async function connect(projectsRoot: string | null = "/client/projects") {
 }
 async function call(client: Client, name: string, args: Record<string, unknown>) {
   const result = await client.callTool({ name, arguments: args });
-  return { result: result.structuredContent as unknown as Result, isError: result.isError };
+  return {
+    result: result.structuredContent as unknown as Result,
+    isError: result.isError,
+  };
 }
 
 Deno.test("remote MCP authenticates before discovery and exposes shared lifecycle/tools", () =>
@@ -29,8 +32,16 @@ Deno.test("remote MCP authenticates before discovery and exposes shared lifecycl
     for (const apikey of [undefined, "invalid-key"]) {
       const response = await fetch(endpoint(), {
         method: "POST",
-        headers: { "Content-Type": "application/json", ...(apikey ? { apikey } : {}) },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }),
+        headers: {
+          "Content-Type": "application/json",
+          ...(apikey ? { apikey } : {}),
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "initialize",
+          params: {},
+        }),
       });
       await response.arrayBuffer();
       assert.equal(response.status, 401);
@@ -58,15 +69,54 @@ Deno.test("remote MCP authenticates before discovery and exposes shared lifecycl
         "update_todo",
       ]);
       assert.ok(tools.every((t) => t.inputSchema && t.outputSchema));
+      const sources = [
+        {
+          kind: "doc_cache",
+          id: "0123456789abcdef",
+          origin: "/home/o/spec.pdf",
+          title: "Spec",
+        },
+        {
+          kind: "assignment_file",
+          id: "assignment-files/assignments/0a1b2c3d/report.pdf",
+          assignment_id: "0a1b2c3d",
+        },
+      ];
+      const invalid = await call(cos, "create_assignment", {
+        project,
+        goal: "Deliver",
+        initial_todos: ["One"],
+        worker_type: "coder",
+        sources: [
+          {
+            kind: "assignment_file",
+            id: "https://x.test/signed",
+            assignment_id: "0a1b2c3d",
+          },
+        ],
+      });
+      assert.equal(invalid.isError, true);
       const created = await call(cos, "create_assignment", {
         project,
         goal: "Deliver",
         constraints: "No publishing",
         initial_todos: ["One"],
         worker_type: "coder",
+        sources,
       });
       assert.equal(created.result.ok, true);
+      assert.deepEqual(created.result.assignment.sources, sources);
       const target = { project, assignment_id: created.result.assignment.id };
+      assert.deepEqual(
+        (await call(manager, "get_assignment", target)).result.assignment.sources,
+        sources,
+      );
+      assert.deepEqual(
+        (await call(manager, "list_assignments", { project })).result.assignments.find(
+          (a: { id: string }) => a.id === target.assignment_id,
+        )?.sources,
+        sources,
+      );
       const unconfigured = await connect(null);
       try {
         const refusedNotes = await call(unconfigured, "prepare_notes", target);
@@ -119,7 +169,11 @@ Deno.test("remote MCP authenticates before discovery and exposes shared lifecycl
         worker_type: "coder",
         conversation_id: crypto.randomUUID(),
       });
-      const execution = { ...target, claimed_by, claimed_at: claimed.result.assignment.claimed_at };
+      const execution = {
+        ...target,
+        claimed_by,
+        claimed_at: claimed.result.assignment.claimed_at,
+      };
       assert.equal((await call(manager, "renew_assignment", execution)).isError, false);
       assert.equal(
         (await call(manager, "get_lifecycle_settings", {})).result.settings.lease.duration,
@@ -180,9 +234,14 @@ Deno.test("remote MCP authenticates before discovery and exposes shared lifecycl
           worker_type: "coder",
         })
       ).result.assignment;
+      assert.deepEqual(next.sources, []);
       await sql`insert into public.todos(assignment_id,position,description) select ${next.id},n,'Step' from generate_series(1001,2,-1)n`;
-      const read = (await call(manager, "get_assignment", { project, assignment_id: next.id }))
-        .result;
+      const read = (
+        await call(manager, "get_assignment", {
+          project,
+          assignment_id: next.id,
+        })
+      ).result;
       assert.equal(read.todos.length, 1001);
       assert.equal(read.todos[1000].position, 1001);
       assert.equal(

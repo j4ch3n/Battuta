@@ -42,16 +42,20 @@ Use `reply_expectation: null` when no answer is needed. Otherwise choose `short`
 
 ### Sources
 
-`content.sources` lists up to 20 pages or documents the message relies on, so the recipient reads
-them instead of fetching or converting them again. Every entry has `kind`, `origin` (the original URL
-or absolute path, used when an id has expired) and an optional `title`.
+`content.sources` lists up to 20 pages, documents or files the message relies on, so the recipient
+reads them instead of fetching, converting or uploading them again. Every entry has `kind` and an
+optional `title`; all but `assignment_file` carry `origin` (the original URL or absolute path, used
+when an id has expired). Assignments carry the same list; the schema is
+`supabase/functions/_shared/sources.ts`.
 
-| Kind        | `id`                       | Who can read it                                 |
-| ----------- | -------------------------- | ----------------------------------------------- |
-| `web_cache` | pi-web-access `responseId` | only the bot that fetched it, for about an hour |
-| `doc_cache` | document service `doc_id`  | any bot or harness on this host, for 14 days    |
-| `url`       | none                       | any bot with web access                         |
-| `file`      | none                       | bots on this host                               |
+| Kind              | `id`                                                  | Who can read it                                            |
+| ----------------- | ----------------------------------------------------- | ---------------------------------------------------------- |
+| `web_cache`       | pi-web-access `responseId`                            | only the bot that fetched it, for about an hour            |
+| `doc_cache`       | document service `doc_id`                             | any bot or harness on this host, for 14 days               |
+| `snippet`         | snippet id                                            | bots on this host; `origin` is the vault note              |
+| `url`             | none                                                  | any bot with web access                                    |
+| `file`            | none                                                  | bots on this host                                          |
+| `assignment_file` | bucket path from upload or list, plus `assignment_id` | any bot with `assignment-files`, until the file is removed |
 
 Sources are part of the JSON `content`; Supabase stores them without a schema change.
 

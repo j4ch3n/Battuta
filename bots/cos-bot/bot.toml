@@ -1,7 +1,7 @@
 [bot]
 role = "cos"
 env_prefix = "COS"
-mcp = ["linear", "memory", "assignments", "speech", "luma", "battuta-doc"]
+mcp = ["linear", "memory", "assignments", "assignment-files", "speech", "luma", "battuta-doc"]
 
 [runtime]
 pi_coding_agent_dir = "cos-bot/.pi"
@@ -45,6 +45,10 @@ source = "memory-client/cos-stance.ts"
 [[extensions]]
 name = "sources"
 source = "memory-client/sources-extension.ts"
+
+[[extensions]]
+name = "snippets"
+source = "memory-client/snippet-extension.ts"
 
 [[extensions]]
 name = "usage-report"

@@ -1,3 +1,4 @@
+import assert from "node:assert";
 import { deepStrictEqual as assertEquals } from "node:assert";
 import { createFileOperations } from "./files.ts";
 import { fileType } from "./contracts.ts";
@@ -10,8 +11,9 @@ Deno.test("classifies MIME metadata", () => {
     ["image/png", "image"],
     ["application/zip", "archive"],
     ["application/octet-stream", "other"],
-  ])
+  ]) {
     assertEquals(fileType(mime), expected);
+  }
 });
 
 Deno.test("upload retries conflicts without overwriting", async () => {
@@ -85,7 +87,13 @@ Deno.test("list reads every page and filters by stored MIME type", async () => {
         list: (_prefix: string, options: { offset: number }) =>
           Promise.resolve({
             data: options.offset
-              ? [{ id: "pdf", name: "final.pdf", metadata: { mimetype: "application/pdf" } }]
+              ? [
+                  {
+                    id: "pdf",
+                    name: "final.pdf",
+                    metadata: { mimetype: "application/pdf" },
+                  },
+                ]
               : page,
             error: null,
           }),
@@ -118,7 +126,10 @@ Deno.test("download verifies existence and produces a time-limited link", async 
         exists: () => Promise.resolve({ data: true, error: null }),
         createSignedUrl: (_path: string, seconds: number) => {
           lifetime = seconds;
-          return Promise.resolve({ data: { signedUrl: "https://example.test/link" }, error: null });
+          return Promise.resolve({
+            data: { signedUrl: "https://example.test/link" },
+            error: null,
+          });
         },
       }),
     },
@@ -142,7 +153,9 @@ Deno.test("download expiry reflects the signed token rather than local clock", a
         exists: () => Promise.resolve({ data: true, error: null }),
         createSignedUrl: () =>
           Promise.resolve({
-            data: { signedUrl: `https://example.test/link?token=header.${payload}.signature` },
+            data: {
+              signedUrl: `https://example.test/link?token=header.${payload}.signature`,
+            },
             error: null,
           }),
       }),
@@ -173,8 +186,9 @@ Deno.test("invalid files and missing assignments never reach storage", async () 
     ["a1b2c3d4", new File(["x"], "../unsafe", { type: "text/plain" })],
     ["a1b2c3d4", new File(["x"], "safe.txt")],
     ["a1b2c3d4", new File(["x"], "safe.txt", { type: "text/plain" })],
-  ] as const)
+  ] as const) {
     assertEquals("reason" in (await operations.upload(id, file)), true);
+  }
   assertEquals(uploads, 0);
 });
 
@@ -186,7 +200,9 @@ Deno.test("unexpected storage failures are not retried or exposed", async () => 
       from: () => ({
         upload: () => {
           uploads++;
-          return Promise.resolve({ error: { statusCode: "403", message: "sensitive detail" } });
+          return Promise.resolve({
+            error: { statusCode: "403", message: "sensitive detail" },
+          });
         },
       }),
     },
@@ -212,13 +228,20 @@ Deno.test("Unicode filenames use reversible Storage-safe keys", async () => {
         list: () =>
           Promise.resolve({
             data: [
-              { id: "1", name: stored.split("/").pop(), metadata: { mimetype: "text/plain" } },
+              {
+                id: "1",
+                name: stored.split("/").pop(),
+                metadata: { mimetype: "text/plain" },
+              },
             ],
             error: null,
           }),
         exists: (path: string) => Promise.resolve({ data: path === stored, error: null }),
         createSignedUrl: () =>
-          Promise.resolve({ data: { signedUrl: "https://example.test/file" }, error: null }),
+          Promise.resolve({
+            data: { signedUrl: "https://example.test/file" },
+            error: null,
+          }),
       }),
     },
   };
@@ -229,7 +252,72 @@ Deno.test("Unicode filenames use reversible Storage-safe keys", async () => {
   assertEquals("files" in listed && listed.files.text?.[0].name, "测试 file.txt");
   assertEquals(
     "downloadUrl" in
-      (await operations.download({ assignmentId: "a1b2c3d4", filename: "测试 file.txt" })),
+      (await operations.download({
+        assignmentId: "a1b2c3d4",
+        filename: "测试 file.txt",
+      })),
     true,
   );
+});
+
+Deno.test("download by the stored path reaches the same file as by name", async () => {
+  const looked: string[] = [];
+  const admin = {
+    rpc: (_name: string, args: { p_assignment_id: string }) =>
+      Promise.resolve({
+        data: args.p_assignment_id === "a1b2c3d4",
+        error: null,
+      }),
+    storage: {
+      from: () => ({
+        exists: (path: string) => {
+          looked.push(path);
+          return Promise.resolve({ data: true, error: null });
+        },
+        createSignedUrl: () =>
+          Promise.resolve({
+            data: { signedUrl: "https://example.test/link" },
+            error: null,
+          }),
+      }),
+    },
+  };
+  const operations = createFileOperations(admin as never);
+  await operations.download({
+    assignmentId: "a1b2c3d4",
+    filename: "my report.pdf",
+  });
+  const byPath = await operations.download({
+    path: "assignment-files/assignments/a1b2c3d4/my-20report.pdf",
+  });
+  assert.ok("downloadUrl" in byPath);
+  assert.deepEqual(looked, [looked[0], looked[0]]);
+  assert.equal(looked[0], "assignments/a1b2c3d4/my-20report.pdf");
+});
+
+Deno.test("download rejects malformed requests before touching storage", async () => {
+  const untouched = () => Promise.reject(new Error("must not be called"));
+  const admin = {
+    rpc: untouched,
+    storage: {
+      from: () => ({ exists: untouched, createSignedUrl: untouched }),
+    },
+  };
+  const operations = createFileOperations(admin as never);
+  for (const input of [
+    { path: "assignment-files/assignments/a1b2c3d4/.." },
+    { path: "other-bucket/assignments/a1b2c3d4/file.txt" },
+    { path: "assignment-files/assignments/a1b2c3d4/sub/file.txt" },
+    { path: "https://example.test/signed?token=t" },
+    {
+      path: "assignment-files/assignments/a1b2c3d4/file.txt",
+      assignmentId: "a1b2c3d4",
+    },
+    { assignmentId: "a1b2c3d4" },
+    {},
+  ]) {
+    assert.deepEqual(await operations.download(input as never), {
+      reason: "Invalid download request.",
+    });
+  }
 });

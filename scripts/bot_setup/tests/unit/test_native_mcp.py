@@ -89,7 +89,7 @@ def test_unknown_bot_server_id_is_rejected_before_writes(tmp_path):
 
 def test_server_not_available_to_the_role_is_rejected_before_writes(tmp_path):
     with pytest.raises(click.ClickException, match="not available to manager bots"):
-        configure_bot_mcp(tmp_path, ["assignment-files"], role="manager", supabase_url=SUPABASE)
+        configure_bot_mcp(tmp_path, ["luma"], role="manager", supabase_url=SUPABASE)
     assert not (tmp_path / ".pi").exists()
 
 

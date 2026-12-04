@@ -2,6 +2,7 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type, type Static, type TSchema } from "typebox";
 import { Format } from "typebox/format";
 import { Value } from "typebox/value";
+import { SOURCES_SCHEMA, type SourceValue } from "../supabase/functions/_shared/sources.ts";
 
 Format.Set("date-time", Format.IsDateTime);
 const text = Type.String({ minLength: 1, pattern: "\\S" });
@@ -77,6 +78,7 @@ export const AssignmentSchema = Type.Object(
       ),
     ),
     ready: Type.Boolean(),
+    sources: Type.Unsafe<SourceValue[]>(SOURCES_SCHEMA),
   },
   { additionalProperties: false },
 );

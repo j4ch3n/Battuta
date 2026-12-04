@@ -1,14 +1,34 @@
 import { expect, test } from "vitest";
 import { Value } from "typebox/value";
 import {
+  DetailSchema,
   LifecycleSettingsSchema,
   fill,
   messageText,
   parseBinding,
   parseExecutionResult,
+  parseValue,
   parseWorkerType,
 } from "../contracts.ts";
-import { settings } from "./fixtures.ts";
+import { detail, settings } from "./fixtures.ts";
+
+test("a claimed assignment carries its sources to the worker", () => {
+  const sources = [
+    { kind: "doc_cache", id: "0123456789abcdef", origin: "/home/o/spec.pdf" },
+    {
+      kind: "assignment_file",
+      id: "assignment-files/assignments/0a1b2c3d/report.pdf",
+      assignment_id: "0a1b2c3d",
+    },
+  ];
+  const d = detail();
+  expect(
+    parseValue(DetailSchema, { ...d, assignment: { ...d.assignment, sources } }).assignment.sources,
+  ).toEqual(sources);
+  expect(() =>
+    parseValue(DetailSchema, { ...d, assignment: { ...d.assignment, sources: [{ kind: "ftp" }] } }),
+  ).toThrow();
+});
 
 test.each(["completed", "blocked"] as const)(
   "accepts truthful %s with exact nonblank evidence",

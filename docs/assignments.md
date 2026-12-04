@@ -14,11 +14,11 @@ IDs are real short primary keys, with collision retries, not truncated aliases.
 The server validates name/key shape and matching ownership, not local project
 registration. Unknown or mismatched project/ID returns `not_found`.
 
-| Table                     | Fields and constraints                                                                                                                                                                |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `assignments`             | ID, explicit project, nonblank goal, constraints, status, optional notes_path/blocker, created_at/updated_at/closed_at, claimed_by/claimed_at/lease_expired_at, worker_type_abilities |
-| `todos`                   | Composite key assignment_id + positive immutable position, nonblank description, status, outcome summary, evidence text array, optional blocker, created_at/updated_at                |
-| `assignment_dependencies` | Unique assignment_id + prerequisite_assignment_id; existing assignments only, no self-edge, immutable after creation                                                                  |
+| Table                     | Fields and constraints                                                                                                                                                               |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `assignments`             | ID, explicit project, nonblank goal, constraints, status, optional notes_path/blocker, created_at/updated_at/closed_at, claimed_by/claimed_at/lease_expired_at, worker_type, sources |
+| `todos`                   | Composite key assignment_id + positive immutable position, nonblank description, status, outcome summary, evidence text array, optional blocker, created_at/updated_at               |
+| `assignment_dependencies` | Unique assignment_id + prerequisite_assignment_id; existing assignments only, no self-edge, immutable after creation                                                                 |
 
 Multiple assignments may be open in one project. Creation atomically saves a
 nonempty initial TODO batch and deduplicated prerequisite IDs; the new row reaches
@@ -59,6 +59,13 @@ refused before anything is written. A claim from another type is refused with
 filled once: phone work (`mobile-control`) became `influencer`, everything else
 `coder`. The type routes work; it is not authorization. Manager keeps appended work
 within the assignment's type or publishes a replacement assignment.
+
+`sources` lists the pages, documents and files the work relies on, in agent mail's
+sources shape (see [agent mail](agent-mail.md#sources)), so Manager hands on what it
+received and the worker reads it on claim instead of reproducing it. The schema is
+`supabase/functions/_shared/sources.ts`, shared with agent mail; the Edge Function
+validates entries, and an `assignment_file` path must name its `assignment_id`. The
+column is a JSON array defaulting to `[]`; it is set only at creation.
 
 Keep claim and item-version strings unchanged: JavaScript Date conversion loses
 PostgreSQL microseconds.
@@ -104,7 +111,7 @@ Workers read the same settings with `get_lifecycle_settings`.
 
 | MCP tool                              | Authority and effect                                                                                                                           |
 | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `create_assignment`                   | Manager publishes goal, complete initial_todos, worker_type, optional constraints and depends_on_assignment_ids                                |
+| `create_assignment`                   | Manager publishes goal, complete initial_todos, worker_type, optional constraints, depends_on_assignment_ids and sources                       |
 | `list_assignments` / `get_assignment` | Inspect global/project/status work or scoped detail, including dependency status/readiness                                                     |
 | `append_todos` / `update_todo`        | Manager appends or edits/cancels unfinished active/blocked work; exact expected_updated_at required for updates                                |
 | `close_assignment`                    | Cancel nonterminal work without rewriting TODO results                                                                                         |

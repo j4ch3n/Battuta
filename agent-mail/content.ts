@@ -1,5 +1,10 @@
 // One content contract for both roles. Supabase stores JSON without knowing it.
 import { Type, type Static, type TProperties, type TSchema } from "typebox";
+import {
+  SOURCE_SCHEMA,
+  sourceMatchesAssignment,
+  type SourceValue,
+} from "../supabase/functions/_shared/sources.ts";
 
 // UTF-16 code units, as the schema's maxLength counts them.
 export const MAX_BODY_LENGTH = 4000;
@@ -15,27 +20,8 @@ const messageReference = object({
   id: Type.String({ pattern: "^[a-f0-9]{12}$" }),
 });
 const optional = <T extends TSchema>(item: T) => Type.Optional(item);
-const origin = text(
-  "Original URL or absolute file path; the fallback when an id has expired.",
-  2000,
-);
-const title = optional(text("Short title.", 300));
-const cached = (kind: string, id: string) =>
-  object({ kind: Type.Literal(kind), id: text(id, 200), origin, title });
-const located = (kind: string) => object({ kind: Type.Literal(kind), origin, title });
-// Things the recipient can read instead of fetching or converting again.
-export const Source = Type.Union([
-  cached(
-    "web_cache",
-    "pi-web-access responseId; readable only by the bot that fetched it, for about an hour.",
-  ),
-  cached(
-    "doc_cache",
-    "Document service doc_id; readable on this host with doc_job, kept for 14 days.",
-  ),
-  located("url"),
-  located("file"),
-]);
+// Things the recipient can read instead of fetching, converting or uploading again; shared with assignments.
+export const Source = Type.Unsafe<SourceValue>(SOURCE_SCHEMA);
 const content = object(
   {
     project: text("Project name this message is about.", 200),
@@ -120,6 +106,8 @@ export function validateContent(content: MessageContent) {
   if (new TextEncoder().encode(JSON.stringify(content)).length > MAX_CONTENT_BYTES) {
     throw new Error("content exceeds 65536 bytes; summarize and reference longer evidence");
   }
+  if (content.sources?.some((source) => !sourceMatchesAssignment(source)))
+    throw new Error("an assignment_file source's path must name its assignment_id");
   const result = content.result;
   if (!result) return;
   if (result.state === "blocked" && !result.blocker) {

@@ -18,7 +18,10 @@ export interface MemoryApi {
 
 export class MemoryClient implements MemoryApi {
   readonly url: string;
-  constructor(url = memoryUrl()) {
+  constructor(
+    url = memoryUrl(),
+    private readonly timeoutMs = 60_000,
+  ) {
     this.url = url;
   }
 
@@ -29,7 +32,7 @@ export class MemoryClient implements MemoryApi {
       await client.connect(new StreamableHTTPClientTransport(new URL(this.url)), { signal });
       const result = await client.callTool({ name, arguments: args }, undefined, {
         signal,
-        timeout: 60_000,
+        timeout: this.timeoutMs,
       });
       const envelope = result.structuredContent as
         { ok?: boolean; data?: unknown; error?: { code?: string; message?: string } } | undefined;

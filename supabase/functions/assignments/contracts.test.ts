@@ -4,30 +4,83 @@ import { toolContracts } from "./contracts.ts";
 const target = { project: "Atlas 地图", assignment_id: "a3f91c2e" };
 Deno.test("creation requires exactly one known worker type", () => {
   const input = { project: "Atlas", goal: "Goal", initial_todos: ["Step"] };
-  for (const worker_type of ["coder", "researcher", "influencer"])
+  for (const worker_type of ["coder", "researcher", "influencer"]) {
     assert.equal(
       toolContracts.create_assignment.input.parse({ ...input, worker_type }).worker_type,
       worker_type,
     );
-  for (const worker_type of [undefined, "", "general", "Coder", ["coder"], null])
+  }
+  for (const worker_type of [undefined, "", "general", "Coder", ["coder"], null]) {
     assert.equal(
       toolContracts.create_assignment.input.safeParse({ ...input, worker_type }).success,
       false,
     );
+  }
 });
 
 Deno.test("creation accepts only known difficulty levels", () => {
-  const input = { project: "Atlas", goal: "Goal", initial_todos: ["Step"], worker_type: "coder" };
-  for (const difficulty of ["easy", "medium", "hard", "hail_mary"])
+  const input = {
+    project: "Atlas",
+    goal: "Goal",
+    initial_todos: ["Step"],
+    worker_type: "coder",
+  };
+  for (const difficulty of ["easy", "medium", "hard", "hail_mary"]) {
     assert.equal(
       toolContracts.create_assignment.input.parse({ ...input, difficulty }).difficulty,
       difficulty,
     );
-  for (const difficulty of ["extreme", "", null, 1])
+  }
+  for (const difficulty of ["extreme", "", null, 1]) {
     assert.equal(
       toolContracts.create_assignment.input.safeParse({ ...input, difficulty }).success,
       false,
     );
+  }
+});
+
+Deno.test("creation carries sources and rejects invalid ones", () => {
+  const input = {
+    project: "Atlas",
+    goal: "Goal",
+    initial_todos: ["Step"],
+    worker_type: "coder",
+  };
+  const file = "assignment-files/assignments/0a1b2c3d/report.pdf";
+  const sources = [
+    { kind: "doc_cache", id: "0123456789abcdef", origin: "/home/o/a.pdf" },
+    {
+      kind: "assignment_file",
+      id: file,
+      assignment_id: "0a1b2c3d",
+      title: "report.pdf",
+    },
+  ];
+  assert.deepEqual(
+    toolContracts.create_assignment.input.parse({ ...input, sources }).sources,
+    sources,
+  );
+  assert.equal(toolContracts.create_assignment.input.parse(input).sources, undefined);
+  for (const bad of [
+    [{ kind: "url" }],
+    [{ kind: "assignment_file", id: file, assignment_id: "ffffffff" }],
+    [
+      {
+        kind: "assignment_file",
+        id: "https://x.test/signed?token=t",
+        assignment_id: "0a1b2c3d",
+      },
+    ],
+    Array.from({ length: 21 }, () => ({ kind: "url", origin: "https://x.test" })),
+  ]) {
+    assert.equal(
+      toolContracts.create_assignment.input.safeParse({
+        ...input,
+        sources: bad,
+      }).success,
+      false,
+    );
+  }
 });
 
 const conversation = "6f1e2d3c-4b5a-4987-8a6b-5c4d3e2f1a0b";
@@ -40,9 +93,14 @@ Deno.test("claim requires code-owned identity and the worker's type", () => {
       worker_type: "coder",
       conversation_id: conversation,
     }),
-    { ...target, claimed_by: "worker-1", worker_type: "coder", conversation_id: conversation },
+    {
+      ...target,
+      claimed_by: "worker-1",
+      worker_type: "coder",
+      conversation_id: conversation,
+    },
   );
-  for (const conversation_id of [undefined, "", "not-a-uuid"])
+  for (const conversation_id of [undefined, "", "not-a-uuid"]) {
     assert.equal(
       toolContracts.claim_assignment.input.safeParse({
         ...target,
@@ -52,6 +110,7 @@ Deno.test("claim requires code-owned identity and the worker's type", () => {
       }).success,
       false,
     );
+  }
   for (const claimed_by of ["", " ", null, "bad\0id"]) {
     assert.equal(
       toolContracts.claim_assignment.input.safeParse({
@@ -98,27 +157,41 @@ Deno.test("strict explicit tool inputs preserve short identity and microsecond t
     false,
   );
   assert.equal(
-    toolContracts.append_todos.input.safeParse({ ...target, descriptions: ["A", " "] }).success,
+    toolContracts.append_todos.input.safeParse({
+      ...target,
+      descriptions: ["A", " "],
+    }).success,
     false,
   );
   assert.equal(
-    toolContracts.close_assignment.input.safeParse({ ...target, status: "active" }).success,
+    toolContracts.close_assignment.input.safeParse({
+      ...target,
+      status: "active",
+    }).success,
     false,
   );
   assert.equal(
-    toolContracts.create_assignment.input.safeParse({ project: "../bad", goal: "Goal" }).success,
+    toolContracts.create_assignment.input.safeParse({
+      project: "../bad",
+      goal: "Goal",
+    }).success,
     false,
   );
   assert.equal(
-    toolContracts.list_assignments.input.safeParse({ project: target.project, status: "active" })
-      .success,
+    toolContracts.list_assignments.input.safeParse({
+      project: target.project,
+      status: "active",
+    }).success,
     true,
   );
   assert.equal(toolContracts.prepare_notes.input.safeParse(target).success, true);
   for (const name of ["prepare_notes", "locate_notes"] as const) {
     for (const field of ["root", "projects_root", "notes_path"]) {
       assert.equal(
-        toolContracts[name].input.safeParse({ ...target, [field]: "/chosen/by/model" }).success,
+        toolContracts[name].input.safeParse({
+          ...target,
+          [field]: "/chosen/by/model",
+        }).success,
         false,
       );
     }
@@ -127,7 +200,10 @@ Deno.test("strict explicit tool inputs preserve short identity and microsecond t
 
 Deno.test("creation publishes complete plans and listing may omit project", () => {
   assert.equal(
-    toolContracts.create_assignment.input.safeParse({ project: "Atlas", goal: "Build" }).success,
+    toolContracts.create_assignment.input.safeParse({
+      project: "Atlas",
+      goal: "Build",
+    }).success,
     false,
   );
   assert.equal(
@@ -153,7 +229,10 @@ Deno.test("creation publishes complete plans and listing may omit project", () =
     true,
   );
   assert.equal(
-    toolContracts.close_assignment.input.safeParse({ ...target, status: "done" }).success,
+    toolContracts.close_assignment.input.safeParse({
+      ...target,
+      status: "done",
+    }).success,
     false,
   );
   assert.equal(
@@ -192,7 +271,11 @@ Deno.test("execution requires exact bound tokens and actionable refusal metadata
       false,
     );
   }
-  const missing = { ok: false, code: "missing_dependencies", message: "Inspect prerequisites" };
+  const missing = {
+    ok: false,
+    code: "missing_dependencies",
+    message: "Inspect prerequisites",
+  };
   assert.equal(toolContracts.create_assignment.output.safeParse(missing).success, false);
   assert.equal(
     toolContracts.create_assignment.output.safeParse({
