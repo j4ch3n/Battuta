@@ -129,7 +129,7 @@ denied immediately, as with `claude -p`.
 
 ## Permissions
 
-Runs use the `edit` tier for implementing and `readonly` for planning and review.
+Runs use the `edit` tier for implementing and research, and `readonly` for planning and review.
 
 - A readonly run never edits files, whatever the worker answers.
 - A request that is not pre-approved goes to the worker. Examples are a shell command that the harness
