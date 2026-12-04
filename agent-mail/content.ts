@@ -33,6 +33,10 @@ export const Source = Type.Union([
     "doc_cache",
     "Document service doc_id; readable on this host with doc_job, kept for 14 days.",
   ),
+  cached(
+    "snippet",
+    "Saved snippet id; origin is the absolute path of its vault note, readable on this host.",
+  ),
   located("url"),
   located("file"),
 ]);

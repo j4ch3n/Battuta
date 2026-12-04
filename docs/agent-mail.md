@@ -50,6 +50,7 @@ or absolute path, used when an id has expired) and an optional `title`.
 | ----------- | -------------------------- | ----------------------------------------------- |
 | `web_cache` | pi-web-access `responseId` | only the bot that fetched it, for about an hour |
 | `doc_cache` | document service `doc_id`  | any bot or harness on this host, for 14 days    |
+| `snippet`   | snippet id                 | bots on this host; `origin` is the vault note   |
 | `url`       | none                       | any bot with web access                         |
 | `file`      | none                       | bots on this host                               |
 

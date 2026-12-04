@@ -201,6 +201,16 @@ const withSources = (sources: unknown) => ({
 test.each([
   [[{ kind: "web_cache", id: "R1", origin: "https://x.test/a" }]],
   [[{ kind: "doc_cache", id: "0123456789abcdef", origin: "/home/o/a.pdf", title: "Spec" }]],
+  [
+    [
+      {
+        kind: "snippet",
+        id: "abc123def456",
+        origin: "/vault/snippet/small-steps.md",
+        title: "Small steps",
+      },
+    ],
+  ],
   [[{ kind: "url", origin: "https://x.test/a" }]],
   [[{ kind: "file", origin: "/home/o/photo.jpg" }]],
 ])("sources accept each kind: %j", (sources) => {
@@ -211,6 +221,7 @@ test.each([
   ["missing origin", [{ kind: "url" }]],
   ["unknown kind", [{ kind: "ftp", origin: "ftp://x.test" }]],
   ["cache without id", [{ kind: "doc_cache", origin: "https://x.test/a" }]],
+  ["snippet without id", [{ kind: "snippet", origin: "/vault/snippet/a.md" }]],
   ["extra property", [{ kind: "url", origin: "https://x.test/a", body: "page" }]],
   ["too many", Array.from({ length: 21 }, () => ({ kind: "url", origin: "https://x.test/a" }))],
 ])("sources reject %s", (_case, sources) => {
