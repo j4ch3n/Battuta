@@ -585,7 +585,7 @@ Deno.test("earlier notes list each finished note-taking ancestor once, nearest f
     await withDatabaseTest(async (other, secondProject) => {
       const create = async (db: postgres.Sql, p: string, goal: string, deps: string[]) =>
         (await rpc(db, "assignment_create", [p, goal, ["Step"], "", deps])).assignment;
-      const finishWithNotes = async (db: postgres.Sql, p: string, id: string) => {
+      const finishWithNotes = async (db: postgres.Sql, p: string, id: string, notes = true) => {
         const claim = await rpc(db, "assignment_claim", [p, id]);
         const token = claim.assignment.claimed_at;
         const started = await rpc(db, "assignment_start_todo", [
@@ -606,7 +606,7 @@ Deno.test("earlier notes list each finished note-taking ancestor once, nearest f
           [],
           null,
         ]);
-        await rpc(db, "assignment_prepare_notes", [p, id]);
+        if (notes) await rpc(db, "assignment_prepare_notes", [p, id]);
         assert.equal((await rpc(db, "assignment_finish", [p, id, token])).ok, true);
       };
       const a = await create(sql, project, "Root", []);
@@ -618,6 +618,12 @@ Deno.test("earlier notes list each finished note-taking ancestor once, nearest f
       const x = await create(other, secondProject, "Elsewhere", []);
       await finishWithNotes(other, secondProject, x.id);
       const c = await create(sql, project, "Tip", [b1.id, b2.id, x.id]);
+
+      // Distinct creation times (each RPC is its own transaction) make the order independent of id.
+      const ids = [a.id, b1.id, b2.id, c.id];
+      const [{ n }] =
+        await sql`select count(distinct created_at)::int as n from public.assignments where id = any(${ids})`;
+      assert.equal(n, ids.length);
 
       const earlier = (await rpc(sql, "assignment_earlier_notes", [project, c.id])).earlier_notes;
       assert.deepEqual(
@@ -633,6 +639,23 @@ Deno.test("earlier notes list each finished note-taking ancestor once, nearest f
         (await rpc(sql, "assignment_earlier_notes", [project, a.id])).earlier_notes,
         [],
       );
+
+      // The only route to an ancestor runs through a skipped link: cancelled, or done without notes.
+      for (const skipped of ["cancelled", "no-notes"]) {
+        const root = await create(sql, project, `Root ${skipped}`, []);
+        await finishWithNotes(sql, project, root.id);
+        const mid = await create(sql, project, `Mid ${skipped}`, [root.id]);
+        if (skipped === "cancelled")
+          await rpc(sql, "assignment_close", [project, mid.id, "cancelled"]);
+        else await finishWithNotes(sql, project, mid.id, false);
+        const tip = await create(sql, project, `Tip ${skipped}`, [mid.id]);
+        assert.deepEqual(
+          (await rpc(sql, "assignment_earlier_notes", [project, tip.id])).earlier_notes.map(
+            (e: { assignment_id: string }) => e.assignment_id,
+          ),
+          [root.id],
+        );
+      }
       assert.equal(
         (await rpc(sql, "assignment_earlier_notes", [project, "zz"])).code,
         "invalid_input",
