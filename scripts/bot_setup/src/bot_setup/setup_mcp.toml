@@ -28,8 +28,9 @@ description = "Shared project assignments, ordered TODOs, and local note paths"
 exposure = "hidden"
 toolExposure = { list_assignments = "codemode", get_assignment = "codemode", prepare_notes = "codemode", locate_notes = "codemode" }
 
+# Read-only for every role: upload is the worker extension's HTTP endpoint, not an MCP tool.
 [bot.assignment-files]
-roles = ["worker"]
+roles = ["cos", "manager", "worker"]
 url = "{supabase}/functions/v1/assignment-files"
 headers = { apikey = "${SUPABASE_SECRET_KEY}" }
 exposure = "hidden"

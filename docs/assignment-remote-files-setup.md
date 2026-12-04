@@ -7,8 +7,9 @@ Use the existing operator-approved Supabase deployment workflow. The function's
 not make the service public. The gateway must provide trustworthy forwarded
 host, port, and protocol headers so download links point to the public origin.
 
-Configure worker profiles using the existing bot setup workflow. No new
-credential is needed: the worker MCP configuration references the existing
+Configure worker, Manager and CoS profiles using the existing bot setup workflow.
+All three read files through MCP; only workers upload. No new credential is
+needed: the MCP configuration references the existing
 `SUPABASE_SECRET_KEY` environment variable. Check source configuration without
 printing credentials or contacting bots:
 
@@ -23,7 +24,10 @@ assert server["headers"] == {"apikey": "${SUPABASE_SECRET_KEY}"}
 assert server["exposure"] == "hidden"
 assert set(server["toolExposure"]) == {"list_assignment_files", "download_assignment_file"}
 assert (profile / "skills/access-remote-files/SKILL.md").is_file()
-print("Worker remote file configuration checks passed")
+for bot in ("cos-bot", "manager-bot"):
+    reader = json.loads((Path.home() / f".battuta/pi-bots/{bot}/.pi/mcp.json").read_text())["mcpServers"]["assignment-files"]
+    assert set(reader["toolExposure"]) == {"list_assignment_files", "download_assignment_file"}
+print("Remote file configuration checks passed")
 PY
 ```
 

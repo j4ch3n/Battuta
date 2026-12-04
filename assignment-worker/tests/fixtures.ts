@@ -21,6 +21,7 @@ export function detail(): Detail {
       blocker: null,
       dependencies: [],
       ready: true,
+      sources: [],
     },
     todos: [
       {

@@ -38,11 +38,17 @@ Only a worker of that type claims the assignment, automatically; do not set or c
 Keep appended TODOs within the assignment's worker type;
 replace the assignment when the work needs another type.
 
+Pass the sources the work relies on in `sources`, unchanged from the mail that
+asked for it, so the worker reads them instead of fetching, converting or
+uploading them again. Hand on an assignment's file as
+`{"kind":"assignment_file","id":"<path>","assignment_id":"<id>"}` with the path
+`list_assignment_files` returned, never a download link.
+
 ## Manager and inspection tools
 
 | Tool | Inputs beyond project/assignment ID | Use |
 | --- | --- | --- |
-| create_assignment | goal, nonempty initial_todos, worker_type, optional constraints, depends_on_assignment_ids and difficulty | Publish one complete initial plan; requires project, not an existing assignment ID |
+| create_assignment | goal, nonempty initial_todos, worker_type, optional constraints, depends_on_assignment_ids, difficulty and sources | Publish one complete initial plan; requires project, not an existing assignment ID |
 | list_assignments | optional project and status | Inspect all or project work, readiness, and claiming bot; no assignment ID |
 | get_assignment | None | Read authoritative detail, evidence, dependencies, and ordered TODOs |
 | append_todos | nonempty descriptions array | Append consecutive positions to active/blocked work |

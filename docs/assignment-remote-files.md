@@ -1,6 +1,6 @@
 # Assignment remote files
 
-Workers share files through the private `assignment-files` Storage bucket, under
+Workers upload, and workers, Manager and CoS read, files in the private `assignment-files` Storage bucket, under
 `assignments/<assignment-id>/<filename>`. IDs are globally unique. Assignments
 must exist, but their status does not restrict uploads. Closing an assignment
 does not delete its files. This is independent of local assignment notes, whose
@@ -32,7 +32,9 @@ spreadsheet, JSON is text, and recognized Office and OpenDocument types use
 their document categories. Unknown types use other. MIME metadata does not
 prove file content is safe.
 
-Download takes `assignmentId` and `filename`. It checks the object exists before
+Download takes `assignmentId` and `filename`, or the stored `path` alone (as upload,
+list or an `assignment_file` source gives it, with the bucket prefix). Any
+assignment's files can be downloaded. It checks the object exists before
 returning `downloadUrl` and `nextStep`, which states the UTC expiry; failure
 returns only `reason`. Stable bucket paths are suitable for evidence; signed
 URLs are not. The list operation has no client pagination and very large folders

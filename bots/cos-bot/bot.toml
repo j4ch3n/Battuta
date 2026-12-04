@@ -1,7 +1,7 @@
 [bot]
 role = "cos"
 env_prefix = "COS"
-mcp = ["linear", "memory", "assignments", "speech", "luma", "battuta-doc"]
+mcp = ["linear", "memory", "assignments", "assignment-files", "speech", "luma", "battuta-doc"]
 
 [runtime]
 pi_coding_agent_dir = "cos-bot/.pi"

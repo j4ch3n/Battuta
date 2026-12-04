@@ -48,7 +48,11 @@ Deno.test("remote files upload, discover, and download through authenticated end
       const form = new FormData();
       form.append("assignmentId", assignment.id);
       form.append("file", new File([contents], name, { type: "text/plain" }));
-      return fetch(`${endpoint}/upload`, { method: "POST", headers: { apikey: key }, body: form });
+      return fetch(`${endpoint}/upload`, {
+        method: "POST",
+        headers: { apikey: key },
+        body: form,
+      });
     };
     const client = new Client({ name: "remote-files-test", version: "1" });
     try {
@@ -63,6 +67,7 @@ Deno.test("remote files upload, discover, and download through authenticated end
       assert.ok((await anonymous.upload(`${prefix}/forbidden.txt`, new Blob(["x"]))).error);
       const unicode = await upload("unicode", "测试 file.txt");
       assert.equal(unicode.status, 200);
+      const { path: unicodePath } = await unicode.json();
       await client.connect(
         new StreamableHTTPClientTransport(new URL(endpoint), {
           requestInit: { headers: { apikey: key } },
@@ -83,13 +88,24 @@ Deno.test("remote files upload, discover, and download through authenticated end
         name: "download_assignment_file",
         arguments: { assignmentId: assignment.id, filename: files[0].name },
       });
-      const { downloadUrl } = download.structuredContent as { downloadUrl: string };
+      const { downloadUrl } = download.structuredContent as {
+        downloadUrl: string;
+      };
       assert.ok(["first", "second", "unicode"].includes(await (await fetch(downloadUrl)).text()));
+      // An assignment_file source carries only the returned path; any assignment's worker can read it.
+      const byPath = await client.callTool({
+        name: "download_assignment_file",
+        arguments: { path: unicodePath },
+      });
+      const linked = (byPath.structuredContent as { downloadUrl: string }).downloadUrl;
+      assert.equal(await (await fetch(linked)).text(), "unicode");
       assert.equal((await fetch(`${endpoint}/upload`, { method: "POST" })).status, 401);
     } finally {
       await client.close();
       const { data } = await storage.list(prefix);
-      if (data?.length) await storage.remove(data.map((item) => `${prefix}/${item.name}`));
+      if (data?.length) {
+        await storage.remove(data.map((item) => `${prefix}/${item.name}`));
+      }
     }
   }),
 );
