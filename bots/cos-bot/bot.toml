@@ -47,6 +47,10 @@ name = "sources"
 source = "memory-client/sources-extension.ts"
 
 [[extensions]]
+name = "snippets"
+source = "memory-client/snippet-extension.ts"
+
+[[extensions]]
 name = "usage-report"
 source = "usage-report/index.ts"
 
