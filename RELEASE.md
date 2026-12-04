@@ -24,8 +24,10 @@ configuration and generated services, not the files included in the archive.
 | Main machine       | `main`       | CoS, Manager, selected coder and researcher workers | memory, artifacts, speech, documents, CoS, Manager, selected workers | Bundle validation, private configuration and named service status                          |
 | Influencer machine | `influencer` | Exactly one influencer worker                       | selected worker                                                      | Bundle validation, worker private configuration, ADB availability and named service status |
 
-Set `deployment=main` or `deployment=influencer` in the trusted shell before
-continuing. Pass that same value to both configuration and service generation.
+Set both `deployment` and `platform` in the trusted shell before continuing:
+`deployment=main platform=oracle-ampere` or
+`deployment=influencer platform=raspberry-pi`. Keep the bootstrap's values if
+already set. Pass the same deployment to configuration and service generation.
 Do not infer a selection or activate services from another bundle. Existing
 services are not removed, disabled or stopped by choosing a bundle.
 
@@ -40,7 +42,8 @@ services are not removed, disabled or stopped by choosing a bundle.
   _shared/<component>/dist/             # Compiled shared extensions/helpers
   cos-bot/                             # Generated AGENTS.md, .pi/skills and extensions
   manager-bot/
-  worker/                              # General worker profile
+  worker-coder/                        # Worker type profiles
+  worker-researcher/
   worker-influencer/                   # Influencer worker profile
 
 ~/.battuta/
@@ -114,7 +117,9 @@ needed. Unicode input requires ADBKeyboard. Device readiness is checked on launc
 not by starting a bot during setup.
 
 Download these assets from the selected GitHub Release into a separate download
-directory, not the installation:
+directory, not the installation. If you followed the rendered release instructions,
+keep using that download directory and its verified assets; do not download or
+extract them again just to read this guide:
 
 - `battuta-vX.Y.Z-<platform>-arm64.tar.gz` and its `.sha256`, for your platform.
 - Wheels for your bundle (filenames use underscores): `battuta-project`, `battuta-bot-setup`,
@@ -126,7 +131,7 @@ by the bot user. `latest` must not exist yet, and service generation rejects pat
 systemd special characters. From the download directory:
 
 ```bash
-version=vX.Y.Z
+version=vX.Y.Z # keep the actual tag from the rendered instructions, if used
 platform=oracle-ampere # raspberry-pi for the influencer bundle
 archive="battuta-$version-$platform-arm64.tar.gz"
 install_path="$HOME/battuta/latest"
@@ -135,8 +140,9 @@ sha256sum -c python-tools-SHA256SUMS
 tool_version="$(cat python-tools-version.txt)"
 ```
 
-Both checksum checks must report `OK` for every asset. Never extract or install an
-unverified download.
+Both checksum checks must report `OK` for every asset. If the bootstrap already
+verified these unchanged assets, retain its variables and continue at step 2.
+Never extract or install an unverified download.
 
 ## 2. Install self-describing Python wheels
 
@@ -324,7 +330,8 @@ fi
 ```
 
 These provision the selected memory model/data, artifact schema, and (main only) speech assets without starting bots.
-If `verify-speech` reports a model mismatch, run `install-speech` again (see [speech setup](docs/speech-service-setup.md)).
+If verification reports a mismatch, stop and report it; do not repair installed
+data as a setup check.
 Every command must succeed. Optional offline model input and detailed native
 prerequisites belong to the component guides below. Do not invoke a model provider,
 authenticate Pi, or message bots as a setup check.

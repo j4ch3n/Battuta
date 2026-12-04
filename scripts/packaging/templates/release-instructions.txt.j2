@@ -15,9 +15,17 @@ Tool version:  {{ tool_version }}
 Release page:  {{ release_url }}
 Repository:    {{ repo_url }}
 
-Run these steps as the ordinary bot user. Do not use sudo. Stop on any failed
-command. Follow RELEASE.md in the archive for the detailed setup; it is the
-authoritative guide for the setup steps in sections 4 to 6 below.
+Run these bootstrap steps in Bash as the ordinary bot user, with tracing off.
+Do not use sudo. Stop on any failed command. The archive includes RELEASE.md
+and docs/; follow that guide for installation after extracting it below.
+
+Before downloading, check the bootstrap tools:
+
+  set -euo pipefail
+  command -v curl sha256sum tar
+
+nvm and uv must already be configured for the full installation. Do not install
+tools or change system packages to recover a failed prerequisite check.
 
 1. Download
 -----------
@@ -53,70 +61,26 @@ Every check must report OK. Never extract or install an unverified download.
   sha256sum -c python-tools-SHA256SUMS
   tool_version="$(cat python-tools-version.txt)"
 
-3. Install the Python tools
----------------------------
-
-Install the wheels for this bundle. Each wheel needs its own tool
-installation so its command is on PATH. `--force` replaces an existing
-installation of the same tool.
-
-{% for wheel in wheels %}
-  uv tool install --managed-python --python 3.12 --no-build --force "./{{ wheel.filename }}"
-{% endfor %}
-  export PATH="$(uv tool dir --bin):$PATH"
-{%- for wheel in wheels %}
-{%- if wheel.package == "battuta-project" %}
-  command -v battuta-project >/dev/null
-{%- else %}
-  {{ wheel.command }} --help >/dev/null
-{%- endif %}
-{%- endfor %}
-
-`battuta-project` needs `LINEAR_API_TOKEN` even for `--help`, so it is only
-located here; RELEASE.md step 4 runs it after loading the private environment.
-
-4. Extract the release and read RELEASE.md
-------------------------------------------
+3. Extract the documentation and continue installation
+-------------------------------------------------------
 
 Unpack the archive to read the guide; the installation is extracted separately.
 
   mkdir release && tar -xzf "$archive" -C release
-  less release/RELEASE.md
+  cat release/RELEASE.md
 
-The installation path is always `~/battuta/latest`; do not ask the owner for
-another path. `latest` must not exist yet. Never clear ~/.battuta or service data.
-{%- if deployment == "main" %}
+Keep this shell in the download directory, not release/. The scratch release/
+directory is for reading the bundled guide, not the active installation.
+Continue at RELEASE.md step 1: run the full host prerequisite checks, reuse the
+assets already downloaded and verified here, then follow steps 2 through 6.
+Keep the same version, platform, deployment, archive, install_path, and
+tool_version values. If opening another shell, set them again there.
 
-For the main bundle, `claude`, `agy` (signed in with `agy acp --login`), and `gh`
-must be on PATH and signed in for the service user; see RELEASE.md step 4 and
-docs/harness-setup.md for details.
-{%- else %}
+The active installation is always ~/battuta/latest and must not exist yet.
+Never clear ~/.battuta or service data. Service activation requires separate
+owner approval; the bootstrap does not install tools or start services.
 
-ADB is required on this machine: the owner provides an authorized Android device
-with USB debugging, and ADBKeyboard for Unicode input. Confirm `command -v adb`
-succeeds. Device readiness is checked on launch, not during setup.
-{%- endif %}
-
-Run the prerequisite check in RELEASE.md step 1, then follow RELEASE.md from
-step 3 through step 6 with the same `archive`, `deployment`, and `install_path`.
-Sections 1 to 3 above cover the downloads and RELEASE.md step 2, so start at
-RELEASE.md step 3 with `battuta-packaging extract-bots`.
-
-5. Launch the server
---------------------
-
-Launch is an owner decision. After setup validation passes, generate the
-services and review the printed activation command, which covers
-{%- if deployment == "main" %} memory,
-artifacts, speech, documents, CoS, Manager, and the selected workers.
-{%- else %} only the
-influencer worker.
-{%- endif %} Activate it only with owner approval.
-
-  battuta-packaging install-services --root "$install_path" \
-    --env-file "$HOME/.battuta/.env.prod" --node "$node" --deployment "$deployment"
-
-6. Links
+4. Links
 --------
 
   Release page:      {{ release_url }}
