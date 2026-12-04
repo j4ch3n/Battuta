@@ -7,6 +7,7 @@ import time
 from typing import Awaitable, Callable
 
 import click
+import httpx
 from mcp import types
 from mcp.server.fastmcp.server import StreamableHTTPASGIApp
 from mcp.server.lowlevel import Server
@@ -17,7 +18,9 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 import uvicorn
 
+from . import tools
 from .config import LocationError, Settings
+from .google import Google
 from .store import Store
 
 Dispatch = Callable[[str, dict], Awaitable[list[types.TextContent]]]
@@ -68,15 +71,16 @@ def create_mcp_app(settings: Settings, store: Store, tools: list[types.Tool], di
     ])
 
 
-async def unavailable_tool(name: str, arguments: dict) -> list[types.TextContent]:
-    raise LocationError("invalid_input", f"unknown tool {name}")
-
-
 @click.command()
 def main():
     """Run the local location MCP service."""
     os.umask(0o077)
     settings = Settings.from_env()
     store = Store(settings.store_path, now=time.time)
-    app = create_mcp_app(settings, store, [], unavailable_tool)
+    google = Google(httpx.AsyncClient(timeout=30), settings.server_key, store) if settings.server_key else None
+
+    async def dispatch(name: str, arguments: dict) -> list[types.TextContent]:
+        return await tools.dispatch(name, arguments, google=google, store=store)
+
+    app = create_mcp_app(settings, store, tools.TOOLS, dispatch)
     uvicorn.run(app, host="127.0.0.1", port=settings.port, access_log=False)
