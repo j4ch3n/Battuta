@@ -7,6 +7,7 @@ from mcp import types
 from .config import LocationError
 from .geo import directions_url, distance_m, maps_search_url
 from .overpass import ROUTE_TYPES, Overpass, length_m, member_ways, nearest_point
+from .route import MODES, chunk, directions_url as day_directions_url, order_stops
 from .google import MAX_RADIUS_M, Google
 from .store import Store, new_item
 
@@ -39,6 +40,20 @@ TOOLS = [
             "open_now": {"type": "boolean", "default": False},
             "exclude": {"type": "array", "items": {"type": "string"}},
         }, ["kind", "query"])),
+    types.Tool(name="location_route", description=(
+        "Order stops into days, nearest first. Stops are item_ids from an earlier result or {query} entries. "
+        "Returns map_id, days (stops, directions_url) and a summary. Use per_day_max 1-9."),
+        inputSchema=_schema({
+            "stops": {"type": "array", "minItems": 1, "maxItems": 50, "items": {"anyOf": [
+                {"type": "string"},
+                {"type": "object", "properties": {"query": {"type": "string", "minLength": 1}},
+                 "required": ["query"], "additionalProperties": False}]}},
+            "origin": {"type": "object", "additionalProperties": False, "properties": {
+                "lat": {"type": "number"}, "lng": {"type": "number"},
+                "address": {"type": "string"}, "place": {"type": "string"}}},
+            "mode": {"type": "string", "enum": list(MODES), "default": "walking"},
+            "per_day_max": {"type": "integer", "minimum": 1, "maximum": 9, "default": 9},
+        }, ["stops"])),
 ]
 
 
@@ -172,14 +187,64 @@ async def _nearest_trail(overpass: Overpass, origin, radius: int, activity: str,
     return best
 
 
+async def route_stops(arguments: dict, google: Google | None, store: Store) -> dict:
+    mode = arguments.get("mode", "walking")
+    if mode not in MODES:
+        raise LocationError("invalid_input", f"mode must be one of {', '.join(MODES)}")
+    origin = await resolve_origin(arguments.get("origin"), google)
+    raw = arguments.get("stops")
+    if not isinstance(raw, list) or not raw:
+        raise LocationError("invalid_input", "stops must be a non-empty list")
+    known_ids = [entry for entry in raw if isinstance(entry, str)]
+    found = {stop.item_id: stop for stop in store.items(known_ids)}
+    stops, new_items = [], []
+    for entry in raw:
+        if isinstance(entry, str):
+            if entry not in found:
+                raise LocationError("invalid_input", f"unknown item_id {entry}; run the search again")
+            stop = found[entry]
+            if stop.source_id.startswith("relation/"):
+                raise LocationError("invalid_input", "a trail cannot be a routine stop")
+        elif isinstance(entry, dict) and set(entry) == {"query"} and isinstance(entry["query"], str):
+            places = await _need_google(google).search_text(entry["query"], center=origin, radius_m=DEFAULT_RADIUS_M,
+                                                            limit=1, open_now=False, min_rating=None)
+            if not places:
+                raise LocationError("invalid_input", f"no place found for stop query {entry['query']!r}")
+            place = places[0]
+            location = place["location"]
+            stop = new_item(place["id"], place.get("displayName", {}).get("text", ""),
+                            place.get("shortFormattedAddress", ""), location["latitude"], location["longitude"])
+            new_items.append(stop)
+        else:
+            raise LocationError("invalid_input", "each stop is an item_id or {query}")
+        stops.append(stop)
+    ordered = order_stops(origin, stops)
+    days = chunk(ordered, int(arguments.get("per_day_max", 9)))
+    order = {stop.item_id: n for n, stop in enumerate(ordered, start=1)}
+    day_links = [day_directions_url(origin, day, mode) for day in days]
+    map_id = store.save_map("route", {
+        "items": [{"item_id": s.item_id, "place_id": s.source_id, "name": s.name, "order": order[s.item_id]}
+                  for s in ordered],
+        "days": [{"item_ids": [s.item_id for s in day], "directions_url": link} for day, link in zip(days, day_links)],
+        "attribution": ATTRIBUTION,
+    }, new_items)
+    return {
+        "map_id": map_id,
+        "days": [{"day": n, "stops": [{"item_id": s.item_id, "name": s.name} for s in day], "directions_url": link}
+                 for n, (day, link) in enumerate(zip(days, day_links), start=1)],
+        "summary": {"stops": len(ordered), "days": len(days)},
+    }
+
+
 async def dispatch(name: str, arguments: dict, *, google: Google | None, store: Store,
                    overpass: Overpass | None = None) -> list[types.TextContent]:
-    if name != "location_find":
+    if name == "location_route":
+        data = await route_stops(arguments, google, store)
+    elif name != "location_find":
         raise LocationError("invalid_input", f"unknown tool {name}")
-    kind = arguments.get("kind")
-    if kind == "places":
+    elif arguments.get("kind") == "places":
         data = await find_places(arguments, google, store)
-    elif kind == "trail":
+    elif arguments.get("kind") == "trail":
         data = await find_trail(arguments, google, _need_overpass(overpass), store)
     else:
         raise LocationError("invalid_input", "kind must be places or trail")
