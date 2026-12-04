@@ -66,9 +66,11 @@ For a source checkout, use the same bot environment:
 For a custom CoS workspace, use its directory and installed Pi executable instead.
 A login under the default `~/.pi/agent` directory is not a login for Battuta CoS.
 
-## 3. Validate without a bot or model request
+## 3. Checks after approved service activation
 
-From the release root, with the normal production credential environment loaded:
+After the release runbook's approved activation, run from the release root with
+the normal production credential environment loaded. `mcp list` checks all
+configured servers, so a local service not yet started cannot pass this check:
 
 ```sh
 (cd bots/cos-bot && PI_CODING_AGENT_DIR="$HOME/.battuta/pi-bots/cos-bot/.pi" node node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js mcp list)
@@ -79,7 +81,7 @@ test "$(stat -c '%a' "$HOME/.battuta/pi-bots/cos-bot/.pi/mcp-auth.json")" = 600
 Expect `luma` connected with tools listed, the effective exposure shown for its
 tools, and all commands to exit zero. `mcp list` also checks other configured
 servers, including Linear and memory; a nonzero exit is a setup failure even if
-Luma connected. Stop and resolve the reported failure before launching. For a
+Luma connected. Stop and report failures; do not repair or retry as validation. For a
 source checkout, substitute `node_modules/.bin/pi` as above; on macOS use
 `stat -f '%Lp'` instead of `stat -c '%a'`.
 
@@ -106,6 +108,3 @@ or Luma's diagnostic-note submission tools.
 - **Insufficient access:** the connection only sees events, calendars, and account
   information allowed by the owner's Luma account. Verify that account and its
   permissions; logging in cannot grant missing event-management access.
-- **Timeout, rate limit, or service failure:** report unavailability rather than
-  treating it as an empty search. Retry later after checking connectivity; do not
-  replace OAuth with a paid API or broaden exposed tools.

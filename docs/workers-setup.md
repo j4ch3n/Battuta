@@ -29,19 +29,19 @@ Choose a flat private instance:
 worker="$HOME/.battuta/pi-bots/worker-1"
 ```
 
-The source launcher copies missing settings and web-search files, rebasing resources to the
-source profile. It does not copy MCP files: each worker's `mcp.json` and `harness-mcp.json` are
-generated when its instance is configured. It does not copy auth/model/session
-files or require private instructions. Explicit fuller source configuration, for a worker selected in `.env`, uses:
+Configure each selected instance explicitly so its private MCP files are ready.
+For a worker selected in `.env`:
 
 ```sh
 uv run --project scripts/bot_setup --locked battuta-bot-setup configure \
-  --root . --role worker --bot-dir "$worker"
+  --root . --role worker --bot-dir "$worker" --env-file .env
 ```
 
 This explicit source configuration preserves private preferences/custom resources;
 it is not the release configuration mechanism. Extension code, dependencies and
 skills remain shared with the checkout, not installed per private worker.
+See [source worker preparation](bot-setup.md#source-worker-preparation) for
+resource-copy and configuration mechanics.
 
 ## Local selection and tmux
 
@@ -89,12 +89,11 @@ start workers. `journalctl --user -u battuta-worker@2.service -f` views the name
 worker's service output, not an interactive Pi UI or a complete transcript.
 
 Pi UI access requires an explicit bot name and foreground-maintenance intent.
-Stop the named service, verify inactivity, then use the installed `run-bot` launcher
-in one tmux pane. Its instance lock refuses concurrent use. Detaching leaves Pi
-running; exit Pi before separately restarting the service. The copyable operator
-script and service commands are maintained in RELEASE.md.
+Follow the release runbook's named-bot maintenance procedure. Never attach a
+second process to an active instance. Detaching leaves Pi running; exit Pi
+before a separately approved service restart.
 
-## Non-launch validation and human acceptance
+## Non-launch validation
 
 For source setup, check configuration and runtime entry points exist and run
 `bash -n scripts/bot_setup/run-worker.sh`. For release setup, use installed
@@ -102,8 +101,5 @@ For source setup, check configuration and runtime entry points exist and run
 MCP files without printing credentials. Missing files or invalid configuration
 fail setup; do not launch Pi to diagnose them.
 
-The human commissions an explicitly approved assignment and observes the normal
-Pi UI and Manager result. This is runtime acceptance, not an agent-run setup test.
-Stopping/restarting Pi does not release an unfinished assignment claim. Inspect
-the authoritative assignment before deciding how to recover; do not automatically
-resume/reclaim it or treat a model turn as verified task completion.
+Human assignment acceptance and unfinished-claim recovery belong to
+[worker operations](workers.md#manual-acceptance).

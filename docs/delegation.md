@@ -4,8 +4,40 @@ Coder and researcher workers delegate planning, implementation, research, and re
 to headless Claude Code and Antigravity sessions. Workers use `pi-harness-delegate`
 through the assignment-worker extension; Influencer has no `delegate` tool.
 
-See [harness setup](harness-setup.md) for installation, skills, MCP servers, and
-model selection. The worker's own Pi model is separate from the delegated model.
+The worker's own Pi model is separate from the delegated model.
+
+## Model and effort resolution
+
+`config/assignment-lifecycle.yaml` defines:
+
+- `delegate.models`: worker type and mode → `{ harness, model }`, with harness
+  `claude` or `agy`. Coder modes are `plan`, `implement`, and `review`;
+  researcher modes are `plan`, `research`, and `review`.
+- `delegate.effort`: difficulty (`easy`, `medium`, `hard`, `hail_mary`) →
+  reasoning effort (`low`, `medium`, `high`, `xhigh`).
+
+The worker chooses mode, scope, and objective. The extension resolves harness,
+model, and effort from synced settings, not a model-supplied choice. See
+[assignment settings](assignments.md#lease-lifecycle) for sync behavior.
+Mode templates live under the private `.pi/delegate/templates/`; existing
+templates are preserved. Research templates name the `research` skill.
+
+## Harness MCP servers
+
+`[harness] mcp` selects delegated servers independently of the bot's `[bot] mcp`.
+Coder and researcher harnesses receive `battuta-doc` and `speech`, including in
+review mode. Claude Code uses host-user configuration registered with
+`claude mcp add-json`; existing entries are preserved. Its 1020000 ms timeout
+exceeds document conversion's 15-minute blocking cap.
+
+The Antigravity proxy sends each worker's private `.pi/harness-mcp.json` servers
+on every ACP session, scoped to that worker's runs, not global configuration.
+ACP has no per-server timeout setting.
+
+`[harness] skills` similarly selects host-user skills independently of bot
+skills. Claude Code reads `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/`;
+Antigravity reads `~/.gemini/antigravity-cli/skills/`. These copies are shared
+across delegated runs on the host, and configuration preserves existing files.
 
 ## Working directory for assignment runs
 

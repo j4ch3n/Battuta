@@ -24,7 +24,10 @@ Run source-checkout commands from the repository root. See [development](../.age
 
 `make dev` and `make prod` only launch or attach; an existing tmux session is reattached without reloading settings. Dev functions use `supabase/.env` separately.
 
-Stop CoS before configuring it. Bot `bot.toml` files provide initial private model/thinking defaults only when settings are missing; see [bot setup manifests](bot-setup.md). CoS setup provisions the nightly dream independently; see [memory setup](memory-service-setup.md#nightly-dream-setup).
+Stop CoS before configuring it. Bot `bot.toml` files supply the model on every
+launch and initial thinking only when private settings are missing; see
+[bot setup manifests](bot-setup.md). CoS configuration provisions the nightly
+dream independently; see [memory runtime](memory-service.md#nightly-dream).
 
 `BATTUTA_WORKER_<N>_TYPE` entries select workers in each environment file;
 for example, `BATTUTA_WORKER_1_TYPE=coder` selects a coder as worker-1 (types: `coder`, `researcher`, `influencer`). No entries selects none.
@@ -34,6 +37,19 @@ memory and Edge Functions; Supabase must already be running. Worker launch waits
 for assignment-route readiness. Existing sessions reattach without resizing or
 duplicating processes; invalid selections fail even before reattach. Human runtime
 acceptance is separate from setup checks.
+
+## Configuration verification
+
+```sh
+pnpm check:skills
+uv run --project scripts/bot_setup --locked battuta-bot-setup agent-dir --root . --bot cos-bot
+pnpm check:support
+```
+
+The manifest check must pass, the path command must print the expected absolute
+private directory without creating it, and support suites must pass using
+disposable workspaces/stub executables. These contributor checks neither launch
+bots nor validate authentication.
 
 ## Script entry points
 
@@ -46,7 +62,7 @@ acceptance is separate from setup checks.
 - `scripts/checks/lint-staged-code.mjs` applies runtime-specific linting to staged code through lint-staged/Husky.
 - `uv run --project scripts/bot_setup --locked battuta-bot-setup configure --root . --role cos` generates bot instructions and runtime configuration; use `--role manager` for Manager or `configure --help` for workspace/environment overrides.
 - `scripts/bot_setup/run-dev.sh` implements the shared `dev` and `prod` tmux launch modes.
-- `battuta-bot-setup agent-dir --root DIR --bot cos-bot|manager-bot|worker-N` prints the manifest-derived absolute `PI_CODING_AGENT_DIR` without creating files. `run-source --root DIR --bot cos-bot|manager-bot --env-file FILE` is the source tmux launch boundary; it initialises missing preferences but does not override saved model choices.
+- `battuta-bot-setup agent-dir --root DIR --bot cos-bot|manager-bot|worker-N` prints the manifest-derived absolute `PI_CODING_AGENT_DIR` without creating files. `run-source --root DIR --bot cos-bot|manager-bot --env-file FILE` is the source tmux launch boundary; it initialises missing thinking preferences and passes the manifest model on every launch.
 - `uv run --project scripts/bot_setup --locked battuta-bot-setup configure --root . --role worker` prepares the source worker profile; add `--bot-dir DIRECTORY` for explicit source-instance configuration. `bash scripts/bot_setup/run-worker.sh --bot-dir DIRECTORY [--env-file FILE]` launches ordinary interactive Pi under the instance lock. Release configuration uses installed `battuta-bot-setup configure-release --root DIR --env-file FILE`; installed `battuta-packaging run-bot` requires explicit bot, Node, environment and launch mode. See [worker runtime](workers.md).
 - `make refresh-telegram ENV_FILE=.env` calls the setup package's `refresh-telegram` command to update CoS's Telegram configuration without reinstalling packages or regenerating instructions.
 - `battuta-project` manages project initialization, context indexes, GitHub/Linear association, Obsidian vault folder binding and note index (`obsidian bind|path|notes`), and `worktree create|list|delete|merge` for git worktrees under the project folder, with explicit project targets. `list --json` exposes read-only structured discovery under the fixed `~/.battuta/projects` root; there is no shared project selection or root override. Run `battuta-project --help` for commands. Shared assignment/TODO MCP and local note mechanics live in [assignment runtime](assignments.md); no task or note-editing CLI is required.

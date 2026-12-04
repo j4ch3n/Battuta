@@ -11,8 +11,7 @@ Normal bot setup installs the plugins declared in `[packages] pi`. Each bot's
 `[defaults] model` selects its own Pi model as `provider/model-id`; launchers pass
 it with `--model` on every start.
 
-These plugins provide model access, not delegated execution. Delegated `agy` and
-Claude Code runs have separate [harness setup](harness-setup.md).
+These plugins provide model access, not [delegated execution](delegation.md).
 Keep all login state private and out of releases.
 
 ## Antigravity proxy
@@ -26,7 +25,7 @@ API key. CoS and Manager default to `antigravity-acp/gemini-4-neon`.
   or later on the bot host's `PATH`.
 - A Google account with Neon access, signed in by the host operator.
 
-### Per-bot login
+### Owner-performed per-bot login
 
 Concurrent bots need separate Antigravity homes. For each bot that installs
 `pi-agy-acp`, setup and launch derive `PI_AGY_HOME` as
@@ -46,21 +45,28 @@ These flags are listed by `agy acp --help`; the bridge uses the first two.
 A default interactive `agy` login alone does not establish that each derived
 home is authenticated.
 
-### Prepare the model catalog
+### Owner-performed catalog preparation
 
-Before each bot's first launch, start Pi with only this extension loaded.
-For CoS, run:
+Before each bot's first launch, the owner starts Pi with only this extension
+loaded, so normal bot extensions cannot start work. For source CoS, run:
 
 ```sh
+PI_CODING_AGENT_DIR="$HOME/.battuta/pi-bots/cos-bot/.pi" \
 pnpm --dir bots/cos-bot exec pi --approve --no-extensions --no-session \
   -e ./.pi/npm/node_modules/pi-agy-acp/index.ts
 ```
 
 Run `/agy-acp refresh`, confirm `/model` lists `antigravity-acp/gemini-4-neon`,
 then exit without sending a message. Repeat for `bots/manager-bot`.
+Use Manager's matching private directory when repeating. This is an owner
+preparation session, not an automated check; never run it beside an active bot.
 Refreshing the catalog does not call a model.
 
-### Installation checks
+For a release, run from the installed role directory and replace `pnpm ... exec pi`
+with `node node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js`,
+retaining the private directory and extension flags.
+
+### Non-launch installation checks
 
 ```sh
 command -v agy && agy --version
@@ -80,16 +86,27 @@ not Pi's `anthropic` provider. Models use `claude-directsdk/<model-id>`.
 - No `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, or `ANTHROPIC_BASE_URL` in the
   bot's environment. The plugin refuses to start a session if any is present.
 
-### Prepare the model catalog
+### Owner-performed catalog preparation
 
-Before the first launch of a Claude-default bot, start Pi interactively with that
-bot's agent directory. Open `/model`, wait for “Model catalogs refreshed”, and
+Before the first launch of a Claude-default bot, the owner starts only its
+provider extension, with that instance's private agent directory. For source
+worker-1 using the coder profile:
+
+```sh
+PI_CODING_AGENT_DIR="$HOME/.battuta/pi-bots/worker-1/.pi" \
+pnpm --dir bots/worker-coder exec pi --approve --no-extensions --no-session \
+  -e ./.pi/npm/node_modules/pi-claude-directsdk/extensions/claude-directsdk/index.ts
+```
+
+Use the selected type/number; do not run beside an active instance. For a release,
+use the installed role directory and bundled Node CLI as above. Open `/model`,
+wait for “Model catalogs refreshed”, and
 confirm the manifest's model is listed. Exit without sending a message.
 
 The catalog snapshot is stored in the agent directory. Until it exists, launch
 fails with `Model "claude-directsdk/<id>" not found`.
 
-### Installation checks
+### Non-launch installation checks
 
 ```sh
 command -v claude && claude --version
@@ -101,12 +118,6 @@ Repeat the package check for every bot profile that installs the plugin.
 For releases, use paths inside the installation. These checks make no model
 calls. If a command fails or an expected file is missing, stop before launching.
 
-## Separate manual functional checks
-
-These are not setup validation:
-
-- Antigravity: confirm CoS and Manager each answer a short message and complete
-  a harmless tool call.
-- DirectSDK: confirm a bot answers with its manifest's model after catalog refresh.
-  Models that require usage credits can incur separate charges; see the plugin's
-  usage-credit guard.
+Live bot/provider acceptance is separate from setup; see
+[model acceptance](bot-setup.md#model-acceptance). Do not send a message to
+validate installation.

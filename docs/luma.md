@@ -21,6 +21,10 @@ must never broaden tools to work around a failure. Information returned by Luma
 can enter the CoS model context and conversation transcript; do not request private
 guest/contact information unnecessarily.
 
+On a timeout, rate limit, or service failure, report unavailability rather than
+treating it as an empty search. An operator may retry later after checking
+connectivity; never replace OAuth with a paid API or broaden exposed tools.
+
 ## Developer verification and product acceptance
 
 Offline configuration tests cover CoS/Manager separation, the CIMD/exposure contract,

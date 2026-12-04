@@ -104,7 +104,7 @@ are synced.
   difficulty `easy`, `medium`, `hard`, `hail_mary` to `low`, `medium`, `high` or
   `xhigh`), and `delegate.models` (mapping `coder` and `researcher` modes to
   `{ harness, model }` with harness `claude` or `agy`) are required. See
-  [harness model settings](harness-setup.md#model-table-and-effort) and
+  [harness model settings](delegation.md#model-and-effort-resolution) and
   [concurrent and stalled runs](delegation.md#concurrent-and-stalled-runs).
 
 Workers read the same settings with `get_lifecycle_settings`.
@@ -171,6 +171,8 @@ attempts mandatory Manager mail once. A mail failure never rolls back execution.
 
 Note tools return `ok`, a failure `reason` when applicable, and actionable
 `nextStep` guidance including the caller-local absolute path when available.
+They take the project and assignment ID. Notes require no editor service or
+project registration; missing commission inputs still require a blocker.
 The database reference remains relative to the projects root:
 
 ```text

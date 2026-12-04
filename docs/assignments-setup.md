@@ -48,27 +48,35 @@ Source/release launchers derive and encode this value from the bot user's home;
 do not set it manually or ask the model to supply a root. Note operations fail
 before writing metadata when the header is missing or invalid.
 
-For source configuration, check files without invoking a model or
-mutating remote task state:
+After source or release configuration, check each configured private bot without
+invoking a model or mutating remote state. Pass its actual instance name as the
+argument below (`cos-bot`, `manager-bot`, or a numbered `worker-N`). Repeat for
+configured bots only; an influencer-only deployment does not need CoS or Manager:
 
 ```sh
-python3 - <<'PY'
+python3 - worker-1 <<'PY'
 import json
+import re
+import sys
 from pathlib import Path
-for profile in ('cos-bot', 'manager-bot', 'worker-1'):
-    path = Path.home() / '.battuta/pi-bots' / profile / '.pi/mcp.json'
-    entry = json.loads(path.read_text())['mcpServers']['assignments']
-    assert entry['url'].endswith('/functions/v1/assignments')
-    assert entry['headers'] == {
-        'apikey': '${SUPABASE_SECRET_KEY}',
-        'X-Battuta-Projects-Root': '${BATTUTA_PROJECTS_ROOT_HEADER}',
-    }
-    if profile == 'worker':
-        assert entry['exposure'] == 'hidden'
-        assert set(entry['toolExposure']) == {'list_assignments', 'get_assignment', 'prepare_notes', 'locate_notes'}
-    else:
-        assert entry['exposure'] == 'codemode'
-    assert path.stat().st_mode & 0o777 == 0o600
+bot = sys.argv[1]
+worker = re.fullmatch(r'worker-[1-9][0-9]*', bot) is not None
+assert worker or bot in ('cos-bot', 'manager-bot')
+path = Path.home() / '.battuta/pi-bots' / bot / '.pi/mcp.json'
+entry = json.loads(path.read_text())['mcpServers']['assignments']
+assert entry['url'].endswith('/functions/v1/assignments')
+assert entry['headers'] == {
+    'apikey': '${SUPABASE_SECRET_KEY}',
+    'X-Battuta-Projects-Root': '${BATTUTA_PROJECTS_ROOT_HEADER}',
+}
+if worker:
+    assert entry['exposure'] == 'hidden'
+    assert entry['toolExposure'] == dict.fromkeys(
+        ('list_assignments', 'get_assignment', 'prepare_notes', 'locate_notes'), 'codemode'
+    )
+else:
+    assert entry['exposure'] == 'codemode'
+assert path.stat().st_mode & 0o777 == 0o600
 print('Assignment MCP configuration checks passed')
 PY
 ```
@@ -79,11 +87,6 @@ custom entries. Review
 skipped configuration before starting bots. Restart bots separately only when authorized. Neither source nor release
 configuration starts worker sessions.
 
-Note tools take the project and assignment ID and return guidance containing the caller's
-full note path. Setup writes the current header and launchers into generated MCP entries;
-existing private files are preserved, so inspect skipped configuration before proceeding.
-No new credentials are required. Workers need write permission
-under their own expanded `~/.battuta` root; runtime code prepares only assignment
-scratch directories and preserves existing files. Notes need no editor service
-and are not synchronized. Project registration is not required for note-only
-work; missing essential commission inputs still require an honest blocker.
+Workers need write permission under their own expanded `~/.battuta` root.
+See [local working material](assignments.md#local-working-material) for note
+paths, preservation, and project-registration boundaries.

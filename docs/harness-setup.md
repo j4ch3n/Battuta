@@ -5,8 +5,7 @@ and Antigravity (`agy`) through `pi-harness-delegate@0.9.0`.
 Each run is a separate session on the worker host.
 
 Harnesses execute delegated work; they do not select the worker's own Pi model.
-See [model proxy setup](model-proxy-setup.md) for Pi providers and
-[delegation](delegation.md) for execution behavior.
+See [delegation](delegation.md) for execution behavior.
 
 ## Prerequisites
 
@@ -16,30 +15,24 @@ See [model proxy setup](model-proxy-setup.md) for Pi providers and
 
 ## Install
 
-Run normal worker setup:
+For a source checkout, run normal worker setup with its selected environment.
+Release workers use `configure-release` in the release runbook instead:
 
 ```sh
-uv run --project scripts/bot_setup --locked battuta-bot-setup configure --root . --role worker
+uv run --project scripts/bot_setup --locked battuta-bot-setup configure --root . --role worker --env-file .env
 ```
 
 Setup installs the pinned package and creates missing mode templates under the
 worker's private `.pi/delegate/templates/`. Existing templates are preserved.
-To adopt a changed source template, move the private copy aside and rerun setup.
+To adopt a changed source template, the owner may move the private copy aside
+and rerun configuration. Do not replace it as a validation repair.
 
 ## Model table and effort
 
-`config/assignment-lifecycle.yaml` defines:
-
-- `delegate.models`: worker type and mode → `{ harness, model }`.
-  Harness keys are `claude` and `agy`.
-  Coder modes are `plan`, `implement`, and `review`; researcher modes are
-  `plan`, `research`, and `review`.
-- `delegate.effort`: assignment difficulty (`easy`, `medium`, `hard`,
-  `hail_mary`) → reasoning effort (`low`, `medium`, `high`, `xhigh`).
-
-The worker chooses the mode, scope, and objective. The extension resolves the
-harness, model, and effort from synced settings. See
-[assignment settings](assignments.md#lease-lifecycle) for the settings and sync flow.
+Configure `delegate.models` and `delegate.effort` in
+`config/assignment-lifecycle.yaml` and sync them to the intended backend through
+the approved deployment workflow. See the [resolution contract](delegation.md#model-and-effort-resolution)
+for modes, keys, and worker selection boundaries.
 
 ## Harness skills
 
@@ -61,13 +54,13 @@ declare `battuta-doc` and `speech`; review runs use the same servers.
 - **Claude Code:** setup registers servers in the user configuration with
   `claude mcp add-json`. Existing entries are preserved. The timeout is
   1020000 ms, above the document service's 15-minute blocking cap.
-- **Antigravity:** setup writes the worker's `.pi/harness-mcp.json`.
-  The proxy sends these servers on each ACP session, scoped to that worker's
-  runs. It does not use Antigravity's global MCP configuration. ACP sessions
-  have no per-server timeout setting.
+- **Antigravity:** setup writes each worker's `.pi/harness-mcp.json`, rather than
+  using global MCP configuration. Check the file in each configured instance.
 
 The bot's own `[bot] mcp` declaration is separate. CoS, Manager, coder, and
 researcher declare `battuta-doc` there, producing their own `.pi/mcp.json`.
+See the [harness MCP contract](delegation.md#harness-mcp-servers) for session
+scope and timeout semantics.
 
 ## Installation checks
 
@@ -78,7 +71,18 @@ command -v claude && claude --version
 command -v agy && agy --version
 profile=bots/worker-coder   # or bots/worker-researcher
 test -f "$profile/.pi/npm/node_modules/pi-harness-delegate/package.json"
-grep -q '"extensions": \[\]' "$profile/.pi/settings.json"
+python3 - "$profile/.pi/settings.json" <<'PY'
+import json
+import sys
+from pathlib import Path
+packages = json.loads(Path(sys.argv[1]).read_text())['packages']
+delegate = [
+    package for package in packages
+    if isinstance(package, dict)
+    and package.get('source', '').startswith('npm:pi-harness-delegate@')
+]
+assert len(delegate) == 1 and delegate[0].get('extensions') == []
+PY
 templates="$HOME/.battuta/pi-bots/worker-1/.pi/delegate/templates"
 test -f "$templates/plan.md" && test -f "$templates/review.md"
 test -f "$templates/implement.md"   # researcher: research.md instead

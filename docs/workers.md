@@ -213,3 +213,11 @@ normal blocked-work workflow. Do not start another worker as an implicit
 takeover. Unconfirmed writes or mail require inspection, not automatic retry.
 Exiting Pi stops the heartbeat and cleans up timers/connections without
 releasing the claim. Age-based reclaim and a dynamic pool remain out of scope.
+
+## Manual acceptance
+
+The human commissions an explicitly approved assignment and observes the normal
+Pi UI and Manager result. This is runtime acceptance, not an agent-run setup
+test. Stopping/restarting Pi does not release an unfinished assignment claim.
+Inspect the authoritative assignment before deciding how to recover; do not
+automatically resume/reclaim it or treat a model turn as verified completion.
