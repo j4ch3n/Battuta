@@ -9,6 +9,7 @@ import socket
 import threading
 import time
 from functools import partial
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 from urllib.request import Request, urlopen
 
@@ -18,8 +19,10 @@ from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from battuta_memory import dream, server
-from battuta_memory.config import MemoryConfig
+from memory import dream, server
+from embedding.embedder import load_embedder
+from memory.config import MemoryConfig
+from service.app import create_app
 
 pytestmark = [pytest.mark.integration,
               pytest.mark.skipif(os.environ.get("BATTUTA_MEMORY_INTEGRATION") != "1",
@@ -69,10 +72,10 @@ def memory(tmp_path):
     config = MemoryConfig(data_dir=tmp_path.resolve() / "memory")
     sock = socket.socket()
     sock.bind(("127.0.0.1", 0))
-    http = uvicorn.Server(uvicorn.Config(server.create_app(config, server.open_store_for(config)), log_level="error"))
+    http = uvicorn.Server(uvicorn.Config(create_app(config, lambda: load_embedder(Path.home())), log_level="error"))
     thread = threading.Thread(target=lambda: asyncio.run(http.serve(sockets=[sock])))
     # worker_main builds a Claude host reasoner and calls run_dream with it; swap in the role mocks, keep the real steps.
-    with patch.object(server, "catalog_from_cli", catalog), patch("battuta_memory.reasoner.claude_reasoner"), \
+    with patch.object(server, "catalog_from_cli", catalog), patch("memory.reasoner.claude_reasoner"), \
             patch.object(dream, "run_dream", lambda store, state, **_host: real_run_dream(
                 store, state, write_reasoner=writer, manage_reasoner=manager, ask=overview, catalog=catalog)):
         thread.start()

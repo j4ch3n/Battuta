@@ -159,14 +159,14 @@ def start_dream(config) -> dict:
         return {"status": "already_running", "state": state.read()}
     config.data_dir.mkdir(parents=True, exist_ok=True)
     with (config.data_dir / "dream.log").open("ab") as log:
-        process = subprocess.Popen([sys.executable, "-m", "battuta_memory.cli", "dream", "run"], stdin=subprocess.DEVNULL,
+        process = subprocess.Popen([sys.executable, "-m", "memory.cli", "dream", "run"], stdin=subprocess.DEVNULL,
                                    stdout=log, stderr=log, start_new_session=True, env=os.environ.copy())
     state.start(process.pid)
     return {"status": "started", "state": state.read()}
 
 
 def worker_main(config) -> int:
-    from .embedder import load_embedder
+    from .embedding import load_memory_embedder
     from .layout import initialize_store
     from .reasoner import claude_reasoner
     from .store import BattutaStore
@@ -175,7 +175,7 @@ def worker_main(config) -> int:
     if state._load().get("pid") != os.getpid():
         state.start(os.getpid())
     try:
-        store = BattutaStore(config.store_dir, embedder=load_embedder(Path.home()), distill_view=True, agent="battuta-dream")
+        store = BattutaStore(config.store_dir, embedder=load_memory_embedder(Path.home()), distill_view=True, agent="battuta-dream")
         store.init()
         reasoner = claude_reasoner(config.dream_model)
         report = run_dream(store, state, write_reasoner=reasoner, manage_reasoner=reasoner, ask=reasoner)

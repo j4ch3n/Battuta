@@ -7,8 +7,9 @@ from unittest import mock
 import numpy as np
 import pytest
 
-from battuta_memory import model_setup
-from battuta_memory.embedder import QUERY_INSTRUCTION, QwenEmbedder
+from embedding import model_setup
+from embedding.embedder import QwenEmbedder
+from memory.embedding import MEMORY_TASK, TaskEmbedder
 
 END = 99
 
@@ -43,15 +44,15 @@ class FakeSession:
 
 def test_query_has_instruction_and_documents_do_not():
     tokenizer = FakeTokenizer()
-    embedder = QwenEmbedder(Path("/unused"), session=FakeSession(), tokenizer=tokenizer)
-    embedder.embed_documents(["Acme is the client"])
-    embedder.embed_query("who is the client")
-    assert tokenizer.seen == ["Acme is the client", QUERY_INSTRUCTION + "who is the client"]
+    memory = TaskEmbedder(QwenEmbedder(Path("/unused"), session=FakeSession(), tokenizer=tokenizer))
+    memory.embed_documents(["Acme is the client"])
+    memory.embed_query("who is the client")
+    assert tokenizer.seen == ["Acme is the client", f"Instruct: {MEMORY_TASK}\nQuery: who is the client"]
 
 
 def test_last_token_pooling_normalised_with_empty_cache():
     session = FakeSession()
-    vector = QwenEmbedder(Path("/unused"), session=session, tokenizer=FakeTokenizer()).embed_query("hello")
+    vector = QwenEmbedder(Path("/unused"), session=session, tokenizer=FakeTokenizer()).embed_query("hello", task="t")
     assert [round(value, 6) for value in vector] == [0.6, 0.0, 0.8]
     feeds = session.feeds[0]
     assert feeds["past_key_values.0.key"].shape == (1, 2, 0, 4)
@@ -128,3 +129,8 @@ def test_chunk_offsets_point_into_the_text_and_empty_text_has_no_chunks():
 def test_chunk_rejects_invalid_sizes(size, overlap):
     with pytest.raises(ValueError):
         embedder().chunk("text", chunk_size=size, chunk_overlap=overlap)
+
+
+def test_queries_must_name_their_task():
+    with pytest.raises(TypeError):
+        embedder().embed_query("what now")  # type: ignore[call-arg]

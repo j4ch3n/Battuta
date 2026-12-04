@@ -5,9 +5,9 @@ from unittest import mock
 
 import pytest
 
-from battuta_memory import dream
-from battuta_memory.config import MemoryConfig
-from battuta_memory.dream import DreamState
+from memory import dream
+from memory.config import MemoryConfig
+from memory.dream import DreamState
 
 
 @pytest.fixture
@@ -34,7 +34,7 @@ def test_dead_pid_is_reported_failed_and_can_restart(config, state):
     assert (current["status"], current["error"]) == ("failed", "dream worker stopped unexpectedly")
     with mock.patch.object(dream.subprocess, "Popen", return_value=mock.Mock(pid=os.getpid())) as popen:
         assert dream.start_dream(config)["status"] == "started"
-    assert popen.call_args.args[0][1:] == ["-m", "battuta_memory.cli", "dream", "run"]
+    assert popen.call_args.args[0][1:] == ["-m", "memory.cli", "dream", "run"]
 
 
 @pytest.mark.parametrize(("outcomes", "status", "has_success"), [

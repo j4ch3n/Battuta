@@ -32,4 +32,4 @@ def initialize_store(root: Path) -> None:
     for name in (*CONVERSATION_TYPES, OVERVIEW):
         target = schemas / f"{name}.toml"
         if not target.exists():
-            target.write_text((resources.files("battuta_memory") / "schemas" / f"{name}.toml").read_text(encoding="utf-8"), encoding="utf-8")
+            target.write_text((resources.files("memory") / "schemas" / f"{name}.toml").read_text(encoding="utf-8"), encoding="utf-8")

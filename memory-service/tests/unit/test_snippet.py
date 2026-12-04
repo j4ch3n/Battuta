@@ -2,8 +2,8 @@ import sqlite3
 
 import pytest
 
-from battuta_snippet import notes
-from battuta_snippet.store import SNIPPET_TASK, SnippetStore
+from snippet import notes
+from snippet.store import SNIPPET_TASK, SnippetStore
 from helpers import SnippetEmbedder
 
 PAGE = "Agents work best with small verified steps.\n\nReview every diff before merging it.\n\nCaching tokens saves cost."

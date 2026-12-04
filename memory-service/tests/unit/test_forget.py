@@ -6,9 +6,9 @@ import pytest
 from agent_memory.core.ledger import DecisionLedger
 from agent_memory.core.store import Store
 
-from battuta_memory.dream import DreamState
-from battuta_memory.forget import SOFT_MAX_FORGET, forget
-from battuta_memory.reads import Reads
+from memory.dream import DreamState
+from memory.forget import SOFT_MAX_FORGET, forget
+from memory.reads import Reads
 from helpers import entity
 
 CONFIRM = {"reason": "Acme left the project", "owner_confirmation": "Owner said: forget Acme"}

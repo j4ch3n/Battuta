@@ -1,6 +1,6 @@
 import pytest
 from agent_memory.core.errors import ValidationError
-from battuta_memory.store import write_catalog
+from memory.store import write_catalog
 from helpers import entity, make_store
 
 

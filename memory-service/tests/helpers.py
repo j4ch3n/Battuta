@@ -1,8 +1,8 @@
 import hashlib
 from pathlib import Path
 
-from battuta_memory.layout import initialize_store
-from battuta_memory.store import BattutaStore, write_catalog
+from memory.layout import initialize_store
+from memory.store import BattutaStore, write_catalog
 
 
 class HashEmbedder:
@@ -62,3 +62,20 @@ class SnippetEmbedder:
                 chunks.append((start, start + len(part), part))
             start += len(part) + 2
         return chunks
+
+
+
+def mounted(mount):
+    """A Starlette app around one part's (routes, run) mount, as the parent service hosts it."""
+    from contextlib import asynccontextmanager
+    from mcp.server.transport_security import TransportSecuritySettings
+    from starlette.applications import Starlette
+    routes, run = mount(TransportSecuritySettings(enable_dns_rebinding_protection=True,
+                                                  allowed_hosts=["127.0.0.1:*", "localhost:*", "[::1]:*"], allowed_origins=[]))
+
+    @asynccontextmanager
+    async def lifespan(_app):
+        async with run():
+            yield
+
+    return Starlette(routes=routes, lifespan=lifespan)

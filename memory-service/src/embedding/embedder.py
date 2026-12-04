@@ -3,8 +3,6 @@ from pathlib import Path
 
 import numpy as np
 
-MEMORY_TASK = "Given a question, retrieve memories that answer it"
-QUERY_INSTRUCTION = f"Instruct: {MEMORY_TASK}\nQuery: "
 MAX_TOKENS = 512
 CHUNK_SIZE = 400
 CHUNK_OVERLAP = 50
@@ -29,8 +27,8 @@ class QwenEmbedder:
     def embed_documents(self, texts):
         return [self._embed(text) for text in texts]
 
-    def embed_query(self, text, task=MEMORY_TASK):
-        # The shape the model was trained on; documents get no instruction.
+    def embed_query(self, text, task):
+        # The shape the model was trained on; each caller names its retrieval task. Documents get no instruction.
         return self._embed(f"Instruct: {task}\nQuery: {text}")
 
     def chunk(self, text: str, chunk_size: int = CHUNK_SIZE, chunk_overlap: int = CHUNK_OVERLAP) -> list[tuple[int, int, str]]:

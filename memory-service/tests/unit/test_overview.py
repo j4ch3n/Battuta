@@ -1,6 +1,6 @@
 import pytest
 
-from battuta_memory.overview import _parse
+from memory.overview import _parse
 
 
 @pytest.mark.parametrize("reply", [

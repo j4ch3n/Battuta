@@ -11,8 +11,8 @@ from agent_memory.core import reasoning
 from agent_memory.core.ledger import VERDICT_ACCEPTED, VERDICT_REJECTED, Decision
 from agent_memory.core.manage import ACTION_DUPLICATE_MERGED, Action, DreamReport, Manage, Proposal
 from agent_memory.core.store import Store
-from battuta_memory.layout import OVERVIEW
-from battuta_memory.manage import BattutaManage, DeclaredProposal, _newer
+from memory.layout import OVERVIEW
+from memory.manage import BattutaManage, DeclaredProposal, _newer
 
 TODAY = dt.datetime.now(dt.UTC).date()
 

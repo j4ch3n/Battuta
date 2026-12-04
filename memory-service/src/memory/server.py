@@ -1,5 +1,5 @@
 import json
-from contextlib import AsyncExitStack, asynccontextmanager
+from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -8,8 +8,6 @@ from mcp import types
 from mcp.server.fastmcp.server import StreamableHTTPASGIApp
 from mcp.server.lowlevel import Server
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
-from mcp.server.transport_security import TransportSecuritySettings
-from starlette.applications import Starlette
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
@@ -117,16 +115,12 @@ def loopback_request(request) -> bool:
     return host in LOOPBACK and (origin is None or urlsplit(origin).hostname in LOOPBACK)
 
 
-def create_app(config, open_store, open_snippets=None):
-    """open_store() -> BattutaStore; open_snippets(store) -> SnippetStore sharing its embedder. Injected so tests run without the model."""
-    from battuta_snippet.server import create_snippet_server
+def memory_mount(config, open_store, security):
+    """Memory's routes and the context that runs them. open_store() is called at startup, after the parent loads the model."""
     holder = {}
-    security = TransportSecuritySettings(enable_dns_rebinding_protection=True, allowed_hosts=["127.0.0.1:*", "localhost:*", "[::1]:*"], allowed_origins=[])
     full = StreamableHTTPSessionManager(app=create_protocol_server(lambda: holder["api"]), json_response=True, security_settings=security)
     read = StreamableHTTPSessionManager(app=create_protocol_server(lambda: holder["api"], READ_TOOLS), json_response=True, stateless=True,
                                         security_settings=security)
-    snippet = StreamableHTTPSessionManager(app=create_snippet_server(lambda: holder["snippets"]), json_response=True, stateless=True,
-                                           security_settings=security)
 
     async def archive(request):
         if not loopback_request(request):
@@ -143,41 +137,27 @@ def create_app(config, open_store, open_snippets=None):
         return JSONResponse({"ok": True, "data": result})
 
     @asynccontextmanager
-    async def lifespan(_app):
+    async def run():
         api = MemoryApi(config, open_store())
         await anyio.to_thread.run_sync(api.refresh_catalog)
         holder["api"] = api
-        if open_snippets is not None:
-            holder["snippets"] = open_snippets(api.store)
         try:
-            async with AsyncExitStack() as stack:
-                await stack.enter_async_context(full.run())
-                await stack.enter_async_context(read.run())
-                await stack.enter_async_context(snippet.run())
+            async with full.run(), read.run():
                 yield
         finally:
             holder.clear()
 
-    return Starlette(routes=[Route("/mcp", endpoint=StreamableHTTPASGIApp(full)), Route("/mcp/read", endpoint=StreamableHTTPASGIApp(read)),
-                             Route("/snippet/mcp", endpoint=StreamableHTTPASGIApp(snippet)),
-                             Route("/archive", endpoint=archive, methods=["POST"])], lifespan=lifespan)
+    routes = [Route("/mcp", endpoint=StreamableHTTPASGIApp(full)), Route("/mcp/read", endpoint=StreamableHTTPASGIApp(read)),
+              Route("/archive", endpoint=archive, methods=["POST"])]
+    return routes, run
 
 
-def open_snippets(store):
-    """Snippets live apart from memory: the index under ~/.battuta/snippet, the notes in the vault's snippet folder."""
-    import os
-    from battuta_snippet.store import SnippetStore
-    vault = (os.environ.get("OBSIDIAN_FOLDER") or "").strip()
-    return SnippetStore(Path.home() / ".battuta/snippet", Path(vault) / "snippet" if vault else None, store.embedder)
-
-
-def open_store_for(config):
-    def open_store():
-        from .embedder import load_embedder
-        from .layout import initialize_store
-        from .store import BattutaStore
-        initialize_store(config.store_dir)
-        store = BattutaStore(config.store_dir, embedder=load_embedder(Path.home()))
-        store.init()
-        return store
-    return open_store
+def open_memory_store(config, embedder):
+    """Open the memory store on a loaded embedder, binding memory's query task."""
+    from .embedding import TaskEmbedder
+    from .layout import initialize_store
+    from .store import BattutaStore
+    initialize_store(config.store_dir)
+    store = BattutaStore(config.store_dir, embedder=TaskEmbedder(embedder))
+    store.init()
+    return store

@@ -3,7 +3,7 @@ import json
 import pytest
 from agent_memory.core import sessions
 from agent_memory.core.watermark import Watermark
-from battuta_memory.archive import ingest
+from memory.archive import ingest
 
 
 def line(entry_id, timestamp, speaker="owner", text="hello"):
