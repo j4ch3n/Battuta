@@ -67,16 +67,18 @@ RestartSec=5
 [Install]
 WantedBy=default.target
 '''
-    components = ("memory", "artifacts", "speech", "doc") if deployment == "main" else ()
+    components = ("memory", "artifacts", "speech", "doc", "location") if deployment == "main" else ()
     for component in components:
         # The memory dream runs Claude Code, which needs its own state under HOME.
         extra = "" if component == "memory" else "NoNewPrivileges=true\nProtectSystem=strict\nProtectHome=read-only\n"
         preflight = f"ExecStartPre={executable} verify-speech\n" if component == "speech" else ""
-        if component == "doc":
-            data = Path.home() / ".battuta/doc-service"
+        if component in ("doc", "location"):
+            data = Path.home() / ".battuta" / f"{component}-service"
             # "+" runs the directory creation outside the sandbox that makes the rest of $HOME read-only
             preflight = f"ExecStartPre=+/usr/bin/install -d -m 0700 {data}\n"
-            extra += f"ReadWritePaths={data}\nEnvironment=HF_HOME={data}/hf\nEnvironment=XDG_CACHE_HOME={data}/cache\n"
+            extra += f"ReadWritePaths={data}\n"
+        if component == "doc":
+            extra += f"Environment=HF_HOME={data}/hf\nEnvironment=XDG_CACHE_HOME={data}/cache\n"
         units[f"battuta-{component}.service"] = f'''[Unit]
 Description=Battuta {component}
 After=network-online.target

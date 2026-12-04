@@ -25,7 +25,7 @@ templates are preserved. Research templates name the `research` skill.
 ## Harness MCP servers
 
 `[harness] mcp` selects delegated servers independently of the bot's `[bot] mcp`.
-Coder and researcher harnesses receive `battuta-doc` and `speech`, including in
+Coder and researcher harnesses receive `battuta-doc`, `battuta-location` and `speech`, including in
 review mode. Claude Code uses host-user configuration registered with
 `claude mcp add-json`; existing entries are preserved. Its 1020000 ms timeout
 exceeds document conversion's 15-minute blocking cap.

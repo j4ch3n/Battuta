@@ -49,7 +49,7 @@ Research runs use the `research` template, which names the `research` skill.
 ## MCP servers
 
 `[harness] mcp` selects servers for delegated runs. Coder and researcher workers
-declare `battuta-doc` and `speech`; review runs use the same servers.
+declare `battuta-doc`, `battuta-location` and `speech`; review runs use the same servers.
 
 - **Claude Code:** setup registers servers in the user configuration with
   `claude mcp add-json`. Existing entries are preserved. The timeout is
@@ -58,7 +58,7 @@ declare `battuta-doc` and `speech`; review runs use the same servers.
   using global MCP configuration. Check the file in each configured instance.
 
 The bot's own `[bot] mcp` declaration is separate. CoS, Manager, coder, and
-researcher declare `battuta-doc` there, producing their own `.pi/mcp.json`.
+researcher declare `battuta-doc` and `battuta-location` there, producing their own `.pi/mcp.json`.
 See the [harness MCP contract](delegation.md#harness-mcp-servers) for session
 scope and timeout semantics.
 
