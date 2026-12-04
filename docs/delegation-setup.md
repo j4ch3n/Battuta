@@ -53,7 +53,8 @@ A worker's `[harness] mcp` list names the servers its delegated runs can call. S
   those servers on each ACP session, so they apply to that worker's runs only. The ACP session has
   no timeout setting, so none is set for Antigravity.
 
-The server is never added to a Pi `.pi/mcp.json`. See [document service setup](doc-service-setup.md).
+CoS, Manager and the coder and researcher Pi workers also declare `battuta-doc` under `[bot] mcp`, so
+setup writes it into their own `.pi/mcp.json`. See [document service setup](doc-service-setup.md).
 
 ## Working directory for assignment runs
 

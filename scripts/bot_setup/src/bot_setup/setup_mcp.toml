@@ -74,6 +74,12 @@ exposure = "hidden"
 toolExposure = { "search_*" = "codemode", "lookup_*" = "codemode", "get_*" = "codemode", "list_*" = "codemode", "find_*" = "codemode" }
 description = "Discover Luma events and look up event/account details; read-only use"
 
+[bot.battuta-doc]
+roles = ["cos", "manager", "worker"]
+url = "{doc}"
+exposure = "codemode"
+description = "Convert local documents and images to Markdown, import fetched pages, and read results by doc_id"
+
 [harness.battuta-doc]
 url = "{doc}"
 timeout_ms = 1020000 # Above the document service's 900 s blocking cap.

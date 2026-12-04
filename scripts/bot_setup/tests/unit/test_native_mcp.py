@@ -8,9 +8,9 @@ import pytest
 from bot_setup.setup_mcp import configure_bot_mcp
 
 DECLARED = {
-    "cos": ["linear", "memory", "assignments", "speech", "luma"],
-    "manager": ["linear", "memory", "assignments"],
-    "worker": ["assignments", "assignment-files"],
+    "cos": ["linear", "memory", "assignments", "speech", "luma", "battuta-doc"],
+    "manager": ["linear", "memory", "assignments", "battuta-doc"],
+    "worker": ["assignments", "assignment-files", "battuta-doc"],
 }
 SUPABASE = "http://localhost:54321"
 
