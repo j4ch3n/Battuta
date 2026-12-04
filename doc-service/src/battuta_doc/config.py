@@ -43,7 +43,9 @@ class Settings:
                 raise DocError("invalid_config", f"{name} must be a positive integer")
             return value
 
-        roots = env.get("BATTUTA_DOC_INPUT_ROOTS") or str(home / ".battuta/projects")
+        # Project files, and the files and photos the owner sends CoS over Telegram.
+        telegram = home / ".battuta/pi-bots/cos-bot/.pi/tmp/pi-telegram/attachments"
+        roots = env.get("BATTUTA_DOC_INPUT_ROOTS") or os.pathsep.join((str(home / ".battuta/projects"), str(telegram)))
         return cls(
             data_dir=Path(env.get("BATTUTA_DOC_DATA_DIR") or home / ".battuta/doc-service"),
             input_roots=tuple(Path(r).expanduser().resolve() for r in roots.split(os.pathsep) if r.strip()),

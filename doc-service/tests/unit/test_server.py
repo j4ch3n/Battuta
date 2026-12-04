@@ -38,6 +38,10 @@ class StubJobs:
     def list(self):
         return []
 
+    def import_markdown(self, markdown, origin, title):
+        self.imported = (markdown, origin, title)
+        return self.done
+
     def recover(self):
         pass
 
@@ -73,8 +77,9 @@ def call(env, name, args):
     return json.loads(asyncio.run(dispatch(name, args, settings=settings, jobs=jobs, models=models))[0].text)
 
 
-def test_lists_exactly_the_six_tools_and_none_has_a_wait_parameter():
-    assert {t.name for t in TOOLS} == {"doc_convert", "doc_job", "doc_page_image", "doc_service_status", "doc_list", "doc_delete"}
+def test_lists_exactly_the_seven_tools_and_none_has_a_wait_parameter():
+    assert {t.name for t in TOOLS} == {"doc_convert", "doc_import", "doc_job", "doc_page_image", "doc_service_status", "doc_list",
+                                       "doc_delete"}
     assert all("wait" not in t.inputSchema["properties"] for t in TOOLS)
 
 
@@ -82,6 +87,12 @@ def test_doc_convert_returns_index_and_tree_when_done(env):
     out = call(env, "doc_convert", {"source": env[3]})
     assert out["status"] == "done" and out["index"].endswith("INDEX.md") and out["tree"] == "t" and out["next_step"]
     assert env[1].options.charts is True
+
+
+def test_doc_import_returns_the_done_payload(env):
+    out = call(env, "doc_import", {"markdown": "body", "origin": "https://x.test/a", "title": "A"})
+    assert env[1].imported == ("body", "https://x.test/a", "A")
+    assert out == call(env, "doc_convert", {"source": env[3]})
 
 
 def test_doc_job_reports_progress_and_final_payload_matches_convert(env):
@@ -95,9 +106,11 @@ def test_doc_job_reports_progress_and_final_payload_matches_convert(env):
     ("doc_convert", {"source": "x", "wait": False}, "invalid_option"),
     ("doc_convert", {"source": "SRC", "ocr": "bad"}, "invalid_option"),
     ("doc_job", {"doc_id": "b" * 16}, "not_found"),
+    ("doc_import", {"markdown": "x", "origin": "https://x.test", "body": "x"}, "invalid_option"),
+    ("doc_import", {"origin": "https://x.test"}, "invalid_option"),
     ("doc_delete", {}, "invalid_option"),
     ("doc_delete", {"doc_id": "a", "older_than_days": 1}, "invalid_option"),
-], ids=["convert-no-wait", "convert-bad-ocr", "job-unknown", "delete-no-target", "delete-conflicting-target"])
+], ids=["convert-no-wait", "convert-bad-ocr", "job-unknown", "import-extra-argument", "import-no-markdown", "delete-no-target", "delete-conflicting-target"])
 def test_dispatch_raises_doc_errors_with_code(env, name, args, code):
     settings, jobs, models, src = env
     args = {k: (src if v == "SRC" else v) for k, v in args.items()}

@@ -14,7 +14,8 @@ def test_settings_default_locations_and_env_overrides():
     s = Settings.from_env({"HOME": "/home/x", "BATTUTA_DOC_MAX_PAGES": "7", "BATTUTA_DOC_OCR_ENGINE": " "})
     assert s.max_pages == 7 and s.ocr_engine == "auto"
     assert str(s.data_dir).endswith(".battuta/doc-service")
-    assert [str(p).endswith(".battuta/projects") for p in s.input_roots] == [True]
+    assert [p.parts[-2:] for p in s.input_roots] == [(".battuta", "projects"), ("pi-telegram", "attachments")]
+    assert str(s.input_roots[1]).endswith(".battuta/pi-bots/cos-bot/.pi/tmp/pi-telegram/attachments")
 
 
 @pytest.mark.parametrize("value", ["0", "abc"], ids=["zero", "non-numeric"])
