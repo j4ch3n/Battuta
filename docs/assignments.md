@@ -116,7 +116,7 @@ Workers read the same settings with `get_lifecycle_settings`.
 | `append_todos` / `update_todo`        | Manager appends or edits/cancels unfinished active/blocked work; exact expected_updated_at required for updates                                |
 | `close_assignment`                    | Cancel nonterminal work without rewriting TODO results                                                                                         |
 | `reactivate_assignment`               | Explicitly return blocked work to active after resolving/cancelling blocked/in-progress TODOs and leaving executable TODOs; clear former claim |
-| `claim_assignment`                    | Worker-code-owned whole-assignment claim with claimed_by, the worker's type and conversation_id                                                |
+| `claim_assignment`                    | Worker-code-owned whole-assignment claim with claimed_by, the worker's type and conversation_id; a confirmed claim also returns `earlierNotes` |
 | `renew_assignment`                    | Code-owned heartbeat: extends the current claim's lease; refuses a replaced claim or a lapsed lease                                            |
 | `get_lifecycle_settings`              | Read the synced lease, heartbeat, progress, ask and message settings                                                                           |
 | `start_todo`                          | Code-owned current-claim operation; exact item token, first unfinished position, no parallel TODO                                              |
@@ -198,6 +198,18 @@ Preparation does not create project registration, summaries, repositories or mis
 inputs. Failure retains the claim and follows the blocker/Manager notification
 flow; an uncertain blocker pauses for inspection. The workspace assumes a trusted
 single writer, not concurrent directory replacement. The server itself does no file I/O.
+
+After a confirmed claim, `claim_assignment` also looks up notes from earlier
+assignments in the dependency chain (`assignment_earlier_notes`). One recursive
+query visits each earlier assignment once, passing through skipped links, and keeps
+those that are `done` and have notes. They are returned newest first, which is
+nearest first, as `earlierNotes` entries of `assignment_id`, `goal` and a relative
+`folder` (`<project>/work/<id>`). The lookup is best effort: on failure the field is
+omitted and the claim still succeeds. The worker joins each folder to the projects
+root and renders the text once at claim time: one line per entry with the goal, the
+absolute `note.md` path and the folder, plus a missing-file marker when the note is
+absent. It stores the text as `earlier_notes` in the binding, so it survives a session
+restore, and every `assignment-todo` message carries it as `earlier_notes`.
 
 Long drafts may live beside the note. No synchronization or remote file delivery
 is provided: local scratch paths alone are not portable evidence. Put the complete
