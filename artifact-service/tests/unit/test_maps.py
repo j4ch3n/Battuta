@@ -1,0 +1,120 @@
+import json
+import urllib.error
+
+import pytest
+from click.testing import CliRunner
+
+from battuta_artifacts import cli
+from battuta_artifacts.maps import MapNotFound, LocationUnavailable, fetch_map, insert_map
+from battuta_artifacts.registry import ArtifactError, Registry, migrate
+
+PAGE = "<!doctype html><html><body><h1>Trips</h1></body></html>"
+PAYLOAD = {"kind": "places", "items": [{"item_id": "i_1", "place_id": "p-1", "name": "Cafe"}],
+           "attribution": ["Map data © Google"]}
+RENDERER = "window.battutaMaps = () => {};"
+
+
+def insert(html=PAGE, slot="main", payload=PAYLOAD):
+    return insert_map(html, slot, payload, RENDERER)
+
+
+def test_insert_then_replace_same_slot_keeps_one_block():
+    once = insert()
+    replacement = {**PAYLOAD, "items": [{"item_id": "i_2", "place_id": "p-2", "name": "Bakery"}]}
+    twice = insert(once, payload=replacement)
+    assert twice.count("<!-- battuta-map:main:start -->") == 1
+    assert twice.count("<!-- battuta-map:loader:start -->") == 1
+    assert "Bakery" in twice and "Cafe" not in twice
+    assert insert(twice, payload=replacement) == twice
+
+
+def test_two_slots_share_one_loader():
+    html = insert(slot="day-1")
+    html = insert_map(html, "day-2", PAYLOAD, RENDERER)
+    assert html.count("<!-- battuta-map:loader:start -->") == 1
+    assert html.count("data-slot=\"day-1\"") == 2 and html.count("data-slot=\"day-2\"") == 2
+
+
+def test_payload_cannot_close_the_script_element():
+    hostile = {**PAYLOAD, "items": [{"item_id": "i_1", "place_id": "p-1", "name": "</script><b>x"}]}
+    html = insert(payload=hostile)
+    assert "</script><b>" not in html
+    assert "\\u003c/script\\u003e" in html
+
+
+@pytest.mark.parametrize("slot", ["Main", "", "x" * 33, "a b", "a/b"])
+def test_bad_slot_rejected(slot):
+    with pytest.raises(ArtifactError):
+        insert(slot=slot)
+
+
+def test_missing_body_raises():
+    with pytest.raises(ArtifactError):
+        insert(html="<p>no body here</p>")
+
+
+@pytest.mark.parametrize("map_id", ["m_short", "x_0123456789ab", "m_0123456789AB", "m_0123456789ab/../x"])
+def test_bad_map_id_rejected_before_any_request(map_id):
+    def opener(*args, **kwargs):
+        raise AssertionError("no request expected")
+
+    with pytest.raises(ArtifactError):
+        fetch_map(map_id, opener=opener)
+
+
+def test_404_is_map_not_found_and_connection_error_is_unavailable():
+    def not_found(url, timeout):
+        raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+
+    def refused(url, timeout):
+        raise urllib.error.URLError("refused")
+
+    with pytest.raises(MapNotFound):
+        fetch_map("m_0123456789ab", opener=not_found)
+    with pytest.raises(LocationUnavailable):
+        fetch_map("m_0123456789ab", opener=refused)
+
+
+@pytest.fixture
+def draft(tmp_path, monkeypatch):
+    root = tmp_path.resolve()
+    db = root / "registry.sqlite3"
+    source = root / "source"
+    source.mkdir()
+    (source / "index.html").write_text(PAGE)
+    migrate(db)
+    Registry(db).register(slug="sizing", title="Sizing", description="Guide", source_root=str(source),
+                          entry_path="index.html", format="html", files={"index.html": "text/html"},
+                          project="procurement", name="sizing")
+    monkeypatch.setenv("BATTUTA_ARTIFACT_DB", str(db))
+    monkeypatch.setenv("GOOGLE_MAP_EMBED_API_KEY", "test-secret")
+    return source / "index.html"
+
+
+def add_map(*extra):
+    return CliRunner().invoke(cli.main, ["add-map", "--project", "procurement", "--artifact", "sizing",
+                                         "--map-id", "m_0123456789ab", "--json", *extra])
+
+
+def test_cli_writes_block_and_never_prints_the_key(draft, monkeypatch):
+    monkeypatch.setattr(cli, "fetch_map", lambda map_id: PAYLOAD)
+    result = add_map()
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.output) == {"ok": True, "artifact": "sizing", "entry": "index.html", "slot": "main",
+                                         "map_id": "m_0123456789ab"}
+    assert "test-secret" not in result.output
+    written = draft.read_text()
+    assert "Cafe" in written and "test-secret" not in written
+    assert "__BATTUTA_MAPS_KEY__" in written
+
+
+@pytest.mark.parametrize("error", [LocationUnavailable("down"), MapNotFound("gone")])
+def test_cli_error_leaves_page_byte_for_byte_unchanged(draft, monkeypatch, error):
+    def fail(map_id):
+        raise error
+
+    monkeypatch.setattr(cli, "fetch_map", fail)
+    before = draft.read_bytes()
+    result = add_map()
+    assert result.exit_code != 0
+    assert draft.read_bytes() == before
