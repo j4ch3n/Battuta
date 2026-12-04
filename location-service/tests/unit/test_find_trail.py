@@ -1,5 +1,6 @@
 import asyncio
 import json
+from urllib.parse import unquote_plus
 
 import httpx
 import pytest
@@ -138,3 +139,17 @@ def test_all_servers_down_is_upstream_error(tmp_path):
     with pytest.raises(LocationError) as error:
         find_trail(store, overpass)
     assert error.value.code == "upstream_error"
+
+
+def test_query_returns_relation_members_so_trails_have_geometry(tmp_path):
+    """Overpass sends relation members only for `out body`; `out tags` returns tags and bounds alone."""
+    store = Store(tmp_path / "location.sqlite3", now=lambda: 1_700_000_000.0)
+
+    def handler(request):
+        query = unquote_plus(request.content.decode())
+        members = [] if "out body" not in query else NEAR["members"]
+        return httpx.Response(200, json={"elements": [{**NEAR, "members": members}]})
+
+    overpass = Overpass(httpx.AsyncClient(transport=httpx.MockTransport(handler)), store)
+    result = find_trail(store, overpass)
+    assert result["items"][0]["length_m"] > 0

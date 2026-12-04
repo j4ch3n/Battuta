@@ -31,7 +31,7 @@ class Overpass:
         lat, lng = center
         query = (f'[out:json][timeout:25];\n'
                  f'relation["route"~"^({ROUTE_TYPES[activity]})$"](around:{radius_m},{lat},{lng});\n'
-                 'out tags geom;')
+                 'out body geom;')
         start = self._next
         self._next = (self._next + 1) % len(self.urls)
         for offset in range(len(self.urls)):
