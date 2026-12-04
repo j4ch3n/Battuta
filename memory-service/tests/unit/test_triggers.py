@@ -1,5 +1,5 @@
 import pytest
-from battuta_memory.triggers import is_scheduler_trigger
+from memory.triggers import is_scheduler_trigger
 
 
 def header(task="battuta-memory-dream", scheduled_for="2026-11-29T03:00:00.000Z", opening="[Scheduled task {task} fired]"):

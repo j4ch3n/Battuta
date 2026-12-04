@@ -7,12 +7,12 @@ import pytest
 from agent_memory.core import reasoning, sessions
 from agent_memory.core.errors import FieldError, ValidationError
 from agent_memory.core.watermark import Watermark
-from battuta_memory.archive import ingest
-from battuta_memory import dream as dream_module
-from battuta_memory.dream import DreamState, distill_backlog, run_dream
-from battuta_memory.manage import BattutaManage
-from battuta_memory.overview import active_overviews
-from battuta_memory.reads import Reads
+from memory.archive import ingest
+from memory import dream as dream_module
+from memory.dream import DreamState, distill_backlog, run_dream
+from memory.manage import BattutaManage
+from memory.overview import active_overviews
+from memory.reads import Reads
 from helpers import entity, make_store
 
 

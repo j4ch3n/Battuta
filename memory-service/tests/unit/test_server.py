@@ -6,9 +6,9 @@ import pytest
 from mcp.shared.memory import create_connected_server_and_client_session
 from starlette.testclient import TestClient
 
-from battuta_memory import server
-from battuta_memory.config import MemoryConfig
-from helpers import entity
+from memory import server
+from memory.config import MemoryConfig
+from helpers import entity, mounted
 
 LINE = json.dumps({"entry_id": "a", "conversation_id": "c", "speaker": "owner", "text": "hi", "timestamp": "2026-11-26T09:00:00Z"})
 MCP_HEADERS = {"accept": "application/json, text/event-stream", "mcp-protocol-version": "2025-06-18"}
@@ -18,7 +18,7 @@ MCP_HEADERS = {"accept": "application/json, text/event-stream", "mcp-protocol-ve
 def client(store, tmp_path, monkeypatch):
     monkeypatch.setattr(server, "catalog_from_cli", lambda *args, **kwargs: None)
     config = MemoryConfig(data_dir=tmp_path / "data")
-    with TestClient(server.create_app(config, lambda: store), base_url="http://127.0.0.1:8901") as client:
+    with TestClient(mounted(lambda security: server.memory_mount(config, lambda: store, security)), base_url="http://127.0.0.1:8901") as client:
         yield client
 
 

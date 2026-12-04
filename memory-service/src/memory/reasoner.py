@@ -1,8 +1,8 @@
 """The host's Claude Code CLI as the dream's reasoner, serving our toolkit modules instead of the library's."""
 from agent_memory.executor import reasoners
 
-WRITE_MODULE = "battuta_memory.toolkit_write"
-MANAGE_MODULE = "battuta_memory.toolkit_manage"
+WRITE_MODULE = "memory.toolkit_write"
+MANAGE_MODULE = "memory.toolkit_manage"
 
 
 def claude_reasoner(model: str) -> reasoners.ToolHostReasoner:

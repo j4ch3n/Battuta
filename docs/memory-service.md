@@ -8,6 +8,17 @@ entry's validity, keeps the file and is audited in the decisions ledger; the
 dream purges the file 30 days later. All
 model work happens in the dream, which runs Claude Code.
 
+## Service layout
+
+The `battuta-memory` wheel (source in `memory-service/`) runs one process,
+`battuta-memory serve` (`battuta-memory.service`). Its parent package, `service`,
+loads the local Qwen embedding model once and hosts two equal servers on it:
+`memory` (`/mcp`, `/mcp/read`, `/archive`) and `snippet` (`/snippet/mcp`).
+`embedding` holds the embedder and model provisioning; each server binds its own
+query instruction. `memory` and `snippet` never import each other or `service`;
+the dream and `doctor` load the model directly because they run without the
+server.
+
 ## Storage
 
 Under `BATTUTA_MEMORY_DATA_DIR` (default `~/.battuta/memory/`):
@@ -102,8 +113,8 @@ See the [tool reference](memory-tools.md) for arguments and results.
 ## Snippets
 
 Snippets are sources the owner asked CoS to keep, stored apart from memory: the
-dream and `memory_recall` never read them. The same process serves them at
-`/snippet/mcp` with the embedder it already loaded.
+dream and `memory_recall` never read them. They are served at `/snippet/mcp`
+on the embedder the parent already loaded.
 
 - **Notes** are the record: `$OBSIDIAN_FOLDER/snippet/<slug>.md`, with YAML
   frontmatter (`id`, `title`, `origin`, `doc_id`, `saved`, `summary`,

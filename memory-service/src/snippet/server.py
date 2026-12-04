@@ -1,10 +1,18 @@
 """MCP endpoint for snippets, served by the memory process at /snippet/mcp with memory's result envelope."""
 
 import json
+import os
+from contextlib import asynccontextmanager
+from pathlib import Path
 
 import anyio
 from mcp import types
+from mcp.server.fastmcp.server import StreamableHTTPASGIApp
 from mcp.server.lowlevel import Server
+from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
+from starlette.routing import Route
+
+from .store import SnippetStore
 
 STRING_LIST = {"type": "array", "items": {"type": "string"}}
 TOOLS = {
@@ -65,3 +73,27 @@ def create_snippet_server(get_store) -> Server:
                                     structuredContent=payload)
 
     return server
+
+
+def snippet_mount(open_store, security):
+    """The /snippet/mcp route and the context that runs it. open_store() is called at startup."""
+    holder = {}
+    manager = StreamableHTTPSessionManager(app=create_snippet_server(lambda: holder["store"]), json_response=True, stateless=True,
+                                           security_settings=security)
+
+    @asynccontextmanager
+    async def run():
+        holder["store"] = open_store()
+        try:
+            async with manager.run():
+                yield
+        finally:
+            holder.clear()
+
+    return [Route("/snippet/mcp", endpoint=StreamableHTTPASGIApp(manager))], run
+
+
+def open_snippet_store(embedder, home: Path | None = None, env=os.environ) -> SnippetStore:
+    """The index lives under ~/.battuta/snippet and the notes in the vault's snippet folder; no vault means saving fails clearly."""
+    vault = (env.get("OBSIDIAN_FOLDER") or "").strip()
+    return SnippetStore((home or Path.home()) / ".battuta/snippet", Path(vault) / "snippet" if vault else None, embedder)

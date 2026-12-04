@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from battuta_memory.embedder import load_embedder
-from battuta_snippet.store import SnippetStore
+from embedding.embedder import load_embedder
+from snippet.store import SnippetStore
 
 pytestmark = [pytest.mark.integration,
               pytest.mark.skipif(os.environ.get("BATTUTA_MEMORY_INTEGRATION") != "1",

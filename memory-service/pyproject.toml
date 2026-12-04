@@ -24,10 +24,10 @@ dependencies = [
 dev = ["pytest>=8,<10", "pytest-bdd>=9,<10"]
 
 [project.scripts]
-battuta-memory = "battuta_memory.cli:main"
+battuta-memory = "service.cli:main"
 
 [tool.uv.sources]
-# battuta_memory.manage.BattutaManage overrides private core Manage hooks: proposals, _delete, _supersede,
+# memory.manage.BattutaManage overrides private core Manage hooks: proposals, _delete, _supersede,
 # _merge, _merge_exact_duplicates, _write_report and _add_cooccurrence_links; sleep (relied on to call them) and _caps (relied on for
 # the review caps) are used unchanged.
 # Keep this rev exact; on any core bump, re-read those hooks and update tests/unit/test_retire.py's signature guard.
@@ -40,7 +40,7 @@ requires = ["hatchling>=1.27,<2", "hatch-vcs>=0.4,<1"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/battuta_memory", "src/battuta_snippet"]
+packages = ["src/embedding", "src/memory", "src/snippet", "src/service"]
 
 [tool.hatch.version]
 source = "vcs"

@@ -1,10 +1,9 @@
 import pytest
 from starlette.testclient import TestClient
 
-from battuta_memory import server
-from battuta_memory.config import MemoryConfig
-from battuta_snippet.store import SnippetStore
-from helpers import SnippetEmbedder
+from snippet.server import snippet_mount
+from snippet.store import SnippetStore
+from helpers import SnippetEmbedder, mounted
 
 MCP_HEADERS = {"accept": "application/json, text/event-stream", "mcp-protocol-version": "2025-06-18"}
 ADD = {"title": "Small steps", "summary": "Break agent work into small steps.", "useful_when": ["an agent keeps breaking the build"],
@@ -12,11 +11,9 @@ ADD = {"title": "Small steps", "summary": "Break agent work into small steps.", 
 
 
 @pytest.fixture
-def client(store, tmp_path, monkeypatch):
-    monkeypatch.setattr(server, "catalog_from_cli", lambda *args, **kwargs: None)
+def client(tmp_path):
     snippets = SnippetStore(tmp_path / "snippet", tmp_path / "vault/snippet", SnippetEmbedder())
-    app = server.create_app(MemoryConfig(data_dir=tmp_path / "data"), lambda: store, open_snippets=lambda _store: snippets)
-    with TestClient(app, base_url="http://127.0.0.1:8901") as client:
+    with TestClient(mounted(lambda security: snippet_mount(lambda: snippets, security)), base_url="http://127.0.0.1:8901") as client:
         yield client
 
 
@@ -49,7 +46,3 @@ def test_errors_use_the_memory_envelope(client, name, arguments):
     result = call(client, name, arguments)
     assert result["ok"] is False and result["error"]["code"] == "invalid_request" and result["error"]["message"]
 
-
-def test_memory_endpoint_does_not_serve_snippet_tools(client):
-    reply = client.post("/mcp/read", headers=MCP_HEADERS, json={"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}})
-    assert not {tool["name"] for tool in reply.json()["result"]["tools"]} & {"snippet_add", "snippet_search"}

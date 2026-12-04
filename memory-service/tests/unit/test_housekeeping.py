@@ -3,8 +3,8 @@ import datetime as dt
 import pytest
 from agent_memory.core.clock import FrozenClock
 
-from battuta_memory.housekeeping import purge_retired
-from battuta_memory.reads import Reads
+from memory.housekeeping import purge_retired
+from memory.reads import Reads
 from helpers import entity
 
 
