@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import { Value } from "typebox/value";
 import {
+  ClaimedSchema,
   DetailSchema,
   LifecycleSettingsSchema,
   fill,
@@ -180,4 +181,34 @@ test("lifecycle settings require the delegate effort table and strict model rows
       delegate: { ...valid.delegate, models: { coder: { plan: row } } },
     }),
   ).toBe(false);
+});
+
+test.each([
+  ["a traversing folder", { assignment_id: "aaaaaaaa", goal: "g", folder: "p/work/../aaaaaaaa" }],
+  ["a mismatched id", { assignment_id: "aaaaaaaa", goal: "g", folder: "p/work/bbbbbbbb" }],
+  ["a dotted project", { assignment_id: "aaaaaaaa", goal: "g", folder: "../work/aaaaaaaa" }],
+  ["an absolute folder", { assignment_id: "aaaaaaaa", goal: "g", folder: "/p/work/aaaaaaaa" }],
+])("a claim refuses earlier notes with %s", (_name, note) => {
+  expect(() => parseValue(ClaimedSchema, { ...detail(), earlierNotes: [note] })).toThrow();
+});
+
+test("a claim accepts earlier notes in any project, or none", () => {
+  const note = { assignment_id: "aaaaaaaa", goal: "g", folder: "other/work/aaaaaaaa" };
+  expect(parseValue(ClaimedSchema, { ...detail(), earlierNotes: [note] }).earlierNotes).toEqual([
+    note,
+  ]);
+  expect(parseValue(ClaimedSchema, detail()).earlierNotes).toBeUndefined();
+  expect(() => parseValue(DetailSchema, { ...detail(), earlierNotes: [note] })).toThrow();
+});
+
+test("saved bindings keep earlier notes", () => {
+  const saved = {
+    project: "Atlas",
+    assignment_id: "1234abcd",
+    claimed_at: "2026-11-04T12:00:00Z",
+    claimed_by: "worker-a",
+    difficulty: "hard",
+    earlier_notes: "text",
+  };
+  expect(parseBinding(saved, "/current").earlier_notes).toBe("text");
 });

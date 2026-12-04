@@ -10,6 +10,7 @@ import type {
   Coordinator,
   CoordinatorOptions,
   Binding,
+  Claimed,
   Detail,
   ExecutionResult,
   TodoRow,
@@ -269,7 +270,7 @@ export function createCoordinator(options: CoordinatorOptions): Coordinator {
           for (const candidate of board.assignments
             .filter((row) => row.ready && row.worker_type === workerType)
             .reverse()) {
-            let detail: Detail;
+            let detail: Claimed;
             try {
               detail = await assignments.claim({
                 project: candidate.project,

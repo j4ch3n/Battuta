@@ -2,7 +2,7 @@ import { promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
-import { ensureAssignmentWorkspace } from "../workspace.ts";
+import { ensureAssignmentWorkspace, renderEarlierNotes } from "../workspace.ts";
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -93,4 +93,24 @@ test("different host roots share only a relative reference, never note contents"
   expect(relative(firstRoot, first.notePath)).toBe(relative(secondRoot, second.notePath));
   expect(first.notePath).not.toBe(second.notePath);
   expect(await fs.readFile(second.notePath, "utf8")).toBe("");
+});
+
+test("earlier notes render local paths and mark a missing note", async () => {
+  const projects = join(await root(), "projects");
+  await fs.mkdir(join(projects, "p/work/aaaaaaaa"), { recursive: true });
+  await fs.mkdir(join(projects, "p/work/bbbbbbbb"), { recursive: true });
+  await fs.writeFile(join(projects, "p/work/aaaaaaaa/note.md"), "found");
+  const notes = [
+    { assignment_id: "aaaaaaaa", goal: "First", folder: "p/work/aaaaaaaa" },
+    { assignment_id: "bbbbbbbb", goal: "Second", folder: "p/work/bbbbbbbb" },
+  ];
+  const lines = (await renderEarlierNotes(projects, notes))!.split("\n").slice(1);
+  expect(lines).toHaveLength(2);
+  expect(lines[0]).toContain(`${projects}/p/work/aaaaaaaa/note.md`);
+  expect(lines[1]).toContain(`${projects}/p/work/bbbbbbbb/note.md`);
+  const common = lines[0].replaceAll("aaaaaaaa", "bbbbbbbb").replace("First", "Second");
+  expect(lines[1].startsWith(common)).toBe(true);
+  expect(lines[1].length).toBeGreaterThan(common.length);
+  expect(await renderEarlierNotes(projects, [])).toBeUndefined();
+  expect(await renderEarlierNotes(projects, undefined)).toBeUndefined();
 });
