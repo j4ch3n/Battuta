@@ -521,3 +521,58 @@ Deno.test(
     assert.equal(result.isError, true);
   },
 );
+
+const claimInput = {
+  project: "Atlas",
+  assignment_id: "a3f91c2e",
+  claimed_by: "worker-1",
+  worker_type: "coder",
+  conversation_id: "6f1e2d3c-4b5a-4987-8a6b-5c4d3e2f1a0b",
+};
+const claimed = { ok: true, assignment: { ...assignment, status: "in_process" }, todos: [] };
+
+Deno.test("a confirmed claim carries earlier notes", async () => {
+  const earlier_notes = [{ assignment_id: "b1b1b1b1", goal: "G", folder: "Atlas/work/b1b1b1b1" }];
+  const result = await call(
+    (name, args) => {
+      if (name === "assignment_earlier_notes") {
+        assert.deepEqual(args, { p_project: "Atlas", p_assignment_id: "a3f91c2e" });
+        return Promise.resolve({ data: { ok: true, earlier_notes }, error: null });
+      }
+      return Promise.resolve({ data: claimed, error: null });
+    },
+    "claim_assignment",
+    claimInput,
+  );
+  assert.notEqual(result.isError, true);
+  assert.deepEqual(result.structuredContent.earlierNotes, earlier_notes);
+});
+
+Deno.test("an earlier notes lookup failure never fails the claim", async () => {
+  const lookups: Array<() => ReturnType<Rpc>> = [
+    () => Promise.resolve({ data: null, error: { message: "x" } }),
+    () => Promise.reject(new Error("down")),
+    () => Promise.resolve({ data: { ok: false, code: "not_found", message: "x" }, error: null }),
+    () =>
+      Promise.resolve({
+        data: {
+          ok: true,
+          earlier_notes: [{ assignment_id: "b1b1b1b1", goal: "G", folder: "Atlas/work/../x" }],
+        },
+        error: null,
+      }),
+  ];
+  for (const lookup of lookups) {
+    const result = await call(
+      (name) =>
+        name === "assignment_earlier_notes"
+          ? lookup()
+          : Promise.resolve({ data: claimed, error: null }),
+      "claim_assignment",
+      claimInput,
+    );
+    assert.notEqual(result.isError, true);
+    assert.equal(result.structuredContent.ok, true);
+    assert.equal(result.structuredContent.earlierNotes, undefined);
+  }
+});
