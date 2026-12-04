@@ -79,11 +79,6 @@ custom entries. Review
 skipped configuration before starting bots. Restart bots separately only when authorized. Neither source nor release
 configuration starts worker sessions.
 
-Update and restart the workers (including separately installed influencer hosts)
-before deploying the Edge Function that adds `earlierNotes` to claims, or stop them
-during the deploy: an older worker cannot parse the claim, releases it, and the
-assignment is blocked after the lease lapses.
-
 Deploy the matching migration and clients together: note tools now accept only
 project/assignment ID and return guidance containing the caller's full note path. Refresh generated
 MCP entries to include the new header and use the matching launchers; existing
