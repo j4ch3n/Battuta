@@ -16,3 +16,8 @@ def distance_m(a: tuple[float, float], b: tuple[float, float]) -> int:
 def maps_search_url(name: str, place_id: str | None = None) -> str:
     url = f"https://www.google.com/maps/search/?api=1&query={quote(name, safe='')}"
     return url + (f"&query_place_id={quote(place_id, safe='')}" if place_id else "")
+
+
+def directions_url(origin: tuple[float, float], destination: tuple[float, float], mode: str = "walking") -> str:
+    return (f"https://www.google.com/maps/dir/?api=1&origin={origin[0]},{origin[1]}"
+            f"&destination={destination[0]},{destination[1]}&travelmode={mode}")

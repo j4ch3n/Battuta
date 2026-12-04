@@ -21,6 +21,7 @@ import uvicorn
 from . import tools
 from .config import LocationError, Settings
 from .google import Google
+from .overpass import Overpass
 from .store import Store
 
 Dispatch = Callable[[str, dict], Awaitable[list[types.TextContent]]]
@@ -79,8 +80,10 @@ def main():
     store = Store(settings.store_path, now=time.time)
     google = Google(httpx.AsyncClient(timeout=30), settings.server_key, store) if settings.server_key else None
 
+    overpass = Overpass(httpx.AsyncClient(timeout=30), store)
+
     async def dispatch(name: str, arguments: dict) -> list[types.TextContent]:
-        return await tools.dispatch(name, arguments, google=google, store=store)
+        return await tools.dispatch(name, arguments, google=google, store=store, overpass=overpass)
 
     app = create_mcp_app(settings, store, tools.TOOLS, dispatch)
     uvicorn.run(app, host="127.0.0.1", port=settings.port, access_log=False)
