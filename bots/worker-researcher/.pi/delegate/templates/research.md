@@ -1,6 +1,6 @@
 ---
 name: research
-description: Web and source research; writes only the deliverables the task names, and returns a cited report.
+description: Web and source research that saves its deliverables and returns a cited report.
 permission: edit
 skill: research
 timeout: 1200
