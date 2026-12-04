@@ -17,10 +17,10 @@ def main():
 @click.option("--port", type=int, default=None)
 def serve(host, port):
     import uvicorn
-    from .server import create_app, open_store_for
+    from .server import create_app, open_snippets, open_store_for
     config = MemoryConfig.from_env()
     config = replace(config, host=host or config.host, port=port or config.port)
-    uvicorn.run(create_app(config, open_store_for(config)), host=config.host, port=config.port)
+    uvicorn.run(create_app(config, open_store_for(config), open_snippets), host=config.host, port=config.port)
 
 
 @main.command()
