@@ -2,7 +2,7 @@
 
 One local server at `http://127.0.0.1:8902` serves CoS through MCP at `/mcp`, and the delegated
 runs of researcher and coder workers through their harness configuration
-([harness MCP setup](harness-setup.md#mcp-servers)). It also serves a plain REST route at
+([harness MCP contract](delegation.md#harness-mcp-servers)). It also serves a plain REST route at
 `POST /tts` for text-to-OGG callers. Manager and the worker bots' own Pi sessions do not get it. `transcribe_audio` accepts a base64
 audio file and returns a transcript. `synthesize_speech` accepts Chinese, English
 or mixed text and returns base64 OGG/Opus audio. The tools do not send Telegram messages.
@@ -30,6 +30,14 @@ English words missing from Kokoro's lexicon are guessed with the model weights
 of [g2p_en](https://github.com/Kyubyong/g2p) 2.1.0 (Apache-2.0, recorded in its
 `PKG-INFO`), taken from its PyPI source archive. Review applicable model terms
 before use.
+
+## Model installation contract
+
+Packaging stages downloaded models in a temporary directory and checks SHA-256
+before replacing installed files. It publishes `manifest.json` last. Unlisted
+files are preserved and not checked; verification checks only manifest entries.
+Unknown or damaged installations are refused rather than overwritten. Runtime
+never downloads weights.
 
 ## Voice
 

@@ -12,6 +12,16 @@ The service exposes published artifacts and explicitly allowlisted host files at
 
 The default registry is `~/.battuta/artifacts/registry.sqlite3`. `BATTUTA_ARTIFACT_DB` overrides it for setup, CLI, and service; all must use the same value. `BATTUTA_ARTIFACT_BASE_URL` supplies published URLs and is validated before publication; set it in `.env.prod` from the `.env.example` entry and load it for direct CLI use. Initialization and draft inspection do not need it. It does not rewrite HTTP routes: preserve the `/artifacts` prefix.
 
+## Service operation
+
+The release user unit restarts on failure and mounts the filesystem read-only
+within its namespace. It runs installed `battuta-packaging run-component`, which
+loads the private environment and executes `battuta-artifact serve`. User-service
+sandbox support depends on host namespaces; inspect errors rather than silently
+disabling protection. Ask the operator to enable lingering if needed.
+Use `systemctl --user status battuta-artifacts.service` and
+`journalctl --user -u battuta-artifacts.service -n 50` for diagnostics.
+
 ## Project-owned initialization and publication
 
 `init` requires an explicit registered project and never reads or changes selection. It reuses `ProjectRegistry.load(name)` directly without Linear credentials. The destination is `<managed-project-root>/artifacts/<artifact-name>/`, beside `code/`. Existing destinations are never merged or overwritten. Descriptor-relative exclusive directory/file creation rejects symlink ancestors and races between initializers. On an in-process failure, roll back the draft and remove only the newly created incomplete bundle; a directory left after process death is preserved and blocks retry until the operator inspects it.

@@ -19,6 +19,19 @@ query instruction. `memory` and `snippet` never import each other or `service`;
 the dream and `doctor` load the model directly because they run without the
 server.
 
+The default endpoint is `http://127.0.0.1:8901/mcp`.
+`BATTUTA_MEMORY_HOST`, `BATTUTA_MEMORY_PORT`, and `BATTUTA_MEMORY_DATA_DIR`
+override binding and storage; remote binding is unsupported.
+`BATTUTA_MEMORY_DREAM_MODEL` selects the Claude Code dream model (default
+`claude-haiku-5-5`). Only one server owns a data directory. Bots want the memory
+unit but do not require it: memory failure must not stop conversations.
+Use `journalctl --user -u battuta-memory` for diagnostics.
+
+CoS and the service read the catalog using `battuta-project list --json`.
+The CLI must be on `PATH` with `LINEAR_API_TOKEN` set, even though local listing
+does not contact Linear. Workers have no memory connection; their context
+arrives through assignments.
+
 ## Storage
 
 Under `BATTUTA_MEMORY_DATA_DIR` (default `~/.battuta/memory/`):
@@ -59,6 +72,9 @@ from that message, and injects only the newest result as context. The owner card
 compaction.
 
 ## Nightly dream
+
+To pause dreams, stop CoS, set the owned scheduler job's `enabled` to `false`,
+then restart only with owner approval.
 
 The scheduler asks CoS to call `memory_dream` at 05:30. The tool:
 

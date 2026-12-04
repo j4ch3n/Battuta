@@ -1,6 +1,6 @@
 # Memory service installation
 
-Use the same login user and HOME for setup, the server, and the bots. The server
+For the main bundle, use the same login user and HOME for setup, the server, and the bots. The server
 itself needs no LLM credential. The nightly dream runs Claude Code (`claude`) as
 that user, so Claude Code must be installed and signed in.
 
@@ -20,11 +20,8 @@ Source checkout:
 bash scripts/setup-memory.sh
 ```
 
-For a release, first install the separate `battuta-memory` wheel with
-`uv tool install --managed-python --python 3.12`, using the selected GitHub
-Release's checksums. Its wheel metadata supplies pinned runtime dependencies,
-including the agent-memory library pinned to one commit. Load the same private
-environment used by services, then provision:
+For a release, the release runbook must already have installed `battuta-memory`.
+Load the same private environment used by services, then provision and check:
 
 ```sh
 battuta-memory model install
@@ -43,46 +40,24 @@ at runtime. To install without network access to Hugging Face, copy
 `battuta-memory model install --from-dir DIR` (source setup:
 `bash scripts/setup-memory.sh --from-dir DIR`).
 
-Check the setup:
+The two checks above must exit zero; `doctor` must print `"ready": true` with
+the store path and memory count. Also check the dream/catalog prerequisites:
 
 ```sh
-battuta-memory model verify --json
-battuta-memory doctor --json
 command -v claude
 command -v battuta-project
 ```
 
-Each must exit zero. `doctor` prints `"ready": true` with the store path and its
-memory count. Stop if any check fails. For a source checkout, use
+Each must exit zero. The project catalog needs `LINEAR_API_TOKEN` in the
+environment even for local listing. Stop and report any failed check. For a source checkout, use
 `memory-service/.venv/bin/battuta-memory`; do not mix source and release
 environments.
 
-## Bot exposure
-
-- **CoS** loads the memory client extension: owner card, pre-reply recall, the
-  `memory_recall` and `memory_types` tools, and `memory_dream`. Its MCP
-  configuration disables the memory server, so the model cannot call write or
-  dream tools directly.
-- **Manager** selects the `project-memory` skill and connects to the read-only
-  endpoint `<BATTUTA_MEMORY_URL>/read`.
-- **Workers** get no memory connection; context arrives through assignments.
-
-CoS and the service read the project catalog with `battuta-project list --json`,
-which needs the CLI on `PATH` and `LINEAR_API_TOKEN` in the environment (listing
-does not contact Linear).
-
-## Services
-
-`battuta-packaging install-services --root DIR --env-file FILE --node PATH`
-writes the memory unit with the other units, without enabling or restarting
-anything. Bots want the memory unit but do not require it: memory failure must
-not stop conversations. Use `journalctl --user -u battuta-memory` for diagnostics.
-Only one server owns the data directory.
-
-Defaults: endpoint `http://127.0.0.1:8901/mcp`, data `~/.battuta/memory/`.
-`BATTUTA_MEMORY_DATA_DIR`, `BATTUTA_MEMORY_HOST`, `BATTUTA_MEMORY_PORT`, and
-`BATTUTA_MEMORY_DREAM_MODEL` (Claude Code model, default `claude-haiku-5-5`)
-override them. Remote binding is unsupported.
+Keep `~/.battuta/memory/` (or the configured data directory) and the model cache
+when replacing a release. Only one server may own the data directory; remote
+binding is unsupported. Release unit generation and approved activation belong
+to the release runbook. See [memory operations](memory-service.md) for bot
+exposure, endpoint settings, and diagnostics.
 
 ## Nightly dream setup
 
@@ -102,7 +77,5 @@ missed run may execute when CoS next starts.
    test -s "${PI_SCHEDULER_STATE_FILE:-$HOME/.battuta/schedule-prompts.json}"
    ```
 
-   It must exit zero.
-
-To pause dreams, stop CoS, set the owned job's `enabled` to `false`, then restart.
-See [memory operations](memory-service.md) for the dream steps and recovery.
+   It must exit zero; otherwise stop and report the failure. Do not trigger a
+   dream as a setup check.
