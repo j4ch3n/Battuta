@@ -3,8 +3,11 @@ from pathlib import Path
 
 import numpy as np
 
-QUERY_INSTRUCTION = "Instruct: Given a question, retrieve memories that answer it\nQuery: "
+MEMORY_TASK = "Given a question, retrieve memories that answer it"
+QUERY_INSTRUCTION = f"Instruct: {MEMORY_TASK}\nQuery: "
 MAX_TOKENS = 512
+CHUNK_SIZE = 400
+CHUNK_OVERLAP = 50
 END_OF_TEXT = "<|endoftext|>"
 
 
@@ -26,8 +29,25 @@ class QwenEmbedder:
     def embed_documents(self, texts):
         return [self._embed(text) for text in texts]
 
-    def embed_query(self, text):
-        return self._embed(QUERY_INSTRUCTION + text)
+    def embed_query(self, text, task=MEMORY_TASK):
+        # The shape the model was trained on; documents get no instruction.
+        return self._embed(f"Instruct: {task}\nQuery: {text}")
+
+    def chunk(self, text: str, chunk_size: int = CHUNK_SIZE, chunk_overlap: int = CHUNK_OVERLAP) -> list[tuple[int, int, str]]:
+        """Split at paragraph, sentence, then word boundaries; each chunk is at most chunk_size + chunk_overlap tokens."""
+        for value in (chunk_size, chunk_overlap):
+            if not isinstance(value, int) or isinstance(value, bool):
+                raise ValueError("chunk_size and chunk_overlap must be integers")
+        if chunk_size < 1 or not 0 <= chunk_overlap < chunk_size:
+            raise ValueError("chunk_size must be positive and chunk_overlap must be from 0 to below chunk_size")
+        if chunk_size + chunk_overlap >= MAX_TOKENS:
+            raise ValueError(f"chunk_size + chunk_overlap must be below {MAX_TOKENS} tokens")
+        if not text.strip():
+            return []
+        import semchunk
+        chunker = semchunk.chunkerify(lambda part: len(self._tokenizer.encode(part).ids), chunk_size + chunk_overlap)
+        chunks, offsets = chunker(text, overlap=chunk_overlap or None, offsets=True)
+        return [(start, end, chunk) for chunk, (start, end) in zip(chunks, offsets)]
 
     def _embed(self, text):
         # One sequence per run: this export does not mask padding exactly, so batching skews vectors.
