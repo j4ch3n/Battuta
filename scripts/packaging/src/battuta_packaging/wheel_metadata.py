@@ -33,6 +33,7 @@ PROJECTS = {
     "battuta-memory": "memory-service",
     "battuta-speech": "speech-service",
     "battuta-doc": "doc-service",
+    "battuta-location": "location-service",
     "battuta-packaging": "scripts/packaging",
 }
 

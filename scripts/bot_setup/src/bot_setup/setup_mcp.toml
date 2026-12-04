@@ -10,12 +10,13 @@
 #                Antigravity ACP session has no timeout field.
 #
 # Placeholders in url and header values: {supabase} is SUPABASE_URL without a trailing slash, {memory} is
-# BATTUTA_MEMORY_URL, {memory_read} is its read-only endpoint, and {speech} and {doc} are the endpoints below.
+# BATTUTA_MEMORY_URL, {memory_read} is its read-only endpoint, and {speech}, {doc} and {location} are the endpoints below.
 # ${VAR} values are environment placeholders that Pi or the harness expands at launch; setup never reads them.
 
 [endpoints]
 speech = "http://127.0.0.1:8902/mcp"
 doc = "http://127.0.0.1:8903/mcp"
+location = "http://127.0.0.1:8904/mcp"
 
 [bot.assignments]
 roles = ["cos", "manager", "worker"]
@@ -84,6 +85,15 @@ description = "Convert local documents and images to Markdown, import fetched pa
 [harness.battuta-doc]
 url = "{doc}"
 timeout_ms = 1020000 # Above the document service's 900 s blocking cap.
+
+[bot.battuta-location]
+roles = ["cos"]
+url = "{location}"
+exposure = "codemode"
+description = "Find places, trails and routines near the owner, and export them for Google My Maps"
+
+[harness.battuta-location]
+url = "{location}"
 
 [harness.speech]
 url = "{speech}"

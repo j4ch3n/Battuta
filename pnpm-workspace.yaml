@@ -2,6 +2,7 @@ packages:
   - agent-mail
   - assignment-watch
   - assignment-worker
+  - location-client
   - memory-client
   - project-spec
   - usage-report

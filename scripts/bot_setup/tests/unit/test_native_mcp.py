@@ -5,10 +5,10 @@ import json
 import click
 import pytest
 
-from bot_setup.setup_mcp import configure_bot_mcp
+from bot_setup.setup_mcp import CONFIG, configure_bot_mcp, write_harness_config
 
 DECLARED = {
-    "cos": ["linear", "memory", "assignments", "speech", "luma", "battuta-doc"],
+    "cos": ["linear", "memory", "assignments", "speech", "luma", "battuta-doc", "battuta-location"],
     "manager": ["linear", "memory", "assignments", "battuta-doc"],
     "worker": ["assignments", "assignment-files", "battuta-doc"],
 }
@@ -113,3 +113,23 @@ def test_nonfinite_output_is_rejected_before_creating_files(tmp_path, number):
     with pytest.raises(click.ClickException):
         write_config(tmp_path / "new/settings.json", {"private": "secret-value", "number": number}, ".settings-")
     assert not (tmp_path / "new").exists()
+
+
+def test_location_server_is_written_for_cos_at_its_configured_endpoint(tmp_path):
+    configure_bot_mcp(tmp_path, ["battuta-location"], role="cos", supabase_url=SUPABASE)
+    servers = json.loads((tmp_path / ".pi" / "mcp.json").read_text())["mcpServers"]
+    assert servers["battuta-location"]["url"] == CONFIG["endpoints"]["location"]
+
+
+def test_location_server_is_refused_for_manager(tmp_path):
+    with pytest.raises(click.ClickException):
+        configure_bot_mcp(tmp_path, ["battuta-location"], role="manager", supabase_url=SUPABASE)
+
+
+def test_location_harness_server_is_written_only_when_declared(tmp_path):
+    pi = tmp_path / ".pi"
+    write_harness_config(pi, [])
+    assert json.loads((pi / "harness-mcp.json").read_text()) == {"servers": []}
+    write_harness_config(pi, ["battuta-location"])
+    assert json.loads((pi / "harness-mcp.json").read_text()) == {
+        "servers": [{"name": "battuta-location", "url": CONFIG["endpoints"]["location"]}]}
