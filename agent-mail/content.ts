@@ -15,6 +15,27 @@ const messageReference = object({
   id: Type.String({ pattern: "^[a-f0-9]{12}$" }),
 });
 const optional = <T extends TSchema>(item: T) => Type.Optional(item);
+const origin = text(
+  "Original URL or absolute file path; the fallback when an id has expired.",
+  2000,
+);
+const title = optional(text("Short title.", 300));
+const cached = (kind: string, id: string) =>
+  object({ kind: Type.Literal(kind), id: text(id, 200), origin, title });
+const located = (kind: string) => object({ kind: Type.Literal(kind), origin, title });
+// Things the recipient can read instead of fetching or converting again.
+export const Source = Type.Union([
+  cached(
+    "web_cache",
+    "pi-web-access responseId; readable only by the bot that fetched it, for about an hour.",
+  ),
+  cached(
+    "doc_cache",
+    "Document service doc_id; readable on this host with doc_job, kept for 14 days.",
+  ),
+  located("url"),
+  located("file"),
+]);
 const content = object(
   {
     project: text("Project name this message is about.", 200),
@@ -75,6 +96,13 @@ const content = object(
         messageReference,
         "Earlier exchanges this builds on. Include the original request when reporting its result; this does not replace the reply parent.",
         10,
+      ),
+    ),
+    sources: optional(
+      array(
+        Source,
+        "Documents and pages this message relies on, by id with their origin, so the recipient reads them instead of fetching or converting again.",
+        20,
       ),
     ),
   },

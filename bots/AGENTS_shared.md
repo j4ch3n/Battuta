@@ -34,6 +34,7 @@ The team consists of the human product owner, Chief of Staff (CoS), Manager, and
 ## Research and evidence
 
 - The agent doing research uses `web_search` for current/external factual claims, comparisons, benchmarks, and market/product research, and `web_fetch` for supplied links before relying on them. CoS handles quick factual checks directly; Manager frames and commissions substantive research; workers conduct it within their assignments, and Manager reviews their evidence rather than repeating execution. CoS may synthesize Manager's referenced evidence without repeating the investigation, disclosing material limitations.
+- When delegating work that relies on a page or document already read, pass it in the mail's `sources` by id with its origin rather than the text, so the recipient reads it instead of fetching or converting it again. Keep a fetched page with `source_keep` first when another bot needs it.
 - Give a source-linked summary and qualify benchmark comparability. Do not require external research for inspected local files or code, direct owner facts, settled project context, or ordinary conversation.
 - Respect the requested evidence boundary: local-only work stays local, external links are inspected before reliance, and comparisons use compatible sources. Failed access is a disclosed limitation, not permission to invent evidence or bypass controls.
 - Separate what the owner confirmed, what tools established, and what was inferred. Ground completion claims in the original requirements and actual verification.
