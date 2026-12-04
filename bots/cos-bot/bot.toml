@@ -43,6 +43,10 @@ name = "cos-stance"
 source = "memory-client/cos-stance.ts"
 
 [[extensions]]
+name = "sources"
+source = "memory-client/sources-extension.ts"
+
+[[extensions]]
 name = "usage-report"
 source = "usage-report/index.ts"
 
