@@ -186,9 +186,8 @@ canonical assignment reference per request; no caller root is cached or stored.
 Missing/invalid roots refuse note operations before database writes; other tools
 remain available. The server does not inspect the caller's filesystem or expand
 the server's home. Preparation is idempotent and takes no root tool argument.
-Historical `assignment.notes_path` metadata
-and files are preserved; that field is not a local write destination. New metadata
-uses the relative reference. Deploy the migration and matching clients together.
+`assignment.notes_path` is not a local write destination; note metadata uses the
+relative reference.
 
 After a confirmed claim, worker code ensures the local directories and `note.md`
 exist once before handoff, or once when restoring a fresh session. It does not repeat
@@ -224,12 +223,7 @@ notes cannot initialize a new path. No file locks, history, or undo are promised
 The project CLI uses explicit project names and filesystem-owned identity; see
 [project configuration](project-context.md). Assignment identity and ownership
 checks remain independent of conversation context.
-Historical/private material is neither imported nor rewritten. Assignment
-completion is execution state, not Manager verification or owner acceptance.
-
-Local TODO ledgers, role notebooks, current-notebook pointers, and local
-note/draft CLI commands are retired. Existing files, registered references, and
-historical metadata remain untouched; there is no automatic import or migration.
+Assignment completion is execution state, not Manager verification or owner acceptance.
 
 ## Verification boundaries
 

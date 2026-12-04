@@ -14,9 +14,9 @@ setup because it is listed in each manifest's `[packages] pi`.
 
 ## First launch: refresh the model catalog
 
-A fresh install has no `antigravity-acp` models until the catalog is refreshed, and
-launchers pass `--model` on every start. Before each bot's first launch, start that bot's
-agent with only this extension loaded (shown for CoS; repeat with `bots/manager-bot`):
+Launchers pass `--model` on every start, and the `antigravity-acp` models come from the
+catalog. Before each bot's first launch, refresh the catalog by starting that bot's agent
+with only this extension loaded (shown for CoS; repeat with `bots/manager-bot`):
 
 ```sh
 pnpm --dir bots/cos-bot exec pi --approve --no-extensions --no-session \
@@ -51,8 +51,7 @@ manifest installs `pi-agy-acp`, setup and launch derive `PI_AGY_HOME` as
 `PI_AGY_HOME` in the env file or the inherited environment; do not set it there. Bots
 without `pi-agy-acp` receive no `PI_AGY_HOME`.
 
-A newly created bot home is not seeded with copied sign-in state, so a fresh derived home
-needs its own sign-in:
+Each derived home needs its own sign-in; setup does not copy sign-in state into it:
 
 ```bash
 agy acp --gemini-dir <derived-home> --app-data-dir agy --login
@@ -60,12 +59,7 @@ agy acp --gemini-dir <derived-home> --app-data-dir agy --login
 
 These flags appear in `agy acp --help`, and the first two are the ones the bridge uses,
 but signing in through `--login` with this `--gemini-dir` pair has not been verified by a
-real login. Existing CoS and Manager homes at these paths are in use by running bots;
-leave them as they are, and do not re-run sign-in for them.
-
-Rollout: the legacy systemd drop-ins
-`~/.config/systemd/user/battuta-{cos,manager}.service.d/agy-home.conf` set the same paths
-and become redundant. Remove them in a separate, operator-run step.
+real login.
 
 ## Delegated runs and MCP servers
 

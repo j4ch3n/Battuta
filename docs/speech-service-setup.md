@@ -15,15 +15,11 @@ battuta-packaging verify-speech
 Every command must succeed. Packaging downloads pinned model archives (no
 reference voice), validates SHA-256, and installs the required files under
 `~/.battuta/speech-service/`. It reuses a verified installation and refuses to
-overwrite unknown or damaged data. An installation from an earlier release is
-upgraded in place: the new models are downloaded and checked in a temporary
-directory first, so a failed download leaves the old installation intact, then
-copied in, and `manifest.json` is replaced last. Files from earlier releases,
-such as the Pocket TTS folder `sherpa-onnx-pocket-tts-int8-2026-01-26/` and
-`voice.wav`, are kept, not deleted. The upgrade does not check these leftover
-files, so a missing or edited leftover does not block it; verification checks
-only the files listed in the manifest. Runtime never downloads weights. The
-directory is persistent and must not be removed when replacing a release.
+overwrite unknown or damaged data. Model files are downloaded and checked in a
+temporary directory before they replace the installed files, and `manifest.json`
+is replaced last. Files the manifest does not list are kept, not deleted, and are
+not checked; verification checks only the files listed in the manifest. Runtime
+never downloads weights. The directory is persistent and must not be removed.
 
 `battuta-packaging install-services` writes the user unit without activating it.
 Once approved, use `systemctl --user daemon-reload` and

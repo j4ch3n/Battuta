@@ -86,10 +86,8 @@ audit, and shortcut-debt reporting, and also shares them via `[harness] skills`
 for delegated harness execution. Upstream hooks, plugins, and display-only
 skills are not vendored. The code-quality lens of the upstream `ponytail-review`
 skill is folded into the worker `review` delegate template
-(`bots/worker-coder/.pi/delegate/templates/review.md`), and the skill itself was
-removed. Because worker setup is create-only, existing worker homes keep their
-old template and skill copies until those prepared files are removed and setup
-reruns. The template's code-review rubric is derived from DietrichGebert/ponytail
+(`bots/worker-coder/.pi/delegate/templates/review.md`). Worker setup is create-only:
+to pick up a template change, remove the prepared file and rerun setup. The template's code-review rubric is derived from DietrichGebert/ponytail
 at commit `ebd8654c2c627f721eb8f9c0d1bd4090a29f9e10`, MIT License.
 
 - Add or edit complete skill sources in the hub, never generated bot output.

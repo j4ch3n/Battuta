@@ -1,13 +1,13 @@
 # Battuta release setup
 
-Fresh Battuta installation on **AArch64** as the ordinary bot user: **Oracle Linux 9**
+Battuta installation on **AArch64** as the ordinary bot user: **Oracle Linux 9**
 (platform `oracle-ampere`, main bundle) or **Raspberry Pi OS 13 / Debian trixie**
 (platform `raspberry-pi`, influencer bundle). nvm and uv must already be configured. Do not install them, replace system
 Python, or run Battuta with sudo. Remote Supabase migrations and Edge Functions
 must already be provisioned separately.
 
 Stop on any failed command or incompatible existing configuration. Never print
-credentials, invent repairs, copy an old deployment, or start bots to validate
+credentials, invent repairs, copy another deployment, or start bots to validate
 setup. Authentication, model selection, bot messages, and actual work belong to
 human acceptance, not agent-run setup checks.
 
@@ -34,7 +34,6 @@ services are not removed, disabled or stopped by choosing a bundle.
 ```text
 ~/battuta/                             # Release parent in the bot user's home
   latest/                              # <install-path>: the active release, always this path
-  vX.Y.Z/                              # Previous releases, renamed by tag on upgrade
 
 <install-path>/bots/
   release.json                         # Tag, versions and role selections
@@ -64,7 +63,7 @@ Existing settings also skip browser configuration; review skipped steps before
 launch. Unexpected private resources, instructions, symlinks, or malformed
 settings stop setup for an owner decision.
 
-Fresh CoS and worker settings include browser configuration. Browser profiles
+Setup-created CoS and worker settings include browser configuration. Browser profiles
 live under each bot's `.pi/browser-research/`, not inside the installation.
 Manager receives no browser configuration. Battuta does not provision global Pi
 settings; the browser extension's lower-priority global fallback is documented in
@@ -72,8 +71,7 @@ its setup guide below.
 
 Everything under the installation is replaceable. It must be empty for extraction;
 setup never clears it automatically. Never clear `~/.battuta` or service data.
-Replacement requires stopping affected services and explicit owner approval; this
-guide does not migrate deployments or provide database rollback.
+Replacement requires stopping affected services and explicit owner approval.
 
 **The active release is always `~/battuta/latest`.** Pi continues a bot's session
 only from the same working directory (`<install-path>/bots/<profile>`), and CoS's
@@ -82,22 +80,6 @@ A different path starts fresh sessions, so CoS must be reconnected with
 `/telegram-connect` from the Pi UI. Symlinks do not help: the working directory
 resolves to the link target. Private state under `~/.battuta`, including
 `.pi/telegram.json` and `.pi/tmp/pi-telegram/`, is preserved either way.
-
-To upgrade, after owner approval, stop the services and rename the active
-release to its own tag, then continue from step 1 with the same `install_path`:
-
-```bash
-set -euo pipefail
-install_path="$HOME/battuta/latest"
-previous="$(uv run --no-project --python 3.12 python -c 'import json,sys; print(json.load(open(sys.argv[1]))["tag"])' "$install_path/bots/release.json")"
-[[ "$previous" =~ ^v[0-9]+\.[0-9]+\.[0-9]+[A-Za-z0-9.-]*$ ]] || { printf 'STOP: unexpected release tag.\n' >&2; exit 1; }
-test ! -e "${install_path%/latest}/$previous"
-systemctl --user stop 'battuta-*.service'
-mv "$install_path" "${install_path%/latest}/$previous"
-```
-
-To roll back, stop the services, rename the new `latest` to its tag the same way,
-and rename the previous tag directory back to `latest`.
 
 ## 1. Check prerequisites and download
 
@@ -140,8 +122,7 @@ directory, not the installation:
 - `python-tools-version.txt` and `python-tools-SHA256SUMS`.
 
 Set the real tag and platform. `install_path` is always `~/battuta/latest`, owned
-by the bot user. For an upgrade, rename `latest` as described above first.
-`latest` must not exist yet, and service generation rejects paths with spaces or
+by the bot user. `latest` must not exist yet, and service generation rejects paths with spaces or
 systemd special characters. From the download directory:
 
 ```bash
@@ -343,9 +324,7 @@ fi
 ```
 
 These provision the selected memory model/data, artifact schema, and (main only) speech assets without starting bots.
-When a release changes the pinned speech models, `verify-speech` fails until
-`install-speech` runs again; it upgrades `~/.battuta/speech-service/` in place
-and keeps files from earlier releases (see [speech setup](docs/speech-service-setup.md)).
+If `verify-speech` reports a model mismatch, run `install-speech` again (see [speech setup](docs/speech-service-setup.md)).
 Every command must succeed. Optional offline model input and detailed native
 prerequisites belong to the component guides below. Do not invoke a model provider,
 authenticate Pi, or message bots as a setup check.

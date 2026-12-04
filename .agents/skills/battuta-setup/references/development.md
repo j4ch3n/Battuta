@@ -22,7 +22,7 @@ Install the recommended VS Code extensions. Deno language support is scoped to `
 
 ## Bot configuration
 
-Use a clean setup, without copying previous-release runtime files or state. For local Supabase, create `.env` from `.env.example` and `supabase/.env` from its example only if absent. Restrict both to mode `600`. Enter CoS's `COS_TELEGRAM_TOKEN`, `TELEGRAM_ALLOWED_USER_ID`, `LINEAR_API_TOKEN`, and the shared Supabase URL/secret key using a private editor; Manager needs no Telegram token. The local functions environment also needs its webhook credentials. For remote development, use `.env.prod` with the deployed project's URL and secret key. Never print secrets or overwrite an existing private environment file to retry setup.
+Do not copy runtime files or state from another checkout or install. For local Supabase, create `.env` from `.env.example` and `supabase/.env` from its example only if absent. Restrict both to mode `600`. Enter CoS's `COS_TELEGRAM_TOKEN`, `TELEGRAM_ALLOWED_USER_ID`, `LINEAR_API_TOKEN`, and the shared Supabase URL/secret key using a private editor; Manager needs no Telegram token. The local functions environment also needs its webhook credentials. For remote development, use `.env.prod` with the deployed project's URL and secret key. Never print secrets or overwrite an existing private environment file to retry setup.
 
 For local Supabase, start Docker and run `supabase start`, then copy its URL and server-side secret key into `.env` using a private editor. For remote Supabase, ensure migrations and Edge Functions, including assignments, have already been deployed. Each profile's own setup registers assignment MCP; CoS/Manager setup does not rewrite worker configuration. Setup never embeds the key value in MCP JSON.
 

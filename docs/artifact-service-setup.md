@@ -23,10 +23,9 @@ battuta-artifact setup
 
 Source setup installs locked dependencies. Release setup uses the already
 installed tool; it does not install Python packages or need CLI sources in the
-archive. Both call `battuta-artifact setup` to apply pending Alembic migrations,
-preserve registrations, and do not start/restart any service. New presentations
-are drafts. Schema provisioning is explicit and does not start services; it is not
-a bot-state migration or a database rollback mechanism.
+archive. Both call `battuta-artifact setup` to apply pending Alembic migrations
+and do not start or restart any service. New presentations are drafts. Schema
+provisioning is explicit and does not start services.
 
 Use the same `BATTUTA_ARTIFACT_DB` value across setup, CLI, and service if overriding the default. A systemd environment override is not automatically inherited by your terminal or bots. Artifact commands do not load `.env.prod` themselves.
 

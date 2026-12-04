@@ -79,10 +79,9 @@ custom entries. Review
 skipped configuration before starting bots. Restart bots separately only when authorized. Neither source nor release
 configuration starts worker sessions.
 
-Deploy the matching migration and clients together: note tools now accept only
-project/assignment ID and return guidance containing the caller's full note path. Refresh generated
-MCP entries to include the new header and use the matching launchers; existing
-private files are preserved, so inspect skipped configuration before proceeding.
+Note tools take the project and assignment ID and return guidance containing the caller's
+full note path. Setup writes the current header and launchers into generated MCP entries;
+existing private files are preserved, so inspect skipped configuration before proceeding.
 No new credentials are required. Workers need write permission
 under their own expanded `~/.battuta` root; runtime code prepares only assignment
 scratch directories and preserves existing files. Notes need no editor service

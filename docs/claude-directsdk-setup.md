@@ -16,11 +16,10 @@ setup because it is listed in each manifest's `[packages] pi`.
 
 ## First launch: refresh the model catalog
 
-A fresh install has no `claude-directsdk` models until an interactive Pi session refreshes
-the catalog, and launchers pass `--model` on every start. Before the first launch of a
-Claude-default bot (or a host's first bot), start Pi interactively with that bot's agent directory, open
-`/model` and wait for "Model catalogs refreshed". Until then launch fails with
-`Model "claude-directsdk/<id>" not found`. The snapshot is kept in the agent directory.
+Launchers pass `--model` on every start, and the `claude-directsdk` models come from the
+catalog. Before the first launch of a Claude-default bot, start Pi interactively with that
+bot's agent directory, open `/model` and wait for "Model catalogs refreshed". Until then
+launch fails with `Model "claude-directsdk/<id>" not found`. The snapshot is kept in the agent directory.
 
 ## Installation checks: no model calls
 

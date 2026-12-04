@@ -33,8 +33,4 @@ Scheduler history records prompt delivery, **not completion of the requested wor
 
 Upstream treats a missing runtime file as an empty store and sanitizes some invalid task records. Battuta's launch checks do not harden every upstream runtime read or prevent deletion/corruption after launch. Keep backups; investigate disappearance or errors rather than automatically creating a replacement over private state.
 
-## Fresh cutover only
-
-Stop the old CoS first. Use a clean bot workspace/settings, run normal configuration for the new package/store, and recreate owner reminders explicitly with their intended scope. Do not enable both schedulers. There is no old-format import, retained-old-settings conversion, or automatic deletion of old schedules, auth, sessions, or memory. Keep old private files backed up outside active configuration.
-
 The optional nightly dream needs separate owner approval and explicit configuration; its setup entry is listed in the release setup index.

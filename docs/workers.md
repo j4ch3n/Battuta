@@ -116,7 +116,7 @@ configured subset.
 After claiming and safely preparing the local scratch workspace, `newSession`
 starts a fresh conversation at the same cwd/agentDir.
 Setup records the binding before the new extension restores it. Disposal stops
-the old coordinator and its change-stream connection. A failed/cancelled handoff
+the coordinator and its change-stream connection. A failed/cancelled handoff
 blocks the assignment with its explanation and mails Manager.
 TODOs within an assignment retain one
 conversation; unrelated or reactivated assignments get a fresh one.
@@ -181,7 +181,7 @@ boundaries or dependencies. No locking or file synchronization is added; missing
 local input must be reported honestly rather than assumed to exist elsewhere.
 The bound execution message includes the resolved local workspace paths.
 Shared note tools return full local paths resolved for the calling bot;
-old absolute metadata must never be used as a local write target. Persist complete
+absolute paths stored in metadata must never be used as local write targets. Persist complete
 handoff content in TODO results; local notes alone are not cross-host evidence.
 
 ## Notification and manual operations

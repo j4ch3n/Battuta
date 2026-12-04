@@ -141,7 +141,7 @@ Each type keeps its own `AGENTS_worker.md`, which the base's concatenate rule jo
 after `bots/AGENTS_shared.md`. Releases ship `base.toml` beside each worker's
 `bot.toml`, so every bundled worker stays relocatable.
 
-Setup steps declare behaviour that profile names used to imply: `browser` prepares
+Setup steps declare behaviour that profile names imply: `browser` prepares
 and checks the research browser, and `android` checks for a ready phone with `adb`
 before launch.
 
