@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
-select plan(89);
+select plan(92);
 select ok((select relrowsecurity from pg_class where oid = 'public.assignments'::regclass), 'assignments RLS enabled');
 select ok((select relrowsecurity from pg_class where oid = 'public.todos'::regclass), 'todos RLS enabled');
 select ok(not has_table_privilege('anon','public.assignments','SELECT'), 'no anonymous reads');
@@ -38,6 +38,7 @@ cross join unnest(array[
  'public.assignment_close(text,text,text)',
  'public.assignment_prepare_notes(text,text)',
  'public.assignment_locate_notes(text,text)',
+ 'public.assignment_earlier_notes(text,text)',
  'public.assignment_create(text,text,text[],text,text,text[],public.assignment_difficulty,jsonb)',
  'public.assignment_claim(text,text,text,text,uuid)',
  'public.assignment_renew(text,text,timestamptz,text)',
