@@ -193,6 +193,7 @@ test("assignment_id is accepted on send and never forwarded to the server", () =
   assert.equal("assignment_id" in request, false);
 });
 
+const FILE_PATH = "assignment-files/assignments/0a1b2c3d/report.pdf";
 const withSources = (sources: unknown) => ({
   ...intent,
   content: { ...content("Read this"), sources },
@@ -213,6 +214,7 @@ test.each([
   ],
   [[{ kind: "url", origin: "https://x.test/a" }]],
   [[{ kind: "file", origin: "/home/o/photo.jpg" }]],
+  [[{ kind: "assignment_file", id: FILE_PATH, assignment_id: "0a1b2c3d", title: "report.pdf" }]],
 ])("sources accept each kind: %j", (sources) => {
   assert.deepEqual(sendRequest(agent, withSources(sources)).content.sources, sources);
 });
@@ -223,6 +225,15 @@ test.each([
   ["cache without id", [{ kind: "doc_cache", origin: "https://x.test/a" }]],
   ["snippet without id", [{ kind: "snippet", origin: "/vault/snippet/a.md" }]],
   ["extra property", [{ kind: "url", origin: "https://x.test/a", body: "page" }]],
+  ["file without assignment", [{ kind: "assignment_file", id: FILE_PATH }]],
+  [
+    "file with a signed URL",
+    [{ kind: "assignment_file", id: "https://x.test/sign?token=t", assignment_id: "0a1b2c3d" }],
+  ],
+  [
+    "file under another assignment",
+    [{ kind: "assignment_file", id: FILE_PATH, assignment_id: "ffffffff" }],
+  ],
   ["too many", Array.from({ length: 21 }, () => ({ kind: "url", origin: "https://x.test/a" }))],
 ])("sources reject %s", (_case, sources) => {
   assert.throws(() => sendRequest(agent, withSources(sources)));
