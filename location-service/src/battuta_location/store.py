@@ -51,6 +51,7 @@ class Store:
             db.close()
 
     def save_map(self, kind: str, payload: dict, items: list[Item]) -> str:
+        self.purge()
         map_id = f"m_{secrets.token_hex(6)}"
         created = self.now()
         with self._db() as db:
@@ -96,3 +97,8 @@ class Store:
         with self._db() as db:
             db.execute("DELETE FROM items WHERE created < ?", (cutoff,))
             db.execute("DELETE FROM maps WHERE created < ?", (cutoff,))
+        exports = self.path.parent / "exports"
+        if exports.is_dir():
+            for export in exports.iterdir():
+                if export.is_file() and export.stat().st_mtime < cutoff:
+                    export.unlink(missing_ok=True)

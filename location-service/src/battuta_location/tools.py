@@ -1,6 +1,7 @@
 """MCP tool definitions and dispatch for battuta-location."""
 
 import json
+from pathlib import Path
 
 from mcp import types
 
@@ -8,6 +9,7 @@ from .config import LocationError
 from .geo import directions_url, distance_m, maps_search_url
 from .overpass import ROUTE_TYPES, Overpass, length_m, member_ways, nearest_point
 from .route import MODES, chunk, directions_url as day_directions_url, order_stops
+from .export import FORMATS, write_export
 from .google import MAX_RADIUS_M, Google
 from .store import Store, new_item
 
@@ -54,6 +56,13 @@ TOOLS = [
             "mode": {"type": "string", "enum": list(MODES), "default": "walking"},
             "per_day_max": {"type": "integer", "minimum": 1, "maximum": 9, "default": 9},
         }, ["stops"])),
+    types.Tool(name="location_export", description=(
+        "Write a map as a KML or CSV file for the owner to import into Google My Maps. Returns the file path only; "
+        "never read or paste the file. Trails export as kml only."),
+        inputSchema=_schema({
+            "map_id": {"type": "string", "minLength": 1},
+            "format": {"type": "string", "enum": list(FORMATS)},
+        }, ["map_id", "format"])),
 ]
 
 
@@ -237,9 +246,16 @@ async def route_stops(arguments: dict, google: Google | None, store: Store) -> d
 
 
 async def dispatch(name: str, arguments: dict, *, google: Google | None, store: Store,
-                   overpass: Overpass | None = None) -> list[types.TextContent]:
+                   overpass: Overpass | None = None, export_dir: Path | None = None) -> list[types.TextContent]:
     if name == "location_route":
         data = await route_stops(arguments, google, store)
+    elif name == "location_export":
+        if export_dir is None:
+            raise LocationError("invalid_input", "exports are not configured")
+        map_id = arguments.get("map_id")
+        if not isinstance(map_id, str) or not map_id:
+            raise LocationError("invalid_input", "map_id is required")
+        data = {"path": str(write_export(map_id, arguments.get("format"), store, export_dir))}
     elif name != "location_find":
         raise LocationError("invalid_input", f"unknown tool {name}")
     elif arguments.get("kind") == "places":

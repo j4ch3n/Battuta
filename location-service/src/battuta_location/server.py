@@ -83,7 +83,8 @@ def main():
     overpass = Overpass(httpx.AsyncClient(timeout=30), store)
 
     async def dispatch(name: str, arguments: dict) -> list[types.TextContent]:
-        return await tools.dispatch(name, arguments, google=google, store=store, overpass=overpass)
+        return await tools.dispatch(name, arguments, google=google, store=store, overpass=overpass,
+                                    export_dir=settings.data_dir / "exports")
 
     app = create_mcp_app(settings, store, tools.TOOLS, dispatch)
     uvicorn.run(app, host="127.0.0.1", port=settings.port, access_log=False)

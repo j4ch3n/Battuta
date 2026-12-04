@@ -57,3 +57,18 @@ def test_daily_quota_resets_next_utc_day(store, clock):
     assert error.value.code == "quota_exhausted"
     clock.t += 86400
     store.count("places", 2)
+
+
+def test_purge_removes_old_exports_and_keeps_new_ones(store, clock, tmp_path):
+    import os
+
+    exports = tmp_path / "exports"
+    exports.mkdir()
+    old, new = exports / "m_old.kml", exports / "m_new.kml"
+    old.write_text("old")
+    new.write_text("new")
+    os.utime(old, (clock.t - RETENTION_SECONDS - 10,) * 2)
+    os.utime(new, (clock.t, clock.t))
+    store.purge()
+    assert not old.exists()
+    assert new.exists()
