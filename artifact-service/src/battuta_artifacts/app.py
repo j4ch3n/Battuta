@@ -1,6 +1,7 @@
 """Read-only HTTP surface. Startup checks the schema but never migrates it."""
 
 from contextlib import asynccontextmanager
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
@@ -15,6 +16,7 @@ from sse_starlette import EventSourceResponse
 from .config import database_path
 from .files import HiddenPathError, SourceResponse, allowed_link_root, open_source
 from .events import CatalogEvents
+from .maps import MAPS_KEY_TOKEN
 from .markdown import render_markdown
 from .palette import project_colour
 from .registry import ArtifactError, Registry
@@ -170,6 +172,16 @@ def create_app(path: Path | None = None) -> FastAPI:
                     headings=headings if len(headings) >= 3 else [])
                 return HTMLResponse(page,
                                     headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+            if Path(selected).suffix.lower() in (".html", ".htm"):
+                page = source.read()
+                if MAPS_KEY_TOKEN.encode() in page:
+                    # The browser key is filled in here, never stored in the project; the token is only ever in files.
+                    source.close()
+                    key = quote(os.environ.get("GOOGLE_MAP_EMBED_API_KEY", ""), safe="")
+                    return HTMLResponse(page.replace(MAPS_KEY_TOKEN.encode(), key.encode()), headers={
+                        "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+                        "Referrer-Policy": "strict-origin-when-cross-origin"})
+                source.seek(0)
             return SourceResponse(source, item["files"][selected])
         except HiddenPathError:
             return hidden()

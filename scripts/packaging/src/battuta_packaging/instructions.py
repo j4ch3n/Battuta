@@ -9,7 +9,7 @@ from jinja2 import Environment, FileSystemLoader, StrictUndefined
 from .wheel_metadata import REPO_URL
 
 BUNDLES = {
-    "oracle-ampere": ("main", ("battuta-project", "battuta-artifacts", "battuta-memory", "battuta-speech", "battuta-doc", "battuta-bot-setup", "battuta-packaging")),
+    "oracle-ampere": ("main", ("battuta-project", "battuta-artifacts", "battuta-memory", "battuta-speech", "battuta-doc", "battuta-location", "battuta-bot-setup", "battuta-packaging")),
     "raspberry-pi": ("influencer", ("battuta-project", "battuta-bot-setup", "battuta-packaging")),
 }
 

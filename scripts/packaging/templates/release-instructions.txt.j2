@@ -2,7 +2,7 @@
 Battuta {{ tag }} install instructions: Oracle Ampere (main machine)
 ==================================================================
 
-Bundle:        main (CoS, Manager, coder and researcher workers, memory, artifacts, speech, documents)
+Bundle:        main (CoS, Manager, coder and researcher workers, memory, artifacts, speech, documents, locations)
 Platform:      Oracle Linux 9 on AArch64 (OCI Ampere A1)
 {%- else -%}
 Battuta {{ tag }} install instructions: Raspberry Pi (influencer machine)
@@ -36,7 +36,7 @@ Download into a new, empty directory outside the installation path.
 {% endfor %}
 {%- if deployment != "main" %}
 The influencer bundle does not use `battuta-artifacts`, `battuta-memory`,
-`battuta-speech`, or `battuta-doc`.
+`battuta-speech`, `battuta-doc`, or `battuta-location`.
 {% endif %}
 
 2. Verify checksums
@@ -117,7 +117,7 @@ sessions are kept. To roll back, rename the releases back the same way.
 Launch is an owner decision. After setup validation passes, generate the
 services and review the printed activation command, which covers
 {%- if deployment == "main" %} memory,
-artifacts, speech, documents, CoS, Manager, and the selected workers.
+artifacts, speech, documents, location, CoS, Manager, and the selected workers.
 {%- else %} only the
 influencer worker.
 {%- endif %} Activate it only with owner approval.

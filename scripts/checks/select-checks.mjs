@@ -41,6 +41,7 @@ const node = [
   "project-spec",
   "memory-client",
   "usage-report",
+  "location-client",
   "assignment-watch",
   worker,
 ];
@@ -50,6 +51,7 @@ const python = [
   "artifact-service",
   "project-context-cli",
   "doc-service",
+  "location-service",
 ];
 const functions = readdirSync(resolve(root, "supabase/functions"), { withFileTypes: true })
   .filter((entry) => entry.isDirectory() && !entry.name.startsWith("_"))

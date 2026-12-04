@@ -38,8 +38,8 @@ policy = "create-only"
 
 # Skills shared with delegated harness sessions on the host, copied from the catalog independently of the selection below.
 [harness]
-skills = ["read-documents", "artifacts", "frontend-design", "emil-design-eng", "ponytail", "ponytail-audit", "ponytail-debt"]
-mcp = ["battuta-doc", "speech"]
+skills = ["read-documents", "artifacts", "frontend-design", "emil-design-eng", "ponytail", "ponytail-audit", "ponytail-debt", "geo-service"]
+mcp = ["battuta-doc", "speech", "battuta-location"]
 
 [skills]
 include = [
@@ -50,4 +50,5 @@ include = [
   "ponytail",
   "ponytail-audit",
   "ponytail-debt",
+  "geo-service",
 ]

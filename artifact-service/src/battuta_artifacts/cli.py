@@ -9,6 +9,7 @@ import click
 from pydantic import ValidationError
 
 from .config import database_path, public_base_url
+from .maps import fetch_map, insert_map, renderer_js
 from .models import Metadata, assemble_files
 from .registry import ArtifactError, Registry, migrate
 from .vendors import load_vendors
@@ -139,6 +140,26 @@ def publish(ctx, project, artifact, files, expected_revision, json_output):
                              project=project)
     item = store.publish(current["slug"], files=mapping["files"], expected_revision=current["revision"])
     output(ctx, json_output, artifact=presented(item))
+
+
+@main.command("add-map")
+@click.option("--project", required=True)
+@click.option("--artifact", required=True, help="Artifact name within the owning project.")
+@click.option("--map-id", "map_id", required=True, help="Map returned by a battuta-location tool.")
+@click.option("--slot", default="main", show_default=True, help="Map position on the page; repeat for more maps.")
+@json_option
+@click.pass_context
+def add_map(ctx, project, artifact, map_id, slot, json_output):
+    """Inline a location map into a draft's entry page. Writes nothing if anything fails."""
+    current = registry().project_artifact(project, artifact)
+    data = fetch_map(map_id)
+    entry = Path(current["source_root"]) / current["entry_path"]
+    updated = insert_map(entry.read_text(encoding="utf-8"), slot, data, renderer_js())
+    temporary = entry.with_name(entry.name + ".battuta-map.tmp")
+    temporary.write_text(updated, encoding="utf-8")
+    temporary.replace(entry)
+    result = {"ok": True, "artifact": current["slug"], "entry": current["entry_path"], "slot": slot, "map_id": map_id}
+    click.echo(json.dumps(result) if json_output or ctx.obj["json"] else f"Added map {map_id} to slot {slot} in {entry.name}.")
 
 
 @main.command("add-file")

@@ -1,0 +1,1 @@
+"""Battuta local location service."""
