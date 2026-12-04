@@ -7,6 +7,7 @@ export interface Assignment {
   constraints: string;
   status: string;
   notes_path: string | null;
+  sources: Record<string, unknown>[];
   created_at: string;
   updated_at: string;
   closed_at: string | null;
@@ -60,7 +61,10 @@ export function localEnv(name: string): string {
 }
 
 export async function withDatabaseTest(run: (sql: postgres.Sql, project: string) => Promise<void>) {
-  const sql = postgres(localEnv("SUPABASE_DB_URL"), { max: 8, onnotice: () => {} });
+  const sql = postgres(localEnv("SUPABASE_DB_URL"), {
+    max: 8,
+    onnotice: () => {},
+  });
   const project = `assignment-test-${crypto.randomUUID()}`;
   try {
     await applySettings(sql);
@@ -89,13 +93,19 @@ export async function rpc(
   name: string,
   args: unknown[],
 ): Promise<Result> {
-  if (!/^assignment_[a-z_]+$/.test(name)) throw new Error("Invalid test RPC name");
+  if (!/^assignment_[a-z_]+$/.test(name)) {
+    throw new Error("Invalid test RPC name");
+  }
   // Default identity for tests whose subject is the existing execution lifecycle.
   args = [...args];
   // Plan-shaped create calls ([project, goal, todos, constraints?, dependencies?]) are coder work.
   if (name === "assignment_create") args.splice(3, 0, "coder");
-  if (name === "assignment_claim" && args.length === 2) args.push("test-worker", "coder");
-  if (name === "assignment_claim" && args.length === 4) args.push(crypto.randomUUID());
+  if (name === "assignment_claim" && args.length === 2) {
+    args.push("test-worker", "coder");
+  }
+  if (name === "assignment_claim" && args.length === 4) {
+    args.push(crypto.randomUUID());
+  }
   const ownerPosition: Record<string, number> = {
     assignment_start_todo: 5,
     assignment_record_todo_result: 9,
@@ -130,7 +140,12 @@ export async function rpc(
 const message = (objective: string, body: string) => ({ objective, body });
 /** The stored settings shape: durations in integer seconds, as the sync writes them. */
 export function testSettings(
-  overrides: { lease?: number; heartbeat?: number; check?: number; report?: number } = {},
+  overrides: {
+    lease?: number;
+    heartbeat?: number;
+    check?: number;
+    report?: number;
+  } = {},
 ) {
   return {
     lease: { duration: overrides.lease ?? 600 },
@@ -141,7 +156,12 @@ export function testSettings(
     delegate: {
       inactivity_timeout: 300,
       max_runs: 3,
-      effort: { easy: "low", medium: "medium", hard: "high", hail_mary: "xhigh" },
+      effort: {
+        easy: "low",
+        medium: "medium",
+        hard: "high",
+        hail_mary: "xhigh",
+      },
       models: {
         coder: {
           plan: { harness: "claude", model: "claude-opus-5-5" },

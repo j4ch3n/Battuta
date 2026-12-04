@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { sourceMatchesAssignment, SOURCES_SCHEMA, type SourceValue } from "../_shared/sources.ts";
 
 const text = z
   .string()
@@ -19,6 +20,10 @@ export const workerType = z
   .describe(
     "The only worker type that may claim this assignment: coder (build, test, review code), researcher (investigate and report cited findings) or influencer (operate the team phone).",
   );
+const sources = (z.fromJSONSchema(SOURCES_SCHEMA as never) as z.ZodType<SourceValue[]>).refine(
+  (list) => list.every(sourceMatchesAssignment),
+  "An assignment_file source's path must name its assignment_id",
+);
 const todoStatus = z.enum(["todo", "in_progress", "blocked", "done", "cancelled"]);
 const assignment = z.object({
   id,
@@ -39,6 +44,7 @@ const assignment = z.object({
   blocker: text.nullable(),
   dependencies: z.array(z.object({ assignment_id: id, project, status: assignmentStatus })),
   ready: z.boolean(),
+  sources,
 });
 const todo = z.object({
   assignment_id: id,
@@ -65,7 +71,10 @@ const failure = z.discriminatedUnion("code", [
   }),
   refused.extend({ code: z.literal("stale_claim"), assignment }),
   refused.extend({ code: z.literal("stale_update"), todo }),
-  refused.extend({ code: z.literal("unfinished_todos"), unfinished: z.array(todo) }),
+  refused.extend({
+    code: z.literal("unfinished_todos"),
+    unfinished: z.array(todo),
+  }),
   refused.extend({ code: z.literal("assignment_closed"), assignment }),
   refused
     .extend({
@@ -121,10 +130,18 @@ const noteReference = z
 export const noteReferenceResult = z.union([noteReference, failure]);
 const notes = z.union([
   z.strictObject({ ok: z.literal(true), nextStep: text.optional() }),
-  z.strictObject({ ok: z.literal(false), reason: text, nextStep: text.optional() }),
+  z.strictObject({
+    ok: z.literal(false),
+    reason: text,
+    nextStep: text.optional(),
+  }),
 ]);
 const target = { project, assignment_id: id };
-const claim = { ...target, claimed_at: timestamp, claimed_by: text.nullable().default(null) };
+const claim = {
+  ...target,
+  claimed_at: timestamp,
+  claimed_by: text.nullable().default(null),
+};
 const item = {
   ...claim,
   position: z.number().int().positive().max(2147483647),
@@ -151,7 +168,12 @@ const lifecycleSettings = z.object({
   delegate: z.strictObject({
     inactivity_timeout: seconds,
     max_runs: z.number().int().positive(),
-    effort: z.strictObject({ easy: effort, medium: effort, hard: effort, hail_mary: effort }),
+    effort: z.strictObject({
+      easy: effort,
+      medium: effort,
+      hard: effort,
+      hail_mary: effort,
+    }),
     models: z.strictObject({
       coder: modelPhases.optional(),
       researcher: modelPhases.optional(),
@@ -178,11 +200,15 @@ export const toolContracts = {
       depends_on_assignment_ids: z.array(id).optional(),
       difficulty: difficulty.optional(),
       worker_type: workerType,
+      sources: sources.optional(),
     }),
     output: z.union([detail, failure]),
   },
   list_assignments: {
-    input: z.strictObject({ project: project.optional(), status: assignmentStatus.optional() }),
+    input: z.strictObject({
+      project: project.optional(),
+      status: assignmentStatus.optional(),
+    }),
     output: z.union([z.object({ ok: z.literal(true), assignments: z.array(assignment) }), failure]),
   },
   get_assignment: {
@@ -226,11 +252,18 @@ export const toolContracts = {
     }),
     output: z.union([detail, failure]),
   },
-  start_todo: { input: z.strictObject(item), output: z.union([progressed, failure]) },
+  start_todo: {
+    input: z.strictObject(item),
+    output: z.union([progressed, failure]),
+  },
   record_todo_result: {
     input: z.discriminatedUnion("outcome", [
       z.strictObject({ ...report, outcome: z.literal("completed") }),
-      z.strictObject({ ...report, outcome: z.literal("blocked"), blocker: text }),
+      z.strictObject({
+        ...report,
+        outcome: z.literal("blocked"),
+        blocker: text,
+      }),
     ]),
     output: z.union([progressed, failure]),
   },
@@ -238,12 +271,21 @@ export const toolContracts = {
     input: z.strictObject({ ...claim, blocker: text }),
     output: z.union([assigned, failure]),
   },
-  finish_assignment: { input: z.strictObject(claim), output: z.union([assigned, failure]) },
-  renew_assignment: { input: z.strictObject(claim), output: z.union([assigned, failure]) },
+  finish_assignment: {
+    input: z.strictObject(claim),
+    output: z.union([assigned, failure]),
+  },
+  renew_assignment: {
+    input: z.strictObject(claim),
+    output: z.union([assigned, failure]),
+  },
   get_lifecycle_settings: {
     input: z.strictObject({}),
     output: z.union([z.object({ ok: z.literal(true), settings: lifecycleSettings }), failure]),
   },
-  reactivate_assignment: { input: z.strictObject(target), output: z.union([detail, failure]) },
+  reactivate_assignment: {
+    input: z.strictObject(target),
+    output: z.union([detail, failure]),
+  },
 };
 export type ToolName = keyof typeof toolContracts;
