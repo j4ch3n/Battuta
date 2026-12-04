@@ -1,7 +1,7 @@
 [bot]
 role = "cos"
 env_prefix = "COS"
-mcp = ["linear", "memory", "assignments", "speech", "luma"]
+mcp = ["linear", "memory", "assignments", "assignment-files", "speech", "luma", "battuta-doc"]
 
 [runtime]
 pi_coding_agent_dir = "cos-bot/.pi"
@@ -41,6 +41,14 @@ source = "memory-client/dream-extension.ts"
 [[extensions]]
 name = "cos-stance"
 source = "memory-client/cos-stance.ts"
+
+[[extensions]]
+name = "sources"
+source = "memory-client/sources-extension.ts"
+
+[[extensions]]
+name = "snippets"
+source = "memory-client/snippet-extension.ts"
 
 [[extensions]]
 name = "usage-report"
@@ -86,6 +94,7 @@ include = [
   "obsidian-note-taking",
   "obsidian-markdown",
   "obsidian-bases",
+  "read-documents",
   "design-principles",
   "impeccable",
 ]

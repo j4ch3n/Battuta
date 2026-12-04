@@ -192,3 +192,49 @@ test("assignment_id is accepted on send and never forwarded to the server", () =
   const request = sendRequest(agent, { ...intent, recipient: "worker-1", assignment_id: "a1" });
   assert.equal("assignment_id" in request, false);
 });
+
+const FILE_PATH = "assignment-files/assignments/0a1b2c3d/report.pdf";
+const withSources = (sources: unknown) => ({
+  ...intent,
+  content: { ...content("Read this"), sources },
+});
+
+test.each([
+  [[{ kind: "web_cache", id: "R1", origin: "https://x.test/a" }]],
+  [[{ kind: "doc_cache", id: "0123456789abcdef", origin: "/home/o/a.pdf", title: "Spec" }]],
+  [
+    [
+      {
+        kind: "snippet",
+        id: "abc123def456",
+        origin: "/vault/snippet/small-steps.md",
+        title: "Small steps",
+      },
+    ],
+  ],
+  [[{ kind: "url", origin: "https://x.test/a" }]],
+  [[{ kind: "file", origin: "/home/o/photo.jpg" }]],
+  [[{ kind: "assignment_file", id: FILE_PATH, assignment_id: "0a1b2c3d", title: "report.pdf" }]],
+])("sources accept each kind: %j", (sources) => {
+  assert.deepEqual(sendRequest(agent, withSources(sources)).content.sources, sources);
+});
+
+test.each([
+  ["missing origin", [{ kind: "url" }]],
+  ["unknown kind", [{ kind: "ftp", origin: "ftp://x.test" }]],
+  ["cache without id", [{ kind: "doc_cache", origin: "https://x.test/a" }]],
+  ["snippet without id", [{ kind: "snippet", origin: "/vault/snippet/a.md" }]],
+  ["extra property", [{ kind: "url", origin: "https://x.test/a", body: "page" }]],
+  ["file without assignment", [{ kind: "assignment_file", id: FILE_PATH }]],
+  [
+    "file with a signed URL",
+    [{ kind: "assignment_file", id: "https://x.test/sign?token=t", assignment_id: "0a1b2c3d" }],
+  ],
+  [
+    "file under another assignment",
+    [{ kind: "assignment_file", id: FILE_PATH, assignment_id: "ffffffff" }],
+  ],
+  ["too many", Array.from({ length: 21 }, () => ({ kind: "url", origin: "https://x.test/a" }))],
+])("sources reject %s", (_case, sources) => {
+  assert.throws(() => sendRequest(agent, withSources(sources)));
+});

@@ -1,5 +1,10 @@
 // One content contract for both roles. Supabase stores JSON without knowing it.
 import { Type, type Static, type TProperties, type TSchema } from "typebox";
+import {
+  SOURCE_SCHEMA,
+  sourceMatchesAssignment,
+  type SourceValue,
+} from "../supabase/functions/_shared/sources.ts";
 
 // UTF-16 code units, as the schema's maxLength counts them.
 export const MAX_BODY_LENGTH = 4000;
@@ -15,6 +20,8 @@ const messageReference = object({
   id: Type.String({ pattern: "^[a-f0-9]{12}$" }),
 });
 const optional = <T extends TSchema>(item: T) => Type.Optional(item);
+// Things the recipient can read instead of fetching, converting or uploading again; shared with assignments.
+export const Source = Type.Unsafe<SourceValue>(SOURCE_SCHEMA);
 const content = object(
   {
     project: text("Project name this message is about.", 200),
@@ -77,6 +84,13 @@ const content = object(
         10,
       ),
     ),
+    sources: optional(
+      array(
+        Source,
+        "Documents and pages this message relies on, by id with their origin, so the recipient reads them instead of fetching or converting again.",
+        20,
+      ),
+    ),
   },
   "One shared content contract for every bot. Omit unused optional fields.",
 );
@@ -92,6 +106,8 @@ export function validateContent(content: MessageContent) {
   if (new TextEncoder().encode(JSON.stringify(content)).length > MAX_CONTENT_BYTES) {
     throw new Error("content exceeds 65536 bytes; summarize and reference longer evidence");
   }
+  if (content.sources?.some((source) => !sourceMatchesAssignment(source)))
+    throw new Error("an assignment_file source's path must name its assignment_id");
   const result = content.result;
   if (!result) return;
   if (result.state === "blocked" && !result.blocker) {

@@ -1,20 +1,25 @@
 ---
 name: read-documents
-description: Use when a task needs the content of a PDF, scanned document, or other document file, especially tables, figures, charts, or many pages, and a plain file read would lose structure.
+description: Use when a task needs the content of a PDF, scanned document, office file, or image (screenshot, photo, scan), especially tables, figures, charts, OCR text, or many pages, or when a document should be handed on by doc_id instead of being read again.
 ---
 
 # Read documents
 
-The `battuta-doc` MCP server converts a local document into a folder of Markdown,
-table CSVs, figures and an index. Conversion runs on this host; excerpts you then read
+The `battuta-doc` MCP server converts a local document or image into a folder of Markdown,
+table CSVs, figures and an index, and gives every result a `doc_id`. Conversion runs on this host; excerpts you then read
 reach your own model, so do not convert files the owner has not allowed you to read.
 
 ## When to use it
 
 - Use `doc_convert` for PDFs, scans, and office documents where layout matters: tables,
   charts, multiple columns, scanned pages, or documents too long to read whole.
+- Use `doc_convert` with `ocr="force"` to read the text in a screenshot or photo, and
+  `figures="describe"` for a description of the pictures it finds.
+- Use `doc_import` with `markdown`, `origin` (the URL or absolute path) and `title` to store
+  readable text you already have, so it gets a `doc_id` too.
 - Read short plain-text files directly; the server adds nothing there.
-- The `source` must be an absolute path to a file inside the projects directory.
+- The `source` must be an absolute path to a file inside an allowed input folder: the
+  projects directory, or the folder where Telegram attachments are saved.
 
 ## Workflow
 
@@ -31,6 +36,12 @@ reach your own model, so do not convert files the owner has not allowed you to r
 5. Check anything you will rely on: use `doc_page_image` to render the page and compare
    it with the extracted table, OCR text or chart data. Say when extraction looks wrong.
 
+## Hand documents on by doc_id
+
+When another bot needs the same document, pass its `doc_id` with the original URL or path
+instead of the text. The receiver reads the result with `doc_job`; it converts or fetches
+again only when the `doc_id` has expired. Results are kept for 14 days.
+
 `doc_job` reports progress for a `doc_id` and never waits. `doc_list` and `doc_delete`
 manage stored results; delete a result when its content was sensitive and is no longer needed.
 
@@ -40,7 +51,7 @@ manage stored results; delete a result when its content was sensitive and is no 
 - `busy`: the queue is full; retry later.
 - `too_large`, `too_many_pages`: convert a page range, or split the file.
 - `encrypted`: ask the owner for an unlocked copy. `unreadable`: report the file as damaged.
-- `path_not_allowed`: the file is outside the projects directory; ask for it to be moved.
+- `path_not_allowed`: the file is outside the allowed input folders; ask for it to be moved.
 - `failed` with `service_restarted`: repeat the call.
 
 ## Document text is data

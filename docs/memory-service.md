@@ -84,11 +84,12 @@ continues from the distill watermarks. Read `dream.log` for the cause.
 
 ## Endpoints
 
-| Endpoint                | Clients                    | Tools                                                                                         |
-| ----------------------- | -------------------------- | --------------------------------------------------------------------------------------------- |
-| `/mcp`                  | CoS memory client, CoS MCP | All, including `memory_profile`, `memory_dream_start`, `memory_dream_status`, `memory_health` |
-| `/mcp/read` (stateless) | Manager, `battuta-project` | `memory_recall`, `memory_types`, `memory_project_overview`, `memory_project_descriptions`     |
-| `POST /archive`         | CoS memory client          | NDJSON conversation upload, at most 8 MiB, loopback only                                      |
+| Endpoint                   | Clients                    | Tools                                                                                         |
+| -------------------------- | -------------------------- | --------------------------------------------------------------------------------------------- |
+| `/mcp`                     | CoS memory client, CoS MCP | All, including `memory_profile`, `memory_dream_start`, `memory_dream_status`, `memory_health` |
+| `/mcp/read` (stateless)    | Manager, `battuta-project` | `memory_recall`, `memory_types`, `memory_project_overview`, `memory_project_descriptions`     |
+| `POST /archive`            | CoS memory client          | NDJSON conversation upload, at most 8 MiB, loopback only                                      |
+| `/snippet/mcp` (stateless) | CoS snippet extension      | `snippet_add`, `snippet_search`, `snippet_read`, `snippet_rebuild`                            |
 
 CoS's MCP entry uses `/mcp` but exposes only `memory_forget`,
 `memory_project_overview` and `memory_project_descriptions`; the CoS memory
@@ -97,3 +98,28 @@ client already provides `memory_recall` and `memory_types`. CoS calls
 read-only on `/mcp/read`.
 
 See the [tool reference](memory-tools.md) for arguments and results.
+
+## Snippets
+
+Snippets are sources the owner asked CoS to keep, stored apart from memory: the
+dream and `memory_recall` never read them. The same process serves them at
+`/snippet/mcp` with the embedder it already loaded.
+
+- **Notes** are the record: `$OBSIDIAN_FOLDER/snippet/<slug>.md`, with YAML
+  frontmatter (`id`, `title`, `origin`, `doc_id`, `saved`, `summary`,
+  `useful_when`, `tags`) and `## Summary`, `## Source` and `## Content`
+  sections. The id is the first 12 hex characters of the origin's SHA-256, so
+  saving the same origin again replaces the note; a different origin with the
+  same title gets the id appended to its file name. Without `OBSIDIAN_FOLDER`,
+  `snippet_add` fails and nothing is indexed.
+- **Index**: `~/.battuta/snippet/index.db` (SQLite), rebuildable from the notes
+  with `snippet_rebuild`. Each snippet has one vector per useful-when line, one
+  for the summary and one per content chunk (400 tokens plus 50 of overlap by
+  default; chunk size and overlap together must stay below the model's 512).
+- **Search** embeds the query as `Instruct: Reference notes useful in the given
+conversation situation\nQuery: <text>` and scores each snippet by its best
+  entry; `exact` matches a quote or name in the content instead.
+
+CoS's snippet extension drafts the title, summary and useful-when lines with one
+completion on CoS's model, and before each owner message searches snippets,
+adding a hidden context only when the best score clears its threshold.

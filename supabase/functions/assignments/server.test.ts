@@ -20,6 +20,7 @@ const assignment = {
   blocker: null,
   dependencies: [],
   ready: true,
+  sources: [],
 };
 
 async function call(

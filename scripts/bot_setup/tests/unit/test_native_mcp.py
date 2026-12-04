@@ -8,9 +8,9 @@ import pytest
 from bot_setup.setup_mcp import configure_bot_mcp
 
 DECLARED = {
-    "cos": ["linear", "memory", "assignments", "speech", "luma"],
-    "manager": ["linear", "memory", "assignments"],
-    "worker": ["assignments", "assignment-files"],
+    "cos": ["linear", "memory", "assignments", "speech", "luma", "battuta-doc"],
+    "manager": ["linear", "memory", "assignments", "battuta-doc"],
+    "worker": ["assignments", "assignment-files", "battuta-doc"],
 }
 SUPABASE = "http://localhost:54321"
 
@@ -89,7 +89,7 @@ def test_unknown_bot_server_id_is_rejected_before_writes(tmp_path):
 
 def test_server_not_available_to_the_role_is_rejected_before_writes(tmp_path):
     with pytest.raises(click.ClickException, match="not available to manager bots"):
-        configure_bot_mcp(tmp_path, ["assignment-files"], role="manager", supabase_url=SUPABASE)
+        configure_bot_mcp(tmp_path, ["luma"], role="manager", supabase_url=SUPABASE)
     assert not (tmp_path / ".pi").exists()
 
 

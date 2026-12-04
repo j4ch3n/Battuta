@@ -32,7 +32,10 @@ Call `list_assignment_files` with `{"assignmentId":"a1b2c3d4"}` or add
 type and include each file's name, path, and MIME type.
 
 Call `download_assignment_file` with
-`{"assignmentId":"a1b2c3d4","filename":"research.pdf"}`. A successful response
+`{"assignmentId":"a1b2c3d4","filename":"research.pdf"}`, or with the stored path
+alone, as an upload, a listing or an `assignment_file` source gives it:
+`{"path":"assignment-files/assignments/a1b2c3d4/research.pdf"}`. Files from any
+assignment can be downloaded. A successful response
 contains `downloadUrl` and `nextStep` with its UTC expiration; failures contain
 `reason`. Links expire after ten minutes and anyone holding one can use it.
 Download locally with `curl --fail --location --output "$DESTINATION" "$DOWNLOAD_URL"`.

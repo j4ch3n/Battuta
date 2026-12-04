@@ -13,6 +13,8 @@ dependencies = [
   "mcp>=1.26,<2",
   "numpy>=2,<3",
   "onnxruntime>=1.22,<2",
+  "pyyaml>=6,<7",
+  "semchunk>=3.2,<4",
   "starlette>=0.47,<1",
   "tokenizers>=0.21,<1",
   "uvicorn>=0.35,<1",
@@ -38,7 +40,7 @@ requires = ["hatchling>=1.27,<2", "hatch-vcs>=0.4,<1"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/battuta_memory"]
+packages = ["src/battuta_memory", "src/battuta_snippet"]
 
 [tool.hatch.version]
 source = "vcs"

@@ -117,13 +117,16 @@ def loopback_request(request) -> bool:
     return host in LOOPBACK and (origin is None or urlsplit(origin).hostname in LOOPBACK)
 
 
-def create_app(config, open_store):
-    """open_store() -> BattutaStore; injected so tests run without the ONNX model."""
+def create_app(config, open_store, open_snippets=None):
+    """open_store() -> BattutaStore; open_snippets(store) -> SnippetStore sharing its embedder. Injected so tests run without the model."""
+    from battuta_snippet.server import create_snippet_server
     holder = {}
     security = TransportSecuritySettings(enable_dns_rebinding_protection=True, allowed_hosts=["127.0.0.1:*", "localhost:*", "[::1]:*"], allowed_origins=[])
     full = StreamableHTTPSessionManager(app=create_protocol_server(lambda: holder["api"]), json_response=True, security_settings=security)
     read = StreamableHTTPSessionManager(app=create_protocol_server(lambda: holder["api"], READ_TOOLS), json_response=True, stateless=True,
                                         security_settings=security)
+    snippet = StreamableHTTPSessionManager(app=create_snippet_server(lambda: holder["snippets"]), json_response=True, stateless=True,
+                                           security_settings=security)
 
     async def archive(request):
         if not loopback_request(request):
@@ -144,16 +147,28 @@ def create_app(config, open_store):
         api = MemoryApi(config, open_store())
         await anyio.to_thread.run_sync(api.refresh_catalog)
         holder["api"] = api
+        if open_snippets is not None:
+            holder["snippets"] = open_snippets(api.store)
         try:
             async with AsyncExitStack() as stack:
                 await stack.enter_async_context(full.run())
                 await stack.enter_async_context(read.run())
+                await stack.enter_async_context(snippet.run())
                 yield
         finally:
             holder.clear()
 
     return Starlette(routes=[Route("/mcp", endpoint=StreamableHTTPASGIApp(full)), Route("/mcp/read", endpoint=StreamableHTTPASGIApp(read)),
+                             Route("/snippet/mcp", endpoint=StreamableHTTPASGIApp(snippet)),
                              Route("/archive", endpoint=archive, methods=["POST"])], lifespan=lifespan)
+
+
+def open_snippets(store):
+    """Snippets live apart from memory: the index under ~/.battuta/snippet, the notes in the vault's snippet folder."""
+    import os
+    from battuta_snippet.store import SnippetStore
+    vault = (os.environ.get("OBSIDIAN_FOLDER") or "").strip()
+    return SnippetStore(Path.home() / ".battuta/snippet", Path(vault) / "snippet" if vault else None, store.embedder)
 
 
 def open_store_for(config):

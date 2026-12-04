@@ -40,6 +40,25 @@ For example, the Chief of Staff can ask the Manager to inspect delivery behavior
 
 Use `reply_expectation: null` when no answer is needed. Otherwise choose `short` for a quick acknowledgement or clarification, `medium` for a bounded investigation, or `long` for a deeper review. This is an expectation for a response, not a commitment to finish the work within that window.
 
+### Sources
+
+`content.sources` lists up to 20 pages, documents or files the message relies on, so the recipient
+reads them instead of fetching, converting or uploading them again. Every entry has `kind` and an
+optional `title`; all but `assignment_file` carry `origin` (the original URL or absolute path, used
+when an id has expired). Assignments carry the same list; the schema is
+`supabase/functions/_shared/sources.ts`.
+
+| Kind              | `id`                                                  | Who can read it                                            |
+| ----------------- | ----------------------------------------------------- | ---------------------------------------------------------- |
+| `web_cache`       | pi-web-access `responseId`                            | only the bot that fetched it, for about an hour            |
+| `doc_cache`       | document service `doc_id`                             | any bot or harness on this host, for 14 days               |
+| `snippet`         | snippet id                                            | bots on this host; `origin` is the vault note              |
+| `url`             | none                                                  | any bot with web access                                    |
+| `file`            | none                                                  | bots on this host                                          |
+| `assignment_file` | bucket path from upload or list, plus `assignment_id` | any bot with `assignment-files`, until the file is removed |
+
+Sources are part of the JSON `content`; Supabase stores them without a schema change.
+
 ## Answer incoming mail
 
 Incoming mail includes a **`message_ref`**. Copy that entire reference into the reply tool's `parent`; do not copy `in_reply_to`, which identifies an earlier message.

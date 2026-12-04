@@ -36,8 +36,10 @@ report missing essential inputs. Assignment selection and claiming are automatic
 not model actions.
 
 1. Read the bound project, goal, current TODO, prerequisite results, constraints,
-   exclusions, acceptance, authority, and Manager's input paths. Use assignment
-   MCP to inspect the bound context as needed. Retain context across ordered TODOs;
+   exclusions, acceptance, authority, Manager's input paths and the assignment's
+   `sources`: read a `doc_cache` with `doc_job`, an `assignment_file` with
+   `download_assignment_file` and its `path`, and fall back to `origin` when an id
+   has expired. Use assignment MCP to inspect the bound context as needed. Retain context across ordered TODOs;
    unrelated assignments do not inherit this project's mandate.
 2. For work needing project context, inspect only the named project:
 

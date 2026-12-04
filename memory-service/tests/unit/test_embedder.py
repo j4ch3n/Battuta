@@ -95,3 +95,36 @@ def test_verify_rejects_tampered_file(tmp_path, source, digests):
         (model_setup.model_folder(home) / "tokenizer.json").write_text("tampered")
         with pytest.raises(RuntimeError):
             model_setup.verify_model(home)
+
+
+def embedder(tokenizer=None):
+    return QwenEmbedder(Path("/unused"), session=FakeSession(), tokenizer=tokenizer or FakeTokenizer())
+
+
+def test_query_task_uses_the_trained_instruction_shape():
+    tokenizer = FakeTokenizer()
+    embedder(tokenizer).embed_query("what now", task="Reference notes useful in the given conversation situation")
+    assert tokenizer.seen[-1] == "Instruct: Reference notes useful in the given conversation situation\nQuery: what now"
+
+
+def test_chunk_defaults_stay_within_450_tokens_and_overlap():
+    words = [f"w{i}" for i in range(2000)]
+    chunks = embedder().chunk(". ".join(words))
+    tokens = FakeTokenizer()
+    assert len(chunks) > 1
+    assert all(len(tokens.encode(text).ids) <= 450 for _start, _end, text in chunks)
+    for (_s1, end1, _t1), (start2, _e2, _t2) in zip(chunks, chunks[1:]):
+        assert start2 < end1  # consecutive chunks share text
+
+
+def test_chunk_offsets_point_into_the_text_and_empty_text_has_no_chunks():
+    text = "First paragraph here.\n\nSecond paragraph there."
+    assert all(text[start:end] == chunk for start, end, chunk in embedder().chunk(text, chunk_size=8, chunk_overlap=2))
+    assert embedder().chunk("") == []
+
+
+@pytest.mark.parametrize("size,overlap", [(462, 50), (400, 112), (0, 0), (10, -1), (10, 10), (1.5, 0)],
+                         ids=["size-over-limit", "overlap-over-limit", "zero-size", "negative-overlap", "overlap-not-below-size", "not-integer"])
+def test_chunk_rejects_invalid_sizes(size, overlap):
+    with pytest.raises(ValueError):
+        embedder().chunk("text", chunk_size=size, chunk_overlap=overlap)

@@ -58,6 +58,7 @@ const functions = readdirSync(resolve(root, "supabase/functions"), { withFileTyp
 if (!functions.length) throw new Error("No Edge Functions found");
 const mail =
   changed("agent-mail/") ||
+  changed("supabase/functions/_shared/") ||
   changed("skills-hub/communicate-with-") ||
   changed("skills-hub/project-management/") ||
   changed("skills-hub/execute-assignment/") ||
