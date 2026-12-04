@@ -1,13 +1,13 @@
 """SQLite store for result sets, 7-day retention and daily upstream quotas."""
 
-from contextlib import contextmanager
-from dataclasses import dataclass
-from datetime import datetime, timezone
 import json
-from pathlib import Path
 import secrets
 import sqlite3
-from typing import Callable, Iterator
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
 
 from .config import RETENTION_SECONDS, LocationError
 
@@ -82,7 +82,7 @@ class Store:
         return [found[item_id] for item_id in item_ids if item_id in found]
 
     def count(self, api: str, limit: int) -> None:
-        day = datetime.fromtimestamp(self.now(), timezone.utc).date().isoformat()
+        day = datetime.fromtimestamp(self.now(), UTC).date().isoformat()
         with self._db() as db:
             row = db.execute("SELECT used FROM quota WHERE api = ? AND day = ?", (api, day)).fetchone()
             if row and row[0] >= limit:

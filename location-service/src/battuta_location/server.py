@@ -1,13 +1,14 @@
 """Host-local Streamable HTTP MCP server and the map JSON endpoint."""
 
-from contextlib import asynccontextmanager
 import json
 import os
 import time
-from typing import Awaitable, Callable
+from collections.abc import Awaitable, Callable
+from contextlib import asynccontextmanager
 
 import click
 import httpx
+import uvicorn
 from mcp import types
 from mcp.server.fastmcp.server import StreamableHTTPASGIApp
 from mcp.server.lowlevel import Server
@@ -16,7 +17,6 @@ from mcp.server.transport_security import TransportSecuritySettings
 from starlette.applications import Starlette
 from starlette.responses import JSONResponse
 from starlette.routing import Route
-import uvicorn
 
 from . import tools
 from .config import LocationError, Settings
@@ -72,19 +72,22 @@ def create_mcp_app(settings: Settings, store: Store, tools: list[types.Tool], di
     ])
 
 
-@click.command()
-def main():
-    """Run the local location MCP service."""
-    os.umask(0o077)
-    settings = Settings.from_env()
+def build_app(settings: Settings, client: httpx.AsyncClient) -> Starlette:
     store = Store(settings.store_path, now=time.time)
-    google = Google(httpx.AsyncClient(timeout=30), settings.server_key, store) if settings.server_key else None
-
-    overpass = Overpass(httpx.AsyncClient(timeout=30), store)
+    google = Google(client, settings.server_key, store) if settings.server_key else None
+    overpass = Overpass(client, store)
 
     async def dispatch(name: str, arguments: dict) -> list[types.TextContent]:
         return await tools.dispatch(name, arguments, google=google, store=store, overpass=overpass,
                                     export_dir=settings.data_dir / "exports")
 
-    app = create_mcp_app(settings, store, tools.TOOLS, dispatch)
-    uvicorn.run(app, host="127.0.0.1", port=settings.port, access_log=False)
+    return create_mcp_app(settings, store, tools.TOOLS, dispatch)
+
+
+@click.command()
+def main():
+    """Run the local location MCP service."""
+    os.umask(0o077)
+    settings = Settings.from_env()
+    uvicorn.run(build_app(settings, httpx.AsyncClient(timeout=30)), host="127.0.0.1", port=settings.port,
+                access_log=False)

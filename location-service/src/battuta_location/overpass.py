@@ -1,5 +1,7 @@
 """OpenStreetMap trail relations from the Overpass API. Trails are drawn one polyline per member way."""
 
+from itertools import pairwise
+
 import httpx
 
 from .config import OVERPASS_DAILY_LIMIT, LocationError
@@ -48,4 +50,4 @@ def nearest_point(relation: dict, origin: tuple[float, float]) -> tuple[int, tup
 
 
 def length_m(relation: dict) -> int:
-    return sum(distance_m(a, b) for way in member_ways(relation) for a, b in zip(way, way[1:]))
+    return sum(distance_m(a, b) for way in member_ways(relation) for a, b in pairwise(way))

@@ -1,7 +1,7 @@
 """Settings, limits and the error type shared by the location service."""
 
-from dataclasses import dataclass, field
 import os
+from dataclasses import dataclass, field
 from pathlib import Path
 
 DEFAULT_PORT = 8904

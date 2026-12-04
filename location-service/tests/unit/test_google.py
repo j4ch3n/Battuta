@@ -5,7 +5,7 @@ import httpx
 import pytest
 
 from battuta_location.config import LocationError
-from battuta_location.google import SEARCH_MASK, Google
+from battuta_location.google import Google
 from battuta_location.store import Store
 
 KEY = "test-key-123"

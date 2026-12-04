@@ -6,11 +6,12 @@ from pathlib import Path
 from mcp import types
 
 from .config import LocationError
-from .geo import directions_url, distance_m, maps_search_url
-from .overpass import ROUTE_TYPES, Overpass, length_m, member_ways, nearest_point
-from .route import MODES, chunk, directions_url as day_directions_url, order_stops
 from .export import FORMATS, write_export
+from .geo import directions_url, distance_m, maps_search_url
 from .google import MAX_RADIUS_M, Google
+from .overpass import ROUTE_TYPES, Overpass, length_m, member_ways, nearest_point
+from .route import MODES, chunk, order_stops
+from .route import directions_url as day_directions_url
 from .store import Store, new_item
 
 ATTRIBUTION = ["Map data © Google"]
@@ -167,7 +168,7 @@ async def find_trail(arguments: dict, google: Google | None, overpass: Overpass,
 
     items, lines, name = [], [], ""
     if best is not None:
-        relation, distance, point = best
+        relation, _, point = best
         name = relation.get("tags", {}).get("name", "Unnamed trail")
         item = new_item(f"relation/{relation['id']}", name, "", point[0], point[1])
         items.append(item)
