@@ -50,7 +50,9 @@ The influencer bundle does not use `battuta-artifacts`, `battuta-memory`,
 2. Verify checksums
 -------------------
 
-Every check must report OK. Never extract or install an unverified download.
+Every selected asset must exist and report OK. The shared wheel manifest also
+lists wheels for the other bundle; only absent, unselected wheels may be skipped.
+Never extract or install an unverified download.
 
   version={{ tag }}
   platform={{ platform }}
@@ -58,7 +60,11 @@ Every check must report OK. Never extract or install an unverified download.
   archive="{{ archive_name }}"
   install_path="$HOME/battuta/latest"
   sha256sum -c "$archive.sha256"
-  sha256sum -c python-tools-SHA256SUMS
+  test -s python-tools-version.txt
+{% for wheel in wheels %}
+  test -f "{{ wheel.filename }}"
+{% endfor %}
+  sha256sum --ignore-missing -c python-tools-SHA256SUMS
   tool_version="$(cat python-tools-version.txt)"
 
 3. Extract the documentation and continue installation
@@ -72,7 +78,8 @@ Unpack the archive to read the guide; the installation is extracted separately.
 Keep this shell in the download directory, not release/. The scratch release/
 directory is for reading the bundled guide, not the active installation.
 Continue at RELEASE.md step 1: run the full host prerequisite checks, reuse the
-assets already downloaded and verified here, then follow steps 2 through 6.
+assets already downloaded and verified here, then follow steps 2 through 6,
+including owner authentication/catalog preparation before service activation.
 Keep the same version, platform, deployment, archive, install_path, and
 tool_version values. If opening another shell, set them again there.
 

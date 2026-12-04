@@ -136,12 +136,16 @@ platform=oracle-ampere # raspberry-pi for the influencer bundle
 archive="battuta-$version-$platform-arm64.tar.gz"
 install_path="$HOME/battuta/latest"
 sha256sum -c "$archive.sha256"
-sha256sum -c python-tools-SHA256SUMS
+test -s python-tools-version.txt
+sha256sum --ignore-missing -c python-tools-SHA256SUMS
 tool_version="$(cat python-tools-version.txt)"
 ```
 
-Both checksum checks must report `OK` for every asset. If the bootstrap already
-verified these unchanged assets, retain its variables and continue at step 2.
+Both checksum checks must report `OK` for every downloaded asset. The shared
+wheel manifest lists both bundles: `--ignore-missing` skips absent wheels,
+while step 2 requires every selected wheel before installing anything. If the bootstrap already verified
+these unchanged assets, retain its variables and continue at step 2 (which also
+sets the selected package list).
 Never extract or install an unverified download.
 
 ## 2. Install self-describing Python wheels
@@ -159,6 +163,9 @@ case "$deployment" in
   main) packages="battuta-project battuta-artifacts battuta-memory battuta-speech battuta-doc battuta-bot-setup battuta-packaging" ;;
   influencer) packages="battuta-project battuta-bot-setup battuta-packaging" ;;
 esac
+for package in $packages; do
+  test -f "${package//-/_}-$tool_version-py3-none-any.whl"
+done
 for package in $packages; do
   wheel="${package//-/_}-$tool_version-py3-none-any.whl"
   uv tool install --managed-python --python 3.12 --no-build "./$wheel"
@@ -306,6 +313,18 @@ chosen bundle only.
 Setup does not copy or rewrite private model/authentication files or start bots.
 CoS alone receives Telegram configuration. Repeating configuration preserves
 existing private files.
+
+Before activation, the owner must prepare provider authentication and each bot's
+private model catalog using the model-proxy entry in the setup index. For main,
+CoS and Manager need distinct Antigravity homes; selected workers use DirectSDK.
+The influencer bundle needs only its worker provider. Use provider-only
+preparation sessions, never a second process beside an active bot, and exit
+without sending a message. Authentication/catalog preparation is not an
+automated setup check; configuration alone does not establish readiness.
+
+Complete any selected optional Google/Luma owner authorization through the setup
+index. Luma's all-server connectivity check belongs after approved local-service
+activation, not before those services exist.
 
 ## 5. Provision application services
 
