@@ -1,59 +1,51 @@
-/** Telegram location pins for CoS: held in memory for 30 minutes, never logged or saved. */
-export const PIN_TTL_MS = 30 * 60 * 1000;
-
-export type CurrentLocation = { lat: number; lng: number; age_s: number } | { status: "none" };
+/** Telegram location pins for CoS: each pin is put in the chat as a note, and the latest is kept for lookups. */
+export type Pin = { lat: number; lng: number };
 
 export interface PinStore {
-  set(lat: number, lng: number): void;
-  current(): CurrentLocation;
+  set(pin: Pin): void;
+  current(): Pin | undefined;
 }
 
-export function createPinStore(now: () => number): PinStore {
-  let pin: { lat: number; lng: number; receivedAt: number } | undefined;
+export function createPinStore(): PinStore {
+  let pin: Pin | undefined;
   return {
-    set(lat, lng) {
-      pin = { lat, lng, receivedAt: now() };
+    set(next) {
+      pin = { lat: next.lat, lng: next.lng };
     },
     current() {
-      if (!pin || now() - pin.receivedAt > PIN_TTL_MS) {
-        pin = undefined;
-        return { status: "none" };
-      }
-      return { lat: pin.lat, lng: pin.lng, age_s: Math.floor((now() - pin.receivedAt) / 1000) };
+      return pin ? { ...pin } : undefined;
     },
   };
 }
 
-type Location = { latitude: unknown; longitude: unknown };
 type RawUpdate = {
-  message?: { location?: Location; from?: { id?: unknown }; chat?: { type?: unknown } };
+  message?: {
+    location?: { latitude?: unknown; longitude?: unknown };
+    from?: { id?: unknown };
+    chat?: { type?: unknown };
+  };
 };
 
-/** Consumes only the owner's private location pin. Edited messages (live location) always pass. */
-export function handlePinUpdate(
-  update: unknown,
-  ownerId: string | undefined,
-  store: PinStore,
-): "consume" | "pass" {
+/** The owner's private location pin, or undefined. Edited (live) locations and other chats are not pins. */
+export function parsePin(update: unknown, ownerId: string | undefined): Pin | undefined {
   const message = (update as RawUpdate | null)?.message;
   const location = message?.location;
-  if (!ownerId || !message || !location || !message.from) return "pass";
-  if (String(message.from.id) !== ownerId || message.chat?.type !== "private") return "pass";
+  if (!ownerId || !message || !location || !message.from) return undefined;
+  if (String(message.from.id) !== ownerId || message.chat?.type !== "private") return undefined;
   if (typeof location.latitude !== "number" || typeof location.longitude !== "number")
-    return "pass";
-  store.set(location.latitude, location.longitude);
-  return "consume";
+    return undefined;
+  return { lat: location.latitude, lng: location.longitude };
 }
 
-/** The acknowledgement receives no pin data: it is only told that a pin arrived. */
+/** Consumes the owner's pin and hands it to `onPin`, which puts it in the chat. Everything else passes. */
 export function createPinHandler(
   ownerId: string | undefined,
-  store: PinStore,
-  acknowledge: () => Promise<unknown>,
+  onPin: (pin: Pin) => Promise<unknown>,
 ): (update: unknown) => Promise<"consume" | "pass"> {
   return async (update) => {
-    const verdict = handlePinUpdate(update, ownerId, store);
-    if (verdict === "consume") await acknowledge();
-    return verdict;
+    const pin = parsePin(update, ownerId);
+    if (!pin) return "pass";
+    await onPin(pin);
+    return "consume";
   };
 }
