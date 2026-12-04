@@ -553,6 +553,7 @@ Deno.test("an earlier notes lookup failure never fails the claim", async () => {
     () => Promise.resolve({ data: null, error: { message: "x" } }),
     () => Promise.reject(new Error("down")),
     () => Promise.resolve({ data: { ok: false, code: "not_found", message: "x" }, error: null }),
+    () => Promise.resolve({ data: { ok: true, earlier_notes: [] }, error: null }),
     () =>
       Promise.resolve({
         data: {

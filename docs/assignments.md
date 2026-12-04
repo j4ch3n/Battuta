@@ -204,8 +204,9 @@ assignments in the dependency chain (`assignment_earlier_notes`). One recursive
 query visits each earlier assignment once, passing through skipped links, and keeps
 those that are `done` and have notes. They are returned newest first, which is
 nearest first, as `earlierNotes` entries of `assignment_id`, `goal` and a relative
-`folder` (`<project>/work/<id>`). The lookup is best effort: on failure the field is
-omitted and the claim still succeeds. The worker joins each folder to the projects
+`folder` (`<project>/work/<id>`). The lookup is best effort: on any failure, and when
+there are no earlier notes, the field is omitted and the claim still succeeds. The worker
+drops an invalid entry rather than failing the claim. The worker joins each folder to the projects
 root and renders the text once at claim time: one line per entry with the goal, the
 absolute `note.md` path and the folder, plus a missing-file marker when the note is
 absent. It stores the text as `earlier_notes` in the binding, so it survives a session

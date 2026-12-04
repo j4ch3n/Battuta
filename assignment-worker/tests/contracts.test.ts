@@ -10,6 +10,7 @@ import {
   parseExecutionResult,
   parseValue,
   parseWorkerType,
+  validEarlierNotes,
 } from "../contracts.ts";
 import { detail, settings } from "./fixtures.ts";
 
@@ -188,15 +189,19 @@ test.each([
   ["a mismatched id", { assignment_id: "aaaaaaaa", goal: "g", folder: "p/work/bbbbbbbb" }],
   ["a dotted project", { assignment_id: "aaaaaaaa", goal: "g", folder: "../work/aaaaaaaa" }],
   ["an absolute folder", { assignment_id: "aaaaaaaa", goal: "g", folder: "/p/work/aaaaaaaa" }],
-])("a claim refuses earlier notes with %s", (_name, note) => {
-  expect(() => parseValue(ClaimedSchema, { ...detail(), earlierNotes: [note] })).toThrow();
+])("a claim drops an earlier note with %s and keeps the good one", (_name, note) => {
+  const good = { assignment_id: "cccccccc", goal: "g", folder: "p/work/cccccccc" };
+  const claim = parseValue(ClaimedSchema, { ...detail(), earlierNotes: [note, 7, good] });
+  expect(validEarlierNotes(claim.earlierNotes)).toEqual([good]);
 });
 
 test("a claim accepts earlier notes in any project, or none", () => {
   const note = { assignment_id: "aaaaaaaa", goal: "g", folder: "other/work/aaaaaaaa" };
-  expect(parseValue(ClaimedSchema, { ...detail(), earlierNotes: [note] }).earlierNotes).toEqual([
-    note,
-  ]);
+  expect(
+    validEarlierNotes(
+      parseValue(ClaimedSchema, { ...detail(), earlierNotes: [note] }).earlierNotes,
+    ),
+  ).toEqual([note]);
   expect(parseValue(ClaimedSchema, detail()).earlierNotes).toBeUndefined();
   expect(() => parseValue(DetailSchema, { ...detail(), earlierNotes: [note] })).toThrow();
 });

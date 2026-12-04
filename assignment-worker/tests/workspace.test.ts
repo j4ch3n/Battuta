@@ -111,6 +111,11 @@ test("earlier notes render local paths and mark a missing note", async () => {
   const common = lines[0].replaceAll("aaaaaaaa", "bbbbbbbb").replace("First", "Second");
   expect(lines[1].startsWith(common)).toBe(true);
   expect(lines[1].length).toBeGreaterThan(common.length);
+  const bad = { assignment_id: "aaaaaaaa", goal: "x", folder: "p/work/../aaaaaaaa" };
+  expect(await renderEarlierNotes(projects, [bad, ...notes])).toBe(
+    await renderEarlierNotes(projects, notes),
+  );
+  expect(await renderEarlierNotes(projects, [bad])).toBeUndefined();
   expect(await renderEarlierNotes(projects, [])).toBeUndefined();
   expect(await renderEarlierNotes(projects, undefined)).toBeUndefined();
 });

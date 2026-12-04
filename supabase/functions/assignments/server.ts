@@ -199,10 +199,15 @@ export function createAssignmentHandler(rpc: Rpc): (request: Request) => Promise
                     p_assignment_id: params.p_assignment_id,
                   });
                   const found = notes.data as { ok?: boolean; earlier_notes?: unknown } | null;
-                  if (!notes.error && found?.ok === true) {
+                  const list = found?.earlier_notes;
+                  if (
+                    !notes.error &&
+                    found?.ok === true &&
+                    !(Array.isArray(list) && !list.length)
+                  ) {
                     result = contract.output.parse({
                       ...result,
-                      earlierNotes: found.earlier_notes,
+                      earlierNotes: list,
                     });
                   }
                 } catch {

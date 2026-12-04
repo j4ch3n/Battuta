@@ -124,8 +124,11 @@ const EarlierNoteSchema = Type.Refine(
   },
 );
 export type EarlierNote = Static<typeof EarlierNoteSchema>;
+/** Keeps the valid entries; a bad one must never fail a claim. */
+export const validEarlierNotes = (notes: unknown[] | undefined): EarlierNote[] =>
+  (notes ?? []).filter((entry): entry is EarlierNote => Value.Check(EarlierNoteSchema, entry));
 export const ClaimedSchema = Type.Object(
-  { ...DetailSchema.properties, earlierNotes: Type.Optional(Type.Array(EarlierNoteSchema)) },
+  { ...DetailSchema.properties, earlierNotes: Type.Optional(Type.Array(Type.Unknown())) },
   { additionalProperties: false },
 );
 export const ProgressSchema = Type.Object(

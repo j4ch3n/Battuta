@@ -1,6 +1,6 @@
 import { promises as fs } from "node:fs";
 import { isAbsolute, join, parse } from "node:path";
-import type { EarlierNote } from "./contracts.ts";
+import { validEarlierNotes } from "./contracts.ts";
 
 export async function ensureAssignmentWorkspace(
   root: string,
@@ -49,9 +49,10 @@ export async function ensureAssignmentWorkspace(
 /** Text listing the notes of earlier finished assignments, or undefined when there are none. */
 export async function renderEarlierNotes(
   projectsRoot: string,
-  notes: EarlierNote[] | undefined,
+  earlierNotes: unknown[] | undefined,
 ): Promise<string | undefined> {
-  if (!notes?.length) return undefined;
+  const notes = validEarlierNotes(earlierNotes);
+  if (!notes.length) return undefined;
   const lines = await Promise.all(
     notes.map(async ({ assignment_id, goal, folder }) => {
       const dir = join(projectsRoot, folder);
