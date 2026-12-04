@@ -1,0 +1,117 @@
+# Worker delegation
+
+Coder and researcher workers delegate planning, implementation, research, and review
+to headless Claude Code and Antigravity sessions. Workers use `pi-harness-delegate`
+through the assignment-worker extension; Influencer has no `delegate` tool.
+
+See [harness setup](harness-setup.md) for installation, skills, MCP servers, and
+model selection. The worker's own Pi model is separate from the delegated model.
+
+## Working directory for assignment runs
+
+The manifest lists `pi-harness-delegate` under `[packages] pi_library`, so Pi
+installs it without loading its extension. The worker extension loads the package
+and binds `delegate` to the assignment's project. Its optional absolute `cwd`
+must select one of:
+
+- the project's registered code folder, `~/.battuta/projects/<project>/code`, which must be a real
+  directory next to a `project.yaml` (the default when `cwd` is omitted);
+- a worktree that `git worktree list` shows for that code folder;
+- the bound assignment's work folder, `~/.battuta/projects/<project>/work/<assignment_id>`.
+
+Other folders are refused before launch. A resumed `sessionId` must belong to the
+bound assignment and keeps its original working directory.
+
+The following directories are also pre-approved for edits and path-checked
+commands. Paths are resolved to real paths; missing entries are skipped.
+`XDG_*` variables are not read.
+
+| Directory                                          | Why                                                                        |
+| -------------------------------------------------- | -------------------------------------------------------------------------- |
+| The project code folder                            | A worktree's git data lives there, so commits from a worktree write to it. |
+| The assignment work folder                         | Deliverables the assignment produces, whatever the run's folder.           |
+| `os.tmpdir()`, `/tmp`, `/var/tmp`                  | Temporary files from test runners, build tools and delegated harnesses.    |
+| `/dev/shm`, `/run/user/<uid>`                      | Linux shared memory and per-user runtime files (sockets, locks).           |
+| `~/.cache`, `~/.local/share`, `~/.npm`             | Linux tool caches and stores (`uv`, `pip`, Playwright, `pnpm`, `npm`).     |
+| `/private/tmp`, `/var/folders`, `~/Library/Caches` | The macOS equivalents, for development hosts.                              |
+
+Package modes, templates, run records, and transcripts otherwise behave unchanged.
+`{{cwd}}` in templates is the selected folder. A person typing `/delegate` still
+runs in the worker's own directory. Worker tool calls fail before launch if the
+session has no bound assignment or its project or folder cannot be validated;
+there is no fallback directory.
+
+Claude Code loads the folder's `CLAUDE.md`, `.claude/` settings, hooks, and agents.
+It falls back to `AGENTS.md` only when neither the folder nor an ancestor has a
+`CLAUDE.md`. Project configuration runs with the worker's privileges: register
+only trusted projects.
+
+Claude Code also reads ancestor `CLAUDE.md` files. Keep them out of
+`~/.battuta/projects`, `~/.battuta`, and the home directory, where they would
+affect every project.
+
+The worker loads `.pi/npm/node_modules/pi-harness-delegate/` from its own profile.
+If loading fails, it logs the path and registers no delegation tools. Recheck
+package loading and tool registration after changing the pin.
+
+## How runs execute
+
+Each run starts in its own process group, allowing the worker to stop the harness
+and its children. The launcher and proxies ship beside the worker extension:
+
+| Component         | Source                                  | Release                    |
+| ----------------- | --------------------------------------- | -------------------------- |
+| Launcher          | `assignment-worker/harness-launcher.ts` | `dist/harness-launcher.js` |
+| Claude Code proxy | `assignment-worker/claude-proxy.ts`     | `dist/claude-proxy.js`     |
+| Antigravity proxy | `assignment-worker/agy-proxy.ts`        | `dist/agy-proxy.js`        |
+
+The Claude proxy runs in place of `claude`; the Antigravity proxy speaks ACP to
+`agy acp`. Both emit the package's expected stream format and use the same worker
+permission bridge.
+
+`delegate` returns once the run starts. The worker continues handling mail and
+receives questions, permission requests, and results as messages. Each message
+starts a turn when the worker is idle, after current tool calls finish.
+While a run is active, shell `sleep` calls longer than 60 seconds are refused.
+
+Interactive `/delegate` has no worker to answer approval requests, so they are
+denied immediately, as with `claude -p`.
+
+## Concurrent and stalled runs
+
+- A worker can run up to `delegate.max_runs` sessions at once, configured in
+  `config/assignment-lifecycle.yaml`. The package's host-wide `maxConcurrent` limit also applies.
+- `delegate` returns a run id. `delegate_reply`, `delegate_status` and `delegate_stop` take it as `runId`;
+  without it, status and stop cover every run, and guidance is refused while more than one run is active.
+- Fan-out (`resumeFanout`) is refused. Call `delegate` once per mode instead.
+- Activity is any progress update from the package, any message from the run, or any reply the worker
+  sends it. While a question or permission request waits for the worker, the run is not counted as silent.
+- After `delegate.inactivity_timeout` (5 minutes) of silence, the worker asks the run
+  to stop, waits 10 seconds, then kills its process group and confirms exit. It resumes
+  the session once in a fresh process in the same folder and notifies the worker
+  without starting a turn.
+- No replacement starts when the processes did not exit, the run reported no session, the run was being
+  stopped, the session is no longer bound to the assignment, or the run was already resumed once. The run
+  then fails, and the worker receives the failure as a turn-starting message.
+- A template's `timeout:` remains a separate wall-clock limit on each run.
+
+## Permissions
+
+Runs use the `edit` tier for implementing and `readonly` for planning and review.
+
+- A readonly run never edits files, whatever the worker answers.
+- A request that is not pre-approved goes to the worker. Examples are a shell command that the harness
+  does not allow, a folder outside the pre-approved list, web access, or a question from the run.
+- An unanswered request is denied after 3 minutes, and the run continues with its best judgment.
+- Extra directories that a model passes in `addDirs` outside the run's folder are refused at once,
+  because no one is there to confirm them.
+
+Project-level Claude settings are ignored for an untrusted workspace, so to pre-approve
+commands the host operator must add them to the user-level Claude Code settings or trust
+the worker workspace deliberately. `danger` is never used by workers.
+
+## Separate manual functional check
+
+With normal worker authentication and a test-only assignment, confirm that the worker runs
+an implement delegation, then a separate fresh review delegation with specific objectives,
+and reports from their summaries. Do not use production assignments for this check.

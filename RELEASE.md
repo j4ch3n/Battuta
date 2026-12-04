@@ -256,7 +256,7 @@ task; a missed run may execute when CoS next starts. The dream runs in a Claude 
 the memory service host, so `claude` must be installed and signed in for the service user.
 Coder and researcher workers delegate to both `claude` and `agy`, so both must be on `PATH` and
 signed in for the service user (`agy acp --login` for Antigravity; see
-[delegation setup](docs/delegation-setup.md)).
+[harness setup](docs/harness-setup.md)).
 Manager merges routine pull requests with `gh`, so for `main` it must be signed in as the
 service user to an account with merge rights on managed repositories. Configuration stops if
 `gh auth status` fails.
@@ -427,9 +427,8 @@ the owner confirms it.
 | Assignment MCP                                                         | [Assignment setup](docs/assignments-setup.md)                                   |
 | Assignment remote files                                                | [Remote files setup](docs/assignment-remote-files-setup.md)                     |
 | Workers and numbered instances                                         | [Worker setup](docs/workers-setup.md)                                           |
-| Worker delegation (Claude Code and Antigravity)                        | [Delegation setup](docs/delegation-setup.md)                                    |
-| Claude models for all bots                                             | [Claude DirectSDK setup](docs/claude-directsdk-setup.md)                        |
-| Antigravity Neon (CoS/Manager default)                                 | [Antigravity setup](docs/antigravity-setup.md)                                  |
+| Delegated harnesses (Claude Code and Antigravity)                      | [Harness setup](docs/harness-setup.md)                                          |
+| Pi model proxies (Antigravity and Claude DirectSDK)                    | [Model proxy setup](docs/model-proxy-setup.md)                                  |
 | CoS and worker browsers                                                | [Browser setup](docs/browser-setup.md)                                          |
 | Google CLI                                                             | [Google setup](docs/gogcli-setup.md)                                            |
 | Luma                                                                   | [Luma setup](docs/luma-setup.md)                                                |
