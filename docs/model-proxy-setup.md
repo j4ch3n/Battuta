@@ -33,7 +33,7 @@ Concurrent bots need separate Antigravity homes. For each bot that installs
 `~/.battuta/pi-bots/cos-bot/.pi/antigravity-acp`.
 
 The derived value overrides the env file and inherited environment; do not set
-`PI_AGY_HOME` yourself. Bots without the plugin receive no `PI_AGY_HOME`.
+`PI_AGY_HOME` in persistent configuration. Bots without the plugin receive no `PI_AGY_HOME`.
 Setup does not copy login state. Each derived home needs its own sign-in:
 
 ```sh
@@ -52,19 +52,23 @@ loaded, so normal bot extensions cannot start work. For source CoS, run:
 
 ```sh
 PI_CODING_AGENT_DIR="$HOME/.battuta/pi-bots/cos-bot/.pi" \
+PI_AGY_HOME="$HOME/.battuta/pi-bots/cos-bot/.pi/antigravity-acp" \
 pnpm --dir bots/cos-bot exec pi --approve --no-extensions --no-session \
   -e ./.pi/npm/node_modules/pi-agy-acp/index.ts
 ```
 
 Run `/agy-acp refresh`, confirm `/model` lists `antigravity-acp/gemini-4-neon`,
 then exit without sending a message. Repeat for `bots/manager-bot`.
-Use Manager's matching private directory when repeating. This is an owner
+Use Manager's matching private directory and Antigravity home when repeating.
+These provider-only commands bypass the launcher, so explicitly supply the same
+derived home for this command only; do not change persistent configuration.
+This is an owner
 preparation session, not an automated check; never run it beside an active bot.
 Refreshing the catalog does not call a model.
 
 For a release, run from the installed role directory and replace `pnpm ... exec pi`
 with `node node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js`,
-retaining the private directory and extension flags.
+retaining both private environment variables and the extension flags.
 
 ### Non-launch installation checks
 
