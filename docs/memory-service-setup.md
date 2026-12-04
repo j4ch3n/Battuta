@@ -61,6 +61,20 @@ binding is unsupported. Release unit generation and approved activation belong
 to the release runbook. See [memory operations](memory-service.md) for bot
 exposure, endpoint settings, and diagnostics.
 
+## Bot exposure
+
+- **CoS** loads the memory client extension: owner card, pre-reply recall, the
+  `memory_recall` and `memory_types` tools, and `memory_dream`. Its MCP
+  configuration disables the memory server, so the model cannot call write or
+  dream tools directly.
+- **Manager** selects the `project-memory` skill and connects to the read-only
+  endpoint `<BATTUTA_MEMORY_URL>/read`.
+- **Workers** get no memory connection; context arrives through assignments.
+
+CoS and the service read the project catalog with `battuta-project list --json`,
+which needs the CLI on `PATH` and `LINEAR_API_TOKEN` in the environment (listing
+does not contact Linear).
+
 ## Nightly dream setup
 
 CoS configuration (source or release) provisions the owned nightly task at

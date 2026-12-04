@@ -45,6 +45,9 @@ These flags are listed by `agy acp --help`; the bridge uses the first two.
 A default interactive `agy` login alone does not establish that each derived
 home is authenticated.
 
+Existing CoS and Manager homes at these paths are in use by running bots; leave
+them as they are, and do not re-run sign-in for them.
+
 ### Owner-performed catalog preparation
 
 Before each bot's first launch, the owner starts Pi with only this extension
