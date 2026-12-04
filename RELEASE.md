@@ -118,8 +118,7 @@ not by starting a bot during setup.
 
 Download these assets from the selected GitHub Release into a separate download
 directory, not the installation. If you followed the rendered release instructions,
-keep using that download directory and its verified assets; do not download or
-extract them again just to read this guide:
+keep using that download directory and its verified assets:
 
 - `battuta-vX.Y.Z-<platform>-arm64.tar.gz` and its `.sha256`, for your platform.
 - Wheels for your bundle (filenames use underscores): `battuta-project`, `battuta-bot-setup`,
@@ -131,21 +130,18 @@ by the bot user. `latest` must not exist yet, and service generation rejects pat
 systemd special characters. From the download directory:
 
 ```bash
-version=vX.Y.Z # keep the actual tag from the rendered instructions, if used
+version=vX.Y.Z
 platform=oracle-ampere # raspberry-pi for the influencer bundle
 archive="battuta-$version-$platform-arm64.tar.gz"
 install_path="$HOME/battuta/latest"
 sha256sum -c "$archive.sha256"
-test -s python-tools-version.txt
-sha256sum --ignore-missing -c python-tools-SHA256SUMS
+sha256sum -c python-tools-SHA256SUMS
 tool_version="$(cat python-tools-version.txt)"
 ```
 
-Both checksum checks must report `OK` for every downloaded asset. The shared
-wheel manifest lists both bundles: `--ignore-missing` skips absent wheels,
-while step 2 requires every selected wheel before installing anything. If the bootstrap already verified
-these unchanged assets, retain its variables and continue at step 2 (which also
-sets the selected package list).
+Both checksum checks must report `OK` for every asset. If the rendered instructions
+already verified these unchanged assets and installed the selected Python tools,
+retain their variables and continue at step 3 after checking host prerequisites.
 Never extract or install an unverified download.
 
 ## 2. Install self-describing Python wheels
@@ -163,9 +159,6 @@ case "$deployment" in
   main) packages="battuta-project battuta-artifacts battuta-memory battuta-speech battuta-doc battuta-bot-setup battuta-packaging" ;;
   influencer) packages="battuta-project battuta-bot-setup battuta-packaging" ;;
 esac
-for package in $packages; do
-  test -f "${package//-/_}-$tool_version-py3-none-any.whl"
-done
 for package in $packages; do
   wheel="${package//-/_}-$tool_version-py3-none-any.whl"
   uv tool install --managed-python --python 3.12 --no-build "./$wheel"

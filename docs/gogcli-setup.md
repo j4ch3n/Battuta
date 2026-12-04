@@ -174,8 +174,7 @@ The localhost page may fail to load; this is expected for this remote flow. Copy
 Read the callback URL without saving it in shell history:
 
 ```bash
-read -r -s -p 'Paste the complete callback URL: ' CALLBACK_URL
-printf '\n'
+read -r -p 'Paste the complete callback URL: ' CALLBACK_URL
 
 gog auth add "$ACCOUNT" --remote --step 2 \
   --services gmail,calendar \

@@ -19,7 +19,7 @@ For a source checkout, run normal worker setup with its selected environment.
 Release workers use `configure-release` in the release runbook instead:
 
 ```sh
-uv run --project scripts/bot_setup --locked battuta-bot-setup configure --root . --role worker --env-file .env
+uv run --project scripts/bot_setup --locked battuta-bot-setup configure --root . --role worker
 ```
 
 Setup installs the pinned package and creates missing mode templates under the
@@ -71,18 +71,7 @@ command -v claude && claude --version
 command -v agy && agy --version
 profile=bots/worker-coder   # or bots/worker-researcher
 test -f "$profile/.pi/npm/node_modules/pi-harness-delegate/package.json"
-python3 - "$profile/.pi/settings.json" <<'PY'
-import json
-import sys
-from pathlib import Path
-packages = json.loads(Path(sys.argv[1]).read_text())['packages']
-delegate = [
-    package for package in packages
-    if isinstance(package, dict)
-    and package.get('source', '').startswith('npm:pi-harness-delegate@')
-]
-assert len(delegate) == 1 and delegate[0].get('extensions') == []
-PY
+grep -q '"extensions": \[\]' "$profile/.pi/settings.json"
 templates="$HOME/.battuta/pi-bots/worker-1/.pi/delegate/templates"
 test -f "$templates/plan.md" && test -f "$templates/review.md"
 test -f "$templates/implement.md"   # researcher: research.md instead

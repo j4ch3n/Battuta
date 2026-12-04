@@ -17,7 +17,7 @@ Release unit generation and approved activation belong to the release runbook.
 Keep `~/.battuta/doc-service/`
 when replacing a release; it holds the models and converted results.
 
-## Pre-start configuration checks
+## Checks after approved activation
 
 After configuring the main bundle, check CoS and Manager. If coder/researcher
 workers are selected, also check Claude registration and each worker's file
@@ -25,23 +25,19 @@ workers are selected, also check Claude registration and each worker's file
 when no such worker is configured:
 
 ```sh
-grep -q '"battuta-doc"' ~/.battuta/pi-bots/cos-bot/.pi/mcp.json
-grep -q '"battuta-doc"' ~/.battuta/pi-bots/manager-bot/.pi/mcp.json
+test -d ~/.battuta/doc-service
+curl -fsS http://127.0.0.1:8903/health
+test -s ~/.battuta/doc-service/state.json
 claude mcp get battuta-doc
 test -s ~/.battuta/pi-bots/worker-1/.pi/harness-mcp.json
+grep -q '"battuta-doc"' ~/.battuta/pi-bots/cos-bot/.pi/mcp.json
+grep -q '"battuta-doc"' ~/.battuta/pi-bots/manager-bot/.pi/mcp.json
 ```
 
 `claude mcp get battuta-doc` must list `http://127.0.0.1:8903/mcp` with a timeout of
 `1020000ms`. The worker's `harness-mcp.json` must exist (it is written for researcher and coder
 workers). CoS's and Manager's `mcp.json` must name `battuta-doc`. Every command
 must exit zero; stop and report a failure without starting bots or invoking models.
-
-## Health check after approved activation
-
-```sh
-curl -fsS http://127.0.0.1:8903/health
-test -s ~/.battuta/doc-service/state.json
-```
 
 `/health` answers with HTTP 503 and `"state":"warming_up"` while models download,
 then `{"ready":true,...}`. `state.json` appears once the first model group is

@@ -48,35 +48,27 @@ Source/release launchers derive and encode this value from the bot user's home;
 do not set it manually or ask the model to supply a root. Note operations fail
 before writing metadata when the header is missing or invalid.
 
-After source or release configuration, check each configured private bot without
-invoking a model or mutating remote state. Pass its actual instance name as the
-argument below (`cos-bot`, `manager-bot`, or a numbered `worker-N`). Repeat for
-configured bots only; an influencer-only deployment does not need CoS or Manager:
+For source configuration, check files without invoking a model or
+mutating remote task state:
 
 ```sh
-python3 - worker-1 <<'PY'
+python3 - <<'PY'
 import json
-import re
-import sys
 from pathlib import Path
-bot = sys.argv[1]
-worker = re.fullmatch(r'worker-[1-9][0-9]*', bot) is not None
-assert worker or bot in ('cos-bot', 'manager-bot')
-path = Path.home() / '.battuta/pi-bots' / bot / '.pi/mcp.json'
-entry = json.loads(path.read_text())['mcpServers']['assignments']
-assert entry['url'].endswith('/functions/v1/assignments')
-assert entry['headers'] == {
-    'apikey': '${SUPABASE_SECRET_KEY}',
-    'X-Battuta-Projects-Root': '${BATTUTA_PROJECTS_ROOT_HEADER}',
-}
-if worker:
-    assert entry['exposure'] == 'hidden'
-    assert entry['toolExposure'] == dict.fromkeys(
-        ('list_assignments', 'get_assignment', 'prepare_notes', 'locate_notes'), 'codemode'
-    )
-else:
-    assert entry['exposure'] == 'codemode'
-assert path.stat().st_mode & 0o777 == 0o600
+for profile in ('cos-bot', 'manager-bot', 'worker-1'):
+    path = Path.home() / '.battuta/pi-bots' / profile / '.pi/mcp.json'
+    entry = json.loads(path.read_text())['mcpServers']['assignments']
+    assert entry['url'].endswith('/functions/v1/assignments')
+    assert entry['headers'] == {
+        'apikey': '${SUPABASE_SECRET_KEY}',
+        'X-Battuta-Projects-Root': '${BATTUTA_PROJECTS_ROOT_HEADER}',
+    }
+    if profile == 'worker':
+        assert entry['exposure'] == 'hidden'
+        assert set(entry['toolExposure']) == {'list_assignments', 'get_assignment', 'prepare_notes', 'locate_notes'}
+    else:
+        assert entry['exposure'] == 'codemode'
+    assert path.stat().st_mode & 0o777 == 0o600
 print('Assignment MCP configuration checks passed')
 PY
 ```

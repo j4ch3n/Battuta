@@ -33,7 +33,7 @@ Concurrent bots need separate Antigravity homes. For each bot that installs
 `~/.battuta/pi-bots/cos-bot/.pi/antigravity-acp`.
 
 The derived value overrides the env file and inherited environment; do not set
-`PI_AGY_HOME` in persistent configuration. Bots without the plugin receive no `PI_AGY_HOME`.
+`PI_AGY_HOME` yourself. Bots without the plugin receive no `PI_AGY_HOME`.
 Setup does not copy login state. Each derived home needs its own sign-in:
 
 ```sh
@@ -51,24 +51,15 @@ Before each bot's first launch, the owner starts Pi with only this extension
 loaded, so normal bot extensions cannot start work. For source CoS, run:
 
 ```sh
-PI_CODING_AGENT_DIR="$HOME/.battuta/pi-bots/cos-bot/.pi" \
-PI_AGY_HOME="$HOME/.battuta/pi-bots/cos-bot/.pi/antigravity-acp" \
 pnpm --dir bots/cos-bot exec pi --approve --no-extensions --no-session \
   -e ./.pi/npm/node_modules/pi-agy-acp/index.ts
 ```
 
 Run `/agy-acp refresh`, confirm `/model` lists `antigravity-acp/gemini-4-neon`,
 then exit without sending a message. Repeat for `bots/manager-bot`.
-Use Manager's matching private directory and Antigravity home when repeating.
-These provider-only commands bypass the launcher, so explicitly supply the same
-derived home for this command only; do not change persistent configuration.
-This is an owner
-preparation session, not an automated check; never run it beside an active bot.
+This is an owner preparation session, not an automated check; never run it beside
+an active bot.
 Refreshing the catalog does not call a model.
-
-For a release, run from the installed role directory and replace `pnpm ... exec pi`
-with `node node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js`,
-retaining both private environment variables and the extension flags.
 
 ### Non-launch installation checks
 
@@ -92,19 +83,8 @@ not Pi's `anthropic` provider. Models use `claude-directsdk/<model-id>`.
 
 ### Owner-performed catalog preparation
 
-Before the first launch of a Claude-default bot, the owner starts only its
-provider extension, with that instance's private agent directory. For source
-worker-1 using the coder profile:
-
-```sh
-PI_CODING_AGENT_DIR="$HOME/.battuta/pi-bots/worker-1/.pi" \
-pnpm --dir bots/worker-coder exec pi --approve --no-extensions --no-session \
-  -e ./.pi/npm/node_modules/pi-claude-directsdk/extensions/claude-directsdk/index.ts
-```
-
-Use the selected type/number; do not run beside an active instance. For a release,
-use the installed role directory and bundled Node CLI as above. Open `/model`,
-wait for “Model catalogs refreshed”, and
+Before the first launch of a Claude-default bot, start Pi interactively with that
+bot's agent directory. Open `/model`, wait for “Model catalogs refreshed”, and
 confirm the manifest's model is listed. Exit without sending a message.
 
 The catalog snapshot is stored in the agent directory. Until it exists, launch

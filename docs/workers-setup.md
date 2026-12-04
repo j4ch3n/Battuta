@@ -34,7 +34,7 @@ For a worker selected in `.env`:
 
 ```sh
 uv run --project scripts/bot_setup --locked battuta-bot-setup configure \
-  --root . --role worker --bot-dir "$worker" --env-file .env
+  --root . --role worker --bot-dir "$worker"
 ```
 
 This explicit source configuration preserves private preferences/custom resources;

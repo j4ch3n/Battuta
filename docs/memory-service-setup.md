@@ -44,6 +44,8 @@ The two checks above must exit zero; `doctor` must print `"ready": true` with
 the store path and memory count. Also check the dream/catalog prerequisites:
 
 ```sh
+battuta-memory model verify --json
+battuta-memory doctor --json
 command -v claude
 command -v battuta-project
 ```
