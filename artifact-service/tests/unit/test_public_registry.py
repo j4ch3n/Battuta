@@ -46,6 +46,31 @@ def test_set_public_and_private_bump_revision_only_on_change(registry, tmp_path)
     assert (private["is_public"], private["subdomain"], private["revision"]) == (0, None, 3)
 
 
+def test_refused_visibility_leaves_the_draft_unpublished(registry, tmp_path):
+    register(registry, tmp_path, "live")
+    registry.set_public("live", public=True, subdomain="blog")
+    registry.register(slug="draft", title="draft", description="draft", source_root=write_html(tmp_path, "draft", "<p>d</p>"),
+                      entry_path="index.html", format="html", files={"index.html": "text/html"}, status="draft")
+    before = registry.get("draft")
+
+    with pytest.raises(Conflict):
+        registry.publish("draft", expected_revision=before["revision"], public=True, subdomain="blog")
+
+    after = registry.get("draft")
+    assert (after["status"], after["is_public"], after["revision"]) == ("draft", 0, before["revision"])
+
+
+def test_publish_applies_private_in_the_same_commit(registry, tmp_path):
+    register(registry, tmp_path, "demo")
+    registry.set_public("demo", public=True, subdomain="blog")
+    registry.add_version("demo", source_root=write_html(tmp_path, "demo", "<p>two</p>"), entry_path="index.html",
+                         format="html", files={"index.html": "text/html"}, status="draft")
+
+    item = registry.publish("demo", public=False)
+
+    assert (item["status"], item["served_version"], item["is_public"], item["subdomain"]) == ("published", 2, 0, None)
+
+
 def test_public_keeps_the_subdomain_unless_a_new_one_is_given(registry, tmp_path):
     register(registry, tmp_path, "demo")
     registry.set_public("demo", public=True, subdomain="blog")

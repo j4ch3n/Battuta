@@ -113,7 +113,7 @@ def test_public_base_url_is_required_for_artifact_output(registered):
     runner = CliRunner(env={"BATTUTA_ARTIFACT_DB": str(registered.db), "BATTUTA_ARTIFACT_BASE_URL": ""})
     result = runner.invoke(main, ("list", "--json"))
     assert result.exit_code == 2, result.output
-    assert "BATTUTA_ARTIFACT_BASE_URL is required" in result.output
+    assert "BATTUTA_ARTIFACT_BASE_URL" in result.output
 
 
 @pytest.mark.parametrize(

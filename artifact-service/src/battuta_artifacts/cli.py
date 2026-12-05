@@ -107,12 +107,21 @@ def resync(store):
     return sync_public(store, settings, client)
 
 
-def resync_after_withdraw(store, cleanup):
+def resync_after_withdraw(store, cleanup, settings, client):
     """Registration is already removed; a failed sync still reports which version copies were left behind."""
     try:
-        return resync(store)
+        return sync_public(store, settings, client)
     except PublicSyncFailed as exc:
         raise PublicSyncFailed(f"{exc}{cleanup_warning(cleanup)}") from exc
+
+
+def target_slug(store, project, artifact, slug) -> str:
+    """Artifacts are named by project and artifact, or by slug for those without a project such as Markdown copies."""
+    if slug is None:
+        if project is None or artifact is None:
+            raise ArtifactError("Provide --slug, or --project and --artifact.")
+        slug = store.project_artifact(project, artifact)["slug"]
+    return slug
 
 
 def check_host(settings, client, subdomain):
@@ -198,15 +207,16 @@ def build(ctx, project, artifact, files, expected_revision, json_output):
 
 
 @main.command()
-@click.option("--project", required=True)
-@click.option("--artifact", required=True, help="Artifact name within the owning project.")
+@click.option("--project", help="Project that owns the artifact; use with --artifact.")
+@click.option("--artifact", help="Artifact name within the owning project.")
+@click.option("--slug", help="Public slug, for artifacts without a project such as Markdown copies.")
 @click.option("--public", "make_public", is_flag=True, help="Serve at a public URL.")
 @click.option("--private", "make_private", is_flag=True, help="Withdraw the public URL.")
 @click.option("--subdomain", help="Public host label, kept by later publishes; requires --public.")
 @click.option("--expected-revision", type=click.IntRange(min=1))
 @json_option
 @click.pass_context
-def publish(ctx, project, artifact, make_public, make_private, subdomain, expected_revision, json_output):
+def publish(ctx, project, artifact, slug, make_public, make_private, subdomain, expected_revision, json_output):
     """Publish the newest draft version. A newest version that is already published changes nothing.
 
     Public artifacts stay public: later publishes and rollbacks update the public Worker.
@@ -217,8 +227,8 @@ def publish(ctx, project, artifact, make_public, make_private, subdomain, expect
     if subdomain is not None and not make_public:
         raise click.UsageError("--subdomain requires --public.")
     store = registry()
-    current = store.project_artifact(project, artifact)
-    slug = current["slug"]
+    slug = target_slug(store, project, artifact, slug)
+    current = store.get(slug)
     store._expect(current, expected_revision)
     public = make_public or (not make_private and bool(current["is_public"]))
     if public:
@@ -231,10 +241,9 @@ def publish(ctx, project, artifact, make_public, make_private, subdomain, expect
         settings, client = public_client()
     if new_subdomain:
         check_host(settings, client, subdomain)
-    # Publish only the version that was checked: a concurrent build bumps the revision and raises Conflict.
-    item = store.publish(slug, expected_revision=current["revision"])
-    if make_public or make_private:
-        item = store.set_public(slug, public=make_public, subdomain=subdomain, expected_revision=item["revision"])
+    # One commit: a refused subdomain or a concurrent build rolls the publish back too.
+    visibility = make_public if (make_public or make_private) else None
+    item = store.publish(slug, expected_revision=current["revision"], public=visibility, subdomain=subdomain)
     if settings is not None:
         sync_public(store, settings, client)
     output(ctx, json_output, artifact=presented(item))
@@ -252,10 +261,7 @@ def rollback(ctx, project, artifact, slug, target, expected_revision, json_outpu
     """Serve an earlier version: publish it if it is a draft, and set newer published versions back to draft."""
     public_base_url()
     store = registry()
-    if slug is None:
-        if project is None or artifact is None:
-            raise ArtifactError("Provide --slug, or --project and --artifact.")
-        slug = store.project_artifact(project, artifact)["slug"]
+    slug = target_slug(store, project, artifact, slug)
     current = store.get(slug)
     settings = client = None
     if current["is_public"]:
@@ -407,10 +413,12 @@ def show(ctx, slug, json_output):
 def deregister(ctx, slug, expected_revision, json_output):
     """Remove registration only; never delete source files."""
     store = registry()
-    was_public = bool(store.get(slug)["is_public"])
+    settings = client = None
+    if store.get(slug)["is_public"]:
+        settings, client = public_client()  # Refused before removal when credentials are missing.
     cleanup = store.deregister(slug, expected_revision=expected_revision)
-    if was_public:
-        resync_after_withdraw(store, cleanup)
+    if settings is not None:
+        resync_after_withdraw(store, cleanup, settings, client)
     output(ctx, json_output, message=f"Deregistered {slug}; source files unchanged." + cleanup_warning(cleanup),
            version_cleanup=cleanup.as_dict())
 
@@ -425,10 +433,12 @@ def deregister_project(ctx, project, json_output):
 
     root = ProjectRegistry().load(project).root
     store = registry()
-    public = {item["slug"] for item in store.public_artifacts()}
+    settings = client = None
+    if store.project_has_public(project, root):
+        settings, client = public_client()  # Refused before removal when credentials are missing.
     slugs, cleanup = store.deregister_project(project, root)
-    if public.intersection(slugs):
-        resync_after_withdraw(store, cleanup)
+    if settings is not None:
+        resync_after_withdraw(store, cleanup, settings, client)
     output(ctx, json_output, artifacts_removed=slugs, version_cleanup=cleanup.as_dict(),
            message=f"Deregistered {len(slugs)} artifact(s); source files unchanged." + cleanup_warning(cleanup))
 

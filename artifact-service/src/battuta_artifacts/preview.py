@@ -18,6 +18,8 @@ from .html_insert import insert_before_body_end
 from .registry import NotFound, Registry
 
 STATE_PATH = "/__preview/state"
+# The detached preview serves local files only; it must not hold the public Worker's credentials.
+PUBLIC_CREDENTIALS = ("CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "BATTUTA_PUBLIC_ARTIFACT_RUM_TOKEN")
 IDLE_SECONDS = 1800
 POLL_MS = 1000
 RELOAD_SCRIPT = f"""<script>(function () {{
@@ -133,7 +135,8 @@ def launch(project: str, artifact: str, port: int = 0, idle_seconds: int = IDLE_
             [sys.executable, "-m", "battuta_artifacts.preview", "--fd", str(fd), "--project", project,
              "--artifact", artifact, "--idle-seconds", str(idle_seconds)],
             pass_fds=(fd,), start_new_session=True,
-            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            env={name: value for name, value in os.environ.items() if name not in PUBLIC_CREDENTIALS})
         url = f"http://127.0.0.1:{sock.getsockname()[1]}/"
     finally:
         sock.close()  # The child holds its own copy of the listening socket.

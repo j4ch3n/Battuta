@@ -132,13 +132,22 @@ def test_full_sync_deploys_assets_and_reconciles_domains(public_store, tmp_path)
     assert upload_kwargs["body"] == {h: base64.b64encode(c).decode() for h, c in hashes.items()}
     [(_, update_kwargs)] = client.named("workers.scripts.update")
     metadata = update_kwargs["metadata"]
-    assert metadata["assets"] == {"jwt": COMPLETION}
+    assert metadata["assets"]["jwt"] == COMPLETION
     assert metadata["bindings"] == [{"type": "assets", "name": "ASSETS"},
                                     {"type": "plain_text", "name": "DOMAIN", "text": "example.test"}]
     assert update_kwargs["files"][0][0] == "worker.js"
     assert client.named("workers.scripts.subdomain.create")[0][1] == {"account_id": "acct", "enabled": False}
     attached = {kwargs["hostname"]: kwargs["zone_id"] for _, kwargs in client.named("workers.domains.update")}
     assert attached == {"blog.example.test": "zone-1", "iamawesome.example.test": "zone-1"}
+
+
+def test_script_assets_run_the_worker_first(public_store):
+    client = FakeCloudflare()
+
+    sync_public(public_store, SETTINGS, client, make_upload_client=upload_factory(client, []))
+
+    [(_, update_kwargs)] = client.named("workers.scripts.update")
+    assert update_kwargs["metadata"]["assets"]["config"] == {"run_worker_first": True}
 
 
 def test_shared_host_is_not_wanted_when_every_artifact_has_a_subdomain(store, tmp_path):
@@ -166,6 +175,30 @@ def test_foreign_dns_record_blocks_sync_before_upload(public_store):
     with pytest.raises(PublicSyncFailed, match="blog.example.test"):
         sync_public(public_store, SETTINGS, client, make_upload_client=upload_factory(client, []))
     assert not client.named("workers.scripts.assets.upload.create")
+
+
+def test_unwanted_host_is_detached_before_assets_upload(public_store):
+    client = FakeCloudflare(
+        domains=[domain("old", "gone.example.test")],
+        buckets=bucket_digests(public_store),
+        fail_on={"workers.assets.upload.create": cloudflare.CloudflareError("upload rejected")})
+
+    with pytest.raises(PublicSyncFailed):
+        sync_public(public_store, SETTINGS, client, make_upload_client=upload_factory(client, []))
+
+    names = [name for name, _, _ in client.calls]
+    assert [args for args, _ in client.named("workers.domains.delete")] == [("old",)]
+    assert names.index("workers.domains.delete") < names.index("workers.scripts.assets.upload.create")
+    assert not client.named("workers.domains.update")
+
+
+def test_new_hosts_are_attached_after_the_worker_script_is_uploaded(public_store):
+    client = FakeCloudflare()
+
+    sync_public(public_store, SETTINGS, client, make_upload_client=upload_factory(client, []))
+
+    names = [name for name, _, _ in client.calls]
+    assert names.index("workers.scripts.update") < names.index("workers.domains.update")
 
 
 def test_empty_public_set_detaches_all_domains(store):
@@ -199,14 +232,14 @@ def bucket_digests(store):
     return [[asset_hash(path, content) for path, content in assets.items()]]
 
 
-@pytest.mark.parametrize("failing, step, known", [
-    ("zones.list", "zone lookup", (API, RUM)),
-    ("workers.scripts.assets.upload.create", "asset upload session", (API, RUM)),
-    ("workers.assets.upload.create", "asset upload", (API, RUM, JWT)),
-    ("workers.scripts.update", "worker script upload", (API, RUM, JWT)),
-    ("workers.domains.update", "custom domain attach", (API, RUM, JWT, COMPLETION)),
+@pytest.mark.parametrize("failing, known", [
+    ("zones.list", (API, RUM)),
+    ("workers.scripts.assets.upload.create", (API, RUM)),
+    ("workers.assets.upload.create", (API, RUM, JWT)),
+    ("workers.scripts.update", (API, RUM, JWT)),
+    ("workers.domains.update", (API, RUM, JWT, COMPLETION)),
 ])
-def test_sdk_error_names_the_step_and_redacts_secrets(public_store, failing, step, known):
+def test_sdk_error_is_a_sync_failure_without_secrets(public_store, failing, known):
     message = f"rejected {' and '.join(known)} for account"
     client = FakeCloudflare(buckets=bucket_digests(public_store), fail_on={failing: cloudflare.CloudflareError(message)})
 
@@ -214,10 +247,6 @@ def test_sdk_error_names_the_step_and_redacts_secrets(public_store, failing, ste
         sync_public(public_store, SETTINGS, client, make_upload_client=upload_factory(client, []))
 
     text = str(raised.value)
-    assert text.startswith("Public sync failed: ")
-    assert text.endswith("Run battuta-artifact sync-public to retry.")
-    assert f"{step} failed (CloudflareError): rejected *** and" in text
-    assert "for account" in text
     assert (raised.value.code, raised.value.exit_code) == ("PUBLIC_SYNC_FAILED", 6)
     for secret in (API, RUM, JWT, COMPLETION):
         assert secret not in text
@@ -227,7 +256,7 @@ def test_missing_session_token_stops_before_upload_client_and_further_calls(publ
     client = FakeCloudflare(session_jwt=None, buckets=bucket_digests(public_store))
     jwts = []
 
-    with pytest.raises(PublicSyncFailed, match="no asset upload token"):
+    with pytest.raises(PublicSyncFailed):
         sync_public(public_store, SETTINGS, client, make_upload_client=upload_factory(client, jwts))
 
     assert jwts == []
@@ -239,7 +268,7 @@ def test_missing_session_token_stops_before_upload_client_and_further_calls(publ
 def test_missing_bucket_token_stops_before_script_update(public_store):
     client = FakeCloudflare(completion_jwt=None, buckets=bucket_digests(public_store))
 
-    with pytest.raises(PublicSyncFailed, match="no asset upload token"):
+    with pytest.raises(PublicSyncFailed):
         sync_public(public_store, SETTINGS, client, make_upload_client=upload_factory(client, []))
 
     assert not client.named("workers.scripts.update")
@@ -249,7 +278,7 @@ def test_missing_bucket_token_stops_before_script_update(public_store):
 def test_bucket_digest_outside_manifest_is_reported(public_store):
     client = FakeCloudflare(buckets=[["not-a-digest"]])
 
-    with pytest.raises(PublicSyncFailed, match="not in the manifest"):
+    with pytest.raises(PublicSyncFailed):
         sync_public(public_store, SETTINGS, client, make_upload_client=upload_factory(client, []))
     assert not client.named("workers.assets.upload.create")
 

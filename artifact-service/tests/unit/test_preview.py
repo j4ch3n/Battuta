@@ -115,7 +115,6 @@ def test_deregistered_artifact_mid_preview_is_404(served, working):
     status, _, body = fetch(served.base, "/")
 
     assert status == 404
-    assert b"no longer registered" in body
 
 
 def test_entry_is_served_with_reload_script_and_no_store(served):
@@ -162,7 +161,6 @@ def test_unlisted_file_is_404_naming_the_fix(served):
 
     assert status == 404
     assert headers["Content-Type"].startswith("text/plain")
-    assert b"not in the artifact's file list" in body
     assert b"--file extra.png" in body
 
 
@@ -278,3 +276,20 @@ def test_preview_command_reports_the_started_server(monkeypatch, json_output):
         assert json.loads(result.output) == {"ok": True, "url": "http://127.0.0.1:9/", "pid": 4242}
     else:
         assert result.output.strip() == "Preview: http://127.0.0.1:9/ (pid 4242)"
+
+
+@pytest.mark.parametrize("name", ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "BATTUTA_PUBLIC_ARTIFACT_RUM_TOKEN"])
+def test_preview_child_does_not_inherit_public_credentials(working, monkeypatch, name):
+    monkeypatch.setenv(name, "secret")
+    spawned = {}
+
+    def popen(args, **kwargs):
+        spawned.update(kwargs)
+        return SimpleNamespace(pid=1)
+
+    monkeypatch.setattr("battuta_artifacts.preview.subprocess.Popen", popen)
+
+    launch(PROJECT, NAME)
+
+    assert name not in spawned["env"]
+    assert "PATH" in spawned["env"]

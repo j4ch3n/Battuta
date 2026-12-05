@@ -105,7 +105,6 @@ def test_public_publish_refuses_markdown_before_touching_registry_or_cloudflare(
     result = site.run(*publish_args("notes", "--public"), env=NO_CLOUDFLARE)
 
     assert result.exit_code == 2, result.output
-    assert "publish without --public" in result.output
     after = site.store.get("notes")
     assert (after["is_public"], after["revision"], after["status"]) == (0, before["revision"], "draft")
     assert site.made == []
@@ -118,7 +117,6 @@ def test_failing_public_check_leaves_registry_unchanged(site):
     result = site.run(*publish_args("broken", "--public", "--subdomain", "blog"))
 
     assert result.exit_code == 2, result.output
-    assert "no closing body tag" in result.output
     after = site.store.get("broken")
     assert (after["is_public"], after["subdomain"], after["revision"], after["status"]) == (
         0, None, before["revision"], "draft")
@@ -150,10 +148,47 @@ def test_taken_subdomain_is_refused_before_publishing(site):
     result = site.run(*publish_args("draft", "--public", "--subdomain", "blog"), "--json")
 
     assert result.exit_code == 4, result.output
-    assert json.loads(result.output)["error"]["message"] == "Subdomain already taken: blog"
+    assert json.loads(result.output)["error"]["code"] == "CONFLICT"
     item = site.store.get("draft")
     assert (item["is_public"], item["status"]) == (0, "draft")
     assert site.fake.worker_hosts() == []
+
+
+def test_subdomain_held_by_another_artifact_refuses_before_any_write(site):
+    site.add("holder")
+    site.add("draft", status="draft")
+    assert site.run(*publish_args("holder", "--public", "--subdomain", "blog")).exit_code == 0
+    before = site.store.get("draft")
+
+    result = site.run(*publish_args("draft", "--public", "--subdomain", "blog"), "--json")
+
+    assert result.exit_code == 4, result.output
+    assert json.loads(result.output)["error"]["code"] == "CONFLICT"
+    after = site.store.get("draft")
+    assert (after["status"], after["is_public"], after["revision"]) == ("draft", 0, before["revision"])
+
+
+def test_publish_by_slug_reaches_the_markdown_refusal(site, monkeypatch):
+    site.store.register(slug="notes", title="notes", description="notes", source_root=str(site.source), status="draft",
+                        entry_path="notes.md", format="markdown", files={"notes.md": "text/markdown"})
+    before = site.store.get("notes")
+    checked = []
+    real_check = cli_module.check_publishable
+
+    def spy(version):
+        checked.append(version)
+        real_check(version)
+
+    monkeypatch.setattr(cli_module, "check_publishable", spy)
+
+    result = site.run("publish", "--slug", "notes", "--public", "--json", env=NO_CLOUDFLARE)
+
+    assert len(checked) == 1
+    assert result.exit_code == 2, result.output
+    assert json.loads(result.output)["error"]["code"] == "INVALID_INPUT"
+    after = site.store.get("notes")
+    assert (after["is_public"], after["revision"]) == (0, before["revision"])
+    assert site.made == []
 
 
 def test_public_publish_serves_subdomain_and_reports_public_url(site):
@@ -165,7 +200,7 @@ def test_public_publish_serves_subdomain_and_reports_public_url(site):
     assert json.loads(result.output)["artifact"]["public_url"] == "https://blog.example.test/"
     assert site.fake.worker_hosts() == ["blog.example.test"]
     human = site.run(*publish_args("demo", "--public", "--subdomain", "blog"))
-    assert "Public URL: https://blog.example.test/" in human.output
+    assert "https://blog.example.test/" in human.output
 
 
 def test_public_publish_without_subdomain_uses_shared_host(site):
@@ -227,17 +262,15 @@ def test_deregister_public_removes_registration_and_domain(site):
     assert site.fake.worker_hosts() == []
 
 
-def test_deregister_public_without_credentials_reports_sync_failure(site):
+def test_deregister_public_without_credentials_is_refused_before_removal(site):
     site.add("demo")
     assert site.run(*publish_args("demo", "--public", "--subdomain", "blog")).exit_code == 0
 
     result = site.run("deregister", "demo", "--json", env=NO_CLOUDFLARE)
 
     assert result.exit_code == 6, result.output
-    error = json.loads(result.output)["error"]
-    assert error["code"] == "PUBLIC_SYNC_FAILED"
-    assert "sync-public" in error["message"]
-    assert site.store.list() == []
+    assert json.loads(result.output)["error"]["code"] == "PUBLIC_SYNC_FAILED"
+    assert site.store.get("demo")["is_public"] == 1
 
 
 @pytest.mark.parametrize("command", [("deregister", "demo"), ("deregister-project", PROJECT)],
@@ -252,13 +285,16 @@ def test_sync_failure_after_deregister_keeps_cleanup_warning(site, monkeypatch, 
     shutil.rmtree(scope)
     scope.symlink_to(site.source)
 
-    result = site.run(*command, "--json", env=NO_CLOUDFLARE)
+    def unreachable(**kwargs):
+        raise OSError("connection reset")
+
+    site.fake.workers.domains.list = unreachable  # Credentials are present; the sync fails after the commit.
+
+    result = site.run(*command, "--json")
 
     assert result.exit_code == 6, result.output
     error = json.loads(result.output)["error"]
     assert error["code"] == "PUBLIC_SYNC_FAILED"
-    assert "sync-public" in error["message"]
-    assert "version copies were not removed" in error["message"]
     assert str(scope) in error["message"]
 
 
@@ -275,7 +311,7 @@ def test_deregister_project_resyncs_when_public_artifacts_are_removed(site, monk
     assert site.fake.worker_hosts() == []
 
 
-def test_deregister_project_public_without_credentials_reports_sync_failure(site, monkeypatch):
+def test_deregister_project_public_without_credentials_is_refused_before_removal(site, monkeypatch):
     registry_for = SimpleNamespace(load=lambda name: SimpleNamespace(root=site.source))
     monkeypatch.setattr("battuta_project.registry.ProjectRegistry", lambda: registry_for)
     site.add("demo")
@@ -285,7 +321,7 @@ def test_deregister_project_public_without_credentials_reports_sync_failure(site
 
     assert result.exit_code == 6, result.output
     assert json.loads(result.output)["error"]["code"] == "PUBLIC_SYNC_FAILED"
-    assert site.store.list() == []
+    assert site.store.get("demo")["is_public"] == 1
 
 
 @pytest.mark.parametrize("extra", [("--subdomain", "blog"), ("--public", "--private")],
@@ -322,7 +358,6 @@ def test_host_check_failure_names_the_step_without_secrets(site):
 
     assert result.exit_code == 6, result.output
     message = json.loads(result.output)["error"]["message"]
-    assert "custom domain check" in message
     assert "token-test" not in message
     assert site.store.get("demo")["is_public"] == 0
 

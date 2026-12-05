@@ -132,25 +132,29 @@ def _upload_assets(client: Any, settings: Settings, assets: dict[str, bytes],
     return completion
 
 
-def _reconcile_domains(client: Any, settings: Settings, zone_id: str | None, wanted: set[str], run: _Run) -> None:
+def _detach_unwanted(client: Any, settings: Settings, wanted: set[str], run: _Run) -> set[str]:
+    """Runs before any asset upload, so a withdrawn host stops serving even if the upload fails."""
     with run.step("custom domain list"):
         own = [d for d in client.workers.domains.list(account_id=settings.account_id) if d.service == WORKER_NAME]
-    attached = {d.hostname for d in own}
-    for host in sorted(wanted - attached):
-        with run.step("custom domain attach"):
-            client.workers.domains.update(account_id=settings.account_id, hostname=host, service=WORKER_NAME,
-                                          zone_id=zone_id)
     for d in own:
         if d.hostname not in wanted:
             with run.step("custom domain detach"):
                 client.workers.domains.delete(d.id, account_id=settings.account_id)
+    return {d.hostname for d in own if d.hostname in wanted}
+
+
+def _attach_missing(client: Any, settings: Settings, zone_id: str | None, missing: set[str], run: _Run) -> None:
+    for host in sorted(missing):
+        with run.step("custom domain attach"):
+            client.workers.domains.update(account_id=settings.account_id, hostname=host, service=WORKER_NAME,
+                                          zone_id=zone_id)
 
 
 def _sync(store: Registry, settings: Settings, client: Any, make_upload_client: Callable[[str], Any],
           run: _Run) -> list[str]:
     items = store.public_artifacts()
     if not items:
-        _reconcile_domains(client, settings, None, set(), run)
+        _detach_unwanted(client, settings, set(), run)
         return []
     with run.step("zone lookup"):
         zone_id = _zone_id(client, settings)
@@ -164,6 +168,7 @@ def _sync(store: Registry, settings: Settings, client: Any, make_upload_client: 
         assets = build_assets(items, settings.rum_token)
     with run.step("reading worker source"):
         source = WORKER_SOURCE.read_bytes()
+    attached = _detach_unwanted(client, settings, wanted, run)
     completion = _upload_assets(client, settings, assets, make_upload_client, run)
     with run.step("worker script upload"):
         client.workers.scripts.update(
@@ -171,14 +176,14 @@ def _sync(store: Registry, settings: Settings, client: Any, make_upload_client: 
             metadata={
                 "main_module": "worker.js",
                 "compatibility_date": COMPATIBILITY_DATE,
-                "assets": {"jwt": completion},
+                "assets": {"jwt": completion, "config": {"run_worker_first": True}},
                 "bindings": [{"type": "assets", "name": "ASSETS"},
                              {"type": "plain_text", "name": "DOMAIN", "text": settings.domain}],
             },
             files=[("worker.js", source, "application/javascript+module")])
     with run.step("workers.dev disable"):
         client.workers.scripts.subdomain.create(WORKER_NAME, account_id=settings.account_id, enabled=False)
-    _reconcile_domains(client, settings, zone_id, wanted, run)
+    _attach_missing(client, settings, zone_id, wanted - attached, run)
     return sorted(wanted)
 
 
