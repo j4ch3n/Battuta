@@ -47,7 +47,7 @@ def test_deregister_project_withdraws_owned_and_path_artifacts_only(registry, tm
                           entry_path="source.md", format="markdown", files={"source.md": "text/markdown"},
                           project=project, name=slug if project else None)
 
-    assert set(registry.deregister_project("atlas", root)) == {"owned", "path"}
+    assert set(registry.deregister_project("atlas", root)[0]) == {"owned", "path"}
     assert [item["slug"] for item in registry.list()] == ["other"]
     assert source.joinpath("source.md").read_text() == "keep me"
 
@@ -73,7 +73,7 @@ def test_deregister_project_finds_allowlisted_files_below_project(registry, tmp_
                       source_root=str(tmp_path), entry_path="index.html", format="html",
                       files={"index.html": "text/html", "atlas/report.md": "text/markdown"})
 
-    assert registry.deregister_project("atlas", tmp_path / "atlas") == ["nested"]
+    assert registry.deregister_project("atlas", tmp_path / "atlas")[0] == ["nested"]
     assert registry.list() == []
 
 

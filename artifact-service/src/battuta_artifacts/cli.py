@@ -72,6 +72,14 @@ def output(ctx, json_output, **payload):
         click.echo(payload.get("message", "Done."))
 
 
+def cleanup_warning(cleanup) -> str:
+    """Deregistration is committed; failed copy cleanup is a warning, not a failure."""
+    if not cleanup.failed:
+        return ""
+    lines = "\n".join(f"  {item['path']}: {item['error']}" for item in cleanup.failed)
+    return f"\nWarning: some version copies were not removed (registration is already removed):\n{lines}"
+
+
 def registry():
     result = Registry(database_path())
     result.check_schema()
@@ -319,8 +327,9 @@ def show(ctx, slug, json_output):
 @click.pass_context
 def deregister(ctx, slug, expected_revision, json_output):
     """Remove registration only; never delete source files."""
-    registry().deregister(slug, expected_revision=expected_revision)
-    output(ctx, json_output, message=f"Deregistered {slug}; source files unchanged.")
+    cleanup = registry().deregister(slug, expected_revision=expected_revision)
+    output(ctx, json_output, message=f"Deregistered {slug}; source files unchanged." + cleanup_warning(cleanup),
+           version_cleanup=cleanup.as_dict())
 
 
 @main.command("deregister-project")
@@ -332,8 +341,9 @@ def deregister_project(ctx, project, json_output):
     from battuta_project.registry import ProjectRegistry
 
     root = ProjectRegistry().load(project).root
-    slugs = registry().deregister_project(project, root)
-    output(ctx, json_output, artifacts_removed=slugs)
+    slugs, cleanup = registry().deregister_project(project, root)
+    output(ctx, json_output, artifacts_removed=slugs, version_cleanup=cleanup.as_dict(),
+           message=f"Deregistered {len(slugs)} artifact(s); source files unchanged." + cleanup_warning(cleanup))
 
 
 @main.command()

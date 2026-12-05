@@ -5,9 +5,12 @@ authors edit, and append-only versions. A version is an immutable copy of the wo
 at build time. The served version is the highest-numbered published version.
 """
 
+from __future__ import annotations
+
 import shutil
 import sqlite3
 from contextlib import contextmanager
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
@@ -47,6 +50,17 @@ def migration_config() -> Config:
 def version_root(path: Path) -> Path:
     """Immutable version snapshots live beside the registry database."""
     return path.parent / "versions"
+
+
+@dataclass
+class VersionCleanup:
+    """Outcome of removing managed version copies after a deregistration commit."""
+    removed: list[str] = field(default_factory=list)
+    missing: list[str] = field(default_factory=list)
+    failed: list[dict] = field(default_factory=list)
+
+    def as_dict(self) -> dict:
+        return {"removed": self.removed, "missing": self.missing, "failed": self.failed}
 
 
 def migrate(path: Path) -> None:
@@ -286,14 +300,16 @@ class Registry:
                        (source_root, entry_path, format, _now(), item["id"]))
         return self.get(slug)
 
-    def deregister(self, slug: str, *, expected_revision=None) -> None:
+    def deregister(self, slug: str, *, expected_revision=None) -> VersionCleanup:
         with self.connect(write=True) as db:
             db.execute("BEGIN IMMEDIATE")
             item = self._find(db, slug)
             self._expect(item, expected_revision)
+            recorded = self._recorded_directories(db, item["id"])
             db.execute("DELETE FROM artifacts WHERE id=?", (item["id"],))
+        return self._remove_version_copies({item["id"]: recorded})
 
-    def deregister_project(self, project: str, root: Path) -> "list[str]":
+    def deregister_project(self, project: str, root: Path) -> "tuple[list[str], VersionCleanup]":
         with self.connect(write=True) as db:
             db.execute("BEGIN IMMEDIATE")
             rows = db.execute("SELECT id, slug, project, source_root FROM artifacts ORDER BY slug").fetchall()
@@ -305,5 +321,68 @@ class Registry:
                 if (row["project"] == project or source.is_relative_to(root)
                         or any((source / item["public_path"]).is_relative_to(root) for item in files)):
                     selected.append(row)
+            recorded = {row["id"]: self._recorded_directories(db, row["id"]) for row in selected}
             db.executemany("DELETE FROM artifacts WHERE id=?", [(row["id"],) for row in selected])
-            return [row["slug"] for row in selected]
+        return [row["slug"] for row in selected], self._remove_version_copies(recorded)
+
+    @staticmethod
+    def _recorded_directories(db, artifact_id: str) -> list[str]:
+        return [row["directory"] for row in
+                db.execute("SELECT directory FROM artifact_versions WHERE artifact_id=?", (artifact_id,))]
+
+    def _remove_version_copies(self, recorded: "dict[str, list[str]]") -> VersionCleanup:
+        """Best-effort removal after the deregistration commit; only paths under versions/<artifact_id>."""
+        report = VersionCleanup()
+        versions = version_root(self.path)
+        for artifact_id, directories in recorded.items():
+            scope = versions / artifact_id
+            resolved_scope = None
+            try:
+                if scope.is_symlink():
+                    raise OSError("version directory is a symlink; not followed")
+                resolved_scope = scope.resolve(strict=True)
+                if resolved_scope.parent != versions.resolve():
+                    raise OSError("version directory is outside the versions root")
+            except FileNotFoundError:
+                report.missing.append(str(scope))
+                resolved_scope = None
+            except OSError as exc:
+                report.failed.append({"path": str(scope), "error": str(exc)})
+                continue
+            candidates: dict[Path, None] = {}
+            if resolved_scope is not None:
+                try:
+                    candidates.update(dict.fromkeys(sorted(scope.glob("*"))))
+                except OSError as exc:
+                    report.failed.append({"path": str(scope), "error": str(exc)})
+            for directory in directories:
+                path = Path(directory)
+                try:
+                    inside = (resolved_scope is not None and path.name not in ("", ".", "..")
+                              and path.parent.resolve() == resolved_scope)
+                except OSError:
+                    inside = False
+                if inside:
+                    candidates.setdefault(scope / path.name)
+                elif not path.exists() and not path.is_symlink():
+                    report.missing.append(directory)
+                else:
+                    report.failed.append({"path": directory,
+                                          "error": "recorded directory is outside its artifact's version directory; skipped"})
+            for path in candidates:
+                try:
+                    if path.is_dir() and not path.is_symlink():
+                        shutil.rmtree(path)
+                    else:
+                        path.unlink()  # links are removed, never followed; so are plain files
+                    report.removed.append(str(path))
+                except FileNotFoundError:
+                    report.missing.append(str(path))
+                except OSError as exc:
+                    report.failed.append({"path": str(path), "error": str(exc)})
+            if resolved_scope is not None:
+                try:
+                    scope.rmdir()
+                except OSError:
+                    pass  # not empty (failures kept) or already gone
+        return report
