@@ -51,6 +51,12 @@ SUBDOMAIN = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
 SHARED_HOST = "iamawesome"
 
 
+def validate_subdomain(subdomain: str) -> str:
+    if not SUBDOMAIN.fullmatch(subdomain) or subdomain == SHARED_HOST:
+        raise ArtifactError(f"Invalid subdomain: {subdomain}")
+    return subdomain
+
+
 def migration_config() -> Config:
     config = Config()
     config.set_main_option("script_location", str(Path(__file__).parent / "migrations"))
@@ -228,8 +234,8 @@ class Registry:
 
     def set_public(self, slug: str, *, public: bool, subdomain: str | None = None, expected_revision=None) -> dict:
         """Make the artifact public on `subdomain` (kept when omitted) or private, which clears the subdomain."""
-        if subdomain is not None and (not SUBDOMAIN.fullmatch(subdomain) or subdomain == SHARED_HOST):
-            raise ArtifactError(f"Invalid subdomain: {subdomain}")
+        if subdomain is not None:
+            validate_subdomain(subdomain)
         with self.connect(write=True) as db:
             db.execute("BEGIN IMMEDIATE")
             item = self._find(db, slug)

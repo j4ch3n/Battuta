@@ -7,12 +7,15 @@ import sys
 from pathlib import Path
 
 import click
+from cloudflare import Cloudflare, CloudflareError
 from pydantic import ValidationError
 
-from .config import database_path, public_artifact_base_url, public_base_url
+from .cloudflare_sync import host_taken, settings_from_env, sync_public
+from .config import database_path, public_artifact_base_url, public_base_url, public_domain
 from .maps import fetch_map, insert_map, renderer_js
 from .models import Metadata, assemble_files, media_type
-from .registry import ArtifactError, Registry, migrate
+from .public import check_publishable, public_url
+from .registry import ArtifactError, Conflict, PublicSyncFailed, Registry, migrate, validate_subdomain
 from .vendors import load_vendors
 
 
@@ -65,6 +68,8 @@ def output(ctx, json_output, **payload):
         click.echo(f"{item['slug']} — {item['status']} (revision {item['revision']})")
         if "url" in item:
             click.echo(f"URL: {item['url']}\nCheck locally: {item['local_url']}")
+        if "public_url" in item:
+            click.echo(f"Public URL: {item['public_url']}")
     elif "artifacts" in payload:
         for item in payload["artifacts"]:
             click.echo(f"{item['slug']}\t{item['status']}\t{item['title']}\t{item['description']}\t{item.get('url', '')}")
@@ -86,12 +91,40 @@ def registry():
     return result
 
 
+def cloudflare_client(settings):
+    return Cloudflare(api_token=settings.api_token)
+
+
+def public_client():
+    """Only public operations call this: it reads the Cloudflare credentials and builds the SDK client."""
+    settings = settings_from_env()
+    return settings, cloudflare_client(settings)
+
+
+def resync(store):
+    settings, client = public_client()
+    return sync_public(store, settings, client)
+
+
+def check_host(settings, client, subdomain):
+    """A DNS record this Worker does not own would be overwritten by attaching the host, so refuse it."""
+    try:
+        taken = host_taken(client, settings, f"{subdomain}.{settings.domain}")
+    except (CloudflareError, OSError) as exc:
+        raise PublicSyncFailed(f"Public sync failed: custom domain check failed ({type(exc).__name__}).") from None
+    if taken:
+        raise Conflict(f"Subdomain already taken: {subdomain}")
+
+
 def presented(item):
     if item["status"] != "published":
         return item
     public_path = f"/a/{item['slug']}/"
     local_path = f"/artifacts{public_path}"
-    return {**item, "url": f"{public_base_url()}{public_path}", "local_url": f"http://127.0.0.1:8000{local_path}"}
+    result = {**item, "url": f"{public_base_url()}{public_path}", "local_url": f"http://127.0.0.1:8000{local_path}"}
+    if item["is_public"]:
+        result["public_url"] = public_url(item, public_domain())
+    return result
 
 
 def json_option(fn):
@@ -158,15 +191,42 @@ def build(ctx, project, artifact, files, expected_revision, json_output):
 @main.command()
 @click.option("--project", required=True)
 @click.option("--artifact", required=True, help="Artifact name within the owning project.")
+@click.option("--public", "make_public", is_flag=True, help="Serve at a public URL.")
+@click.option("--private", "make_private", is_flag=True, help="Withdraw the public URL.")
+@click.option("--subdomain", help="Public host label, kept by later publishes; requires --public.")
 @click.option("--expected-revision", type=click.IntRange(min=1))
 @json_option
 @click.pass_context
-def publish(ctx, project, artifact, expected_revision, json_output):
-    """Publish the newest draft version. A newest version that is already published changes nothing."""
+def publish(ctx, project, artifact, make_public, make_private, subdomain, expected_revision, json_output):
+    """Publish the newest draft version. A newest version that is already published changes nothing.
+
+    Public artifacts stay public: later publishes and rollbacks update the public Worker.
+    """
     public_base_url()  # Validate output configuration before making anything public.
+    if make_public and make_private:
+        raise click.UsageError("--public and --private are mutually exclusive.")
+    if subdomain is not None and not make_public:
+        raise click.UsageError("--subdomain requires --public.")
     store = registry()
     current = store.project_artifact(project, artifact)
-    item = store.publish(current["slug"], expected_revision=expected_revision)
+    slug = current["slug"]
+    store._expect(current, expected_revision)
+    public = make_public or (not make_private and bool(current["is_public"]))
+    if public:
+        check_publishable(store.version(slug, current["latest_version"]))
+    new_subdomain = subdomain is not None and subdomain != current["subdomain"]
+    if new_subdomain:
+        validate_subdomain(subdomain)
+    settings = client = None
+    if public or current["is_public"]:
+        settings, client = public_client()
+    if new_subdomain:
+        check_host(settings, client, subdomain)
+    if make_public or make_private:
+        store.set_public(slug, public=make_public, subdomain=subdomain)
+    item = store.publish(slug)
+    if settings is not None:
+        sync_public(store, settings, client)
     output(ctx, json_output, artifact=presented(item))
 
 
@@ -186,7 +246,14 @@ def rollback(ctx, project, artifact, slug, target, expected_revision, json_outpu
         if project is None or artifact is None:
             raise ArtifactError("Provide --slug, or --project and --artifact.")
         slug = store.project_artifact(project, artifact)["slug"]
+    current = store.get(slug)
+    settings = client = None
+    if current["is_public"]:
+        check_publishable(store.version(slug, target))
+        settings, client = public_client()
     item = store.rollback(slug, to=target, expected_revision=expected_revision)
+    if settings is not None:
+        sync_public(store, settings, client)
     output(ctx, json_output, artifact=presented(item))
 
 
@@ -329,7 +396,11 @@ def show(ctx, slug, json_output):
 @click.pass_context
 def deregister(ctx, slug, expected_revision, json_output):
     """Remove registration only; never delete source files."""
-    cleanup = registry().deregister(slug, expected_revision=expected_revision)
+    store = registry()
+    was_public = bool(store.get(slug)["is_public"])
+    cleanup = store.deregister(slug, expected_revision=expected_revision)
+    if was_public:
+        resync(store)  # Registration is already removed; a failure here is reported as PUBLIC_SYNC_FAILED.
     output(ctx, json_output, message=f"Deregistered {slug}; source files unchanged." + cleanup_warning(cleanup),
            version_cleanup=cleanup.as_dict())
 
@@ -343,9 +414,22 @@ def deregister_project(ctx, project, json_output):
     from battuta_project.registry import ProjectRegistry
 
     root = ProjectRegistry().load(project).root
-    slugs, cleanup = registry().deregister_project(project, root)
+    store = registry()
+    public = {item["slug"] for item in store.public_artifacts()}
+    slugs, cleanup = store.deregister_project(project, root)
+    if public.intersection(slugs):
+        resync(store)
     output(ctx, json_output, artifacts_removed=slugs, version_cleanup=cleanup.as_dict(),
            message=f"Deregistered {len(slugs)} artifact(s); source files unchanged." + cleanup_warning(cleanup))
+
+
+@main.command("sync-public")
+@json_option
+@click.pass_context
+def sync_public_command(ctx, json_output):
+    """Reconcile the public Worker and its custom domains with every public artifact."""
+    hosts = resync(registry())
+    output(ctx, json_output, hosts=hosts, message="Synced public hosts: " + (", ".join(hosts) or "none") + ".")
 
 
 @main.command()
