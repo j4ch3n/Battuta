@@ -20,6 +20,7 @@ def source(run, cli):
     (directory / "index.html").write_text('<script src="app.js"></script>')
     (directory / "app.js").write_text("console.log('demo')")
     cli("replace-files", "demo", "--root", str(directory), "--entry", "index.html", "--file", "app.js")
+    cli("build", "--project", PROJECT, "--artifact", "demo")
     return directory
 
 
@@ -36,8 +37,11 @@ def test_draft_is_not_listed_or_served_until_published(cli, get, source):
     assert "Demo" in get("/artifacts/")
 
 
-def test_edits_are_served_live_and_updates_refresh_open_pages(cli, get, published):
+def test_edits_are_served_after_build_and_publish_and_updates_refresh_open_pages(cli, get, published):
     (published / "app.js").write_text("live edit")
+    assert get("/artifacts/a/demo/app.js") == "console.log('demo')"
+    cli("build", "--project", PROJECT, "--artifact", "demo")
+    cli("publish", "--project", PROJECT, "--artifact", "demo")
     assert get("/artifacts/a/demo/app.js") == "live edit"
 
     with urlopen(get.address + "/artifacts/events", timeout=4) as stream:
@@ -64,9 +68,12 @@ def test_markdown_file_is_rendered_without_serving_its_neighbours(cli, get, publ
     assert get("/artifacts/a/notes/chart.png") == 404
 
 
-def test_replacing_files_narrows_what_is_served(cli, get, published):
+def test_replacing_files_narrows_what_is_served_after_build_and_publish(cli, get, published):
     (published / "secret.txt").write_text("kept out")
     cli("replace-files", "demo", "--root", str(published), "--entry", "index.html")
+    assert get("/artifacts/a/demo/app.js") == "console.log('demo')"
+    cli("build", "--project", PROJECT, "--artifact", "demo")
+    cli("publish", "--project", PROJECT, "--artifact", "demo")
     assert get("/artifacts/a/demo/app.js") == 404
 
 

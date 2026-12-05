@@ -8,6 +8,7 @@ def test_markdown_rendering_is_live_and_images_use_allowlist(http):
     (http.source / "chart.png").write_bytes(b"extension is trusted")
     http.registry.replace_files("demo", source_root=str(http.source), entry_path="report.md", format="markdown",
                                 files={"report.md": "text/markdown", "chart.png": "image/png"})
+    http.release()
     client = http.client()
 
     response = client.get("/artifacts/a/demo/")
@@ -20,6 +21,8 @@ def test_markdown_rendering_is_live_and_images_use_allowlist(http):
     assert client.get("/artifacts/a/demo/chart.png").status_code == 200
     assert client.get("/artifacts/a/demo/secret.txt").status_code == 404
     (http.source / "report.md").write_text("# Changed")
+    assert "<h1>Report</h1>" in client.get("/artifacts/a/demo/report.md").text
+    http.release()
     assert "<h1>Changed</h1>" in client.get("/artifacts/a/demo/report.md").text
 
 
@@ -27,6 +30,7 @@ def test_nested_entry_redirect_preserves_relative_asset_resolution(http):
     (http.source / "js/report.md").write_text("# Nested")
     http.registry.replace_files("demo", source_root=str(http.source), entry_path="js/report.md", format="markdown",
                                 files={"js/report.md": "text/markdown"})
+    http.release()
 
     response = http.client().get("/artifacts/a/demo/", follow_redirects=False)
 
@@ -38,6 +42,7 @@ def test_unreadable_markdown_encoding_returns_generic_error(http):
     (http.source / "report.md").write_bytes(b"\xff\xfe")
     http.registry.replace_files("demo", source_root=str(http.source), entry_path="report.md", format="markdown",
                                 files={"report.md": "text/markdown"})
+    http.release()
 
     response = http.client().get("/artifacts/a/demo/")
 
@@ -55,7 +60,7 @@ def publish_report(http, text, project=None):
 
 def test_article_header_shows_project_colour_date_and_escaped_title(http, monkeypatch):
     # Project-owned work looks up its code checkout for links; this report has none.
-    monkeypatch.setattr("battuta_artifacts.app.allowed_link_root", lambda project: None)
+    monkeypatch.setattr("battuta_artifacts.files.allowed_link_root", lambda project: None)
     response = publish_report(http, "Body", project="Battuta")
 
     assert response.status_code == 200

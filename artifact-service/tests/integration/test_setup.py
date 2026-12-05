@@ -24,7 +24,10 @@ def test_installed_cli_setup_preserves_current_registrations(tmp_path):
     assert result.returncode == 0, result.stderr
     store = Registry(database)
     store.check_schema()
-    store.register(slug='draft', title='Draft', description='Hidden', source_root='/source',
+    source = tmp_path / 'source'
+    source.mkdir()
+    (source / 'index.html').write_text('<p>draft</p>')
+    store.register(slug='draft', title='Draft', description='Hidden', source_root=str(source),
                    entry_path='index.html', format='html', files={'index.html': 'text/html'})
     before = store.get('draft')
     result = subprocess.run(args, env=env, capture_output=True, text=True)

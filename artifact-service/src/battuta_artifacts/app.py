@@ -14,7 +14,7 @@ from starlette.responses import FileResponse
 from sse_starlette import EventSourceResponse
 
 from .config import database_path
-from .files import HiddenPathError, SourceResponse, allowed_link_root, open_source
+from .files import HiddenPathError, SourceResponse, open_source
 from .events import CatalogEvents
 from .maps import MAPS_KEY_TOKEN
 from .markdown import render_markdown
@@ -151,14 +151,16 @@ def create_app(path: Path | None = None) -> FastAPI:
             return hidden()
         try:
             item = registry.get(slug)
-            if item["status"] != "published":
+            serving = item["serving"]
+            if serving is None:
                 return not_found()
-            selected = path or item["entry_path"]
-            if selected not in item["files"]:
+            selected = path or serving["entry_path"]
+            if selected not in serving["files"]:
                 return not_found()
             if not path and "/" in selected:
                 return RedirectResponse(f"/artifacts/a/{slug}/{quote(selected)}", headers={"Cache-Control": "no-store"})
-            source = open_source(item["source_root"], selected, link_root=allowed_link_root(item["project"]))
+            # Snapshots are plain copies, so no project link is followed while serving.
+            source = open_source(serving["root"], selected)
             if Path(selected).suffix.lower() in (".md", ".markdown"):
                 with source:
                     try:
@@ -182,7 +184,7 @@ def create_app(path: Path | None = None) -> FastAPI:
                         "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
                         "Referrer-Policy": "strict-origin-when-cross-origin"})
                 source.seek(0)
-            return SourceResponse(source, item["files"][selected])
+            return SourceResponse(source, serving["files"][selected])
         except HiddenPathError:
             return hidden()
         except (ArtifactError, OSError):

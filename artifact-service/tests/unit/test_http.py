@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from battuta_artifacts.app import create_app
-from battuta_artifacts.registry import Registry, SchemaError
+from battuta_artifacts.registry import ArtifactError, Registry, SchemaError
 
 
 def test_concurrent_replacement_never_combines_root_and_allowlist_revisions(http):
@@ -35,10 +35,12 @@ def test_concurrent_replacement_never_combines_root_and_allowlist_revisions(http
     with patch.object(Registry, "_find", side_effect=replace_after_metadata):
         response = client.get("/artifacts/a/demo/private.js")
     assert response.status_code == 404
+    assert client.get("/artifacts/a/demo/private.js").status_code == 404
+    http.release()
     assert client.get("/artifacts/a/demo/private.js").text == "explicitly published from new root"
 
 
-def test_entry_bundle_live_changes_and_deregistration(http):
+def test_edits_wait_for_release_and_deregistration_withdraws_the_artifact(http):
     client = http.client()
     response = client.get("/artifacts/a/demo", follow_redirects=False)
     assert response.status_code == 307
@@ -51,6 +53,8 @@ def test_entry_bundle_live_changes_and_deregistration(http):
     assert response.status_code == 200
     assert "javascript" in response.headers["content-type"]
     (http.source / "js/app.js").write_text("changed source")
+    assert client.get("/artifacts/a/demo/js/app.js").text == "console.log('live')"
+    http.release()
     assert client.get("/artifacts/a/demo/js/app.js").text == "changed source"
     assert response.headers["cache-control"] == "no-store"
     http.registry.deregister("demo")
@@ -96,14 +100,11 @@ def test_unknown_path_returns_styled_404_page(http, url):
 
 @pytest.mark.parametrize("path", [".env", "sub/.git/config", ".git/config", "sub/.hidden"],
                          ids=["dotfile", "nested-git", "git", "nested-dotfile"])
-@pytest.mark.parametrize("slug", ["demo", "leaky", "missing"], ids=["plain-artifact", "leaky-artifact", "unknown-artifact"])
+@pytest.mark.parametrize("slug", ["demo", "missing"], ids=["plain-artifact", "unknown-artifact"])
 def test_hidden_request_paths_return_warning_page_without_bytes(http, slug, path):
     (http.source / ".env").write_text("SECRET-ENV")
     (http.source / "sub/.git").mkdir(parents=True)
     (http.source / "sub/.git/config").write_text("SECRET-GIT")
-    http.registry.register(slug="leaky", title="Leaky", description="Hidden files registered", status="published",
-                           source_root=str(http.source), entry_path="index.html", format="html",
-                           files={"index.html": "text/html", ".env": "text/plain", "sub/.git/config": "text/plain"})
 
     assert_error_page(http.client().get(f"/artifacts/a/{slug}/{path}"), "Hidden files stay hidden", "SECRET", path)
 
@@ -118,34 +119,42 @@ def test_front_page_title_has_no_divider(http):
     assert "border-block-end" not in hero.group(1)
 
 
-def test_missing_file_and_post_registration_symlinks_are_not_served(http):
+def test_working_source_damage_never_reaches_the_served_snapshot(http):
     client = http.client()
     script = http.source / "js/app.js"
     script.unlink()
-    assert client.get("/artifacts/a/demo/js/app.js").status_code == 404
+    assert client.get("/artifacts/a/demo/js/app.js").text == "console.log('live')"
     script.symlink_to(http.source / "secret.txt")
-    assert client.get("/artifacts/a/demo/js/app.js").status_code == 404
+    assert client.get("/artifacts/a/demo/js/app.js").text == "console.log('live')"
     script.unlink()
     (http.source / "js").rmdir()
     outside = http.root / "outside"
     outside.mkdir()
     (outside / "app.js").write_text("secret")
     (http.source / "js").symlink_to(outside, target_is_directory=True)
-    assert client.get("/artifacts/a/demo/js/app.js").status_code == 404
+    assert client.get("/artifacts/a/demo/js/app.js").text == "console.log('live')"
 
 
-def test_replaced_root_and_fifo_are_not_served(http):
+def test_hidden_files_cannot_be_registered(http):
+    http.source.joinpath(".env").write_text("SECRET")
+    with pytest.raises(ArtifactError):
+        http.registry.register(slug="leaky", title="Leaky", description="Hidden", source_root=str(http.source),
+                               entry_path="index.html", format="html",
+                               files={"index.html": "text/html", ".env": "text/plain"})
+
+
+def test_replaced_working_root_and_fifo_never_reach_the_served_snapshot(http):
     client = http.client()
     moved = http.root / "moved"
     http.source.rename(moved)
     http.source.symlink_to(moved, target_is_directory=True)
-    assert client.get("/artifacts/a/demo/").status_code == 404
+    assert client.get("/artifacts/a/demo/").status_code == 200
     http.source.unlink()
     moved.rename(http.source)
     script = http.source / "js/app.js"
     script.unlink()
     os.mkfifo(script)
-    assert client.get("/artifacts/a/demo/js/app.js").status_code == 404
+    assert client.get("/artifacts/a/demo/js/app.js").text == "console.log('live')"
 
 
 def test_startup_never_creates_or_upgrades_registry(http):
@@ -166,6 +175,7 @@ MAPS_TOKEN = "__BATTUTA_MAPS_KEY__"
 def test_published_html_gets_the_maps_key_when_served(http, monkeypatch):
     monkeypatch.setenv("GOOGLE_MAP_EMBED_API_KEY", "test-key")
     http.source.joinpath("index.html").write_text(f'<script src="https://maps.googleapis.com/maps/api/js?key={MAPS_TOKEN}"></script>')
+    http.release()
     response = http.client().get("/artifacts/a/demo/")
     assert response.status_code == 200
     assert "key=test-key" in response.text
@@ -177,6 +187,7 @@ def test_published_html_gets_the_maps_key_when_served(http, monkeypatch):
 def test_missing_maps_key_serves_the_page_without_the_token(http, monkeypatch):
     monkeypatch.delenv("GOOGLE_MAP_EMBED_API_KEY", raising=False)
     http.source.joinpath("index.html").write_text(f'<script src="https://maps.example/js?key={MAPS_TOKEN}"></script>')
+    http.release()
     response = http.client().get("/artifacts/a/demo/")
     assert response.status_code == 200
     assert MAPS_TOKEN not in response.text
@@ -187,6 +198,7 @@ def test_html_without_token_is_served_unchanged(http, monkeypatch):
     monkeypatch.setenv("GOOGLE_MAP_EMBED_API_KEY", "test-key")
     page = b"<p>plain page</p>"
     http.source.joinpath("index.html").write_bytes(page)
+    http.release()
     response = http.client().get("/artifacts/a/demo/")
     assert response.status_code == 200
     assert response.content == page
