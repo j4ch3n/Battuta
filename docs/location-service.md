@@ -20,11 +20,11 @@ Trails export as KML only. Each OpenStreetMap way is one polyline; ways are not 
 
 Each result has a `map_id`, which identifies a result set (not a place). `GET /maps/{map_id}` returns the stored map payload as JSON:
 
-- places: `{"kind":"places","items":[{"item_id","place_id","name"}],"attribution":[…]}`, with no coordinates;
-- routes: `{"kind":"route","items":[{"item_id","place_id","name","order"}],"days":[{"item_ids","directions_url"}],"attribution":[…]}`;
-- trails: `{"kind":"trail","name","lines":[[[lat,lng],…],…],"attribution":[…]}`. The coordinates are the trail's own, not the owner's.
+- places: `{"kind":"places","items":[{"item_id","name","verification","maps_url"}],"attribution":[…]}`, with no coordinates;
+- routes: `{"kind":"route","items":[{"item_id","name","verification","order","maps_url"}],"days":[{"item_ids","directions_url"}],"attribution":[…]}`, with no coordinates;
+- trails: `{"kind":"trail","name","lines":[[[lat,lng],…],…],"items":[{"item_id","name","lat","lng","verification","maps_url"}],"attribution":[…]}`. The coordinates are the trail's own, not the owner's.
 
-Place payloads hold only Google place ids, so artifact pages look up locations in the browser. Tool results give the owner's distance and each place's `maps_url`, never the raw coordinates of the owner's origin.
+Google place coordinates may be cached for 30 days only, so place payloads hold names and links, and artifact pages list places without pins. Tool results give the owner's distance and each place's `maps_url`, never the raw coordinates of the owner's origin.
 
 ## Storage and retention
 
