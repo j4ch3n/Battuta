@@ -53,20 +53,24 @@ function drawSlot(element, payload) {
   const list = document.createElement("ol");
   list.className = "battuta-map-stops";
   for (const item of payload.items ?? []) {
-    const point = [item.lat, item.lng];
-    marker(point, { icon: numbered(item.order), title: item.name }).bindPopup(popup(item)).addTo(leaflet);
-    points.push(point);
+    // Places carry no coordinates (Google's cache limit), so they appear in the list only.
+    if (Number.isFinite(item.lat) && Number.isFinite(item.lng)) {
+      const point = [item.lat, item.lng];
+      marker(point, { icon: numbered(item.order), title: item.name }).bindPopup(popup(item)).addTo(leaflet);
+      points.push(point);
+    }
     const row = document.createElement("li");
     row.append(`${item.name} `, link(item.maps_url, "Open in Google Maps"));
     list.append(row);
   }
-  if (points.length === 0) {
-    element.replaceWith(note("No map points to show."));
-    return;
-  }
-  leaflet.fitBounds(latLngBounds(points), { padding: [24, 24] });
 
   let anchor = element;
+  if (points.length > 0) {
+    leaflet.fitBounds(latLngBounds(points), { padding: [24, 24] });
+  } else {
+    anchor = note("No pins for these places. Each one below links to Google Maps.");
+    element.replaceWith(anchor);
+  }
   if (list.children.length > 0) {
     anchor.after(list);
     anchor = list;

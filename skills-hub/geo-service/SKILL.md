@@ -14,11 +14,11 @@ The `battuta-location` MCP server finds places of interest, trails and ordered r
 3. If there is no pin, ask the owner to send a Telegram location pin, then carry on when they write again. The pin does not start a turn by itself.
 4. Without any start point, places can still be searched with no `origin`. Trails and routines that need a start point must ask for one.
 
-Coordinates stay in the tools. Never write them into chat, a page or a memory.
+The start point's coordinates stay in the tools: never write them into chat, a page or a memory. Trail pins from OpenStreetMap may appear on a map page; Google place coordinates never do.
 
 ## Tools
 
-- `location_find`: `kind` is `places` or `trail`, `query` is the search text (for trails, `hiking` or `running`), with optional `origin`, `radius_m` (1–50000), `limit` (1–20), `min_rating`, `min_reviews`, `open_now`, and `exclude`. Places come from Google and the bot picks them itself; the owner does not review them. Trails come from OpenStreetMap, one trail nearest first. For "another one", pass the earlier `item_id`s in `exclude`.
+- `location_find`: `kind` is `places` or `trail`, `query` is the search text (for trails, `hiking` or `running`), with optional `origin`, `radius_m` (1–50000), `limit` (1–20), `min_rating`, `min_reviews`, `open_now`, and `exclude`. Places come from Google and the bot picks them itself; the owner does not review them. Trails come from OpenStreetMap, one trail nearest first. Google is used only for place search and address lookup. For "another one", pass the earlier `item_id`s in `exclude`.
 - `location_route`: orders stops into days. `stops` are `item_id`s from an earlier result, or `{query}` entries. Optional `origin`, `mode` (`walking`, `bicycling`, `driving` or `transit`), and `per_day_max` (1–9). Each day gets a Google Maps directions link.
 - `location_export`: writes a KML or CSV file for Google My Maps. Trails export as `kml` only. It returns only the file path.
 
@@ -27,7 +27,7 @@ Each result has `map_id`, `items` (with `item_id`, `name`, `distance_m`, `maps_u
 ## Showing results
 
 - In chat: list the items with name, distance and the `maps_url`.
-- On a page: a worker runs `battuta-artifact add-map --project <project> --artifact <name> --map-id <map_id>`, once per day with `--slot day-1`, `--slot day-2` and so on. Then the page is published through the `artifacts` skill. Do not paste map data into the page yourself.
+- On a page: run `battuta-artifact add-map --project <project> --artifact <name> --map-id <map_id>`, once per map, with `--slot day-1`, `--slot day-2` and so on for routine days. The page must be an artifact that selected the Leaflet vendor; the `artifacts` skill explains the map view. Then publish the page through the `artifacts` skill. Do not paste map data into the page yourself.
 - As a file: call `location_export`, then attach the returned path to your reply with the pi-telegram file-send tool (`telegram_attach`). Never open, read or paste the file.
 
 ## Errors
