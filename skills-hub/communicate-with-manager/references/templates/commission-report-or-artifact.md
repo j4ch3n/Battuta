@@ -56,6 +56,10 @@ audience, narrative, sources, and publish authority.
 
 Always state `draft only` or `publish approved` explicitly on any artifact,
 presentation, or website commission (`publish approved` only when the owner has
-approved publishing that artifact). Keep `requirements[]` concrete so Manager's
+approved publishing that artifact). An artifact request means create it, and
+creation is not delivery: attaching or sending to the owner needs an explicit
+owner request, and sharing needs its own authority. Name states exactly: local
+draft created, private artifact registered, attached to owner, published/served,
+shared externally. Keep `requirements[]` concrete so Manager's
 `complete` result must evidence audience fit, weighted tradeoffs, and check
 status.

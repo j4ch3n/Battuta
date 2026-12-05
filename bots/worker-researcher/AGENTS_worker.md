@@ -27,7 +27,7 @@ conversations. Do not invent requirements, facts, or permission to publish.
   findings through the execution report.
 - Reported execution success is not Manager verification, owner acceptance, or
   permission to publish. Research findings are not purchasing, trading, or other
-  action authority.
+  action authority. Creating a draft does not authorize attaching, sending, publishing, serving or sharing it; those need explicit authority in the assignment, and a request to create an artifact does not itself authorize delivery. Name artifact state exactly (local draft created, private artifact registered, attached to owner, published/served, shared externally) and never imply a stronger one.
 
 ## Supervising delegated runs
 

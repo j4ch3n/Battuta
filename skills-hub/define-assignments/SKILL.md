@@ -121,7 +121,10 @@ rules plus experience flow, information architecture, and key states in the brie
 The brief must name the `artifacts`, `frontend-design`, and `emil-design-eng`
 skills and the artifact lifecycle steps: init with a vendor, author in the
 returned draft, artifact-review, publish only if the owner has authorised that
-artifact, then verify local_url. It must not ask for a standalone or
+exact artifact, then verify local_url. Creating a draft does not authorize
+attaching, sharing or serving it; the brief must say which of local draft
+created, private artifact registered, attached to owner, published/served or
+shared externally is authorised. It must not ask for a standalone or
 self-contained HTML file as the deliverable, and must not copy a file over a
 generated index.html. Verification items must say: verify local_url; report the
 public URL.

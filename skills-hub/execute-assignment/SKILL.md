@@ -86,7 +86,8 @@ not model actions.
    finished work. Orientation reading is for writing a good objective, not for
    doing the work yourself. Use draft-writing for text drafts and artifacts for
    commissioned HTML/visual deliverables and explicitly authorized publication
-   when the assignment names them; without the `delegate` tool, do the work
+   when the assignment names them (creating a draft does not authorize attaching,
+   sending, publishing or sharing it); without the `delegate` tool, do the work
    directly.
    - Set `cwd` to the commissioned worktree or this assignment's work folder, or
      omit it for the project code folder.

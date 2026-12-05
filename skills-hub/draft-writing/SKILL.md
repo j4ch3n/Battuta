@@ -26,7 +26,7 @@ Call the note-location tool before later edits. Done/cancelled assignments freez
 notes and drafts: reading remains allowed, editing/new files do not. Coordinate
 shared edits; built-in tools provide no promised revision history or undo.
 Keep missing-file references and report storage failures without silently
-replacing originals. Draft creation is not publication, product acceptance,
+replacing originals. Draft creation is not publication, attaching or sending, sharing, product acceptance,
 execution authority, a Linear update, or a memory write.
 
 Revise the inspected shared path and record it in notes for later discovery.

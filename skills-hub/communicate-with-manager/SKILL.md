@@ -51,7 +51,9 @@ and map the commission directly onto the defined content fields:
   not apply:
   1. **Authority & mode:** assessment-only vs. execution-authorized, `routine`
      vs. `foundation` with reason, and any publish or external-action scope
-     (e.g., `draft only` vs. `publish approved`).
+     (e.g., `draft only` vs. `publish approved`). An artifact request means create
+     the draft; delivery to the owner needs an explicit owner request and
+     publishing needs explicit authority for that exact artifact.
   2. **Audience, presentation & weights:** who will read or use the result, how
      it should be presented (format, tone, density), and what weighs more when
      tradeoffs arise.
