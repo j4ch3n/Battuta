@@ -55,6 +55,7 @@ Read only the selected capabilities:
 - [PhotoSwipe](references/dependencies/photoswipe.md): image inspection and galleries.
 - [KaTeX](references/dependencies/katex.md): mathematical notation.
 - [Anime.js](references/dependencies/animejs.md): author-owned explanatory motion.
+- [Leaflet](references/dependencies/leaflet.md): maps of places, routes and trails. The template provides the library and tiles; maps are made only with `add-map`.
 
 The shared theme loads first, then base CSS, then each selected/required extension's local CSS once.
 The theme supplies the article layout (`page`, `article-head`, `headline`, `standfirst`,

@@ -22,6 +22,15 @@ battuta-artifact publish --project procurement --artifact sizing \
 
 Published results include `artifact.url`, `artifact.local_url`, status and revision. A configured public base URL is required before publication, not proof of delivery. Check the local URL, which serves the same content; do not fetch the public URL as a setup/publication check. Report `artifact.url`; never ask the owner to confirm it.
 
+## Location maps
+
+```sh
+battuta-artifact add-map --project procurement --artifact sizing \
+  --map-id m_0123456789ab --slot day-1 --json
+```
+
+`add-map` draws one map from a location search into the draft's entry page, in the named `--slot` (default `main`; use one slot per map). The `map_id` comes from the `geo-service` skill and expires after 7 days. A rerun on the same slot replaces that block. The page must select `--vendor leaflet` at `init`, or the command refuses it. The command writes the page only when everything succeeds. Errors: `MAP_NOT_FOUND` means run the search again; `LOCATION_UNAVAILABLE` means retry later.
+
 ## Serve existing Markdown immediately
 
 ```sh

@@ -8,10 +8,15 @@ from battuta_artifacts import cli
 from battuta_artifacts.maps import MapNotFound, LocationUnavailable, fetch_map, insert_map
 from battuta_artifacts.registry import ArtifactError, Registry, migrate
 
-PAGE = "<!doctype html><html><body><h1>Trips</h1></body></html>"
-PAYLOAD = {"kind": "places", "items": [{"item_id": "i_1", "place_id": "p-1", "name": "Cafe"}],
-           "attribution": ["Map data © Google"]}
-RENDERER = "window.battutaMaps = () => {};"
+PAGE = ('<!doctype html><html><head><script type="importmap">{"imports": {"leaflet": '
+        '"https://unpkg.com/leaflet@1.9.4/dist/leaflet-src.esm.js"}}</script></head>'
+        "<body><h1>Trips</h1></body></html>")
+PLAIN_PAGE = "<!doctype html><html><body><h1>Trips</h1></body></html>"
+PAYLOAD = {"kind": "places", "items": [
+    {"item_id": "i_1", "name": "Cafe", "lat": 51.5, "lng": -0.1, "verification": "verified",
+     "maps_url": "https://www.google.com/maps/search/?api=1&query=Cafe"}],
+    "attribution": ["Map data © OpenStreetMap contributors"]}
+RENDERER = "window.battutaDrawn = true;"
 
 
 def insert(html=PAGE, slot="main", payload=PAYLOAD):
@@ -20,7 +25,9 @@ def insert(html=PAGE, slot="main", payload=PAYLOAD):
 
 def test_insert_then_replace_same_slot_keeps_one_block():
     once = insert()
-    replacement = {**PAYLOAD, "items": [{"item_id": "i_2", "place_id": "p-2", "name": "Bakery"}]}
+    bakery = {**PAYLOAD["items"][0], "item_id": "i_2", "name": "Bakery",
+              "maps_url": "https://www.google.com/maps/search/?api=1&query=Bakery"}
+    replacement = {**PAYLOAD, "items": [bakery]}
     twice = insert(once, payload=replacement)
     assert twice.count("<!-- battuta-map:main:start -->") == 1
     assert twice.count("<!-- battuta-map:loader:start -->") == 1
@@ -28,18 +35,24 @@ def test_insert_then_replace_same_slot_keeps_one_block():
     assert insert(twice, payload=replacement) == twice
 
 
-def test_two_slots_share_one_loader():
+def test_two_slots_share_one_module_loader():
     html = insert(slot="day-1")
     html = insert_map(html, "day-2", PAYLOAD, RENDERER)
     assert html.count("<!-- battuta-map:loader:start -->") == 1
+    assert html.count('<script type="module">') == 1
     assert html.count("data-slot=\"day-1\"") == 2 and html.count("data-slot=\"day-2\"") == 2
 
 
 def test_payload_cannot_close_the_script_element():
-    hostile = {**PAYLOAD, "items": [{"item_id": "i_1", "place_id": "p-1", "name": "</script><b>x"}]}
+    hostile = {**PAYLOAD, "items": [{**PAYLOAD["items"][0], "name": "</script><b>x"}]}
     html = insert(payload=hostile)
     assert "</script><b>" not in html
     assert "\\u003c/script\\u003e" in html
+
+
+def test_page_without_leaflet_import_is_rejected():
+    with pytest.raises(ArtifactError, match="--vendor leaflet"):
+        insert(html=PLAIN_PAGE)
 
 
 @pytest.mark.parametrize("slot", ["Main", "", "x" * 33, "a b", "a/b"])
@@ -50,7 +63,7 @@ def test_bad_slot_rejected(slot):
 
 def test_missing_body_raises():
     with pytest.raises(ArtifactError):
-        insert(html="<p>no body here</p>")
+        insert(html=PAGE.replace("</body>", ""))
 
 
 @pytest.mark.parametrize("map_id", ["m_short", "x_0123456789ab", "m_0123456789AB", "m_0123456789ab/../x"])
@@ -87,7 +100,6 @@ def draft(tmp_path, monkeypatch):
                           entry_path="index.html", format="html", files={"index.html": "text/html"},
                           project="procurement", name="sizing")
     monkeypatch.setenv("BATTUTA_ARTIFACT_DB", str(db))
-    monkeypatch.setenv("GOOGLE_MAP_EMBED_API_KEY", "test-secret")
     return source / "index.html"
 
 
@@ -96,16 +108,13 @@ def add_map(*extra):
                                          "--map-id", "m_0123456789ab", "--json", *extra])
 
 
-def test_cli_writes_block_and_never_prints_the_key(draft, monkeypatch):
+def test_cli_writes_the_block_into_the_draft(draft, monkeypatch):
     monkeypatch.setattr(cli, "fetch_map", lambda map_id: PAYLOAD)
     result = add_map()
     assert result.exit_code == 0, result.output
     assert json.loads(result.output) == {"ok": True, "artifact": "sizing", "entry": "index.html", "slot": "main",
                                          "map_id": "m_0123456789ab"}
-    assert "test-secret" not in result.output
-    written = draft.read_text()
-    assert "Cafe" in written and "test-secret" not in written
-    assert "__BATTUTA_MAPS_KEY__" in written
+    assert "Cafe" in draft.read_text()
 
 
 @pytest.mark.parametrize("error", [LocationUnavailable("down"), MapNotFound("gone")])

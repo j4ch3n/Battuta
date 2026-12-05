@@ -134,8 +134,10 @@ async def find_places(arguments: dict, google: Google | None, store: Store) -> d
                         location["latitude"], location["longitude"])
         pairs.append((place, item))
     items = [item for _, item in pairs]
+    # Google place coordinates may be cached for 30 days only, so the page keeps names and links, never coordinates.
     map_id = store.save_map("places", {
-        "items": [{"item_id": item.item_id, "place_id": item.source_id, "name": item.name} for item in items],
+        "items": [{"item_id": item.item_id, "name": item.name, "verification": "verified",
+                   "maps_url": maps_search_url(item.name, item.source_id)} for item in items],
         "attribution": ATTRIBUTION,
     }, items)
     return {
@@ -175,7 +177,11 @@ async def find_trail(arguments: dict, google: Google | None, overpass: Overpass,
         item = new_item(f"relation/{relation['id']}", name, "", point[0], point[1])
         items.append(item)
         lines = [[[lat, lng] for lat, lng in way] for way in member_ways(relation)]
-    map_id = store.save_map("trail", {"name": name, "lines": lines, "attribution": TRAIL_ATTRIBUTION}, items)
+    map_items = [{"item_id": item.item_id, "name": item.name, "lat": item.lat, "lng": item.lng,
+                  "verification": "unverified", "maps_url": maps_search_url(f"{item.lat},{item.lng}")}
+                 for item in items]
+    map_id = store.save_map("trail", {"name": name, "lines": lines, "items": map_items,
+                                      "attribution": TRAIL_ATTRIBUTION}, items)
     return {
         "map_id": map_id,
         "items": [{
@@ -235,8 +241,8 @@ async def route_stops(arguments: dict, google: Google | None, store: Store) -> d
     order = {stop.item_id: n for n, stop in enumerate(ordered, start=1)}
     day_links = [day_directions_url(day, mode) for day in days]
     map_id = store.save_map("route", {
-        "items": [{"item_id": s.item_id, "place_id": s.source_id, "name": s.name, "order": order[s.item_id]}
-                  for s in ordered],
+        "items": [{"item_id": s.item_id, "name": s.name, "verification": "verified", "order": order[s.item_id],
+                   "maps_url": maps_search_url(s.name, s.source_id)} for s in ordered],
         "days": [{"item_ids": [s.item_id for s in day], "directions_url": link} for day, link in zip(days, day_links, strict=True)],
         "attribution": ATTRIBUTION,
     }, new_items)
