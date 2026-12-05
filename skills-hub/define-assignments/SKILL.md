@@ -127,7 +127,8 @@ on the artifact host and is delivered by Telegram file share. The brief must say
 artifact-host served/published, Telegram file shared/attached or externally shared is authorised. These artifact create/serve/screenshot/delivery rules do not apply to the Influencer worker, which never creates or delivers artifacts; route such work to another worker type. It must not ask for a standalone or
 self-contained HTML file as the deliverable, and must not copy a file over a
 generated index.html. Verification items must say: verify local_url; report the
-public URL.
+public URL only when the artifact is served/published. For an unpublished staged
+web-page draft, report local_url and the review-screenshot status instead.
 
 Allow multiple open assignments, but sequence conflicting workspace changes through immutable dependencies. Workers claim whole assignments and execute their TODOs sequentially; do not plan per-TODO ownership or a TODO graph. Stay available for asynchronous results and evidence assessment. Return product scope and authority decisions to the requester; use explicit blocked-work recovery rather than routine execution-status edits.
 
