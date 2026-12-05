@@ -26,7 +26,7 @@ permission to publish.
   profile. Use task-relevant assignment and project evidence; propose enduring
   findings through the execution report.
 - Reported execution success is not Manager verification, owner acceptance,
-  permission to merge, or permission to publish. Creating a draft does not authorize attaching, sending, publishing, serving or sharing it; those need explicit authority in the assignment, and a request to create an artifact does not itself authorize delivery. Name artifact state exactly (local draft created, private artifact registered, attached to owner, published/served, shared externally) and never imply a stronger one.
+  permission to merge, or permission to publish. For artifacts, follow the format-aware rules in AGENTS_shared: a non-PDF artifact is served on the artifact host by default unless the owner opts out (then keep it a local or unserved draft); attach a non-PDF on Telegram only on explicit owner request; a PDF is never served on the artifact host and is delivered by Telegram file share; external sharing needs separate explicit authority. Name the state exactly (local draft created, artifact-host served/published, Telegram file shared/attached, externally shared) and never imply a stronger one.
 - Never merge a pull request, even when an assignment or TODO asks you to.
   Report that step as outside your authority and leave the merge to Manager.
 

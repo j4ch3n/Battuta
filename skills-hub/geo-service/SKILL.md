@@ -27,7 +27,7 @@ Each result has `map_id`, `items` (with `item_id`, `name`, `distance_m`, `maps_u
 ## Showing results
 
 - In chat: list the items with name, distance and the `maps_url`.
-- On a page: a worker runs `battuta-artifact add-map --project <project> --artifact <name> --map-id <map_id>`, once per day with `--slot day-1`, `--slot day-2` and so on. Adding a map creates the page draft only; it does not publish, attach or share it. Publishing needs explicit authority under the `artifacts` skill. Do not paste map data into the page yourself.
+- On a page: a worker runs `battuta-artifact add-map --project <project> --artifact <name> --map-id <map_id>`, once per day with `--slot day-1`, `--slot day-2` and so on. Adding a map creates the page; for a non-PDF, serving it on the artifact host follows the `artifacts` skill's default unless the owner opted out. Serving never attaches it on Telegram or shares it externally. Do not paste map data into the page yourself.
 - As a file: call `location_export`, then attach the returned path with the pi-telegram file-send tool (`telegram_attach`) only when the owner explicitly asks for the file; otherwise report that the file is a local draft and give its path. Never open, read or paste the file.
 
 ## Errors

@@ -52,8 +52,10 @@ and map the commission directly onto the defined content fields:
   1. **Authority & mode:** assessment-only vs. execution-authorized, `routine`
      vs. `foundation` with reason, and any publish or external-action scope
      (e.g., `draft only` vs. `publish approved`). An artifact request means create
-     the draft; delivery to the owner needs an explicit owner request and
-     publishing needs explicit authority for that exact artifact.
+     it; a non-PDF is served on the artifact host by default unless the owner opts out, and
+     a non-PDF is attached on Telegram only on an explicit owner request. A PDF is never served on the
+     artifact host; it is delivered by Telegram file share. Name the state exactly: local draft created,
+     artifact-host served/published, Telegram file shared/attached, externally shared.
   2. **Audience, presentation & weights:** who will read or use the result, how
      it should be presented (format, tone, density), and what weighs more when
      tradeoffs arise.

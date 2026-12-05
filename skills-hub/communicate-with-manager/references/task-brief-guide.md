@@ -156,9 +156,10 @@ synthesis mechanics.
 - **Content boundaries:** core thesis and key takeaways decided with the owner,
   mandatory sections/figures/assets to include, and private or sensitive data to
   exclude.
-- **Publish & sharing authority:** explicitly state `draft only` or
-  `publish approved` (only when the owner approved publishing that artifact),
-  plus intended sharing scope.
+- **Publish & sharing authority:** explicitly state `draft only` (opt-out: do not
+  serve) or `publish approved` (artifact-host serve for a non-PDF; a PDF is never
+  served but is delivered by Telegram file share), whether Telegram attachment is
+  explicitly requested, plus the intended external sharing scope.
 
 **Put in `requirements[]`:**
 - Deliverable matches the requested format, audience level, and stated priority
