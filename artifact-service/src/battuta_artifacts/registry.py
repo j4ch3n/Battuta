@@ -5,6 +5,8 @@ authors edit, and append-only versions. A version is an immutable copy of the wo
 at build time. The served version is the highest-numbered published version.
 """
 
+from __future__ import annotations
+
 import shutil
 import sqlite3
 from contextlib import contextmanager
