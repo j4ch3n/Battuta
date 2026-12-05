@@ -87,7 +87,7 @@ not model actions.
    doing the work yourself. Use draft-writing for text drafts and artifacts for
    commissioned HTML/visual deliverables and publication
    when the assignment names them (for a non-PDF, non-web-page artifact, serving on the artifact host follows the
-   `artifacts` skill default unless opted out; a new web page stays a staged draft with a review screenshot until the owner's explicit serve/publish instruction; a Telegram attachment needs an explicit owner
+   `artifacts` skill default unless opted out; a new web page stays a staged draft with a review screenshot (not publish approval, not sharing the page file or URL) until the owner's explicit serve/publish instruction; a Telegram attachment needs an explicit owner
    request; a PDF is delivered by Telegram file share, never served); without the `delegate` tool,
    do the work directly.
    - Set `cwd` to the commissioned worktree or this assignment's work folder, or

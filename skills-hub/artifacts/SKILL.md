@@ -16,7 +16,7 @@ grant publication authority.
 An explicit request for an artifact authorizes creating it, and for a non-PDF other than a
 web page it also authorizes serving on the artifact host by default (artifact-host
 served/published), unless the owner explicitly says not to serve or publish it; then keep it a
-local draft or unserved private draft. A new web page or web-page version is created and staged
+local draft or unserved private draft. When a Markdown artifact is served and rendering is available, send the owner a rendered screenshot of the served artifact on Telegram as a standing review/visibility exception; it is not an attachment of the source and not an external share, and the Markdown source file and artifact URL are not sent on Telegram unless the owner explicitly asks. Do not manufacture a screenshot; use the established artifact rendering workflow. A new web page or web-page version is created and staged
 as an unpublished draft and rendered; when rendering is available, the owner gets a screenshot of
 that staged draft through Telegram for review (web-page screenshot sent for review, a distinct
 review step, not a delivery state). The screenshot is a standing review exception, not publish
@@ -96,7 +96,7 @@ Hidden paths (any dot-prefixed component) are never served; unknown or hidden pa
 For an explicit request to serve existing Markdown, use `add-file --type markdown`
 with its absolute path. This publishes immediately in place (artifact-host served/published), not as a private draft.
 For existing Markdown (a non-PDF, non-web-page artifact), the explicit request is the serve authority for that file; do not serve it if the owner
-said not to publish it. A PDF is never served here. Confirm sharing scope first; do not copy/move the source or create a project.
+said not to publish it. After serving, send the owner a rendered screenshot of the served Markdown on Telegram as a review/visibility exception (not the source file or URL). A PDF is never served here. Confirm sharing scope first; do not copy/move the source or create a project.
 
 Use `deregister` to withdraw discovery/access without deleting originals or recalling
 downloads. On revision conflict inspect again. Report missing setup/sources as

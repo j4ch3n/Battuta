@@ -17,7 +17,6 @@ const policySources = [
   "bots/manager-bot/AGENTS_dedicated.md",
   "bots/worker-coder/AGENTS_worker.md",
   "bots/worker-researcher/AGENTS_worker.md",
-  "bots/worker-influencer/AGENTS_worker.md",
   "skills-hub/artifacts/SKILL.md",
   "skills-hub/define-assignments/SKILL.md",
   "skills-hub/communicate-with-manager/SKILL.md",
@@ -87,7 +86,7 @@ describe("format-aware artifact delivery policy", () => {
     );
     expect(shared).toMatch(/artifact-host serving is not a social post or external share/);
     expect(read("bots/worker-influencer/AGENTS_worker.md")).toMatch(
-      /preparing a post is not posting it/,
+      /Preparing a post is not posting it/,
     );
   });
 
@@ -109,6 +108,7 @@ describe("format-aware artifact delivery policy", () => {
       "skills-hub/artifacts/SKILL.md",
       "skills-hub/define-assignments/SKILL.md",
       "skills-hub/communicate-with-manager/SKILL.md",
+      "skills-hub/execute-assignment/SKILL.md",
       "skills-hub/communicate-with-manager/references/task-brief-guide.md",
       "skills-hub/communicate-with-manager/references/templates/commission-report-or-artifact.md",
       "skills-hub/geo-service/SKILL.md",
@@ -125,6 +125,56 @@ describe("format-aware artifact delivery policy", () => {
     expect(shared).toMatch(/do not invent screenshot capability/);
     expect(shared).toMatch(/web-page screenshot sent for review/);
     expect(shared).toMatch(/screenshot of the staged draft/);
+    const art = read("skills-hub/artifacts/SKILL.md");
+    expect(art).toMatch(/if this path lacks it, route to the artifact-review workflow/);
+    expect(art).toMatch(/a distinct review step, not a delivery state/);
+  });
+
+  test("rule 1 in the task brief guide: default serve, scoped publish approved, four states", () => {
+    const g = read("skills-hub/communicate-with-manager/references/task-brief-guide.md");
+    expect(g).toMatch(/served on the artifact host by default unless opted out with `draft only`/);
+    expect(g).toMatch(
+      /`publish approved` is only for a web page after the owner's explicit serve\/publish/,
+    );
+    expect(g).not.toMatch(
+      /only when the owner has explicitly approved publishing that exact artifact/,
+    );
+    for (const s of [
+      "local draft created/staged",
+      "artifact-host served/published",
+      "Telegram file shared/attached",
+      "externally shared",
+    ])
+      expect(g).toContain(s);
+  });
+
+  test("served Markdown gets a rendered screenshot, never the source file or URL", () => {
+    for (const p of [
+      "bots/AGENTS_shared.md",
+      "bots/cos-bot/AGENTS_dedicated.md",
+      "bots/manager-bot/AGENTS_dedicated.md",
+      "bots/worker-coder/AGENTS_worker.md",
+      "bots/worker-researcher/AGENTS_worker.md",
+      "skills-hub/artifacts/SKILL.md",
+      "skills-hub/define-assignments/SKILL.md",
+      "skills-hub/communicate-with-manager/SKILL.md",
+    ]) {
+      const t = read(p);
+      expect(t).toMatch(/Markdown[^.;]*screenshot/i);
+      expect(t).toMatch(/standing review/);
+    }
+    expect(read("bots/AGENTS_shared.md")).toMatch(/Do not manufacture a screenshot/);
+  });
+
+  test("Influencer neither creates nor delivers artifacts; shared policy excludes it", () => {
+    const inf = read("bots/worker-influencer/AGENTS_worker.md");
+    expect(inf).toMatch(
+      /do not create, stage, render, screenshot, serve\/publish, attach or externally share artifacts/,
+    );
+    expect(inf).toMatch(/route any artifact request back to Manager/);
+    expect(inf).not.toMatch(/artifact-host served|format-aware|web page/);
+    for (const p of ["bots/AGENTS_shared.md", "skills-hub/define-assignments/SKILL.md"])
+      expect(read(p)).toMatch(/do not apply to the Influencer worker/);
   });
 
   test("Markdown and other non-web-page non-PDF artifacts keep default serve", () => {
@@ -141,7 +191,9 @@ describe("format-aware artifact delivery policy", () => {
       "skills-hub/communicate-with-manager/references/templates/commission-report-or-artifact.md",
     );
     expect(tpl).toMatch(/`draft only` is the opt-out and stays unserved/);
-    expect(tpl).toMatch(/explicitly approved publishing that exact artifact/);
+    expect(tpl).toMatch(
+      /non-PDF, non-web-page artifacts default to artifact-host serve unless opted out, while a web page stays unpublished[^)]*explicitly approved publishing that exact artifact/,
+    );
     expect(tpl).not.toMatch(/`publish approved` only when the owner has approved publishing/);
 
     const art = read("skills-hub/artifacts/SKILL.md");

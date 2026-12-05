@@ -121,10 +121,10 @@ rules plus experience flow, information architecture, and key states in the brie
 The brief must name the `artifacts`, `frontend-design`, and `emil-design-eng`
 skills and the artifact lifecycle steps: init with a vendor, author in the
 returned draft, artifact-review, then verify local_url. For a non-PDF, non-web-page artifact, the default authority is artifact-host
-serve/publish unless the owner opted out; for a web page the brief must say it is staged as an unpublished draft, a screenshot of the staged draft goes to the owner on Telegram for review (not publish approval, not sharing the file or URL), and serving needs the owner's later explicit serve/publish instruction. The brief must say so. Creating a draft does not authorize Telegram
+serve/publish unless the owner opted out, and for served Markdown the brief also requires a rendered screenshot of the served artifact sent to the owner on Telegram as a standing review/visibility exception (not an attachment of the source, not an external share; no source file or URL unless explicitly asked); for a web page the brief must say it is staged as an unpublished draft, a screenshot of the staged draft goes to the owner on Telegram for review (not publish approval, not sharing the file or URL), and serving needs the owner's later explicit serve/publish instruction. The brief must say so. Creating a draft does not authorize Telegram
 attachment, which needs an explicit owner request for that file, nor external sharing; a PDF is never served
 on the artifact host and is delivered by Telegram file share. The brief must say which of local draft created,
-artifact-host served/published, Telegram file shared/attached or externally shared is authorised. It must not ask for a standalone or
+artifact-host served/published, Telegram file shared/attached or externally shared is authorised. These artifact create/serve/screenshot/delivery rules do not apply to the Influencer worker, which never creates or delivers artifacts; route such work to another worker type. It must not ask for a standalone or
 self-contained HTML file as the deliverable, and must not copy a file over a
 generated index.html. Verification items must say: verify local_url; report the
 public URL.
