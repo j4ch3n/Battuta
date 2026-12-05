@@ -58,6 +58,35 @@ def asset_hash(path: str, content: bytes) -> str:
     return hashlib.sha256((encoded + PurePosixPath(path).suffix[1:]).encode()).hexdigest()[:32]
 
 
+class _Run:
+    """One sync attempt: names the failing step and redacts every secret seen so far."""
+
+    def __init__(self, settings: Settings):
+        self.secrets = [settings.api_token, settings.rum_token]
+
+    def redact(self, text: str) -> str:
+        for secret in self.secrets:
+            if secret:
+                text = text.replace(secret, "***")
+        return text
+
+    def failure(self, step: str, exc: Exception) -> PublicSyncFailed:
+        return _failed(f"{step} failed ({type(exc).__name__}): {self.redact(str(exc))}")
+
+    @contextmanager
+    def step(self, name: str) -> Iterator[None]:
+        try:
+            yield
+        except (CloudflareError, OSError) as exc:
+            raise self.failure(name, exc) from None
+
+    def token(self, value: str | None) -> str:
+        if not value:
+            raise _failed("Cloudflare returned no asset upload token")
+        self.secrets.append(value)
+        return value
+
+
 def _zone_id(client: Any, settings: Settings) -> str:
     for zone in client.zones.list(name=settings.domain):
         return zone.id
@@ -82,54 +111,74 @@ def _wanted_hosts(items: list[dict], domain: str) -> set[str]:
 
 
 def _upload_assets(client: Any, settings: Settings, assets: dict[str, bytes],
-                   make_upload_client: Callable[[str], Any]) -> str:
+                   make_upload_client: Callable[[str], Any], run: _Run) -> str:
     manifest = {path: {"hash": asset_hash(path, content), "size": len(content)} for path, content in assets.items()}
-    session = client.workers.scripts.assets.upload.create(WORKER_NAME, account_id=settings.account_id, manifest=manifest)
+    with run.step("asset upload session"):
+        session = client.workers.scripts.assets.upload.create(WORKER_NAME, account_id=settings.account_id,
+                                                              manifest=manifest)
+    session_jwt = run.token(getattr(session, "jwt", None))
     contents = {asset_hash(path, content): content for path, content in assets.items()}
     # Bucket uploads authenticate with the session JWT, not the account API token.
-    upload = make_upload_client(session.jwt)
-    completion = session.jwt
-    for bucket in session.buckets or []:
-        response = upload.workers.assets.upload.create(
-            account_id=settings.account_id, base64=True,
-            body={digest: base64.b64encode(contents[digest]).decode() for digest in bucket})
-        completion = response.jwt
+    upload = make_upload_client(session_jwt)
+    completion = session_jwt
+    for bucket in getattr(session, "buckets", None) or []:
+        if any(digest not in contents for digest in bucket):
+            raise _failed("asset upload session returned a digest that is not in the manifest")
+        with run.step("asset upload"):
+            response = upload.workers.assets.upload.create(
+                account_id=settings.account_id, base64=True,
+                body={digest: base64.b64encode(contents[digest]).decode() for digest in bucket})
+        completion = run.token(getattr(response, "jwt", None))
     return completion
 
 
-def _reconcile_domains(client: Any, settings: Settings, zone_id: str | None, wanted: set[str]) -> None:
-    own = [d for d in client.workers.domains.list(account_id=settings.account_id) if d.service == WORKER_NAME]
+def _reconcile_domains(client: Any, settings: Settings, zone_id: str | None, wanted: set[str], run: _Run) -> None:
+    with run.step("custom domain list"):
+        own = [d for d in client.workers.domains.list(account_id=settings.account_id) if d.service == WORKER_NAME]
     attached = {d.hostname for d in own}
     for host in sorted(wanted - attached):
-        client.workers.domains.update(account_id=settings.account_id, hostname=host, service=WORKER_NAME, zone_id=zone_id)
+        with run.step("custom domain attach"):
+            client.workers.domains.update(account_id=settings.account_id, hostname=host, service=WORKER_NAME,
+                                          zone_id=zone_id)
     for d in own:
         if d.hostname not in wanted:
-            client.workers.domains.delete(d.id, account_id=settings.account_id)
+            with run.step("custom domain detach"):
+                client.workers.domains.delete(d.id, account_id=settings.account_id)
 
 
-def _sync(store: Registry, settings: Settings, client: Any, make_upload_client: Callable[[str], Any]) -> list[str]:
+def _sync(store: Registry, settings: Settings, client: Any, make_upload_client: Callable[[str], Any],
+          run: _Run) -> list[str]:
     items = store.public_artifacts()
     if not items:
-        _reconcile_domains(client, settings, None, set())
+        _reconcile_domains(client, settings, None, set(), run)
         return []
-    zone_id = _zone_id(client, settings)
+    with run.step("zone lookup"):
+        zone_id = _zone_id(client, settings)
     wanted = _wanted_hosts(items, settings.domain)
     for host in sorted(wanted):
-        if host_taken(client, settings, host):
+        with run.step(f"DNS check for {host}"):
+            taken = host_taken(client, settings, host)
+        if taken:
             raise _failed(f"DNS record for {host} is not owned by the public Worker")
-    completion = _upload_assets(client, settings, build_assets(items, settings.rum_token), make_upload_client)
-    client.workers.scripts.update(
-        WORKER_NAME, account_id=settings.account_id,
-        metadata={
-            "main_module": "worker.js",
-            "compatibility_date": COMPATIBILITY_DATE,
-            "assets": {"jwt": completion},
-            "bindings": [{"type": "assets", "name": "ASSETS"},
-                         {"type": "plain_text", "name": "DOMAIN", "text": settings.domain}],
-        },
-        files=[("worker.js", WORKER_SOURCE.read_bytes(), "application/javascript+module")])
-    client.workers.scripts.subdomain.create(WORKER_NAME, account_id=settings.account_id, enabled=False)
-    _reconcile_domains(client, settings, zone_id, wanted)
+    with run.step("reading public files"):
+        assets = build_assets(items, settings.rum_token)
+    with run.step("reading worker source"):
+        source = WORKER_SOURCE.read_bytes()
+    completion = _upload_assets(client, settings, assets, make_upload_client, run)
+    with run.step("worker script upload"):
+        client.workers.scripts.update(
+            WORKER_NAME, account_id=settings.account_id,
+            metadata={
+                "main_module": "worker.js",
+                "compatibility_date": COMPATIBILITY_DATE,
+                "assets": {"jwt": completion},
+                "bindings": [{"type": "assets", "name": "ASSETS"},
+                             {"type": "plain_text", "name": "DOMAIN", "text": settings.domain}],
+            },
+            files=[("worker.js", source, "application/javascript+module")])
+    with run.step("workers.dev disable"):
+        client.workers.scripts.subdomain.create(WORKER_NAME, account_id=settings.account_id, enabled=False)
+    _reconcile_domains(client, settings, zone_id, wanted, run)
     return sorted(wanted)
 
 
@@ -140,16 +189,12 @@ def _locked(path: Path) -> Iterator[None]:
         yield
 
 
-def _reason(exc: Exception) -> str:
-    status = getattr(exc, "status_code", None)
-    return f"{type(exc).__name__} (HTTP {status})" if status else type(exc).__name__
-
-
 def sync_public(store: Registry, settings: Settings, client: Any,
                 make_upload_client: Callable[[str], Any] = lambda jwt: Cloudflare(api_token=jwt)) -> list[str]:
-    """Returns the public hostnames. Error text carries the exception type only, never its message."""
+    """Returns the public hostnames. Failures name the step and the SDK/OS message, with secrets redacted."""
+    run = _Run(settings)
     try:
         with _locked(store.path.parent / LOCK_NAME):
-            return _sync(store, settings, client, make_upload_client)
+            return _sync(store, settings, client, make_upload_client, run)
     except (CloudflareError, OSError) as exc:
-        raise _failed(_reason(exc)) from None
+        raise run.failure("public sync", exc) from None
