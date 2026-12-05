@@ -1,0 +1,269 @@
+import base64
+import re
+import threading
+from types import SimpleNamespace
+
+import cloudflare
+import pytest
+
+from battuta_artifacts import cloudflare_sync
+from battuta_artifacts.cloudflare_sync import WORKER_NAME, Settings, asset_hash, settings_from_env, sync_public
+from battuta_artifacts.public import build_assets
+from battuta_artifacts.registry import Registry, PublicSyncFailed, migrate
+
+PAGE = "<html><body><p>hi</p></body></html>"
+RUM = "rum-token-value"
+API = "api-token-value"
+JWT = "session-jwt"
+COMPLETION = "completion-jwt"
+SETTINGS = Settings(domain="example.test", rum_token=RUM, account_id="acct", api_token=API)
+
+
+class FakeCloudflare:
+    """Records each SDK call by its attribute path and answers from canned state."""
+
+    def __init__(self, *, records=(), domains=(), buckets=(), fail_on=None, before=None):
+        self.calls = []
+        self.records = list(records)
+        self.domains = list(domains)
+        self.buckets = list(buckets)
+        self.fail_on = fail_on or {}
+        self.before = before or {}
+        self.zones = SimpleNamespace(list=self._op("zones.list", lambda **_: [SimpleNamespace(id="zone-1")]))
+        self.dns = SimpleNamespace(records=SimpleNamespace(list=self._op("dns.records.list", self._records)))
+        self.workers = SimpleNamespace(
+            scripts=SimpleNamespace(
+                assets=SimpleNamespace(upload=SimpleNamespace(create=self._op(
+                    "workers.scripts.assets.upload.create",
+                    lambda *_, **__: SimpleNamespace(jwt=JWT, buckets=self.buckets)))),
+                update=self._op("workers.scripts.update", lambda *_, **__: None),
+                subdomain=SimpleNamespace(create=self._op("workers.scripts.subdomain.create", lambda *_, **__: None)),
+            ),
+            assets=SimpleNamespace(upload=SimpleNamespace(create=self._op(
+                "workers.assets.upload.create", lambda **_: SimpleNamespace(jwt=COMPLETION)))),
+            domains=SimpleNamespace(
+                list=self._op("workers.domains.list", self._domains),
+                update=self._op("workers.domains.update", lambda **_: None),
+                delete=self._op("workers.domains.delete", lambda *_, **__: None),
+            ),
+        )
+
+    def _op(self, name, result):
+        def call(*args, **kwargs):
+            self.calls.append((name, args, kwargs))
+            if name in self.before:
+                self.before[name]()
+            if name in self.fail_on:
+                raise self.fail_on[name]
+            return result(*args, **kwargs)
+        return call
+
+    def _records(self, *, zone_id, name=None, **_):
+        return [SimpleNamespace(name=n) for n in self.records if name is None or n == name["exact"]]
+
+    def _domains(self, *, account_id, hostname=None, **_):
+        return [d for d in self.domains if hostname is None or d.hostname == hostname]
+
+    def named(self, name):
+        return [(args, kwargs) for called, args, kwargs in self.calls if called == name]
+
+
+def domain(id, hostname, service=WORKER_NAME):
+    return SimpleNamespace(id=id, hostname=hostname, service=service)
+
+
+def publish(store, tmp_path, slug, subdomain=None):
+    source = tmp_path / slug
+    source.mkdir()
+    (source / "index.html").write_text(PAGE)
+    store.register(slug=slug, title=slug, description=slug, source_root=str(source), status="published",
+                   entry_path="index.html", format="html", files={"index.html": "text/html"})
+    store.set_public(slug, public=True, subdomain=subdomain)
+
+
+@pytest.fixture
+def store(tmp_path):
+    path = tmp_path / "registry.sqlite3"
+    migrate(path)
+    return Registry(path)
+
+
+@pytest.fixture
+def public_store(store, tmp_path):
+    publish(store, tmp_path, "blog-post", subdomain="blog")
+    publish(store, tmp_path, "scratch")
+    return store
+
+
+def upload_factory(client, jwts):
+    def make(jwt):
+        jwts.append(jwt)
+        return client
+    return make
+
+
+def test_asset_hash_is_deterministic_hex(tmp_path):
+    first = asset_hash("/blog/index.html", b"<p>hi</p>")
+
+    assert first == asset_hash("/blog/index.html", b"<p>hi</p>")
+    assert re.fullmatch(r"[0-9a-f]{32}", first)
+
+
+def test_full_sync_deploys_assets_and_reconciles_domains(public_store, tmp_path):
+    items = public_store.public_artifacts()
+    assets = build_assets(items, RUM)
+    hashes = {asset_hash(path, content): content for path, content in assets.items()}
+    client = FakeCloudflare(buckets=[list(hashes)])
+    jwts = []
+
+    hosts = sync_public(public_store, SETTINGS, client, make_upload_client=upload_factory(client, jwts))
+
+    assert hosts == ["blog.example.test", "iamawesome.example.test"]
+    assert client.named("zones.list")[0][1] == {"name": "example.test"}
+    [(_, manifest_kwargs)] = client.named("workers.scripts.assets.upload.create")
+    assert manifest_kwargs["manifest"] == {
+        path: {"hash": asset_hash(path, content), "size": len(content)} for path, content in assets.items()}
+    assert jwts == [JWT]
+    [(_, upload_kwargs)] = client.named("workers.assets.upload.create")
+    assert upload_kwargs["base64"] is True
+    assert upload_kwargs["body"] == {h: base64.b64encode(c).decode() for h, c in hashes.items()}
+    [(_, update_kwargs)] = client.named("workers.scripts.update")
+    metadata = update_kwargs["metadata"]
+    assert metadata["assets"] == {"jwt": COMPLETION}
+    assert metadata["bindings"] == [{"type": "assets", "name": "ASSETS"},
+                                    {"type": "plain_text", "name": "DOMAIN", "text": "example.test"}]
+    assert update_kwargs["files"][0][0] == "worker.js"
+    assert client.named("workers.scripts.subdomain.create")[0][1] == {"account_id": "acct", "enabled": False}
+    attached = {kwargs["hostname"]: kwargs["zone_id"] for _, kwargs in client.named("workers.domains.update")}
+    assert attached == {"blog.example.test": "zone-1", "iamawesome.example.test": "zone-1"}
+
+
+def test_shared_host_is_not_wanted_when_every_artifact_has_a_subdomain(store, tmp_path):
+    publish(store, tmp_path, "blog-post", subdomain="blog")
+    client = FakeCloudflare()
+
+    hosts = sync_public(store, SETTINGS, client, make_upload_client=upload_factory(client, []))
+
+    assert hosts == ["blog.example.test"]
+
+
+def test_own_custom_domain_is_not_taken(public_store):
+    client = FakeCloudflare(records=["blog.example.test"], domains=[domain("d1", "blog.example.test")])
+
+    hosts = sync_public(public_store, SETTINGS, client, make_upload_client=upload_factory(client, []))
+
+    assert "blog.example.test" in hosts
+    assert client.named("workers.scripts.update")
+    assert not any(kwargs["hostname"] == "blog.example.test" for _, kwargs in client.named("workers.domains.update"))
+
+
+def test_foreign_dns_record_blocks_sync_before_upload(public_store):
+    client = FakeCloudflare(records=["blog.example.test"], domains=[domain("d9", "blog.example.test", "other-worker")])
+
+    with pytest.raises(PublicSyncFailed, match="blog.example.test"):
+        sync_public(public_store, SETTINGS, client, make_upload_client=upload_factory(client, []))
+    assert not client.named("workers.scripts.assets.upload.create")
+
+
+def test_empty_public_set_detaches_all_domains(store):
+    client = FakeCloudflare(domains=[
+        domain("d1", "blog.example.test"),
+        domain("d2", "iamawesome.example.test"),
+        domain("d3", "other.example.net", "other-worker"),
+    ])
+
+    hosts = sync_public(store, SETTINGS, client, make_upload_client=upload_factory(client, []))
+
+    assert hosts == []
+    assert [args for args, _ in client.named("workers.domains.delete")] == [("d1",), ("d2",)]
+    assert not client.named("workers.scripts.assets.upload.create")
+    assert not client.named("workers.scripts.update")
+
+
+def test_stale_own_domain_is_detached_and_foreign_domain_kept(public_store):
+    client = FakeCloudflare(domains=[
+        domain("old", "gone.example.test"),
+        domain("foreign", "other.example.net", "other-worker"),
+    ])
+
+    sync_public(public_store, SETTINGS, client, make_upload_client=upload_factory(client, []))
+
+    assert [args for args, _ in client.named("workers.domains.delete")] == [("old",)]
+
+
+@pytest.mark.parametrize("failing", [
+    "zones.list",
+    "workers.scripts.assets.upload.create",
+    "workers.scripts.update",
+])
+def test_sdk_error_is_wrapped_without_secrets(public_store, failing):
+    error = cloudflare.CloudflareError(f"rejected {API} and {RUM} and {JWT}")
+    client = FakeCloudflare(fail_on={failing: error})
+
+    with pytest.raises(PublicSyncFailed) as raised:
+        sync_public(public_store, SETTINGS, client, make_upload_client=upload_factory(client, []))
+
+    message = str(raised.value)
+    assert message.startswith("Public sync failed: ")
+    assert message.endswith("Run battuta-artifact sync-public to retry.")
+    assert raised.value.code == "PUBLIC_SYNC_FAILED"
+    assert raised.value.exit_code == 6
+    for secret in (API, RUM, JWT):
+        assert secret not in message
+
+
+@pytest.mark.parametrize("name", [
+    "BATTUTA_PUBLIC_ARTIFACT_BASE_URL",
+    "BATTUTA_PUBLIC_ARTIFACT_RUM_TOKEN",
+    "CLOUDFLARE_ACCOUNT_ID",
+    "CLOUDFLARE_API_TOKEN",
+])
+def test_settings_from_env_names_the_missing_variable(monkeypatch, name):
+    values = {
+        "BATTUTA_PUBLIC_ARTIFACT_BASE_URL": "https://example.test",
+        "BATTUTA_PUBLIC_ARTIFACT_RUM_TOKEN": RUM,
+        "CLOUDFLARE_ACCOUNT_ID": "acct",
+        "CLOUDFLARE_API_TOKEN": API,
+    }
+    for key, value in values.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.delenv(name)
+
+    with pytest.raises(PublicSyncFailed, match=name):
+        settings_from_env()
+
+
+def test_settings_from_env_rejects_invalid_domain_without_echoing_it(monkeypatch):
+    monkeypatch.setenv("BATTUTA_PUBLIC_ARTIFACT_BASE_URL", "http://leaky.example.test/path")
+    monkeypatch.setenv("BATTUTA_PUBLIC_ARTIFACT_RUM_TOKEN", RUM)
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "acct")
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", API)
+
+    with pytest.raises(PublicSyncFailed) as raised:
+        settings_from_env()
+
+    assert "BATTUTA_PUBLIC_ARTIFACT_BASE_URL" in str(raised.value)
+    assert "leaky" not in str(raised.value)
+
+
+def test_second_sync_waits_for_the_lock(store):
+    first_started, release, second_started = threading.Event(), threading.Event(), threading.Event()
+
+    def hold():
+        first_started.set()
+        release.wait(5)
+
+    first = FakeCloudflare(before={"workers.domains.list": hold})
+    second = FakeCloudflare(before={"workers.domains.list": second_started.set})
+    threads = [threading.Thread(target=sync_public, args=(store, SETTINGS, client, upload_factory(client, [])))
+               for client in (first, second)]
+
+    threads[0].start()
+    assert first_started.wait(5)
+    threads[1].start()
+    assert not second_started.wait(0.3)
+    release.set()
+    for thread in threads:
+        thread.join(5)
+
+    assert second_started.is_set()

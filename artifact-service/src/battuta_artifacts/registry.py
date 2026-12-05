@@ -42,6 +42,11 @@ class SchemaError(ArtifactError):
     exit_code = 5
 
 
+class PublicSyncFailed(ArtifactError):
+    code = "PUBLIC_SYNC_FAILED"
+    exit_code = 6
+
+
 SUBDOMAIN = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
 SHARED_HOST = "iamawesome"
 
