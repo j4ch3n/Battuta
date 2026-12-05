@@ -4,6 +4,7 @@ import threading
 from types import SimpleNamespace
 
 import cloudflare
+import httpx
 import pytest
 
 from battuta_artifacts import cloudflare_sync
@@ -40,6 +41,7 @@ class FakeCloudflare:
                     "workers.scripts.assets.upload.create",
                     lambda *_, **__: SimpleNamespace(jwt=self.session_jwt, buckets=self.buckets)))),
                 update=self._op("workers.scripts.update", lambda *_, **__: None),
+                delete=self._op("workers.scripts.delete", lambda *_, **__: None),
                 subdomain=SimpleNamespace(create=self._op("workers.scripts.subdomain.create", lambda *_, **__: None)),
             ),
             assets=SimpleNamespace(upload=SimpleNamespace(create=self._op(
@@ -227,6 +229,17 @@ def test_empty_public_set_detaches_all_domains(store):
     assert hosts == []
     assert [args for args, _ in client.named("workers.domains.delete")] == [("d1",), ("d2",)]
     assert not client.named("workers.scripts.assets.upload.create")
+    names = [name for name, _, _ in client.calls]
+    assert names.index("workers.domains.delete") < names.index("workers.scripts.delete")
+    assert [args for args, _ in client.named("workers.scripts.delete")] == [(WORKER_NAME,)]
+
+
+def test_empty_public_set_without_a_worker_succeeds(store):
+    missing = cloudflare.NotFoundError(
+        "worker not found", response=httpx.Response(404, request=httpx.Request("DELETE", "https://api.test")), body=None)
+    client = FakeCloudflare(fail_on={"workers.scripts.delete": missing})
+
+    assert sync_public(store, SETTINGS, client, make_upload_client=upload_factory(client, [])) == []
     assert not client.named("workers.scripts.update")
 
 

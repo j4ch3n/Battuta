@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from cloudflare import Cloudflare, CloudflareError
+from cloudflare import Cloudflare, CloudflareError, NotFoundError
 
 from .config import public_domain
 from .public import build_assets
@@ -158,6 +158,12 @@ def _sync(store: Registry, settings: Settings, client: Any, make_upload_client: 
     items = store.public_artifacts()
     if not items:
         _detach_unwanted(client, settings, set(), run)
+        # Nothing public: remove the Worker with its files; the next public publish recreates it.
+        with run.step("worker delete"):
+            try:
+                client.workers.scripts.delete(WORKER_NAME, account_id=settings.account_id)
+            except NotFoundError:
+                pass
         return []
     with run.step("zone lookup"):
         zone_id = _zone_id(client, settings)

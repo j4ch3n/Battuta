@@ -31,6 +31,7 @@ class FakeCloudflare:
                 assets=SimpleNamespace(upload=SimpleNamespace(
                     create=lambda *args, **kwargs: SimpleNamespace(jwt="session-jwt", buckets=[]))),
                 update=self._deploy,
+                delete=lambda *args, **kwargs: None,
                 subdomain=SimpleNamespace(create=lambda *args, **kwargs: None)),
             domains=SimpleNamespace(list=self._domains, update=self._attach, delete=self._detach))
 
