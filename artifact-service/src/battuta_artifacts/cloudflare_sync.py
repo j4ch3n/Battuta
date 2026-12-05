@@ -120,16 +120,19 @@ def _upload_assets(client: Any, settings: Settings, assets: dict[str, bytes],
     contents = {asset_hash(path, content): content for path, content in assets.items()}
     # Bucket uploads authenticate with the session JWT, not the account API token.
     upload = make_upload_client(session_jwt)
-    completion = session_jwt
-    for bucket in getattr(session, "buckets", None) or []:
+    buckets = getattr(session, "buckets", None) or []
+    # With nothing to upload the session token completes the upload; otherwise only the last
+    # bucket's response (HTTP 201) carries the completion token, earlier ones (202) carry none.
+    completion = None if buckets else session_jwt
+    for bucket in buckets:
         if any(digest not in contents for digest in bucket):
             raise _failed("asset upload session returned a digest that is not in the manifest")
         with run.step("asset upload"):
             response = upload.workers.assets.upload.create(
                 account_id=settings.account_id, base64=True,
                 body={digest: base64.b64encode(contents[digest]).decode() for digest in bucket})
-        completion = run.token(getattr(response, "jwt", None))
-    return completion
+        completion = getattr(response, "jwt", None) or completion
+    return run.token(completion)
 
 
 def _detach_unwanted(client: Any, settings: Settings, wanted: set[str], run: _Run) -> set[str]:

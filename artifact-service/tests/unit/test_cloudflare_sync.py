@@ -43,7 +43,7 @@ class FakeCloudflare:
                 subdomain=SimpleNamespace(create=self._op("workers.scripts.subdomain.create", lambda *_, **__: None)),
             ),
             assets=SimpleNamespace(upload=SimpleNamespace(create=self._op(
-                "workers.assets.upload.create", lambda **_: SimpleNamespace(jwt=self.completion_jwt)))),
+                "workers.assets.upload.create", self._bucket_upload))),
             domains=SimpleNamespace(
                 list=self._op("workers.domains.list", self._domains),
                 update=self._op("workers.domains.update", lambda **_: None),
@@ -60,6 +60,11 @@ class FakeCloudflare:
                 raise self.fail_on[name]
             return result(*args, **kwargs)
         return call
+
+    def _bucket_upload(self, **_):
+        # Like Cloudflare: earlier buckets answer 202 without a token; only the last returns the completion JWT.
+        last = len(self.named("workers.assets.upload.create")) == len(self.buckets)
+        return SimpleNamespace(jwt=self.completion_jwt if last else None)
 
     def _records(self, *, zone_id, name=None, **_):
         return [SimpleNamespace(name=n) for n in self.records if name is None or n == name["exact"]]
@@ -273,6 +278,17 @@ def test_missing_bucket_token_stops_before_script_update(public_store):
 
     assert not client.named("workers.scripts.update")
     assert not client.named("workers.domains.update")
+
+
+def test_only_the_last_bucket_carries_the_completion_token(public_store):
+    digests = bucket_digests(public_store)[0]
+    client = FakeCloudflare(buckets=[[digest] for digest in digests])
+
+    sync_public(public_store, SETTINGS, client, make_upload_client=upload_factory(client, []))
+
+    assert len(client.named("workers.assets.upload.create")) == len(digests) > 1
+    [(_, update)] = client.named("workers.scripts.update")
+    assert update["metadata"]["assets"]["jwt"] == COMPLETION
 
 
 def test_bucket_digest_outside_manifest_is_reported(public_store):
