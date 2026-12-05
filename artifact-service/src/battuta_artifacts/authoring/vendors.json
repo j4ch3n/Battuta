@@ -90,5 +90,15 @@
     "source": "https://github.com/Jedi-On-the-Fly/live-diagram/tree/v0.4.2",
     "style": "styles/live-diagram.css",
     "licenses": ["licenses/live-diagram-MIT.txt"]
+  },
+  {
+    "name": "leaflet",
+    "version": "1.9.4",
+    "purpose": "Interactive maps with markers, polylines and OpenStreetMap tiles.",
+    "imports": { "leaflet": "https://unpkg.com/leaflet@1.9.4/dist/leaflet-src.esm.js" },
+    "source": "https://github.com/Leaflet/Leaflet/tree/v1.9.4",
+    "style": "styles/leaflet.css",
+    "licenses": ["licenses/leaflet-BSD-2-Clause.txt"],
+    "stylesheets": ["https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"]
   }
 ]

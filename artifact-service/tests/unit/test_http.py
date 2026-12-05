@@ -160,45 +160,9 @@ def test_startup_never_creates_or_upgrades_registry(http):
     assert http.db.read_bytes() == before
 
 
-MAPS_TOKEN = "__BATTUTA_MAPS_KEY__"
-
-
-def test_published_html_gets_the_maps_key_when_served(http, monkeypatch):
-    monkeypatch.setenv("GOOGLE_MAP_EMBED_API_KEY", "test-key")
-    http.source.joinpath("index.html").write_text(f'<script src="https://maps.googleapis.com/maps/api/js?key={MAPS_TOKEN}"></script>')
-    response = http.client().get("/artifacts/a/demo/")
-    assert response.status_code == 200
-    assert "key=test-key" in response.text
-    assert MAPS_TOKEN not in response.text
-    assert response.headers["Referrer-Policy"] == "strict-origin-when-cross-origin"
-    assert response.headers["Cache-Control"] == "no-store"
-
-
-def test_missing_maps_key_serves_the_page_without_the_token(http, monkeypatch):
-    monkeypatch.delenv("GOOGLE_MAP_EMBED_API_KEY", raising=False)
-    http.source.joinpath("index.html").write_text(f'<script src="https://maps.example/js?key={MAPS_TOKEN}"></script>')
-    response = http.client().get("/artifacts/a/demo/")
-    assert response.status_code == 200
-    assert MAPS_TOKEN not in response.text
-    assert "js?key=" in response.text
-
-
-def test_html_without_token_is_served_unchanged(http, monkeypatch):
-    monkeypatch.setenv("GOOGLE_MAP_EMBED_API_KEY", "test-key")
-    page = b"<p>plain page</p>"
+def test_published_html_is_served_byte_for_byte(http):
+    page = b"<script src=\"https://tile.openstreetmap.org/x.js\"></script><p>plain page</p>"
     http.source.joinpath("index.html").write_bytes(page)
     response = http.client().get("/artifacts/a/demo/")
     assert response.status_code == 200
     assert response.content == page
-    assert "Referrer-Policy" not in response.headers
-
-
-def test_markdown_is_never_rewritten_with_the_key(http, monkeypatch):
-    monkeypatch.setenv("GOOGLE_MAP_EMBED_API_KEY", "test-key")
-    http.source.joinpath("notes.md").write_text("# Notes\n\nsee the key placeholder\n")
-    http.registry.register(slug="notes", title="Notes", description="Notes", source_root=str(http.source),
-                           status="published", entry_path="notes.md", format="markdown",
-                           files={"notes.md": "text/markdown"})
-    response = http.client().get("/artifacts/a/notes/")
-    assert response.status_code == 200
-    assert "test-key" not in response.text

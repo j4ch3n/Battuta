@@ -4,12 +4,11 @@ The location MCP service runs on the main bundle (Oracle Linux ARM64) for CoS an
 
 ## Google keys
 
-Create two keys in Google Cloud for the project that owns the Maps platform.
+Create one key in Google Cloud for the project that owns the Maps platform.
 
-1. **Server key** (`GOOGLE_MAP_SERVER_API_KEY`): enable Places API (New) and Geocoding API; restrict the key to those two APIs. Set a daily quota and a budget alert.
-2. **Browser key** (`GOOGLE_MAP_EMBED_API_KEY`): enable Maps JavaScript API and Places API (New); restrict the key by HTTP referrer to `<BATTUTA_ARTIFACT_BASE_URL>/*`. Pages on the artifact domain then display maps; any other site is refused.
+**Server key** (`GOOGLE_MAP_SERVER_API_KEY`): enable Places API (New) and Geocoding API; restrict the key to those two APIs. Set a daily quota and a budget alert. Artifact pages need no Google key; maps there use OpenStreetMap.
 
-Put both values in `.env.prod`. The names are in `.env.example`. Leave them empty only if map features are not wanted: without the server key the Google tools return `missing_server_key`, and without the browser key maps show a Google error on the page.
+Put the value in `.env.prod`. The name is in `.env.example`. Leave it empty only if place search is not wanted: without it the Google tools return `missing_server_key`.
 
 ## Checks after approved activation
 

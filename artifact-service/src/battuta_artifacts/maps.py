@@ -1,7 +1,4 @@
-"""Inline one location map into an artifact page as a Maps JavaScript map.
-
-The page never holds the key: the token below is replaced when the artifact server serves the page.
-"""
+"""Inline one location map into an artifact page drawn with the Leaflet library from the page's import map."""
 
 import json
 from html import escape
@@ -12,14 +9,11 @@ import urllib.request
 
 from .registry import ArtifactError, NotFound
 
-MAPS_KEY_TOKEN = "__BATTUTA_MAPS_KEY__"
 LOCATION_URL = "http://127.0.0.1:8904"
 MAP_ID = re.compile(r"m_[0-9a-f]{12}")
 SLOT = re.compile(r"[a-z0-9-]{1,32}")
+LEAFLET_IMPORT = re.compile(r'"leaflet"\s*:')
 RENDERER_PATH = Path(__file__).parent / "assets" / "map-renderer.js"
-LOADER_STYLE = "<style>.battuta-map{width:100%;aspect-ratio:4/3}</style>"
-LOADER_SCRIPT = ('<script async src="https://maps.googleapis.com/maps/api/js'
-                 f'?key={MAPS_KEY_TOKEN}&amp;loading=async&amp;libraries=places&amp;callback=battutaMaps"></script>')
 
 
 class MapNotFound(NotFound):
@@ -55,6 +49,8 @@ def insert_map(html: str, slot: str, payload: dict, renderer: str) -> str:
         raise ArtifactError("slot must be 1-32 lowercase letters, digits or hyphens")
     if "</script" in renderer.lower():
         raise ArtifactError("renderer must not contain a closing script tag")
+    if not LEAFLET_IMPORT.search(html):
+        raise ArtifactError("the artifact has no Leaflet import; initialize it with --vendor leaflet first")
     html = _place(html, f"battuta-map:{slot}", _slot_block(slot, payload))
     return _place(html, "battuta-map:loader", _loader_block(renderer))
 
@@ -82,5 +78,4 @@ def _slot_block(slot: str, payload: dict) -> str:
 
 
 def _loader_block(renderer: str) -> str:
-    return ("<!-- battuta-map:loader:start -->\n" + LOADER_STYLE + "\n"
-            f"<script>{renderer}</script>\n" + LOADER_SCRIPT + "\n<!-- battuta-map:loader:end -->")
+    return f'<!-- battuta-map:loader:start -->\n<script type="module">{renderer}</script>\n<!-- battuta-map:loader:end -->'

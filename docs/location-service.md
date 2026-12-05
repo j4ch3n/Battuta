@@ -52,7 +52,6 @@ Errors are JSON with `code` and `message`. The message never contains a key, coo
 ## Keys and restrictions
 
 - `GOOGLE_MAP_SERVER_API_KEY` is used by the service only, for Places and Geocoding. Restrict it to those two APIs in Google Cloud and set a daily quota and budget alert. It is never sent to a browser.
-- `GOOGLE_MAP_EMBED_API_KEY` is the browser key for Maps JavaScript. It appears in artifact pages, so it is public by design. Restrict it to Maps JavaScript API and Places API (New), with an HTTP referrer for the artifact domain (`BATTUTA_ARTIFACT_BASE_URL/*`). The artifact server fills it in when it serves a page; see [artifact service](artifact-service.md#serving-behavior-and-security).
 
 OpenStreetMap requests send `User-Agent: battuta-location/0.1 (https://github.com/j4ch3n/Battuta)`.
 
