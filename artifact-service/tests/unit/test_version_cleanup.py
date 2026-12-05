@@ -74,6 +74,7 @@ def test_original_source_survives_deregister(registry, tmp_path):
     registry.deregister("report")
 
     assert (source / "research.md").read_bytes() == b"# report v2"
+    assert not any(d.exists() for d in directories)
 
 
 def test_missing_paths_are_reported_and_not_fatal(registry, tmp_path):
@@ -107,6 +108,55 @@ def test_similar_slug_and_id_prefix_are_untouched(registry, tmp_path):
     assert [item["slug"] for item in registry.list()] == ["report-2"]
     assert (second[0] / "research-v1.md").read_bytes() == b"# report-2 v1"
     assert (second[1] / "research-v2.md").read_bytes() == b"# report-2 v2"
+
+
+def artifact_id(path, slug):
+    with sqlite3.connect(path) as db:
+        return db.execute("SELECT id FROM artifacts WHERE slug=?", (slug,)).fetchone()[0]
+
+
+def test_id_prefix_sibling_directory_is_untouched(registry, path, tmp_path):
+    directories = make(registry, tmp_path / "a", "report")
+    first_id = artifact_id(path, "report")
+    sibling = directories[0].parent.parent / f"{first_id}-2"
+    sibling.mkdir()
+    (sibling / "sentinel.txt").write_bytes(b"sentinel-bytes")
+
+    registry.deregister("report")
+
+    assert (sibling / "sentinel.txt").read_bytes() == b"sentinel-bytes"
+    assert not any(d.exists() for d in directories) and not directories[0].parent.exists()
+
+
+def test_symlinked_artifact_directory_is_refused_and_target_survives(registry, path, tmp_path):
+    directories = make(registry, tmp_path / "a", "report")
+    scope = directories[0].parent
+    shutil.rmtree(scope)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "keep.txt").write_bytes(b"keep")
+    scope.symlink_to(outside, target_is_directory=True)
+
+    report = registry.deregister("report")
+
+    assert [item["path"] for item in report.failed] == [str(scope)]
+    assert report.removed == []
+    assert (outside / "keep.txt").read_bytes() == b"keep"
+
+
+def test_out_of_scope_recorded_directory_is_skipped_and_target_survives(registry, path, tmp_path):
+    directories = make(registry, tmp_path / "a", "report")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "keep.txt").write_bytes(b"keep")
+    with sqlite3.connect(path) as db:
+        db.execute("UPDATE artifact_versions SET directory=? WHERE directory=?", (str(outside), str(directories[1])))
+
+    report = registry.deregister("report")
+
+    assert [item["path"] for item in report.failed] == [str(outside)]
+    assert "outside" in report.failed[0]["error"]
+    assert (outside / "keep.txt").read_bytes() == b"keep"
 
 
 def test_partial_failure_is_reported_and_registry_stays_consistent(registry, tmp_path, monkeypatch):
