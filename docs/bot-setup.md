@@ -136,8 +136,9 @@ Worker profiles share `bots/worker-base/base.toml`. A type's manifest names it w
 - a base cannot extend another manifest, and only a file named `base.toml` can be
   extended.
 
-Each type keeps its own `AGENTS_worker.md`, which the base's concatenate rule joins
-after `bots/AGENTS_shared.md`. Releases ship `base.toml` beside each worker's
+The base's concatenate rule joins three sources in order: `bots/AGENTS_shared.md`,
+`bots/AGENTS_worker.md` (shared worker rules for every type), then the type's own
+`AGENTS_worker.md`. Releases ship `base.toml` beside each worker's
 `bot.toml`, so every bundled worker stays relocatable.
 
 Setup steps declare behaviour that profile names imply: `browser` prepares

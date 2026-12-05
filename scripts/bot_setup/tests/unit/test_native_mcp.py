@@ -9,8 +9,8 @@ from bot_setup.setup_mcp import CONFIG, configure_bot_mcp, write_harness_config
 
 DECLARED = {
     "cos": ["linear", "memory", "assignments", "speech", "luma", "battuta-doc", "battuta-location"],
-    "manager": ["linear", "memory", "assignments", "battuta-doc"],
-    "worker": ["assignments", "assignment-files", "battuta-doc"],
+    "manager": ["linear", "memory", "assignments"],
+    "worker": ["assignments", "assignment-files"],
 }
 SUPABASE = "http://localhost:54321"
 

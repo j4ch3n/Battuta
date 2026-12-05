@@ -34,6 +34,7 @@ def source(tmp_path, monkeypatch):
     (root / "package.json").write_text('{"packageManager":"pnpm@10.20.0"}')
     (root / "bots").mkdir()
     (root / "bots/AGENTS_shared.md").write_text("shared")
+    (root / "bots/AGENTS_worker.md").write_text("worker common")
     for name in ("agent-mail", "project-spec", "memory-client", "usage-report", "location-client", "assignment-watch", "bots/cos-bot", "bots/manager-bot", "assignment-worker"):
         path = root / name
         path.mkdir(parents=True, exist_ok=True)
