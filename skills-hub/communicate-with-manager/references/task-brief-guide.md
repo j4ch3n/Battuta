@@ -157,8 +157,11 @@ synthesis mechanics.
   mandatory sections/figures/assets to include, and private or sensitive data to
   exclude.
 - **Publish & sharing authority:** explicitly state `draft only` (opt-out: do not
-  serve) or `publish approved` (artifact-host serve for a non-PDF; a PDF is never
-  served but is delivered by Telegram file share), whether Telegram attachment is
+  serve) or `publish approved` (artifact-host serve for a non-PDF, only when the owner
+  has explicitly approved publishing that exact artifact; a PDF is never served but is delivered by
+  Telegram file share). A new web page is staged as an unpublished draft and the owner gets a
+  screenshot of it through Telegram for review (not publish approval, not sharing the file or URL);
+  serving needs the owner's later explicit serve/publish instruction. Also state whether Telegram attachment is
   explicitly requested, plus the intended external sharing scope.
 
 **Put in `requirements[]`:**

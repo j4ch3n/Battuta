@@ -55,10 +55,12 @@ audience, narrative, sources, and publish authority.
 ## Adaptation and next step
 
 Always state `draft only` or `publish approved` explicitly on any artifact,
-presentation, or website commission (`publish approved` only when the owner has
-approved publishing that artifact). An artifact request means create it. For a
-non-PDF, serving on the artifact host is the default unless the owner opted out,
-and attaching on Telegram needs an explicit owner request. A PDF is never served on
+presentation, or website commission (`draft only` is the opt-out and stays unserved; `publish approved` only when the owner has
+explicitly approved publishing that exact artifact). An artifact request means create it. For a
+non-PDF, non-web-page artifact, serving on the artifact host is the default unless the owner opted out.
+A new web page is staged as an unpublished draft; the owner gets a screenshot of it through Telegram
+for review (not publish approval, not sharing the file or URL) and it is served only on the owner's
+later explicit serve/publish instruction. Attaching on Telegram needs an explicit owner request. A PDF is never served on
 the artifact host; deliver it by Telegram file share. Name states exactly: local
 draft created, artifact-host served/published, Telegram file shared/attached,
 externally shared. Keep `requirements[]` concrete so Manager's

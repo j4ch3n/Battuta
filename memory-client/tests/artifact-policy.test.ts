@@ -33,13 +33,13 @@ describe("format-aware artifact delivery policy", () => {
     const shared = read("bots/AGENTS_shared.md");
     expect(shared).toMatch(/non-PDF artifact[^.]*by default[^.]*artifact host/);
     expect(read("skills-hub/artifacts/SKILL.md")).toMatch(
-      /for a non-PDF it also authorizes serving on the artifact host by default/,
+      /for a non-PDF other than a web page it also authorizes serving on the artifact host by default/,
     );
   });
 
   test("rule 2: explicit opt-out stays local or unserved, never served", () => {
     const shared = read("bots/AGENTS_shared.md");
-    expect(shared).toMatch(/explicitly says not to serve or publish it/);
+    expect(shared).toMatch(/explicitly says not to serve or publish an artifact/);
     expect(shared).toMatch(/locally, or as an unserved private draft/);
     expect(read("skills-hub/artifacts/SKILL.md")).toMatch(
       /unless the owner explicitly says not to serve or publish it/,
@@ -89,6 +89,75 @@ describe("format-aware artifact delivery policy", () => {
     expect(read("bots/worker-influencer/AGENTS_worker.md")).toMatch(
       /preparing a post is not posting it/,
     );
+  });
+
+  const webPageSources = policySources.filter((p) => !p.includes("worker-"));
+
+  test.each([...webPageSources, "bots/worker-coder/AGENTS_worker.md"])(
+    "%s keeps a new web page an unpublished staged draft until explicit serve",
+    (p) => {
+      expect(read(p)).toMatch(/web[- ]page[^.]*(unpublished|staged)/i);
+      expect(read(p)).toMatch(/explicit serve\/publish instruction/);
+    },
+  );
+
+  test("web-page screenshot is a review aid, not publish approval or file/URL sharing", () => {
+    for (const p of [
+      "bots/AGENTS_shared.md",
+      "bots/cos-bot/AGENTS_dedicated.md",
+      "bots/manager-bot/AGENTS_dedicated.md",
+      "skills-hub/artifacts/SKILL.md",
+      "skills-hub/define-assignments/SKILL.md",
+      "skills-hub/communicate-with-manager/SKILL.md",
+      "skills-hub/communicate-with-manager/references/task-brief-guide.md",
+      "skills-hub/communicate-with-manager/references/templates/commission-report-or-artifact.md",
+      "skills-hub/geo-service/SKILL.md",
+    ]) {
+      const text = read(p);
+      expect(text).toMatch(/screenshot/);
+      expect(text).toMatch(/not publish approval/);
+      expect(text).toMatch(
+        /not sharing the (web-)?page(?: file)? (or|file or) URL|not sharing the file or URL/,
+      );
+    }
+    const shared = read("bots/AGENTS_shared.md");
+    expect(shared).toMatch(/Once the draft exists and rendering is available/);
+    expect(shared).toMatch(/do not invent screenshot capability/);
+    expect(shared).toMatch(/web-page screenshot sent for review/);
+    expect(shared).toMatch(/screenshot of the staged draft/);
+  });
+
+  test("Markdown and other non-web-page non-PDF artifacts keep default serve", () => {
+    expect(read("bots/AGENTS_shared.md")).toMatch(
+      /non-PDF artifact other than a web page[^.]*by default, served\/published directly on the artifact host/,
+    );
+    expect(read("bots/manager-bot/AGENTS_dedicated.md")).toMatch(
+      /non-PDF, non-web-page artifact is served on the artifact host by default/,
+    );
+  });
+
+  test("review fixes: template, artifacts skill and execute-assignment wording", () => {
+    const tpl = read(
+      "skills-hub/communicate-with-manager/references/templates/commission-report-or-artifact.md",
+    );
+    expect(tpl).toMatch(/`draft only` is the opt-out and stays unserved/);
+    expect(tpl).toMatch(/explicitly approved publishing that exact artifact/);
+    expect(tpl).not.toMatch(/`publish approved` only when the owner has approved publishing/);
+
+    const art = read("skills-hub/artifacts/SKILL.md");
+    expect(art).not.toMatch(/Publish only with explicit authority and sharing/);
+    expect(art).toMatch(/never serve a PDF on the artifact host/);
+    expect(art).not.toMatch(
+      /or deliver a PDF by Telegram file share only on the matching explicit authority/,
+    );
+    expect(art).toMatch(/Attach a non-PDF to\s+Telegram only on an explicit owner request/);
+    expect(art).toMatch(
+      /A PDF is delivered by Telegram file share \(state 'Telegram\s+file shared\/attached'\), never served on the artifact host/,
+    );
+
+    const exec = read("skills-hub/execute-assignment/SKILL.md");
+    expect(exec).not.toMatch(/explicitly authorized publication/);
+    expect(exec).toMatch(/and publication when the assignment names them/);
   });
 
   test("manage-google keeps its stricter explicit-authority rules", () => {

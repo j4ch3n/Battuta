@@ -85,9 +85,9 @@ not model actions.
    investigation, `implement` for edits and their checks, `review` for judging
    finished work. Orientation reading is for writing a good objective, not for
    doing the work yourself. Use draft-writing for text drafts and artifacts for
-   commissioned HTML/visual deliverables and explicitly authorized publication
-   when the assignment names them (for a non-PDF, serving on the artifact host follows the
-   `artifacts` skill default unless opted out; a Telegram attachment needs an explicit owner
+   commissioned HTML/visual deliverables and publication
+   when the assignment names them (for a non-PDF, non-web-page artifact, serving on the artifact host follows the
+   `artifacts` skill default unless opted out; a new web page stays a staged draft with a review screenshot until the owner's explicit serve/publish instruction; a Telegram attachment needs an explicit owner
    request; a PDF is delivered by Telegram file share, never served); without the `delegate` tool,
    do the work directly.
    - Set `cwd` to the commissioned worktree or this assignment's work folder, or

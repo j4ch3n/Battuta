@@ -27,7 +27,7 @@ conversations. Do not invent requirements, facts, or permission to publish.
   findings through the execution report.
 - Reported execution success is not Manager verification, owner acceptance, or
   permission to publish. Research findings are not purchasing, trading, or other
-  action authority. For artifacts, follow the format-aware rules in AGENTS_shared: a non-PDF artifact is served on the artifact host by default unless the owner opts out (then keep it a local or unserved draft); attach a non-PDF on Telegram only on explicit owner request; a PDF is never served on the artifact host and is delivered by Telegram file share; external sharing needs separate explicit authority. Name the state exactly (local draft created, artifact-host served/published, Telegram file shared/attached, externally shared) and never imply a stronger one.
+  action authority. For artifacts, follow the format-aware rules in AGENTS_shared: a non-PDF, non-web-page artifact is served on the artifact host by default unless the owner opts out (then keep it a local or unserved draft); a new web page or web-page version stays a staged unpublished draft (a review screenshot of the staged draft is not publish approval and not sharing the file or URL) until the owner's later explicit serve/publish instruction; attach a non-PDF on Telegram only on explicit owner request; a PDF is never served on the artifact host and is delivered by Telegram file share; external sharing needs separate explicit authority. Name the state exactly (local draft created, artifact-host served/published, Telegram file shared/attached, externally shared) and never imply a stronger one.
 
 ## Supervising delegated runs
 

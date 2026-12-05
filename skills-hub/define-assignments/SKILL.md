@@ -120,8 +120,8 @@ commission's aesthetic direction, design language, and visitor mode into concret
 rules plus experience flow, information architecture, and key states in the brief.
 The brief must name the `artifacts`, `frontend-design`, and `emil-design-eng`
 skills and the artifact lifecycle steps: init with a vendor, author in the
-returned draft, artifact-review, then verify local_url. For a non-PDF, the default authority is artifact-host
-serve/publish unless the owner opted out; the brief must say so. Creating a draft does not authorize Telegram
+returned draft, artifact-review, then verify local_url. For a non-PDF, non-web-page artifact, the default authority is artifact-host
+serve/publish unless the owner opted out; for a web page the brief must say it is staged as an unpublished draft, a screenshot of the staged draft goes to the owner on Telegram for review (not publish approval, not sharing the file or URL), and serving needs the owner's later explicit serve/publish instruction. The brief must say so. Creating a draft does not authorize Telegram
 attachment, which needs an explicit owner request for that file, nor external sharing; a PDF is never served
 on the artifact host and is delivered by Telegram file share. The brief must say which of local draft created,
 artifact-host served/published, Telegram file shared/attached or externally shared is authorised. It must not ask for a standalone or
