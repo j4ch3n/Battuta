@@ -34,7 +34,13 @@ def http(tmp_path):
         clients.append(TestClient(create_app(db)))
         return clients[-1]
 
-    yield SimpleNamespace(root=root, db=db, source=source, registry=registry, client=client)
+    def release():
+        """Snapshot the working source as a new version and publish it, as build followed by publish."""
+        current = registry.get("demo")
+        registry.add_version("demo", source_root=current["source_root"], entry_path=current["entry_path"],
+                             format=current["format"], files=current["files"], status="published")
+
+    yield SimpleNamespace(root=root, db=db, source=source, registry=registry, client=client, release=release)
     for opened in clients:
         opened.close()
 
@@ -56,6 +62,9 @@ class Bundle:
     def init(self, *args):
         return self.command("init", "sizing", "--project", "procurement", "--title", 'VRAM <sizing> "guide"',
                             "--description", "Evidence & assumptions", *args)
+
+    def build(self, *args):
+        return self.command("build", "--project", "procurement", "--artifact", "sizing", *args)
 
     def publish(self, *args):
         return self.command("publish", "--project", "procurement", "--artifact", "sizing", *args,

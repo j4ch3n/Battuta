@@ -38,13 +38,19 @@ def test_draft_is_inaccessible_until_explicit_publication(bundle):
         (directory / "index.html").write_text('<h1>Authored report</h1><script src="extra.js"></script>')
         (directory / "extra.js").write_text("window.example = true;")
         (directory / "secret.txt").write_text("private")
-        result = bundle.publish("--file", "extra.js", "--expected-revision", "1")
+        built = bundle.build("--file", "extra.js", "--expected-revision", "1")
+        assert built.exit_code == 0, built.output
+        assert json.loads(built.output)["artifact"]["status"] == "draft"
+        assert client.get("/artifacts/a/sizing/").status_code == 404
+        result = bundle.publish("--expected-revision", "2")
         assert result.exit_code == 0, result.output
         published = json.loads(result.output)["artifact"]
-        assert (published["id"], published["revision"], published["status"]) == (item["id"], 2, "published")
+        assert (published["id"], published["revision"], published["status"]) == (item["id"], 3, "published")
         assert bundle.publish().exit_code == 0
-        assert bundle.store.get("sizing")["revision"] == 2
+        assert bundle.store.get("sizing")["revision"] == 3
         assert bundle.publish("--expected-revision", "1").exit_code == 4
+        assert "Authored report" in client.get("/artifacts/a/sizing/").text
+        (directory / "index.html").write_text("<h1>Unbuilt edit</h1>")
         assert "Authored report" in client.get("/artifacts/a/sizing/").text
         for path in published["files"]:
             assert client.get("/artifacts/a/sizing/" + path).status_code == 200, path
@@ -56,19 +62,22 @@ def test_draft_is_inaccessible_until_explicit_publication(bundle):
         assert (directory / "index.html").exists()
 
 
-def test_failed_publish_and_complete_file_replacement_preserve_draft(bundle):
+def test_failed_build_and_complete_file_replacement_preserve_draft(bundle):
     bundle.init("--vendor", "mermaid")
     directory = bundle.directory
     (directory / "styles.css").unlink()
-    assert bundle.publish().exit_code == 2
-    assert bundle.store.get("sizing")["status"] == "draft"
+    assert bundle.build().exit_code == 2
+    assert bundle.store.get("sizing")["latest_version"] == 1
     (directory / "custom.css").write_text("body {color: blue}")
     result = bundle.command("replace-files", "sizing", "--root", str(directory), "--entry", "index.html",
                             "--file", "custom.css")
     assert result.exit_code == 0, result.output
     assert bundle.store.get("sizing")["status"] == "draft"
     assert set(bundle.store.get("sizing")["files"]) == {"index.html", "custom.css"}
-    assert bundle.publish("--file", "../secret").exit_code == 2
+    assert bundle.build("--file", "../secret").exit_code == 2
+    assert bundle.store.get("sizing")["latest_version"] == 1
+    assert bundle.build().exit_code == 0
+    assert bundle.store.get("sizing")["latest_version"] == 2
     assert bundle.store.get("sizing")["status"] == "draft"
     assert bundle.publish().exit_code == 0
 

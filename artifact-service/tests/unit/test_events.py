@@ -20,7 +20,10 @@ def registry(path):
 
 
 def register(registry):
-    registry.register(slug="demo", title="Demo", description="Description", source_root="/source",
+    source = registry.path.parent / "source"
+    source.mkdir(exist_ok=True)
+    (source / "index.html").write_text("<p>x</p>")
+    registry.register(slug="demo", title="Demo", description="Description", source_root=str(source),
                       entry_path="index.html", format="html", files={"index.html": "text/html"})
 
 

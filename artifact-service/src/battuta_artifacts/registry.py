@@ -1,5 +1,11 @@
-"""Transactional registry; only explicit setup is allowed to migrate schema."""
+"""Transactional registry; only explicit setup is allowed to migrate schema.
 
+Each artifact keeps one working source (`source_root`, `entry_path`, `artifact_files`) that
+authors edit, and append-only versions. A version is an immutable copy of the working files
+at build time. The served version is the highest-numbered published version.
+"""
+
+import shutil
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -38,6 +44,11 @@ def migration_config() -> Config:
     return config
 
 
+def version_root(path: Path) -> Path:
+    """Immutable version snapshots live beside the registry database."""
+    return path.parent / "versions"
+
+
 def migrate(path: Path) -> None:
     """Explicit setup/upgrade entry point. Never called by Registry or app startup."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -48,9 +59,14 @@ def migrate(path: Path) -> None:
             connection.commit()
             config = migration_config()
             config.attributes["connection"] = connection
+            config.attributes["versions_root"] = version_root(path.absolute())
             command.upgrade(config, "head")
     finally:
         engine.dispose()
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
 
 
 class Registry:
@@ -94,7 +110,7 @@ class Registry:
     def get(self, slug: str) -> dict:
         with self.connect() as db:
             # SELECT does not start a transaction in sqlite3's legacy mode.
-            # Pin metadata and allowlist to one revision, even under WAL writers.
+            # Pin metadata, working source and serving version to one revision, even under WAL writers.
             db.execute("BEGIN")
             return self._snapshot(db, slug)
 
@@ -102,7 +118,51 @@ class Registry:
     def _snapshot(cls, db, slug):
         item = cls._find(db, slug)
         item["files"] = dict(db.execute("SELECT public_path, media_type FROM artifact_files WHERE artifact_id=? ORDER BY public_path", (item["id"],)))
+        versions = db.execute("SELECT * FROM artifact_versions WHERE artifact_id=? ORDER BY version", (item["id"],)).fetchall()
+        published = [row for row in versions if row["status"] == "published"]
+        item["latest_version"] = versions[-1]["version"] if versions else None
+        item["latest_origin_sha256"] = versions[-1]["origin_sha256"] if versions else None
+        item["served_version"] = published[-1]["version"] if published else None
+        item["serving"] = None
+        if published:
+            # Serving reads only the immutable snapshot of the highest published version.
+            version = published[-1]
+            files = dict(db.execute("SELECT public_path, media_type FROM artifact_version_files WHERE artifact_id=? AND version=? ORDER BY public_path",
+                                    (item["id"], version["version"])))
+            item["serving"] = {"root": version["directory"], "entry_path": version["entry_path"],
+                               "format": version["format"], "files": files}
         return item
+
+    @staticmethod
+    def _sync_status(db, identifier):
+        db.execute("UPDATE artifacts SET status = CASE WHEN EXISTS (SELECT 1 FROM artifact_versions WHERE artifact_id=? "
+                   "AND status='published') THEN 'published' ELSE 'draft' END WHERE id=?", (identifier, identifier))
+
+    def _append_version(self, db, identifier, *, link_root, source_root: str, entry_path: str, format: str,
+                        files: dict[str, str], version_paths: dict[str, str], status: str,
+                        origin_sha256: str | None = None) -> int:
+        from .versions import snapshot
+
+        version = db.execute("SELECT COALESCE(MAX(version), 0) + 1 FROM artifact_versions WHERE artifact_id=?",
+                             (identifier,)).fetchone()[0]
+        public = {path: version_paths.get(path, path) for path in files}
+        if version_paths.get(entry_path, entry_path) not in public.values():
+            # Checked before copying anything: a version without its entry must never exist on disk.
+            raise sqlite3.IntegrityError(f"Entry is not one of the artifact files: {entry_path}")
+        directory = version_root(self.path) / identifier / str(version)
+        try:
+            snapshot(directory, source_root, public, link_root=link_root)
+        except BaseException:
+            shutil.rmtree(directory, ignore_errors=True)
+            raise
+        now = _now()
+        db.execute("INSERT INTO artifact_versions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                   (identifier, version, status, version_paths.get(entry_path, entry_path), format, str(directory),
+                    origin_sha256, now, now if status == "published" else None))
+        db.executemany("INSERT INTO artifact_version_files VALUES (?, ?, ?, ?)",
+                       [(identifier, version, public[path], media) for path, media in files.items()])
+        self._sync_status(db, identifier)
+        return version
 
     def list(self, *, published_only=False) -> list[dict]:
         with self.connect() as db:
@@ -118,8 +178,12 @@ class Registry:
 
     def register(self, *, slug: str, title: str, description: str, source_root: str,
                  entry_path: str, format: str, files: dict[str, str], status="draft", template=None,
-                 project=None, name=None) -> dict:
-        now = datetime.now(timezone.utc).isoformat()
+                 project=None, name=None, version_paths: dict[str, str] | None = None,
+                 origin_sha256: str | None = None) -> dict:
+        """Create an artifact with its working source and its first version (draft or published)."""
+        from .files import allowed_link_root
+
+        now = _now()
         identifier = str(uuid4())
         with self.connect(write=True) as db:
             db.execute("BEGIN IMMEDIATE")
@@ -129,24 +193,73 @@ class Registry:
                 raise Conflict(f"Artifact already exists in project {project}: {name}")
             db.execute("""INSERT INTO artifacts
                        (id, slug, title, description, source_root, entry_path, format, revision, created_at, updated_at,
-                        status, template, project, name) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)""",
-                       (identifier, slug, title, description, source_root, entry_path, format, now, now, status, template, project, name))
+                        status, template, project, name) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, 'draft', ?, ?, ?)""",
+                       (identifier, slug, title, description, source_root, entry_path, format, now, now, template, project, name))
             db.executemany("INSERT INTO artifact_files VALUES (?, ?, ?)",
                            [(identifier, path, media) for path, media in files.items()])
+            self._append_version(db, identifier, link_root=allowed_link_root(project), source_root=source_root,
+                                 entry_path=entry_path, format=format, files=files,
+                                 version_paths=version_paths or {}, status=status, origin_sha256=origin_sha256)
             return self._snapshot(db, slug)
 
-    def publish(self, slug: str, *, files: dict[str, str], expected_revision=None) -> dict:
+    def add_version(self, slug: str, *, source_root: str, entry_path: str, format: str, files: dict[str, str],
+                    status: str, version_paths: dict[str, str] | None = None, origin_sha256: str | None = None,
+                    expected_revision=None) -> dict:
+        """Append a new version from the given working source and set it as the working source."""
+        from .files import allowed_link_root
+
         with self.connect(write=True) as db:
             db.execute("BEGIN IMMEDIATE")
             item = self._find(db, slug)
             self._expect(item, expected_revision)
-            previous = dict(db.execute("SELECT public_path, media_type FROM artifact_files WHERE artifact_id=?", (item["id"],)))
-            if item["status"] != "published" or files != previous:
-                db.execute("DELETE FROM artifact_files WHERE artifact_id=?", (item["id"],))
-                db.executemany("INSERT INTO artifact_files VALUES (?, ?, ?)",
-                               [(item["id"], path, media) for path, media in files.items()])
-                db.execute("UPDATE artifacts SET status='published', revision=revision+1, updated_at=? WHERE id=?",
-                           (datetime.now(timezone.utc).isoformat(), item["id"]))
+            db.execute("DELETE FROM artifact_files WHERE artifact_id=?", (item["id"],))
+            db.executemany("INSERT INTO artifact_files VALUES (?, ?, ?)",
+                           [(item["id"], path, media) for path, media in files.items()])
+            db.execute("UPDATE artifacts SET source_root=?, entry_path=?, format=? WHERE id=?",
+                       (source_root, entry_path, format, item["id"]))
+            self._append_version(db, item["id"], link_root=allowed_link_root(item["project"]), source_root=source_root,
+                                 entry_path=entry_path, format=format, files=files,
+                                 version_paths=version_paths or {}, status=status, origin_sha256=origin_sha256)
+            db.execute("UPDATE artifacts SET revision=revision+1, updated_at=? WHERE id=?", (_now(), item["id"]))
+            return self._snapshot(db, slug)
+
+    def publish(self, slug: str, *, expected_revision=None) -> dict:
+        """Publish the newest version. Publishing an already published newest version changes nothing."""
+        with self.connect(write=True) as db:
+            db.execute("BEGIN IMMEDIATE")
+            item = self._find(db, slug)
+            self._expect(item, expected_revision)
+            latest = db.execute("SELECT version, status FROM artifact_versions WHERE artifact_id=? ORDER BY version DESC LIMIT 1",
+                                (item["id"],)).fetchone()
+            if latest is None:
+                raise NotFound(f"Artifact has no versions: {slug}")
+            if latest["status"] == "draft":
+                db.execute("UPDATE artifact_versions SET status='published', published_at=? WHERE artifact_id=? AND version=?",
+                           (_now(), item["id"], latest["version"]))
+                self._sync_status(db, item["id"])
+                db.execute("UPDATE artifacts SET revision=revision+1, updated_at=? WHERE id=?", (_now(), item["id"]))
+            return self._snapshot(db, slug)
+
+    def rollback(self, slug: str, *, to: int, expected_revision=None) -> dict:
+        """Make `to` the served version: publish it if it is a draft and demote every published version above it."""
+        with self.connect(write=True) as db:
+            db.execute("BEGIN IMMEDIATE")
+            item = self._find(db, slug)
+            self._expect(item, expected_revision)
+            target = db.execute("SELECT status FROM artifact_versions WHERE artifact_id=? AND version=?",
+                                (item["id"], to)).fetchone()
+            if target is None:
+                raise NotFound(f"Version not found for {slug}: {to}")
+            changed = False
+            if target["status"] == "draft":
+                db.execute("UPDATE artifact_versions SET status='published', published_at=? WHERE artifact_id=? AND version=?",
+                           (_now(), item["id"], to))
+                changed = True
+            demoted = db.execute("UPDATE artifact_versions SET status='draft', published_at=NULL WHERE artifact_id=? "
+                                 "AND version>? AND status='published'", (item["id"], to)).rowcount
+            if changed or demoted:
+                self._sync_status(db, item["id"])
+                db.execute("UPDATE artifacts SET revision=revision+1, updated_at=? WHERE id=?", (_now(), item["id"]))
             return self._snapshot(db, slug)
 
     def update_metadata(self, slug: str, *, title=None, description=None, expected_revision=None) -> dict:
@@ -156,11 +269,12 @@ class Registry:
             self._expect(item, expected_revision)
             db.execute("UPDATE artifacts SET title=?, description=?, revision=revision+1, updated_at=? WHERE id=?",
                        (title if title is not None else item["title"], description if description is not None else item["description"],
-                        datetime.now(timezone.utc).isoformat(), item["id"]))
+                        _now(), item["id"]))
         return self.get(slug)
 
     def replace_files(self, slug: str, *, source_root: str, entry_path: str, format: str,
                       files: dict[str, str], expected_revision=None) -> dict:
+        """Change the working source only; served versions are unchanged until the next build."""
         with self.connect(write=True) as db:
             db.execute("BEGIN IMMEDIATE")
             item = self._find(db, slug)
@@ -169,7 +283,7 @@ class Registry:
             db.executemany("INSERT INTO artifact_files VALUES (?, ?, ?)",
                            [(item["id"], path, media) for path, media in files.items()])
             db.execute("UPDATE artifacts SET source_root=?, entry_path=?, format=?, revision=revision+1, updated_at=? WHERE id=?",
-                       (source_root, entry_path, format, datetime.now(timezone.utc).isoformat(), item["id"]))
+                       (source_root, entry_path, format, _now(), item["id"]))
         return self.get(slug)
 
     def deregister(self, slug: str, *, expected_revision=None) -> None:

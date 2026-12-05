@@ -30,7 +30,7 @@ Worker's summary. Use research for evidence gaps and artifacts for production re
 4. Return **ready**, **changes-required**, or **blocked**. Each finding gives location,
    observation, reader impact, a specific edit/restructure and the recheck needed.
    Separate blockers, required corrections and optional polish. Ready means ready
-   for the commissioned stage, not authority to attach, send, publish or share, and not owner acceptance.
+   for the commissioned stage, not publication authority or owner acceptance.
 5. Supply exact copy/outline edits or make bounded authorized draft edits. Return
    substantial production changes to Worker. Published originals change live;
    do not silently rewrite them during review. Recheck the revised version and

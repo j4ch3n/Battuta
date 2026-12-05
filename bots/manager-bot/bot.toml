@@ -69,6 +69,8 @@ include = [
   "research",
   "read-documents",
   "artifact-review",
+  "artifacts",
+  "browser-evidence",
   "impeccable",
   "problem-framing",
   "prd",

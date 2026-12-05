@@ -32,12 +32,14 @@ def registered_project(project, run, cli):
 @given(parsers.parse('a published artifact in project "{project}"'), target_fixture="bundle")
 def published_artifact(project, run, cli):
     bundle = draft_bundle(project, run, cli)
+    cli("build", "--project", project, "--artifact", "demo")
     cli("publish", "--project", project, "--artifact", "demo")
     return bundle
 
 
 @when("the artifact is published")
 def publish(bundle, cli):
+    cli("build", "--project", bundle["project"], "--artifact", "demo")
     cli("publish", "--project", bundle["project"], "--artifact", "demo")
 
 

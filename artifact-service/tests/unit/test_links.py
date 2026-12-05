@@ -5,10 +5,8 @@ from unittest.mock import patch
 
 import click
 import pytest
-from fastapi.testclient import TestClient
 
 from battuta_artifacts import files
-from battuta_artifacts.app import create_app
 from battuta_artifacts.models import assemble_files
 from battuta_artifacts.registry import ArtifactError
 
@@ -22,7 +20,9 @@ def link(bundle):
     path = bundle.directory / "linked.txt"
 
     def publish(name="linked.txt"):
-        return bundle.publish("--file", name)
+        # Links are read at build time; a failed build leaves the served version untouched.
+        built = bundle.build("--file", name)
+        return built if built.exit_code else bundle.publish()
 
     def get(name="linked.txt"):
         return bundle.get(name)
@@ -94,11 +94,11 @@ def fifo_inside_root(link):
     ids=["absolute-outside", "relative-outside", "chain-leaving-root", "directory", "checkout-root", "fifo-inside-root",
          "device", "dangling"],
 )
-def test_disallowed_targets_are_rejected_at_publish_and_serve(link, target):
+def test_disallowed_targets_are_rejected_at_build_and_never_served(link, target):
     link.publish_valid_link()
     link.repoint(target(link))
 
-    assert link.get().status_code == 404
+    assert link.get().content == b"tracked"
     result = link.publish()
     assert result.exit_code != 0, result.output
     assert "File is unavailable" in result.output
@@ -111,10 +111,8 @@ def test_hidden_symlink_target_is_rejected_at_serve_and_publish(link):
     hidden.write_bytes(b"TOKEN")
     link.repoint(hidden)
 
-    response = link.get()
-    assert response.status_code == 404
-    assert "Hidden files stay hidden" in response.text
-    assert "TOKEN" not in response.text
+    assert link.get().content == b"tracked"
+    assert link.publish().exit_code != 0
     with pytest.raises(ArtifactError) as raised:
         assemble_files(link.directory, "index.html", ("linked.txt",), project="procurement")
     assert str(raised.value) == "File is unavailable: linked.txt (hidden target)"
@@ -130,7 +128,7 @@ def test_symlinked_ancestor_inside_bundle_is_rejected(link):
     shutil.rmtree(link.directory / "docs")
     (link.directory / "docs").symlink_to(real, target_is_directory=True)
 
-    assert link.get("docs/file.txt").status_code == 404
+    assert link.get("docs/file.txt").content == b"tracked"
     assert link.publish("docs/file.txt").exit_code != 0
 
 
@@ -140,12 +138,11 @@ def test_artifacts_without_a_project_never_follow_links(link):
         assemble_files(link.directory, "index.html", ("linked.txt",))
     assert assemble_files(link.directory, "index.html", ("linked.txt",), project="procurement")["files"] == {
         "index.html": "text/html", "linked.txt": "text/plain"}
-    link.bundle.store.register(slug="standalone", title="Standalone", description="Detached",
-                               source_root=str(link.directory), entry_path="index.html", format="html",
-                               files={"index.html": "text/html", "linked.txt": "text/plain"}, status="published")
-    with TestClient(create_app(link.bundle.store.path)) as client:
-        assert client.get("/artifacts/a/standalone/index.html").status_code == 200
-        assert client.get("/artifacts/a/standalone/linked.txt").status_code == 404
+    with pytest.raises(OSError):
+        link.bundle.store.register(slug="standalone", title="Standalone", description="Detached",
+                                   source_root=str(link.directory), entry_path="index.html", format="html",
+                                   files={"index.html": "text/html", "linked.txt": "text/plain"}, status="published")
+    assert [item["slug"] for item in link.bundle.store.list()] == ["sizing"]
 
 
 @pytest.mark.parametrize(
