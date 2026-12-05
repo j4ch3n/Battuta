@@ -155,6 +155,15 @@ def test_script_assets_run_the_worker_first(public_store):
     assert update_kwargs["metadata"]["assets"]["config"] == {"run_worker_first": True}
 
 
+def test_script_upload_keeps_workers_logs_on(public_store):
+    client = FakeCloudflare()
+
+    sync_public(public_store, SETTINGS, client, make_upload_client=upload_factory(client, []))
+
+    [(_, update_kwargs)] = client.named("workers.scripts.update")
+    assert update_kwargs["metadata"]["observability"] == {"enabled": True, "head_sampling_rate": 1}
+
+
 def test_shared_host_is_not_wanted_when_every_artifact_has_a_subdomain(store, tmp_path):
     publish(store, tmp_path, "blog-post", subdomain="blog")
     client = FakeCloudflare()

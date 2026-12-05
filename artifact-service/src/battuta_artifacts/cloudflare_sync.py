@@ -182,6 +182,8 @@ def _sync(store: Registry, settings: Settings, client: Any, make_upload_client: 
                 "assets": {"jwt": completion, "config": {"run_worker_first": True}},
                 "bindings": [{"type": "assets", "name": "ASSETS"},
                              {"type": "plain_text", "name": "DOMAIN", "text": settings.domain}],
+                # Sent on every deploy: the upload replaces the Worker's settings, so a dashboard toggle would not last.
+                "observability": {"enabled": True, "head_sampling_rate": 1},
             },
             files=[("worker.js", source, "application/javascript+module")])
     with run.step("workers.dev disable"):
