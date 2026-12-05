@@ -96,6 +96,7 @@ def draft(tmp_path, monkeypatch):
     source.mkdir()
     (source / "index.html").write_text(PAGE)
     migrate(db)
+    monkeypatch.setattr("battuta_artifacts.files.allowed_link_root", lambda project: None)
     Registry(db).register(slug="sizing", title="Sizing", description="Guide", source_root=str(source),
                           entry_path="index.html", format="html", files={"index.html": "text/html"},
                           project="procurement", name="sizing")

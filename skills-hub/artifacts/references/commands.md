@@ -11,16 +11,21 @@ battuta-artifact init sizing --project procurement --title "VRAM sizing" \
 
 `init NAME` requires `--project`, `--title`, `--description` and at least one repeated `--vendor NAME`. `--slug` defaults to NAME. Names/slugs use lowercase letters/digits separated by single hyphens. Titles/descriptions must be nonblank. Unknown projects/vendors, duplicate identities and existing destinations fail without overwriting work. The local registry must be initialized, but no server, public base URL, project selection, network or Linear access is needed.
 
-Success returns `artifact` (identity, `status: draft`, revision and runtime allowlist), `directory` (actual absolute location), `guidance`, `vendors` (purpose, imports, local stylesheets, selected/required status) and `files` (relative path, purpose and sharing flag). The bundle contains HTML, the shared theme with its font and the project's colour, base CSS, inert JS, private map companion/notices and one linked CSS per resolved extension. Required capabilities are included once; live-diagram includes Mermaid. No usage guide is generated: dependency references own activation examples. CSS/fonts may load eagerly; JS stays lazy. Manually synchronize inline and companion import maps after edits. Drafts have no public delivery URLs.
+Success returns `artifact` (identity, `status: draft`, `latest_version: 1`, `served_version: null`, revision and runtime allowlist), `directory` (actual absolute location), `guidance`, `vendors` (purpose, imports, local stylesheets, selected/required status) and `files` (relative path, purpose and sharing flag). The bundle contains HTML, the shared theme with its font and the project's colour, base CSS, inert JS, private map companion/notices and one linked CSS per resolved extension. Required capabilities are included once; live-diagram includes Mermaid. No usage guide is generated: dependency references own activation examples. CSS/fonts may load eagerly; JS stays lazy. Manually synchronize inline and companion import maps after edits. Drafts have no public delivery URLs.
 
 ```sh
-battuta-artifact publish --project procurement --artifact sizing \
-  --expected-revision 1 --json
+battuta-artifact build --project procurement --artifact sizing --expected-revision 1 --json
+battuta-artifact publish --project procurement --artifact sizing --expected-revision 2 --json
+battuta-artifact rollback --project procurement --artifact sizing --to 1 --expected-revision 3 --json
 ```
 
-`publish` uses the existing project's artifact name, not its optional public slug. It validates all current runtime mappings and atomically publishes that same record. Repeat `--file relative/path` for explicit additional assets. It never resets content. Missing files fail without publication. An unchanged repeated publication does not increment revision; stale expected revisions still conflict.
+Each build copies the current working files into the next version as a **draft**. Nothing is served from a draft. Repeat `--file relative/path` on `build` to add an explicit asset to the working set. A build needs no public base URL and returns the artifact view (`served_version`, `latest_version`) without a link. Build fails without writing a version when a file is missing, a path is invalid or a link is not allowed.
 
-Published results include `artifact.url`, `artifact.local_url`, status and revision. A configured public base URL is required before publication, not proof of delivery. Check the local URL, which serves the same content; do not fetch the public URL as a setup/publication check. Report `artifact.url`; never ask the owner to confirm it.
+`publish` serves the newest version by publishing its draft. If the newest version is already published, it changes nothing. Older drafts cannot be published directly; use `rollback`. Publication requires the configured public base URL. Published results include `artifact.url` and `artifact.local_url`. A public base URL is not proof of delivery. Check the local URL, which serves the same content; do not fetch the public URL as a setup/publication check. Report `artifact.url`; never ask the owner to confirm it.
+
+`rollback --to N` makes version N the served version: it publishes N if it is a draft, and sets every published version above N back to draft, in one transaction. Use `--project` with `--artifact` for bundles, or `--slug` for Markdown copies. Rolling back to the version already served changes nothing. Versions are never deleted or rewritten.
+
+The served version is always the highest-numbered published version. Each version is an immutable copy in the registry's `versions/` directory, so later edits to working files never change a built version.
 
 ## Location maps
 
@@ -31,14 +36,17 @@ battuta-artifact add-map --project procurement --artifact sizing \
 
 `add-map` draws one map from a location search into the draft's entry page, in the named `--slot` (default `main`; use one slot per map). The `map_id` comes from the `geo-service` skill and expires after 7 days. A rerun on the same slot replaces that block. The page must select `--vendor leaflet` at `init`, or the command refuses it. The command writes the page only when everything succeeds. Errors: `MAP_NOT_FOUND` means run the search again; `LOCATION_UNAVAILABLE` means retry later.
 
-## Serve existing Markdown immediately
+## Markdown copies
 
 ```sh
 battuta-artifact add-file --type markdown --file /absolute/research.md \
   --slug research --title "Research" --description "Existing research notes" --json
+battuta-artifact add-file --type markdown --slug research --replace-latest --json
 ```
 
-Requires an existing absolute regular `.md`/`.markdown` UTF-8 file, slug, title and description. This immediately creates a **published** single-file record pointing to the original. It does not initialize a bundle, wrap/copy/move the file or require a later publish. Adjacent files are not shared. Use only for the intended sharing scope, not private preview. Raw HTML is disabled in the Markdown viewer.
+The first form requires an existing absolute regular `.md`/`.markdown` UTF-8 file, a slug, a title and a description. It copies the origin into the artifact folder as `research-v1.md` and publishes that copy immediately as version 1. The origin path and its sha256 are recorded. Adjacent files are not shared. Use only for the intended sharing scope, not private preview. Raw HTML is disabled in the Markdown viewer.
+
+`--replace-latest` reads the recorded origin again. If its sha256 is unchanged, it reports `unchanged: true` and creates nothing. If it changed, it copies the origin as the next version (`research-v2.md`) and publishes it immediately. A missing or unreadable origin fails with exit `5` and adds no version. Use `rollback --slug research --to 1` to serve an earlier copy.
 
 ## Inspect, update and replace files
 
@@ -50,9 +58,9 @@ battuta-artifact replace-files procurement-sizing --root "<returned-directory>" 
   --entry index.html --file styles.css --file custom.js --expected-revision 3 --json
 ```
 
-These commands use the **public slug**. Local inspection includes drafts. `update` changes supplied metadata only. `replace-files` replaces the complete file configuration, including unchanged desired assets and extension CSS; omitted files lose HTTP access. Project artifacts retain their managed directory and `index.html` entry. No file operation changes draft/publication status.
+These commands use the **public slug**. Local inspection includes drafts and every version. `update` changes supplied metadata only. `replace-files` replaces the complete working file configuration, including unchanged desired assets and extension CSS; omitted files are left out of the next build. Project artifacts retain their managed directory and `index.html` entry. `replace-files` changes working files only; served content changes only through `build` and `publish`.
 
-With `--root`, entry/assets are exact relative files; the entry is included automatically. Without `--root`, provide an absolute `--entry` and no additional files. Entry extensions are `.html`, `.htm`, `.md` or `.markdown`; paths reject traversal, directories and globs; a symlink is accepted only as a leaf file whose target is a regular file inside the owning project's code checkout, and is rejected otherwise (including directory symlinks, symlinked parent folders and artifacts without a project). Original-file edits need no command and are live once published. Metadata/file replacement increments revision; use `show`'s revision for guarded changes and inspect again on conflict.
+With `--root`, entry/assets are exact relative files; the entry is included automatically. Without `--root`, provide an absolute `--entry` and no additional files. Entry extensions are `.html`, `.htm`, `.md` or `.markdown`; paths reject traversal, directories and globs; a symlink is accepted only as a leaf file whose target is a regular file inside the owning project's code checkout, and is rejected otherwise (including directory symlinks, symlinked parent folders and artifacts without a project). Edits to working files are served only after `build` and `publish`. Metadata/file replacement increments revision; use `show`'s revision for guarded changes and inspect again on conflict.
 
 Hidden paths (any dot-prefixed component, including link targets) are never served or published; unknown or hidden paths return 404 pages.
 
@@ -64,4 +72,4 @@ battuta-artifact deregister procurement-sizing --expected-revision 4 --json
 
 Removes the record and mappings; subsequent requests return 404 and the index refreshes. Originals remain unchanged; in-flight streams and existing downloads cannot be recalled.
 
-JSON success has `ok: true`; failure has `ok: false` and `error.code`/`error.message`. Exit codes: `0` success, `2` invalid input, `3` missing artifact, `4` conflict, `5` storage/access/schema failure. On unavailable schema or sources report the blocker; never edit SQLite, relocate files, change services or delete existing work as a workaround.
+JSON success has `ok: true`; failure has `ok: false` and `error.code`/`error.message`. Exit codes: `0` success, `2` invalid input, `3` missing artifact, `4` conflict, `5` storage/access/schema failure. On unavailable schema or sources (including a missing Markdown origin) report the blocker; never edit SQLite, relocate files, change services or delete existing work as a workaround.

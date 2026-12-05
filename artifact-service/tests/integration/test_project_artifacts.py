@@ -35,7 +35,8 @@ def test_project_without_valid_checkout_rejects_links(tmp_path, monkeypatch):
             return client.get("/artifacts/a/sizing/linked.txt")
 
     def publish():
-        return run("publish", "--project", "procurement", "--artifact", "sizing", "--file", "linked.txt")
+        built = run("build", "--project", "procurement", "--artifact", "sizing", "--file", "linked.txt")
+        return built if built.exit_code else run("publish", "--project", "procurement", "--artifact", "sizing")
 
     assert run("init", "sizing", "--project", "procurement", "--title", "Sizing", "--description", "Evidence",
                "--vendor", "mermaid").exit_code == 0
@@ -47,7 +48,7 @@ def test_project_without_valid_checkout_rejects_links(tmp_path, monkeypatch):
     real = project / "code-real"
     code.rename(real)
     code.symlink_to(real, target_is_directory=True)
-    assert get().status_code == 404
+    assert get().content == b"tracked"
     assert publish().exit_code != 0
     code.unlink()
-    assert get().status_code == 404
+    assert get().content == b"tracked"

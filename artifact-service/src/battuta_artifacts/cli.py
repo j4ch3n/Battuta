@@ -1,5 +1,6 @@
 """Local-only management interface. JSON is output, never registration input."""
 
+import hashlib
 import json
 import sqlite3
 import sys
@@ -10,7 +11,7 @@ from pydantic import ValidationError
 
 from .config import database_path, public_base_url
 from .maps import fetch_map, insert_map, renderer_js
-from .models import Metadata, assemble_files
+from .models import Metadata, assemble_files, media_type
 from .registry import ArtifactError, Registry, migrate
 from .vendors import load_vendors
 
@@ -129,16 +130,53 @@ def init(ctx, name, project, slug, vendors, title, description, json_output):
 @click.option("--expected-revision", type=click.IntRange(min=1))
 @json_option
 @click.pass_context
-def publish(ctx, project, artifact, files, expected_revision, json_output):
-    """Publish an existing project draft after validating its exact intended files."""
-    public_base_url()  # Validate output configuration before making anything public.
+def build(ctx, project, artifact, files, expected_revision, json_output):
+    """Snapshot the working files as the next draft version. Nothing is served until publish."""
     store = registry()
     current = store.project_artifact(project, artifact)
     store._expect(current, expected_revision)
     paths = [path for path in current["files"] if path != current["entry_path"]]
     mapping = assemble_files(Path(current["source_root"]), current["entry_path"], tuple(dict.fromkeys([*paths, *files])),
                              project=project)
-    item = store.publish(current["slug"], files=mapping["files"], expected_revision=current["revision"])
+    item = store.add_version(current["slug"], source_root=mapping["source_root"], entry_path=mapping["entry_path"],
+                             format=mapping["format"], files=mapping["files"], status="draft",
+                             expected_revision=current["revision"])
+    # A build changes no served page, so it neither needs the public base URL nor reports a link.
+    output(ctx, json_output, artifact=item)
+
+
+@main.command()
+@click.option("--project", required=True)
+@click.option("--artifact", required=True, help="Artifact name within the owning project.")
+@click.option("--expected-revision", type=click.IntRange(min=1))
+@json_option
+@click.pass_context
+def publish(ctx, project, artifact, expected_revision, json_output):
+    """Publish the newest draft version. A newest version that is already published changes nothing."""
+    public_base_url()  # Validate output configuration before making anything public.
+    store = registry()
+    current = store.project_artifact(project, artifact)
+    item = store.publish(current["slug"], expected_revision=expected_revision)
+    output(ctx, json_output, artifact=presented(item))
+
+
+@main.command()
+@click.option("--project", help="Project that owns the artifact; use with --artifact.")
+@click.option("--artifact", help="Artifact name within the owning project.")
+@click.option("--slug", help="Public slug, for artifacts without a project such as Markdown copies.")
+@click.option("--to", "target", required=True, type=click.IntRange(min=1), help="Version to serve again.")
+@click.option("--expected-revision", type=click.IntRange(min=1))
+@json_option
+@click.pass_context
+def rollback(ctx, project, artifact, slug, target, expected_revision, json_output):
+    """Serve an earlier version: publish it if it is a draft, and set newer published versions back to draft."""
+    public_base_url()
+    store = registry()
+    if slug is None:
+        if project is None or artifact is None:
+            raise ArtifactError("Provide --slug, or --project and --artifact.")
+        slug = store.project_artifact(project, artifact)["slug"]
+    item = store.rollback(slug, to=target, expected_revision=expected_revision)
     output(ctx, json_output, artifact=presented(item))
 
 
@@ -162,25 +200,55 @@ def add_map(ctx, project, artifact, map_id, slot, json_output):
     click.echo(json.dumps(result) if json_output or ctx.obj["json"] else f"Added map {map_id} to slot {slot} in {entry.name}.")
 
 
+def markdown_digest(source: Path) -> str:
+    """Read the origin once; the bytes must be UTF-8 Markdown and the digest identifies the version."""
+    from .files import open_source
+    with open_source(str(source.parent), source.name) as stream:
+        data = stream.read()
+    data.decode("utf-8")
+    return hashlib.sha256(data).hexdigest()
+
+
 @main.command("add-file")
 @click.option("--type", "file_type", type=click.Choice(["markdown"]), required=True)
-@click.option("--file", "source", type=click.Path(path_type=Path), required=True)
+@click.option("--file", "source", type=click.Path(path_type=Path), help="Absolute origin Markdown file, for a new artifact.")
 @click.option("--slug", required=True)
-@click.option("--title", required=True)
-@click.option("--description", required=True)
+@click.option("--title")
+@click.option("--description")
+@click.option("--replace-latest", is_flag=True, help="Publish a new version from the recorded origin if it changed.")
 @json_option
 @click.pass_context
-def add_file(ctx, file_type, source, slug, title, description, json_output):
-    """Immediately publish one existing absolute UTF-8 Markdown file in place."""
-    from .files import open_source
-    metadata = Metadata(slug=slug, title=title, description=description)
+def add_file(ctx, file_type, source, slug, title, description, replace_latest, json_output):
+    """Copy an origin Markdown file into a published version; --replace-latest refreshes it from the origin."""
     public_base_url()
     store = registry()
+    if replace_latest:
+        if source is not None or title is not None or description is not None:
+            raise ArtifactError("--replace-latest reads the recorded origin; omit --file, --title and --description.")
+        current = store.get(slug)
+        if current["latest_origin_sha256"] is None:
+            raise ArtifactError(f"Artifact {slug} has no recorded Markdown origin.")
+        origin = Path(current["source_root"]) / current["entry_path"]
+        digest = markdown_digest(origin)
+        if digest == current["latest_origin_sha256"]:
+            output(ctx, json_output, artifact=presented(current), unchanged=True)
+            return
+        entry = current["entry_path"]
+        name = f"{slug}-v{current['latest_version'] + 1}.md"
+        item = store.add_version(slug, source_root=current["source_root"], entry_path=entry, format="markdown",
+                                 files={entry: media_type(entry)}, status="published", version_paths={entry: name},
+                                 origin_sha256=digest, expected_revision=current["revision"])
+        output(ctx, json_output, artifact=presented(item), unchanged=False)
+        return
+    if source is None or title is None or description is None:
+        raise ArtifactError("Provide --file, --title and --description, or --replace-latest.")
+    metadata = Metadata(slug=slug, title=title, description=description)
     if not source.is_absolute() or source.suffix.lower() not in (".md", ".markdown"):
         raise ArtifactError("Provide an absolute Markdown file path (.md or .markdown).")
-    with open_source(str(source.parent), source.name) as stream:
-        stream.read().decode("utf-8")
-    item = store.register(**metadata.model_dump(), **assemble_files(None, str(source), ()), status="published")
+    digest = markdown_digest(source)
+    mapping = assemble_files(None, str(source), ())
+    item = store.register(**metadata.model_dump(), **mapping, status="published",
+                          version_paths={mapping["entry_path"]: f"{slug}-v1.md"}, origin_sha256=digest)
     output(ctx, json_output, artifact=presented(item))
 
 
