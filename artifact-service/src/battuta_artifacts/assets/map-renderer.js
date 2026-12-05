@@ -4,7 +4,8 @@
 import { map as createMap, tileLayer, marker, polyline, latLngBounds, divIcon } from "leaflet";
 
 const TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
-const TILE_ATTRIBUTION = '© <a href="https://www.openstreetmap.org/copyright" rel="noopener">OpenStreetMap</a> contributors';
+const TILE_ATTRIBUTION =
+  '© <a href="https://www.openstreetmap.org/copyright" rel="noopener">OpenStreetMap</a> contributors';
 const TILE_TIMEOUT_MS = 8000;
 
 function link(href, text) {
@@ -28,22 +29,34 @@ function popup(item) {
   const title = document.createElement("strong");
   title.textContent = item.name;
   box.append(title);
-  if (item.verification !== "verified") box.append(note("Pin not verified: check the address before you go."));
+  if (item.verification !== "verified")
+    box.append(note("Pin not verified: check the address before you go."));
   box.append(link(item.maps_url, "Open in Google Maps"));
   return box;
 }
 
 function numbered(order) {
-  return divIcon({ className: "battuta-pin", html: Number.isInteger(order) ? String(order) : "", iconSize: [26, 26] });
+  return divIcon({
+    className: "battuta-pin",
+    html: Number.isInteger(order) ? String(order) : "",
+    iconSize: [26, 26],
+  });
 }
 
 function drawSlot(element, payload) {
   const leaflet = createMap(element);
   const points = [];
   let loaded = 0;
-  tileLayer(TILE_URL, { maxZoom: 19, attribution: TILE_ATTRIBUTION }).on("tileload", () => { loaded += 1; }).addTo(leaflet);
+  tileLayer(TILE_URL, { maxZoom: 19, attribution: TILE_ATTRIBUTION })
+    .on("tileload", () => {
+      loaded += 1;
+    })
+    .addTo(leaflet);
   setTimeout(() => {
-    if (loaded === 0) element.after(note("The map tiles did not load. Every stop below still links to Google Maps."));
+    if (loaded === 0)
+      element.after(
+        note("The map tiles did not load. Every stop below still links to Google Maps."),
+      );
   }, TILE_TIMEOUT_MS);
 
   for (const line of payload.lines ?? []) {
@@ -56,7 +69,9 @@ function drawSlot(element, payload) {
     // Places carry no coordinates (Google's cache limit), so they appear in the list only.
     if (Number.isFinite(item.lat) && Number.isFinite(item.lng)) {
       const point = [item.lat, item.lng];
-      marker(point, { icon: numbered(item.order), title: item.name }).bindPopup(popup(item)).addTo(leaflet);
+      marker(point, { icon: numbered(item.order), title: item.name })
+        .bindPopup(popup(item))
+        .addTo(leaflet);
       points.push(point);
     }
     const row = document.createElement("li");
@@ -77,7 +92,9 @@ function drawSlot(element, payload) {
   }
   for (const day of payload.days ?? []) {
     const paragraph = document.createElement("p");
-    paragraph.append(link(day.directions_url, `Open directions in Google Maps (${day.item_ids.length} stops)`));
+    paragraph.append(
+      link(day.directions_url, `Open directions in Google Maps (${day.item_ids.length} stops)`),
+    );
     anchor.after(paragraph);
     anchor = paragraph;
   }
