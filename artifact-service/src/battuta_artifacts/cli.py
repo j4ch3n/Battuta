@@ -14,6 +14,7 @@ from .cloudflare_sync import host_taken, settings_from_env, sync_public
 from .config import database_path, public_artifact_base_url, public_base_url, public_domain
 from .maps import fetch_map, insert_map, renderer_js
 from .models import Metadata, assemble_files, media_type
+from .preview import launch
 from .public import check_publishable, public_url
 from .registry import ArtifactError, Conflict, PublicSyncFailed, Registry, migrate, validate_subdomain
 from .vendors import load_vendors
@@ -439,6 +440,21 @@ def sync_public_command(ctx, json_output):
     """Reconcile the public Worker and its custom domains with every public artifact."""
     hosts = resync(registry())
     output(ctx, json_output, hosts=hosts, message="Synced public hosts: " + (", ".join(hosts) or "none") + ".")
+
+
+@main.command()
+@click.option("--project", required=True)
+@click.option("--artifact", required=True, help="Artifact name within the owning project.")
+@click.option("--port", default=0, type=click.IntRange(min=0, max=65535), help="Localhost port; 0 picks a free one.")
+@json_option
+@click.pass_context
+def preview(ctx, project, artifact, port, json_output):
+    """Serve the working files on localhost for checks before build; returns at once and exits after 30 idle minutes."""
+    started = launch(project, artifact, port=port)
+    if json_output or ctx.obj["json"]:
+        click.echo(json.dumps({"ok": True, **started}))
+    else:
+        click.echo(f"Preview: {started['url']} (pid {started['pid']})")
 
 
 @main.command()
