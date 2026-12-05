@@ -1,4 +1,5 @@
 import json
+import shutil
 from types import SimpleNamespace
 
 import pytest
@@ -8,7 +9,7 @@ from battuta_artifacts import cli as cli_module
 from battuta_artifacts.cloudflare_sync import WORKER_NAME
 from battuta_artifacts.cli import main
 from battuta_artifacts.models import assemble_files
-from battuta_artifacts.registry import Registry, migrate
+from battuta_artifacts.registry import Registry, migrate, version_root
 
 PROJECT = "site"
 CLOUDFLARE = {"CLOUDFLARE_ACCOUNT_ID": "account-test", "CLOUDFLARE_API_TOKEN": "token-test",
@@ -89,7 +90,8 @@ def site(tmp_path, monkeypatch):
     def run(*args, env=None):
         return CliRunner(env={**base_env, **(env or {})}).invoke(main, args)
 
-    return SimpleNamespace(store=store, fake=fake, made=made, add=add, new_draft=new_draft, run=run, source=source)
+    return SimpleNamespace(store=store, fake=fake, made=made, add=add, new_draft=new_draft, run=run, source=source,
+                           db=db)
 
 
 def publish_args(name, *extra):
@@ -121,6 +123,24 @@ def test_failing_public_check_leaves_registry_unchanged(site):
     assert (after["is_public"], after["subdomain"], after["revision"], after["status"]) == (
         0, None, before["revision"], "draft")
     assert site.made == []
+
+
+def test_version_checked_before_publish_is_the_one_published(site, monkeypatch):
+    site.add("draft", status="draft")
+    real_check = cli_module.check_publishable
+
+    def check_then_race(version):
+        real_check(version)
+        site.new_draft("draft")  # A concurrent build lands between the check and the publish.
+
+    monkeypatch.setattr(cli_module, "check_publishable", check_then_race)
+
+    result = site.run(*publish_args("draft", "--public", "--subdomain", "blog"), "--json")
+
+    assert result.exit_code == 4, result.output
+    assert json.loads(result.output)["error"]["code"] == "CONFLICT"
+    item = site.store.get("draft")
+    assert (item["is_public"], item["served_version"], item["latest_version"]) == (0, None, 2)
 
 
 def test_taken_subdomain_is_refused_before_publishing(site):
@@ -218,6 +238,28 @@ def test_deregister_public_without_credentials_reports_sync_failure(site):
     assert error["code"] == "PUBLIC_SYNC_FAILED"
     assert "sync-public" in error["message"]
     assert site.store.list() == []
+
+
+@pytest.mark.parametrize("command", [("deregister", "demo"), ("deregister-project", PROJECT)],
+                         ids=["deregister", "deregister-project"])
+def test_sync_failure_after_deregister_keeps_cleanup_warning(site, monkeypatch, command):
+    registry_for = SimpleNamespace(load=lambda name: SimpleNamespace(root=site.source))
+    monkeypatch.setattr("battuta_project.registry.ProjectRegistry", lambda: registry_for)
+    site.add("demo")
+    assert site.run(*publish_args("demo", "--public")).exit_code == 0
+    # A version directory replaced by a symlink is reported as a failed copy removal.
+    scope = version_root(site.db) / site.store.get("demo")["id"]
+    shutil.rmtree(scope)
+    scope.symlink_to(site.source)
+
+    result = site.run(*command, "--json", env=NO_CLOUDFLARE)
+
+    assert result.exit_code == 6, result.output
+    error = json.loads(result.output)["error"]
+    assert error["code"] == "PUBLIC_SYNC_FAILED"
+    assert "sync-public" in error["message"]
+    assert "version copies were not removed" in error["message"]
+    assert str(scope) in error["message"]
 
 
 def test_deregister_project_resyncs_when_public_artifacts_are_removed(site, monkeypatch):

@@ -106,6 +106,14 @@ def resync(store):
     return sync_public(store, settings, client)
 
 
+def resync_after_withdraw(store, cleanup):
+    """Registration is already removed; a failed sync still reports which version copies were left behind."""
+    try:
+        return resync(store)
+    except PublicSyncFailed as exc:
+        raise PublicSyncFailed(f"{exc}{cleanup_warning(cleanup)}") from exc
+
+
 def check_host(settings, client, subdomain):
     """A DNS record this Worker does not own would be overwritten by attaching the host, so refuse it."""
     try:
@@ -222,9 +230,10 @@ def publish(ctx, project, artifact, make_public, make_private, subdomain, expect
         settings, client = public_client()
     if new_subdomain:
         check_host(settings, client, subdomain)
+    # Publish only the version that was checked: a concurrent build bumps the revision and raises Conflict.
+    item = store.publish(slug, expected_revision=current["revision"])
     if make_public or make_private:
-        store.set_public(slug, public=make_public, subdomain=subdomain)
-    item = store.publish(slug)
+        item = store.set_public(slug, public=make_public, subdomain=subdomain, expected_revision=item["revision"])
     if settings is not None:
         sync_public(store, settings, client)
     output(ctx, json_output, artifact=presented(item))
@@ -400,7 +409,7 @@ def deregister(ctx, slug, expected_revision, json_output):
     was_public = bool(store.get(slug)["is_public"])
     cleanup = store.deregister(slug, expected_revision=expected_revision)
     if was_public:
-        resync(store)  # Registration is already removed; a failure here is reported as PUBLIC_SYNC_FAILED.
+        resync_after_withdraw(store, cleanup)
     output(ctx, json_output, message=f"Deregistered {slug}; source files unchanged." + cleanup_warning(cleanup),
            version_cleanup=cleanup.as_dict())
 
@@ -418,7 +427,7 @@ def deregister_project(ctx, project, json_output):
     public = {item["slug"] for item in store.public_artifacts()}
     slugs, cleanup = store.deregister_project(project, root)
     if public.intersection(slugs):
-        resync(store)
+        resync_after_withdraw(store, cleanup)
     output(ctx, json_output, artifacts_removed=slugs, version_cleanup=cleanup.as_dict(),
            message=f"Deregistered {len(slugs)} artifact(s); source files unchanged." + cleanup_warning(cleanup))
 
