@@ -57,8 +57,9 @@ into the catalog.
 
 ## Maintaining skills
 
-Every worker type selects `artifacts` through the shared worker base for
-commissioned creation and authorized publication. The coder pairs it with
+Coder and researcher select `artifacts` in their own manifests for commissioned
+creation and authorized publication. The shared worker base does not select it,
+and `worker-influencer` does not get it. The coder pairs it with
 `frontend-design` and `emil-design-eng`, also shared via `[harness] skills` for
 delegated harness execution. Only the researcher selects `research`, and no
 worker selects `prd`. Manager selects

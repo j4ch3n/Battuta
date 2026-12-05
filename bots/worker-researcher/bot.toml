@@ -1,10 +1,6 @@
 # Investigates questions and writes cited findings through delegated harness runs.
 extends = "../worker-base/base.toml"
 
-[bot]
-# The document service runs on the main machine only; the influencer bundle ships without it.
-mcp = ["battuta-doc"]
-
 [setup]
 steps = ["browser"]
 
@@ -43,7 +39,7 @@ mcp = ["battuta-doc", "speech", "battuta-location"]
 
 [skills]
 include = [
-  "read-documents",
+  "artifacts",
   "draft-writing",
   "research",
   "browser-evidence",

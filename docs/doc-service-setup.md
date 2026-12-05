@@ -31,12 +31,11 @@ test -s ~/.battuta/doc-service/state.json
 claude mcp get battuta-doc
 test -s ~/.battuta/pi-bots/worker-1/.pi/harness-mcp.json
 grep -q '"battuta-doc"' ~/.battuta/pi-bots/cos-bot/.pi/mcp.json
-grep -q '"battuta-doc"' ~/.battuta/pi-bots/manager-bot/.pi/mcp.json
 ```
 
 `claude mcp get battuta-doc` must list `http://127.0.0.1:8903/mcp` with a timeout of
 `1020000ms`. The worker's `harness-mcp.json` must exist (it is written for researcher and coder
-workers). CoS's and Manager's `mcp.json` must name `battuta-doc`. Every command
+workers). CoS's `mcp.json` must name `battuta-doc`. Every command
 must exit zero; stop and report a failure without starting bots or invoking models.
 
 `/health` answers with HTTP 503 and `"state":"warming_up"` while models download,

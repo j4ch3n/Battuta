@@ -22,6 +22,7 @@ class WorkerSource:
         write_manifest(self.profile, "worker", ["execute-assignment", "research"], "researcher")
         (self.profile / "AGENTS_worker.md").write_text("worker fixture")
         (root / "bots/AGENTS_shared.md").write_text("shared fixture")
+        (root / "bots/AGENTS_worker.md").write_text("worker common fixture")
         for name in ("execute-assignment", "research"):
             skill = root / "skills-hub" / name
             skill.mkdir(parents=True)

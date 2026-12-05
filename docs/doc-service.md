@@ -3,9 +3,9 @@
 One local server at `http://127.0.0.1:8903` (`/mcp`, `/health`) converts documents, including PDFs,
 office files and plain images, into Markdown folders with Docling, and stores readable Markdown a bot
 already has. Every result has a `doc_id`, so a bot can hand a document on instead of converting or
-fetching it again. CoS, Manager, and the coder and researcher Pi workers reach it as the `battuta-doc`
-MCP server; the delegated harnesses of those workers reach it through Claude Code's user configuration
-and each worker's `harness-mcp.json` ([harness MCP contract](delegation.md#harness-mcp-servers)).
+fetching it again. CoS reaches it as the `battuta-doc` MCP server. The coder and researcher delegated
+harnesses reach it through Claude Code's user configuration and each worker's `harness-mcp.json`; Manager
+and the workers' own Pi sessions do not declare it ([harness MCP contract](delegation.md#harness-mcp-servers)).
 Conversion runs on this host and never sends document bytes to a hosted parser. Text a bot then reads
 from the result reaches its own model.
 
