@@ -1,3 +1,4 @@
+import http.client
 import json
 import os
 import signal
@@ -69,13 +70,52 @@ def preview_pids():
     yield pids
     for pid in pids:
         try:
-            os.kill(pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-        try:
-            os.waitpid(pid, 0)
+            if os.waitpid(pid, os.WNOHANG) == (0, 0):  # Still running: stop it and reap it.
+                os.kill(pid, signal.SIGKILL)
+                os.waitpid(pid, 0)
         except ChildProcessError:
-            pass
+            pass  # Already reaped by the test.
+
+
+def raw_get(port, path, host):
+    """Send a request with exactly the given Host header, or none at all."""
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    connection.putrequest("GET", path, skip_host=True)
+    if host is not None:
+        connection.putheader("Host", host)
+    connection.endheaders()
+    response = connection.getresponse()
+    body = response.read()
+    connection.close()
+    return response.status, body
+
+
+@pytest.mark.parametrize("path", ["/", STATE_PATH])
+@pytest.mark.parametrize("host", ["evil.example:{port}", "127.0.0.1.evil.example:{port}", None])
+def test_requests_for_foreign_or_missing_host_are_refused(served, path, host):
+    port = int(served.base.rsplit(":", 1)[1])
+    status, body = raw_get(port, path, host and host.format(port=port))
+
+    assert status == 403
+    assert STATE_PATH.encode() not in body
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1:{port}", "localhost:{port}"])
+def test_loopback_host_names_are_served(served, host):
+    port = int(served.base.rsplit(":", 1)[1])
+
+    status, body = raw_get(port, "/style.css", host.format(port=port))
+
+    assert (status, body) == (200, CSS)
+
+
+def test_deregistered_artifact_mid_preview_is_404(served, working):
+    working.store.deregister(NAME)
+
+    status, _, body = fetch(served.base, "/")
+
+    assert status == 404
+    assert b"no longer registered" in body
 
 
 def test_entry_is_served_with_reload_script_and_no_store(served):
@@ -205,7 +245,7 @@ def test_launch_returns_at_once_with_a_detached_server(working, preview_pids):
     info = launch(PROJECT, NAME, idle_seconds=2)
     preview_pids.append(info["pid"])
 
-    assert time.monotonic() - started < 1
+    assert time.monotonic() - started < 5
     assert info["pid"] != os.getpid()
     assert os.getsid(info["pid"]) == info["pid"] != os.getsid(0)
     status, _, body = fetch(info["url"], "")

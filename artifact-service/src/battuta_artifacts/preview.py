@@ -15,7 +15,7 @@ from urllib.parse import unquote, urlsplit
 from .config import database_path
 from .files import allowed_link_root, open_source
 from .html_insert import insert_before_body_end
-from .registry import Registry
+from .registry import NotFound, Registry
 
 STATE_PATH = "/__preview/state"
 IDLE_SECONDS = 1800
@@ -54,6 +54,19 @@ class _Handler(BaseHTTPRequestHandler):
         self._respond(head=True)
 
     def _respond(self, head):
+        # A page on another host name that resolves to 127.0.0.1 must not read the working folder.
+        port = self.server.server_address[1]
+        if self.headers.get("Host") not in {f"127.0.0.1:{port}", f"localhost:{port}"}:
+            self._send(403, "text/plain; charset=utf-8", b"Host is not allowed for preview\n", head)
+            return
+        try:
+            self._serve(head)
+        except NotFound:
+            self._send(404, "text/plain; charset=utf-8", b"artifact is no longer registered\n", head)
+        except Exception:
+            self._send(500, "text/plain; charset=utf-8", b"preview failed\n", head)
+
+    def _serve(self, head):
         server = self.server
         path = unquote(urlsplit(self.path).path)
         item = server.store.project_artifact(server.project, server.artifact)
