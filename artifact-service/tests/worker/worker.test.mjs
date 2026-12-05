@@ -91,3 +91,41 @@ test("redirects outside the host prefix are returned unchanged", async () => {
 
   assert.equal(response.headers.get("Location"), "/blogpost/");
 });
+
+test("absolute same-host redirect location drops the host prefix", async () => {
+  const assets = fakeAssets(
+    () =>
+      new Response(null, {
+        status: 307,
+        headers: { Location: "https://iamawesome.example.test/iamawesome/s/?q=1#top" },
+      }),
+  );
+  const response = await serve("https://iamawesome.example.test/s", assets);
+
+  assert.equal(response.headers.get("Location"), "/s/?q=1#top");
+});
+
+test("absolute redirect to another host is returned unchanged", async () => {
+  const location = "https://other.example.test/iamawesome/s/";
+  const assets = fakeAssets(
+    () => new Response(null, { status: 302, headers: { Location: location } }),
+  );
+  const response = await serve("https://iamawesome.example.test/s", assets);
+
+  assert.equal(response.headers.get("Location"), location);
+});
+
+test("encoded slashes and backslashes in the path return 404 without asset access", async () => {
+  const cases = [
+    "https://iamawesome.example.test/%2e%2e%2fblog/x",
+    "https://iamawesome.example.test/..%2fblog/x",
+    "https://iamawesome.example.test/..%5Cblog/x",
+    "https://blog.example.test/a%2Fb",
+  ];
+  for (const url of cases) {
+    const assets = fakeAssets();
+    const response = await serve(url, assets);
+    assert.equal(response.status, 404, url);
+    assert.deepEqual(assets.paths, [], url);
+  }
+});
