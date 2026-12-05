@@ -27,6 +27,29 @@ Each build copies the current working files into the next version as a **draft**
 
 The served version is always the highest-numbered published version. Each version is an immutable copy in the registry's `versions/` directory, so later edits to working files never change a built version.
 
+## Preview while editing
+
+```sh
+battuta-artifact preview --project procurement --artifact sizing --json
+```
+
+`preview` serves the artifact's working files on `127.0.0.1` and returns at once with `url` and `pid`. It shows unbuilt edits, so check the page there before `build` and `publish`. The open tab reloads when a served file changes. Only files in the artifact's file list are served; a 404 names the missing file and the `build --file` fix to add it. The server exits after 30 idle minutes; kill the `pid` to stop it sooner. `--port N` picks a fixed port (default: free port). A preview is a working check, not a published version or public link.
+
+## Public publishing
+
+```sh
+battuta-artifact publish --project procurement --artifact sizing --public --subdomain sizing-2026 --json
+battuta-artifact publish --project procurement --artifact sizing --private --json
+battuta-artifact sync-public --json
+```
+
+Use `--public` only when the owner explicitly asks for a public link; otherwise publish privately. `--subdomain` is optional: without it the page is at `https://iamawesome.<domain>/<slug>/`; with it, at `https://<subdomain>.<domain>/`. The result reports the link as `public_url`. A subdomain is lowercase letters, digits and single hyphens (at most 63 characters, not starting or ending with a hyphen), not `iamawesome`, and is refused if another artifact or an existing DNS record already uses it.
+
+- Public needs an `index.html` entry, HTML files only (no `.md`/`.markdown` files), every `.html`/`.htm` file with a closing `</body>`, and every file at most 25 MiB. Otherwise publish is refused before anything changes. Markdown copies cannot be public.
+- A public artifact stays public on later `publish` and `rollback`; `--subdomain` is kept unless changed. `--private` withdraws the public link and clears its subdomain. `--public` and `--private` cannot be combined.
+- Public pages must not link to private artifacts.
+- Publishing or withdrawing records the change locally first, then updates the public site. If it fails with `PUBLIC_SYNC_FAILED` (exit `6`), the message names the failed step; fix its cause and run `sync-public --json` to re-deploy the whole public set. Do not republish just to retry.
+
 ## Location maps
 
 ```sh

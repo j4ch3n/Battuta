@@ -47,6 +47,20 @@ never migrates.
 
 Installed-wheel resource acceptance runs with `uv run --project artifact-service --locked python -m pytest artifact-service/tests/integration/test_resources.py`. It uses disposable files, not bot/model calls or production state. Real browser/CDN behavior requires separate authored-artifact review; mocked/offline tests do not verify it.
 
+## Preview
+
+`battuta-artifact preview` starts a separate process that serves the artifact's working folder on `127.0.0.1` (a free port unless `--port` is given) and returns its URL and PID at once. It serves only the files in the current file list; other paths return a 404 that names the missing file and the `build --file` fix. Served HTML carries a small script that polls `/__preview/state` once a second and reloads the tab when a listed file's size or modification time changes, a listed file disappears, or the file list changes. Polls do not count as activity. The process exits after 30 idle minutes. Requests whose `Host` is not `127.0.0.1` or `localhost` get 403, so another site resolving to loopback cannot read the folder. Preview writes nothing to the registry and is not a version.
+
+## Public publishing
+
+`publish --public`, `publish --private` and `sync-public` update one Cloudflare Worker, `battuta-public-artifacts`. Private operations never read Cloudflare credentials or touch the network. Public operations need `BATTUTA_PUBLIC_ARTIFACT_BASE_URL`, `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` (see [artifact service setup](artifact-service-setup.md)).
+
+- **Layout:** every public change rebuilds the whole Worker from the registry. Each public artifact's files are uploaded as assets under its host label: `<subdomain>/…` for a subdomain, or `iamawesome/<slug>/…` without one. HTML copies get the measurement beacon before `</body>` at deploy time; registry snapshots are unchanged. The workers.dev route is disabled on every deploy.
+- **Routing:** the Worker answers only `<label>.<domain>` hosts whose label is a single DNS label, and rejects encoded path separators (`%2f`, `%5c`). It maps a request to `/<label><path>`, so one label cannot reach another's files. Redirects that point inside the label have the internal prefix removed.
+- **Sync:** each sync runs under `public-sync.lock` beside the registry, so concurrent publishes serialize. It refuses a subdomain whose DNS record this Worker does not own, never overwrites an existing DNS record, and detaches only custom domains attached to this Worker. With no public artifacts, every such domain is detached.
+- **Failures:** a Cloudflare or filesystem error raises `PUBLIC_SYNC_FAILED` (exit `6`). The message names the step that failed (for example asset upload or domain attach) and the SDK error type, with credentials redacted. The registry change made before the sync stays recorded; fix the cause and run `sync-public`, which re-deploys the whole public set. A failure can leave domain changes partly applied, so re-running `sync-public` is the recovery.
+- **Limits:** each file at most 25 MiB and at most 20,000 files per Worker version. Public HTML must have a closing `</body>`; Markdown artifacts cannot be public.
+
 ## Maps on pages
 
 `battuta-artifact add-map --project <project> --artifact <name> --map-id <map_id> [--slot main]` draws one location map from the [location service](location-service.md) into the draft's entry page. It fetches the map from the service's `/maps/{map_id}`, so the page carries the data itself, and it writes one managed block per `--slot` (repeat for one map per day). Rerunning replaces the block. If the service is down, the map has expired, or the page has no `</body>`, the command fails and the page is left byte-for-byte unchanged. The map is drawn with Leaflet on OpenStreetMap tiles. The page must select the `leaflet` vendor at `init` (`--vendor leaflet`), or the command refuses it, because the library comes from the page's import map. The server serves HTML files unchanged.
