@@ -342,7 +342,9 @@ activation, not before those services exist.
 
 In the same trusted private shell, load the same environment used by services.
 For the main bundle provision memory, speech and artifacts; the influencer bundle
-uses none of them:
+uses none of them. Before `battuta-artifact setup`, the env file must contain both
+`BATTUTA_ARTIFACT_BASE_URL` and `BATTUTA_PUBLIC_ARTIFACT_BASE_URL` (`https://<domain>`);
+setup stops before any schema change otherwise:
 
 ```bash
 env_file="$HOME/.battuta/.env.prod"

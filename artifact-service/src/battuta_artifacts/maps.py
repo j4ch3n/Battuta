@@ -7,6 +7,7 @@ from pathlib import Path
 import urllib.error
 import urllib.request
 
+from .html_insert import insert_before_body_end
 from .registry import ArtifactError, NotFound
 
 LOCATION_URL = "http://127.0.0.1:8904"
@@ -60,10 +61,10 @@ def _place(html: str, name: str, block: str) -> str:
     first, last = html.find(start), html.find(end)
     if first != -1 and last > first:
         return html[:first] + block + html[last + len(end):]
-    body = html.lower().rfind("</body>")
-    if body == -1:
+    placed = insert_before_body_end(html, block)
+    if placed is None:
         raise ArtifactError("the page has no </body> tag to hold the map")
-    return html[:body] + block + "\n" + html[body:]
+    return placed
 
 
 def _slot_block(slot: str, payload: dict) -> str:

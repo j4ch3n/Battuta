@@ -15,6 +15,7 @@ dependencies = [
     "sse-starlette>=3,<4",
     "SQLAlchemy>=2,<3",
     "uvicorn>=0.35,<1",
+    "cloudflare>=5,<6",
 ]
 
 [dependency-groups]
