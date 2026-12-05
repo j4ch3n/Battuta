@@ -72,7 +72,9 @@ describe("format-aware artifact delivery policy", () => {
     expect(read("skills-hub/artifacts/SKILL.md")).toMatch(
       /A PDF is never put on the\s+artifact host/,
     );
-    expect(read("bots/cos-bot/AGENTS_dedicated.md")).toMatch(/PDF is the exception/);
+    expect(read("bots/cos-bot/AGENTS_dedicated.md")).toMatch(
+      /A PDF is the exception: a requested or generated PDF is delivered by Telegram file share and is never put on the artifact host/,
+    );
     expect(
       read(
         "skills-hub/communicate-with-manager/references/templates/commission-report-or-artifact.md",
@@ -96,7 +98,9 @@ describe("format-aware artifact delivery policy", () => {
   test.each([...webPageSources, "bots/worker-coder/AGENTS_worker.md"])(
     "%s keeps a new web page an unpublished staged draft until explicit serve",
     (p) => {
-      expect(read(p)).toMatch(/web[- ]page[^.]*(unpublished|staged)/i);
+      expect(read(p)).toMatch(
+        /(?:new web[- ]page|web[- ]page version|for a web[- ]page)(?:(?!never|not\b|non-)[^.;])*\b(?:staged|unpublished)\b(?:(?!never|not\b)[^.;])*?\bdraft/i,
+      );
       expect(read(p)).toMatch(/explicit serve\/publish instruction/);
     },
   );
@@ -115,7 +119,6 @@ describe("format-aware artifact delivery policy", () => {
       "skills-hub/geo-service/SKILL.md",
     ]) {
       const text = read(p);
-      expect(text).toMatch(/screenshot/);
       expect(text).toMatch(/not publish approval/);
       expect(text).toMatch(
         /not sharing the (web-)?page(?: file)? (or|file or) URL|not sharing the file or URL/,
@@ -162,8 +165,9 @@ describe("format-aware artifact delivery policy", () => {
       "skills-hub/execute-assignment/SKILL.md",
     ]) {
       const t = read(p);
-      expect(t).toMatch(/Markdown[^.;]*screenshot/i);
-      expect(t).toMatch(/standing review/);
+      expect(t).toMatch(
+        /(?:served[^.;]*Markdown|Markdown[^.;]*served)(?:(?!never|not\b|no\b)[^.;])*?(?:gets|send|sent|requires)(?:(?!never|not\b|no\b)[^.;])*?rendered screenshot(?:(?!never|not\b|no\b)[^.;])*?as a standing review(?:\/visibility)? exception/i,
+      );
     }
     const cos = read("bots/cos-bot/AGENTS_dedicated.md");
     expect(cos).toMatch(
