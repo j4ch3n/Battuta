@@ -12,13 +12,13 @@ Select `--vendor leaflet` at `init`. The page's import map then provides the lib
 
 ## What the reader sees
 
-- Trails: a line for each trail section, with the trail's pin and an "Open in Google Maps" link.
-- Places and routine stops: a numbered list, each with an "Open in Google Maps" link. Places have no pins on the map, because Google's rules allow place coordinates to be kept for 30 days only, and the page keeps names and links.
-- Routine days: an "Open directions in Google Maps" link after the list.
+- Trails: a line for each trail section, with the trail's pin and a map link.
+- Places and routine stops: a numbered list, each with a map link. Places have no pins on the map; the page keeps names and links.
+- Routine days: a directions link after the list.
 - Tiles fail to load: the list and its links stay, with a note that says so.
 
 ## Rules
 
-- Never paste coordinates, place IDs or Google keys into the page.
+- Never paste coordinates, place IDs or service keys into the page.
 - Keep the attribution block `add-map` writes. It names the map data sources.
 - A `map_id` expires after 7 days. If `add-map` reports `MAP_NOT_FOUND`, run the search again.
