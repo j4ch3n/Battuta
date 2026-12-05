@@ -49,9 +49,7 @@ Installed-wheel resource acceptance runs with `uv run --project artifact-service
 
 ## Maps on pages
 
-`battuta-artifact add-map --project <project> --artifact <name> --map-id <map_id> [--slot main]` draws one location map from the [location service](location-service.md) into the draft's entry page. It fetches the map from the service's `/maps/{map_id}`, so the page carries the data itself, and it writes one managed block per `--slot` (repeat for one map per day). Rerunning replaces the block. If the service is down, the map has expired, or the page has no `</body>`, the command fails and the page is left byte-for-byte unchanged. The page holds only the placeholder `__BATTUTA_MAPS_KEY__`, never the key, and the command prints no key.
-
-When the server serves an HTML file that contains the placeholder, it substitutes the value of `GOOGLE_MAP_EMBED_API_KEY` and returns the page with `Referrer-Policy: strict-origin-when-cross-origin`. A missing key still serves the page, with an empty value, so the map shows a Google error instead of the page failing. Other files, including Markdown, are served unchanged.
+`battuta-artifact add-map --project <project> --artifact <name> --map-id <map_id> [--slot main]` draws one location map from the [location service](location-service.md) into the draft's entry page. It fetches the map from the service's `/maps/{map_id}`, so the page carries the data itself, and it writes one managed block per `--slot` (repeat for one map per day). Rerunning replaces the block. If the service is down, the map has expired, or the page has no `</body>`, the command fails and the page is left byte-for-byte unchanged. The map is drawn with Leaflet on OpenStreetMap tiles. The page must select the `leaflet` vendor at `init` (`--vendor leaflet`), or the command refuses it, because the library comes from the page's import map. The server serves HTML files unchanged.
 
 ## Visual theme
 

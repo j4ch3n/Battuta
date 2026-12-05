@@ -20,11 +20,11 @@ Trails export as KML only. Each OpenStreetMap way is one polyline; ways are not 
 
 Each result has a `map_id`, which identifies a result set (not a place). `GET /maps/{map_id}` returns the stored map payload as JSON:
 
-- places: `{"kind":"places","items":[{"item_id","place_id","name"}],"attribution":[…]}`, with no coordinates;
-- routes: `{"kind":"route","items":[{"item_id","place_id","name","order"}],"days":[{"item_ids","directions_url"}],"attribution":[…]}`;
-- trails: `{"kind":"trail","name","lines":[[[lat,lng],…],…],"attribution":[…]}`. The coordinates are the trail's own, not the owner's.
+- places: `{"kind":"places","items":[{"item_id","name","verification","maps_url"}],"attribution":[…]}`, with no coordinates;
+- routes: `{"kind":"route","items":[{"item_id","name","verification","order","maps_url"}],"days":[{"item_ids","directions_url"}],"attribution":[…]}`, with no coordinates;
+- trails: `{"kind":"trail","name","lines":[[[lat,lng],…],…],"items":[{"item_id","name","lat","lng","verification","maps_url"}],"attribution":[…]}`. The coordinates are the trail's own, not the owner's.
 
-Place payloads hold only Google place ids, so artifact pages look up locations in the browser. Tool results give the owner's distance and each place's `maps_url`, never the raw coordinates of the owner's origin.
+Google place coordinates may be cached for 30 days only, so place payloads hold names and links, and artifact pages list places without pins. Tool results give the owner's distance and each place's `maps_url`, never the raw coordinates of the owner's origin.
 
 ## Storage and retention
 
@@ -52,7 +52,6 @@ Errors are JSON with `code` and `message`. The message never contains a key, coo
 ## Keys and restrictions
 
 - `GOOGLE_MAP_SERVER_API_KEY` is used by the service only, for Places and Geocoding. Restrict it to those two APIs in Google Cloud and set a daily quota and budget alert. It is never sent to a browser.
-- `GOOGLE_MAP_EMBED_API_KEY` is the browser key for Maps JavaScript. It appears in artifact pages, so it is public by design. Restrict it to Maps JavaScript API and Places API (New), with an HTTP referrer for the artifact domain (`BATTUTA_ARTIFACT_BASE_URL/*`). The artifact server fills it in when it serves a page; see [artifact service](artifact-service.md#serving-behavior-and-security).
 
 OpenStreetMap requests send `User-Agent: battuta-location/0.1 (https://github.com/j4ch3n/Battuta)`.
 

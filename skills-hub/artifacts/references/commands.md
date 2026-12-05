@@ -27,6 +27,15 @@ Each build copies the current working files into the next version as a **draft**
 
 The served version is always the highest-numbered published version. Each version is an immutable copy in the registry's `versions/` directory, so later edits to working files never change a built version.
 
+## Location maps
+
+```sh
+battuta-artifact add-map --project procurement --artifact sizing \
+  --map-id m_0123456789ab --slot day-1 --json
+```
+
+`add-map` draws one map from a location search into the draft's entry page, in the named `--slot` (default `main`; use one slot per map). The `map_id` comes from the `geo-service` skill and expires after 7 days. A rerun on the same slot replaces that block. The page must select `--vendor leaflet` at `init`, or the command refuses it. The command writes the page only when everything succeeds. Errors: `MAP_NOT_FOUND` means run the search again; `LOCATION_UNAVAILABLE` means retry later.
+
 ## Markdown copies
 
 ```sh

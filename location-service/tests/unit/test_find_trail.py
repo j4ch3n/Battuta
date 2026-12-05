@@ -153,3 +153,12 @@ def test_query_returns_relation_members_so_trails_have_geometry(tmp_path):
     overpass = Overpass(httpx.AsyncClient(transport=httpx.MockTransport(handler)), store)
     result = find_trail(store, overpass)
     assert result["items"][0]["length_m"] > 0
+
+
+def test_saved_trail_payload_carries_its_point_and_link(tmp_path):
+    store, overpass, _ = overpass_for(tmp_path, lambda call: [NEAR])
+    result = find_trail(store, overpass)
+    [item] = store.load_map(result["map_id"])["items"]
+    assert item["lat"] and item["lng"]
+    assert item["verification"] == "unverified"
+    assert item["maps_url"].startswith("https://www.google.com/maps/search/")
