@@ -20,6 +20,7 @@ const policySources = [
   "skills-hub/artifacts/SKILL.md",
   "skills-hub/define-assignments/SKILL.md",
   "skills-hub/communicate-with-manager/SKILL.md",
+  "skills-hub/execute-assignment/SKILL.md",
 ];
 
 describe("format-aware artifact delivery policy", () => {
@@ -171,11 +172,20 @@ describe("format-aware artifact delivery policy", () => {
     expect(cos).toMatch(/served Markdown artifact gets a rendered screenshot/);
     expect(cos).toMatch(/staged new web-page draft gets a review screenshot/);
     expect(cos).toMatch(/Share a URL on Telegram only when the artifact is served\/published/);
+    expect(cos).toMatch(
+      /for a Markdown or web page only when the owner explicitly asked for the URL/,
+    );
+    expect(cos).toMatch(
+      /Never present an unpublished staged web-page draft as having a published URL/,
+    );
     expect(read("skills-hub/execute-assignment/SKILL.md")).toMatch(
       /no Markdown source file or URL unless explicitly asked/,
     );
     expect(read("skills-hub/define-assignments/SKILL.md")).toMatch(
       /report the\s+public URL only when the artifact is served\/published/,
+    );
+    expect(read("skills-hub/define-assignments/SKILL.md")).toMatch(
+      /For an unpublished staged web-page draft, report local_url and the review-screenshot status instead/,
     );
     expect(read("bots/AGENTS_shared.md")).toMatch(/Do not manufacture a screenshot/);
   });
