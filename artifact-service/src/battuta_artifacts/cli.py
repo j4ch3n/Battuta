@@ -9,7 +9,7 @@ from pathlib import Path
 import click
 from pydantic import ValidationError
 
-from .config import database_path, public_base_url
+from .config import database_path, public_artifact_base_url, public_base_url
 from .maps import fetch_map, insert_map, renderer_js
 from .models import Metadata, assemble_files, media_type
 from .registry import ArtifactError, Registry, migrate
@@ -110,6 +110,8 @@ def file_options(fn):
 @click.pass_context
 def setup(ctx, json_output):
     """Explicitly create or upgrade the SQLite schema using Alembic."""
+    public_base_url()
+    public_artifact_base_url()  # Both base URLs are required before any schema change.
     migrate(database_path())
     output(ctx, json_output, message="Registry setup complete.")
 

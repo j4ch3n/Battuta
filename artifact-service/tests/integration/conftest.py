@@ -20,6 +20,7 @@ def env(tmp_path):
     return {**os.environ, "HOME": str(home), "LINEAR_API_TOKEN": "test",
             "BATTUTA_ARTIFACT_DB": str(home / "registry.sqlite3"),
             "BATTUTA_ARTIFACT_BASE_URL": "https://artifacts.example.test/artifacts",
+            "BATTUTA_PUBLIC_ARTIFACT_BASE_URL": "https://example.test",
             "PATH": f"{os.path.dirname(sys.executable)}{os.pathsep}{os.environ['PATH']}"}
 
 

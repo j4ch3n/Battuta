@@ -18,7 +18,9 @@ ROOT = Path(__file__).resolve().parents[3]
 
 def test_installed_cli_setup_preserves_current_registrations(tmp_path):
     database = tmp_path.resolve() / 'registry.db'
-    env = {**os.environ, 'BATTUTA_ARTIFACT_DB': str(database)}
+    env = {**os.environ, 'BATTUTA_ARTIFACT_DB': str(database),
+           'BATTUTA_ARTIFACT_BASE_URL': 'https://artifacts.example.test/artifacts',
+           'BATTUTA_PUBLIC_ARTIFACT_BASE_URL': 'https://example.test'}
     args = [sys.executable, '-c', 'from battuta_artifacts.cli import main; main()', 'setup']
     result = subprocess.run(args, env=env, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr

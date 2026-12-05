@@ -1,6 +1,6 @@
 # Artifact service setup
 
-Used by the main bundle. Run as the ordinary account that owns the artifacts. Requires Python 3.12+ and uv. Do not run a second process on the same port. No Cloudflare configuration is created or changed by setup.
+Used by the main bundle. Run as the ordinary account that owns the artifacts. Requires Python 3.12+ and uv. Do not run a second process on the same port. Setup creates no Cloudflare configuration; public publishing changes the public Worker.
 
 ## Install and provision
 
@@ -22,6 +22,13 @@ battuta-artifact setup
 Both paths apply pending Alembic migrations without starting or restarting a
 service. Source setup installs locked dependencies; release provisioning uses
 the installed tool and needs no CLI sources in the archive.
+
+Setup requires `BATTUTA_ARTIFACT_BASE_URL` (the private base URL) and
+`BATTUTA_PUBLIC_ARTIFACT_BASE_URL` (`https://<domain>`, no port, path, query or
+credentials). It fails before migrating if either is missing or invalid. Public
+publishing additionally needs `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` and
+`BATTUTA_PUBLIC_ARTIFACT_RUM_TOKEN`. The API token needs Workers Scripts edit,
+Workers custom domains edit, Zone read and DNS read permissions.
 
 Use the same `BATTUTA_ARTIFACT_DB` value across setup, CLI, and service if overriding the default. A systemd environment override is not automatically inherited by your terminal or bots. Artifact commands do not load `.env.prod` themselves.
 
