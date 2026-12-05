@@ -7,6 +7,7 @@ at build time. The served version is the highest-numbered published version.
 
 from __future__ import annotations
 
+import re
 import shutil
 import sqlite3
 from contextlib import contextmanager
@@ -39,6 +40,10 @@ class Conflict(ArtifactError):
 class SchemaError(ArtifactError):
     code = "SCHEMA_MISMATCH"
     exit_code = 5
+
+
+SUBDOMAIN = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
+SHARED_HOST = "iamawesome"
 
 
 def migration_config() -> Config:
@@ -215,6 +220,44 @@ class Registry:
                                  entry_path=entry_path, format=format, files=files,
                                  version_paths=version_paths or {}, status=status, origin_sha256=origin_sha256)
             return self._snapshot(db, slug)
+
+    def set_public(self, slug: str, *, public: bool, subdomain: str | None = None, expected_revision=None) -> dict:
+        """Make the artifact public on `subdomain` (kept when omitted) or private, which clears the subdomain."""
+        if subdomain is not None and (not SUBDOMAIN.fullmatch(subdomain) or subdomain == SHARED_HOST):
+            raise ArtifactError(f"Invalid subdomain: {subdomain}")
+        with self.connect(write=True) as db:
+            db.execute("BEGIN IMMEDIATE")
+            item = self._find(db, slug)
+            self._expect(item, expected_revision)
+            next_public, next_subdomain = (1, subdomain or item["subdomain"]) if public else (0, None)
+            if next_subdomain is not None and db.execute("SELECT 1 FROM artifacts WHERE subdomain=? AND id<>?",
+                                                         (next_subdomain, item["id"])).fetchone():
+                raise Conflict(f"Subdomain already taken: {next_subdomain}")
+            if (next_public, next_subdomain) != (item["is_public"], item["subdomain"]):
+                db.execute("UPDATE artifacts SET is_public=?, subdomain=?, revision=revision+1, updated_at=? WHERE id=?",
+                           (next_public, next_subdomain, _now(), item["id"]))
+            return self._snapshot(db, slug)
+
+    def version(self, slug: str, number: int) -> dict:
+        """The served-shape snapshot of one version, published or not."""
+        with self.connect() as db:
+            db.execute("BEGIN")
+            item = self._find(db, slug)
+            row = db.execute("SELECT * FROM artifact_versions WHERE artifact_id=? AND version=?",
+                             (item["id"], number)).fetchone()
+            if row is None:
+                raise NotFound(f"Version not found for {slug}: {number}")
+            files = dict(db.execute("SELECT public_path, media_type FROM artifact_version_files WHERE artifact_id=? "
+                                    "AND version=? ORDER BY public_path", (item["id"], number)))
+            return {"root": row["directory"], "entry_path": row["entry_path"], "format": row["format"], "files": files}
+
+    def public_artifacts(self) -> list[dict]:
+        """Snapshots of public artifacts that have a served version, ordered by slug."""
+        with self.connect() as db:
+            db.execute("BEGIN")
+            slugs = [row["slug"] for row in db.execute("SELECT slug FROM artifacts WHERE is_public=1 ORDER BY slug")]
+            snapshots = [self._snapshot(db, slug) for slug in slugs]
+            return [item for item in snapshots if item["serving"] is not None]
 
     def add_version(self, slug: str, *, source_root: str, entry_path: str, format: str, files: dict[str, str],
                     status: str, version_paths: dict[str, str] | None = None, origin_sha256: str | None = None,
