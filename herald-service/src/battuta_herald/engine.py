@@ -9,7 +9,7 @@ import secrets
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from battuta_herald.config import HeraldError, Settings
@@ -235,12 +235,46 @@ class HeraldEngine:
             if self.runner.locks.inspect(job.id).state == "alive":
                 continue
 
+            clear_pause = False
+            if job.paused_until is not None:
+                if now < job.paused_until:
+                    if isinstance(job.schedule, OnceSchedule):
+                        await self.store.mark_job_completed(job.id, now_utc=now)
+                    else:
+                        resume_after = job.paused_until - timedelta(microseconds=1)
+                        next_run = compute_next_run_utc(
+                            job.schedule, resume_after, default_tz=self.store.default_tz
+                        )
+                        if next_run is None:
+                            await self.store.mark_job_completed(job.id, now_utc=now)
+                        else:
+                            await self.store.advance_next_run(
+                                job.id, next_run, run_count=job.run_count, now_utc=now
+                            )
+                    continue
+                clear_pause = True
+
             overdue_seconds = (
                 (now - job.next_run_at).total_seconds() if job.next_run_at is not None else 0.0
             )
             is_missed = overdue_seconds > self._misfire_grace_seconds
             if is_missed and job.catchup_policy == "none":
                 await self._skip_missed_job(job, now)
+                continue
+
+            if job.skip_next > 0:
+                next_run = self._compute_next_fire(job, now, job.run_count)
+                if next_run is None:
+                    await self.store.mark_job_completed(job.id, now_utc=now)
+                else:
+                    await self.store.advance_next_run(
+                        job.id,
+                        next_run,
+                        run_count=job.run_count,
+                        now_utc=now,
+                        skip_next=job.skip_next - 1,
+                        clear_paused_until=clear_pause,
+                    )
                 continue
 
             new_run_count = job.run_count + 1
@@ -251,6 +285,7 @@ class HeraldEngine:
                 run_count=new_run_count,
                 last_run_at=now,
                 now_utc=now,
+                clear_paused_until=clear_pause,
             )
             updated_job = await self.store.get_job(job.id)
             if updated_job is None or updated_job.status != "active":

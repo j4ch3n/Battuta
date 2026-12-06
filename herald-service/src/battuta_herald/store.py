@@ -46,6 +46,8 @@ CREATE TABLE IF NOT EXISTS jobs (
     status TEXT NOT NULL,
     system_owned INTEGER NOT NULL DEFAULT 0,
     run_count INTEGER NOT NULL DEFAULT 0,
+    skip_next INTEGER NOT NULL DEFAULT 0,
+    paused_until TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     next_run_at TEXT,
@@ -164,6 +166,12 @@ class HeraldStore:
                 await conn.execute("PRAGMA synchronous=NORMAL")
                 await conn.execute("PRAGMA busy_timeout=5000")
                 await conn.executescript(_SCHEMA_SQL)
+                async with conn.execute("PRAGMA table_info(jobs)") as cur:
+                    cols = {row["name"] for row in await cur.fetchall()}
+                if "skip_next" not in cols:
+                    await conn.execute("ALTER TABLE jobs ADD COLUMN skip_next INTEGER NOT NULL DEFAULT 0")
+                if "paused_until" not in cols:
+                    await conn.execute("ALTER TABLE jobs ADD COLUMN paused_until TEXT")
                 await conn.commit()
             except Exception:
                 await conn.close()
@@ -199,6 +207,8 @@ class HeraldStore:
             status=row["status"],
             system_owned=bool(row["system_owned"]),
             run_count=row["run_count"],
+            skip_next=row["skip_next"],
+            paused_until=_from_utc_iso(row["paused_until"]),
             created_at=created_at,
             updated_at=updated_at,
             next_run_at=_from_utc_iso(row["next_run_at"]),
@@ -446,10 +456,11 @@ class HeraldStore:
         if existing.status in ("completed", "cancelled"):
             raise HeraldError("invalid_job_state", f"Cannot update {existing.status} job {job_id!r}")
         if existing.system_owned and not allow_system:
+            allowed_system_fields = {"enabled", "skip_next", "paused_until"}
             non_pause = {
                 field_name
                 for field_name in patch.model_fields_set
-                if field_name != "enabled" and getattr(patch, field_name) is not None
+                if field_name not in allowed_system_fields and getattr(patch, field_name) is not None
             }
             if non_pause:
                 raise HeraldError(
@@ -464,6 +475,16 @@ class HeraldStore:
         new_delivery = patch.delivery if patch.delivery is not None else existing.delivery
         new_timeout = patch.timeout_seconds if patch.timeout_seconds is not None else existing.timeout_seconds
         new_catchup = patch.catchup_policy if patch.catchup_policy is not None else existing.catchup_policy
+        new_skip_next = (
+            patch.skip_next
+            if "skip_next" in patch.model_fields_set and patch.skip_next is not None
+            else existing.skip_next
+        )
+        new_paused_until = (
+            _to_utc(patch.paused_until, "paused_until")
+            if "paused_until" in patch.model_fields_set and patch.paused_until is not None
+            else (None if "paused_until" in patch.model_fields_set else existing.paused_until)
+        )
 
         if patch.enabled is False:
             new_status: JobStatus = "paused"
@@ -484,7 +505,8 @@ class HeraldStore:
                 UPDATE jobs
                 SET target_role = ?, project = ?, params_json = ?, schedule_json = ?,
                     delivery = ?, timeout_seconds = ?, catchup_policy = ?,
-                    status = ?, updated_at = ?, next_run_at = ?
+                    status = ?, skip_next = ?, paused_until = ?,
+                    updated_at = ?, next_run_at = ?
                 WHERE id = ?
                 """,
                 (
@@ -496,6 +518,8 @@ class HeraldStore:
                     new_timeout,
                     new_catchup,
                     new_status,
+                    new_skip_next,
+                    _to_utc_iso(new_paused_until) if new_paused_until is not None else None,
                     _to_utc_iso(now),
                     _to_utc_iso(new_next_run) if new_next_run is not None else None,
                     job_id,
@@ -578,32 +602,32 @@ class HeraldStore:
         *,
         last_run_at: datetime | None = None,
         now_utc: datetime | None = None,
+        skip_next: int | None = None,
+        clear_paused_until: bool = False,
     ) -> None:
-        """Update `next_run_at`, `run_count`, and optionally `last_run_at`."""
+        """Update `next_run_at`, `run_count`, and optional `last_run_at`/`skip_next`/`paused_until`."""
         async with self._write_lock:
             conn = self._require_conn()
             now_iso = _to_utc_iso(now_utc or datetime.now(timezone.utc), "now_utc")
             next_iso = _to_utc_iso(next_run_utc, "next_run_utc") if next_run_utc is not None else None
             last_iso = _to_utc_iso(last_run_at, "last_run_at") if last_run_at is not None else None
 
+            sets = ["next_run_at = ?", "run_count = ?", "updated_at = ?"]
+            params: list[Any] = [next_iso, run_count, now_iso]
             if last_iso is not None:
-                cur = await conn.execute(
-                    """
-                    UPDATE jobs
-                    SET next_run_at = ?, run_count = ?, last_run_at = ?, updated_at = ?
-                    WHERE id = ?
-                    """,
-                    (next_iso, run_count, last_iso, now_iso, job_id),
-                )
-            else:
-                cur = await conn.execute(
-                    """
-                    UPDATE jobs
-                    SET next_run_at = ?, run_count = ?, updated_at = ?
-                    WHERE id = ?
-                    """,
-                    (next_iso, run_count, now_iso, job_id),
-                )
+                sets.append("last_run_at = ?")
+                params.append(last_iso)
+            if skip_next is not None:
+                sets.append("skip_next = ?")
+                params.append(max(0, skip_next))
+            if clear_paused_until:
+                sets.append("paused_until = NULL")
+            params.append(job_id)
+
+            cur = await conn.execute(
+                f"UPDATE jobs SET {', '.join(sets)} WHERE id = ?",
+                tuple(params),
+            )
             await conn.commit()
             if cur.rowcount == 0:
                 raise HeraldError("job_not_found", f"Job {job_id!r} not found")

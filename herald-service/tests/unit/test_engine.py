@@ -1074,3 +1074,65 @@ async def test_scheduled_background_task_catches_and_logs_unexpected_errors(
     finally:
         await store.close()
 
+
+
+async def test_tick_once_honors_skip_next_and_paused_until(tmp_path: Path) -> None:
+    from battuta_herald.schemas import JobUpdate
+
+    engine, store, registry, _, _, mail, clock = await _make_env(tmp_path)
+    try:
+        await _register_prompt_plugin(registry, "nudge", "Ping {{ msg }}")
+
+        # 1) skip_next=2 skips 2 due triggers without running or incrementing run_count, then fires on 3rd.
+        j1, _ = await store.create_job(
+            JobCreate(
+                name="skip-job",
+                target_role="cos",
+                plugin_id="nudge",
+                params={"msg": "hello"},
+                schedule=IntervalSchedule(type="interval", seconds=60),
+            ),
+            now_utc=clock.now,
+            system_owned=True,
+        )
+        j1 = await store.update_job(j1.id, JobUpdate(skip_next=2), now_utc=clock.now)
+        assert j1.skip_next == 2
+
+        clock.now = clock.now + timedelta(seconds=60)
+        assert await engine.tick_once(clock.now) == []
+        refreshed = await store.get_job(j1.id)
+        assert refreshed is not None and refreshed.skip_next == 1 and refreshed.run_count == 0
+        assert len(mail.sent) == 0
+
+        clock.now = clock.now + timedelta(seconds=60)
+        assert await engine.tick_once(clock.now) == []
+        refreshed = await store.get_job(j1.id)
+        assert refreshed is not None and refreshed.skip_next == 0 and refreshed.run_count == 0
+
+        clock.now = clock.now + timedelta(seconds=60)
+        tasks = await engine.tick_once(clock.now)
+        assert len(tasks) == 1
+        await asyncio.gather(*tasks)
+        assert len(mail.sent) == 1
+
+        # 2) paused_until suppresses triggers before the timestamp and auto-resumes after.
+        snooze_until = clock.now + timedelta(seconds=180)
+        j1 = await store.update_job(j1.id, JobUpdate(paused_until=snooze_until), now_utc=clock.now)
+        assert j1.paused_until == snooze_until
+
+        clock.now = clock.now + timedelta(seconds=60)
+        assert await engine.tick_once(clock.now) == []
+        refreshed = await store.get_job(j1.id)
+        assert refreshed is not None and refreshed.next_run_at is not None
+        assert refreshed.next_run_at >= snooze_until
+        assert len(mail.sent) == 1
+
+        clock.now = refreshed.next_run_at
+        tasks = await engine.tick_once(clock.now)
+        assert len(tasks) == 1
+        await asyncio.gather(*tasks)
+        refreshed = await store.get_job(j1.id)
+        assert refreshed is not None and refreshed.paused_until is None
+        assert len(mail.sent) == 2
+    finally:
+        await store.close()

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Awaitable, Callable
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -106,7 +107,10 @@ TOOLS: list[types.Tool] = [
     ),
     types.Tool(
         name="herald_update_job",
-        description="Update a Herald job's schedule, params, target_role, delivery, timeout, or enabled state.",
+        description=(
+            "Update a Herald job's schedule, params, target_role, delivery, timeout, "
+            "enabled state, skip_next (skip next N runs), or paused_until (auto-resume after UTC/ISO-8601 time)."
+        ),
         inputSchema=_schema(
             {
                 "job_id": {"type": "string", "minLength": 1},
@@ -118,6 +122,8 @@ TOOLS: list[types.Tool] = [
                 "timeout_seconds": {"type": ["integer", "null"], "minimum": 5, "maximum": 900},
                 "catchup_policy": {"type": ["string", "null"], "enum": ["none", "latest", None]},
                 "enabled": {"type": ["boolean", "null"]},
+                "skip_next": {"type": ["integer", "null"], "minimum": 0},
+                "paused_until": {"type": ["string", "null"], "format": "date-time"},
             },
             ("job_id",),
         ),
@@ -294,6 +300,8 @@ class _UpdateJobArgs(_StrictArgs):
     timeout_seconds: int | None = Field(default=None, ge=5, le=900)
     catchup_policy: CatchupPolicy | None = None
     enabled: bool | None = None
+    skip_next: int | None = Field(default=None, ge=0)
+    paused_until: datetime | None = None
 
 
 class _RunJobNowArgs(_StrictArgs):
@@ -569,6 +577,12 @@ async def _hello(arguments: dict[str, Any], engine: HeraldEngine) -> dict[str, A
                 "status": j.status,
                 "schedule": _format_schedule_summary(j.schedule),
                 "next_run_at": j.next_run_at.isoformat() if j.next_run_at is not None else None,
+                **({"skip_next": j.skip_next} if j.skip_next > 0 else {}),
+                **(
+                    {"paused_until": j.paused_until.isoformat()}
+                    if j.paused_until is not None
+                    else {}
+                ),
             }
             for j in jobs
         ],

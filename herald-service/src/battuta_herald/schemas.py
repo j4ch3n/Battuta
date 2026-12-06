@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Annotated, Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -159,6 +159,15 @@ class JobUpdate(BaseModel):
     timeout_seconds: int | None = Field(default=None, ge=5, le=900)
     catchup_policy: CatchupPolicy | None = None
     enabled: bool | None = None
+    skip_next: int | None = Field(default=None, ge=0)
+    paused_until: datetime | None = None
+
+    @field_validator("paused_until")
+    @classmethod
+    def _validate_paused_until_tz(cls, value: datetime | None) -> datetime | None:
+        if value is not None and value.tzinfo is None:
+            raise ValueError("paused_until must include timezone offset (ISO-8601)")
+        return value.astimezone(timezone.utc) if value is not None else None
 
 
 class JobRecord(BaseModel):
@@ -180,6 +189,8 @@ class JobRecord(BaseModel):
     status: JobStatus
     system_owned: bool = False
     run_count: int = 0
+    skip_next: int = Field(default=0, ge=0)
+    paused_until: datetime | None = None
     created_at: datetime
     updated_at: datetime
     next_run_at: datetime | None = None
