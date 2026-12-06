@@ -221,11 +221,13 @@ class HeraldEngine:
             except TimeoutError:
                 continue
 
-    async def tick_once(self, now_utc: datetime | None = None) -> list[asyncio.Task[RunRecord]]:
+    async def tick_once(
+        self, now_utc: datetime | None = None
+    ) -> list[asyncio.Task[RunRecord | None]]:
         """Evaluate due jobs once at `now_utc`, advance schedules, and spawn runs."""
         now = now_utc if now_utc is not None else self._now()
         due = await self.store.due_jobs(now)
-        spawned: list[asyncio.Task[RunRecord]] = []
+        spawned: list[asyncio.Task[RunRecord | None]] = []
 
         for job in due:
             if job.id in self._executing_job_ids:
@@ -296,9 +298,14 @@ class HeraldEngine:
             return None
         return compute_next_run_utc(job.schedule, now, default_tz=self.store.default_tz)
 
-    async def _run_scheduled_job(self, job: JobRecord) -> RunRecord:
+    async def _run_scheduled_job(self, job: JobRecord) -> RunRecord | None:
         try:
             return await self.execute_job(job, dry_run=False)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            self._logger.exception("Unhandled error executing scheduled job=%s", job.id)
+            return None
         finally:
             self._executing_job_ids.discard(job.id)
 
@@ -415,6 +422,7 @@ class HeraldEngine:
         kind = plugin.kind
         invoke_result: InvokeResult | None = None
         outcome: SubprocessOutcome | None = None
+        run_finished = False
 
         try:
             # Stage 1: optional script subprocess
@@ -431,6 +439,7 @@ class HeraldEngine:
                         error_message=outcome.error_message,
                         log_path=outcome.log_path,
                     )
+                    run_finished = True
                     return _ExecutionDetails(
                         skipped, kind, None, None, outcome.stdout, outcome.stderr
                     )
@@ -445,6 +454,7 @@ class HeraldEngine:
                         pid=outcome.pid,
                         pgid=outcome.pgid,
                     )
+                    run_finished = True
                     return _ExecutionDetails(
                         killed, kind, None, None, outcome.stdout, outcome.stderr
                     )
@@ -462,6 +472,7 @@ class HeraldEngine:
                         pgid=outcome.pgid,
                         log_path=outcome.log_path,
                     )
+                    run_finished = True
                     return _ExecutionDetails(
                         failed, kind, None, None, outcome.stdout, outcome.stderr
                     )
@@ -486,6 +497,7 @@ class HeraldEngine:
                         pgid=outcome.pgid,
                         log_path=outcome.log_path,
                     )
+                    run_finished = True
                     return _ExecutionDetails(
                         failed, kind, invoke_result, None, outcome.stdout, outcome.stderr
                     )
@@ -519,6 +531,7 @@ class HeraldEngine:
                     pgid=pgid,
                     log_path=log_path,
                 )
+                run_finished = True
                 return _ExecutionDetails(
                     failed, kind, invoke_result, None, stdout_text, stderr_text
                 )
@@ -547,7 +560,13 @@ class HeraldEngine:
                             body=body,
                             delivery=effective_delivery,
                         )
-                    except HeraldError as exc:
+                    except Exception as exc:
+                        err_code = exc.code if isinstance(exc, HeraldError) else "mail_failed"
+                        err_msg = (
+                            exc.message
+                            if isinstance(exc, HeraldError)
+                            else f"{type(exc).__name__}: {exc}"
+                        )
                         failed = await self.store.finish_run(
                             run.id,
                             status="failed",
@@ -557,12 +576,13 @@ class HeraldEngine:
                             message=run_message,
                             data=invoke_result.data,
                             decision=decision_result,
-                            error_code=exc.code,
-                            error_message=exc.message,
+                            error_code=err_code,
+                            error_message=err_msg,
                             pid=pid,
                             pgid=pgid,
                             log_path=log_path,
                         )
+                        run_finished = True
                         return _ExecutionDetails(
                             failed, kind, invoke_result, would_send, stdout_text, stderr_text
                         )
@@ -580,6 +600,7 @@ class HeraldEngine:
                 pgid=pgid,
                 log_path=log_path,
             )
+            run_finished = True
 
             if not dry_run and not is_test:
                 await self.store.clear_failure_alerts(job.id)
@@ -589,14 +610,50 @@ class HeraldEngine:
                 finished, kind, invoke_result, would_send, stdout_text, stderr_text
             )
         except asyncio.CancelledError:
-            await self.store.finish_run(
-                run.id,
-                status="killed",
-                finished_at=self._now(),
-                error_code="killed",
-                error_message="Job execution cancelled during shutdown",
-            )
+            if not run_finished:
+                current = await self.store.get_run(run.id)
+                if current is not None and current.status == "running":
+                    await self.store.finish_run(
+                        run.id,
+                        status="killed",
+                        finished_at=self._now(),
+                        error_code="killed",
+                        error_message="Job execution cancelled during shutdown",
+                    )
             raise
+        except Exception as exc:
+            if run_finished:
+                self._logger.exception(
+                    "Post-completion error in job=%s run=%s", job.id, run.id
+                )
+                raise
+            err_code = exc.code if isinstance(exc, HeraldError) else "unexpected_error"
+            err_msg = (
+                exc.message if isinstance(exc, HeraldError) else f"{type(exc).__name__}: {exc}"
+            )
+            failed = await self._record_and_alert_failure(
+                job,
+                run.id,
+                plugin_kind=kind,
+                run_status="failed",
+                error_code=err_code,
+                error_message=err_msg,
+                dry_run=dry_run,
+                is_test=is_test,
+                invoke_result=invoke_result,
+                pid=outcome.pid if outcome is not None else None,
+                pgid=outcome.pgid if outcome is not None else None,
+                log_path=outcome.log_path if outcome is not None else None,
+            )
+            run_finished = True
+            return _ExecutionDetails(
+                failed,
+                kind,
+                invoke_result,
+                None,
+                outcome.stdout if outcome is not None else "",
+                outcome.stderr if outcome is not None else "",
+            )
 
     async def _run_script_stage(
         self,
@@ -745,12 +802,13 @@ class HeraldEngine:
                 body="\n".join(lines),
                 delivery=job.delivery,
             )
-        except HeraldError as exc:
+        except Exception as exc:
+            detail = exc.message if isinstance(exc, HeraldError) else f"{type(exc).__name__}: {exc}"
             self._logger.error(
                 "Failed to deliver failure alert for job=%s run=%s: %s",
                 job.id,
                 run_id,
-                exc.message,
+                detail,
             )
 
         return failed_run

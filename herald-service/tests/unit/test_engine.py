@@ -956,3 +956,121 @@ async def test_missing_prompt_var_missing_plugin_and_test_plugin_validation(tmp_
     finally:
         await store.close()
 
+
+async def test_unexpected_runner_and_mail_exceptions_finalize_run_and_alert(tmp_path: Path) -> None:
+    engine, store, registry, runner, _, mail, clock = await _make_env(tmp_path)
+    captured_tokens: list[tuple[str, str]] = []
+
+    def _raise_oserror(run_id: str, token: str) -> None:
+        captured_tokens.append((run_id, token))
+        raise OSError("broken venv")
+
+    runner.on_run = _raise_oserror
+    try:
+        await _register_script_plugin(registry, "broken-venv")
+        job, _ = await store.create_job(
+            JobCreate(
+                name="broken-venv-job",
+                target_role="cos",
+                plugin_id="broken-venv",
+                schedule=IntervalSchedule(type="interval", seconds=60),
+            ),
+            now_utc=clock.now,
+        )
+
+        run = await engine.execute_job(job)
+        assert run.status == "failed"
+        assert run.error_code == "unexpected_error"
+        assert run.error_message is not None and "broken venv" in run.error_message
+        assert len(mail.sent) == 1
+        assert "broken venv" in mail.sent[0]["body"]
+
+        run_id, tok = captured_tokens[0]
+        with pytest.raises(HeraldError):
+            engine.verify_run_token(run_id, tok)
+
+        # Non-HeraldError from mail.send during failure alerting still leaves run finalized.
+        mail.error = RuntimeError("network down")
+        clock.now += timedelta(hours=2)
+        run2 = await engine.execute_job(job)
+        assert run2.status == "failed"
+        assert run2.error_code == "unexpected_error"
+
+        # Non-HeraldError from mail.send during normal delivery also finalizes run as failed.
+        runner.on_run = None
+        runner.outcomes = [
+            SubprocessOutcome(
+                exit_status="succeeded",
+                result=InvokeResult(status="ok", notify=True, message="hi"),
+            )
+        ]
+        run3 = await engine.execute_job(job)
+        assert run3.status == "failed"
+        assert run3.error_code == "mail_failed"
+        assert run3.error_message is not None and "network down" in run3.error_message
+    finally:
+        await store.close()
+
+
+async def test_cancelled_after_finish_run_does_not_overwrite_succeeded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    t0 = datetime(2026, 12, 6, 10, 0, tzinfo=timezone.utc)
+    engine, store, registry, _, _, mail, _ = await _make_env(tmp_path, initial_now=t0)
+    try:
+        await _register_prompt_plugin(registry, "ping", "Hello")
+        job, _ = await store.create_job(
+            JobCreate(
+                name="post-finish-cancel",
+                target_role="cos",
+                plugin_id="ping",
+                schedule=OnceSchedule(type="once", delay_seconds=0),
+            ),
+            now_utc=t0,
+        )
+
+        async def _cancel_during_clear(job_id: str) -> None:
+            raise asyncio.CancelledError
+
+        monkeypatch.setattr(store, "clear_failure_alerts", _cancel_during_clear)
+        with pytest.raises(asyncio.CancelledError):
+            await engine.execute_job(job)
+
+        runs = await store.list_runs(job_id=job.id)
+        assert len(runs) == 1
+        assert runs[0].status == "succeeded"
+        assert len(mail.sent) == 1
+    finally:
+        await store.close()
+
+
+async def test_scheduled_background_task_catches_and_logs_unexpected_errors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    t0 = datetime(2026, 12, 6, 10, 0, tzinfo=timezone.utc)
+    engine, store, registry, _, _, _, clock = await _make_env(tmp_path, initial_now=t0)
+    try:
+        await _register_prompt_plugin(registry, "ping", "Hello")
+        await store.create_job(
+            JobCreate(
+                name="bg-err-job",
+                target_role="cos",
+                plugin_id="ping",
+                schedule=OnceSchedule(type="once", delay_seconds=0),
+            ),
+            now_utc=t0,
+        )
+
+        async def _boom(job_id: str) -> None:
+            raise RuntimeError("post-finish boom")
+
+        monkeypatch.setattr(store, "clear_failure_alerts", _boom)
+        with caplog.at_level(logging.ERROR, logger="battuta_herald.daemon"):
+            tasks = await engine.tick_once(clock.now)
+            assert len(tasks) == 1
+            result = await tasks[0]
+            assert result is None
+        assert "Unhandled error executing scheduled job=" in caplog.text
+    finally:
+        await store.close()
+
