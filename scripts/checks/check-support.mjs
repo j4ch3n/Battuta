@@ -24,6 +24,7 @@ const groups = {
   "doc-service": ["doc-service"],
   "location-service": ["location-service"],
   "herald-service": ["herald-service"],
+  "colab-service": ["colab-service"],
   "artifact-service": ["artifact-service"],
   "project-context-cli": ["project-context-cli"],
 };

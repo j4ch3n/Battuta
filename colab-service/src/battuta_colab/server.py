@@ -1,0 +1,49 @@
+"""stdio MCP server `colab-machines`: detached ML jobs and Colab session control."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from mcp.server.fastmcp import FastMCP
+
+from battuta_colab import jobs, machines
+
+mcp = FastMCP("colab-machines")
+
+
+@mcp.tool()
+def start_job(
+    script: str,
+    script_args: list[str] | None = None,
+    gpu: str | None = None,
+    tpu: str | None = None,
+    smoke: bool = False,
+) -> dict[str, Any]:
+    """Start a detached Colab run of a local .py script and return its job ID at once."""
+    return jobs.start_job(script, script_args, gpu=gpu, tpu=tpu, smoke=smoke)
+
+
+@mcp.tool()
+def job_status(job_id: str) -> dict[str, Any]:
+    """Report a job's state, exit code and log tail. Reads local files only."""
+    return jobs.job_status(job_id)
+
+
+@mcp.tool()
+def list_sessions() -> list[dict[str, Any]]:
+    """List Colab sessions on the account with state and any linked job ID."""
+    return machines.list_sessions()
+
+
+@mcp.tool()
+def stop_session(name: str, confirmed: bool = False) -> dict[str, Any]:
+    """Stop a session. A BUSY session needs confirmed=True after the owner agrees."""
+    return machines.stop_session(name, confirmed=confirmed)
+
+
+def main() -> None:
+    mcp.run()
+
+
+if __name__ == "__main__":
+    main()
