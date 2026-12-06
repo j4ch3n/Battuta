@@ -1,0 +1,572 @@
+"""MCP tool schemas and dispatch handlers for Battuta Herald."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Awaitable, Callable
+from pathlib import Path
+from typing import Any, Literal
+
+from mcp import types
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from battuta_herald.config import HeraldError
+from battuta_herald.engine import HeraldEngine
+from battuta_herald.plugins import PluginStatus
+from battuta_herald.schemas import (
+    CatchupPolicy,
+    DeliveryMode,
+    JobCreate,
+    JobStatus,
+    JobUpdate,
+    PluginKind,
+    RunStatus,
+    ScheduleSpec,
+    TargetRole,
+)
+
+
+def _schema(properties: dict[str, Any], required: tuple[str, ...] = ()) -> dict[str, Any]:
+    return {
+        "type": "object",
+        "properties": properties,
+        "required": list(required),
+        "additionalProperties": False,
+    }
+
+
+_SCHEDULE_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "description": "Schedule specification: cron, interval, or once.",
+    "properties": {
+        "type": {"type": "string", "enum": ["cron", "interval", "once"]},
+        "expr": {"type": "string"},
+        "timezone": {"type": ["string", "null"]},
+        "seconds": {"type": "integer", "minimum": 1},
+        "max_runs": {"type": ["integer", "null"], "minimum": 1},
+        "run_at": {"type": ["string", "null"]},
+        "delay_seconds": {"type": ["integer", "null"], "minimum": 0},
+    },
+    "required": ["type"],
+}
+
+
+TOOLS: list[types.Tool] = [
+    types.Tool(
+        name="herald_create_job",
+        description="Create (or upsert via idempotency_key) a scheduled Herald job targeting cos or manager.",
+        inputSchema=_schema(
+            {
+                "name": {"type": "string", "minLength": 2, "maxLength": 81},
+                "target_role": {"type": "string", "enum": ["cos", "manager"]},
+                "project": {"type": "string", "minLength": 1, "maxLength": 200, "default": "battuta"},
+                "plugin_id": {"type": "string", "minLength": 1},
+                "params": {"type": "object", "default": {}},
+                "schedule": _SCHEDULE_SCHEMA,
+                "delivery": {"type": "string", "enum": ["queue", "steer"], "default": "queue"},
+                "timeout_seconds": {"type": "integer", "minimum": 5, "maximum": 900, "default": 120},
+                "catchup_policy": {"type": "string", "enum": ["none", "latest"], "default": "none"},
+                "idempotency_key": {"type": ["string", "null"]},
+                "enabled": {"type": "boolean", "default": True},
+            },
+            ("name", "target_role", "plugin_id", "schedule"),
+        ),
+    ),
+    types.Tool(
+        name="herald_list_jobs",
+        description="List Herald jobs, optionally filtered by target_role and/or status.",
+        inputSchema=_schema(
+            {
+                "target_role": {"type": ["string", "null"], "enum": ["cos", "manager", None]},
+                "status": {
+                    "type": ["string", "null"],
+                    "enum": ["active", "paused", "completed", "cancelled", None],
+                },
+            }
+        ),
+    ),
+    types.Tool(
+        name="herald_get_job",
+        description="Fetch a single Herald job record by job_id.",
+        inputSchema=_schema({"job_id": {"type": "string", "minLength": 1}}, ("job_id",)),
+    ),
+    types.Tool(
+        name="herald_update_job",
+        description="Update a Herald job's schedule, params, target_role, delivery, timeout, or enabled state.",
+        inputSchema=_schema(
+            {
+                "job_id": {"type": "string", "minLength": 1},
+                "target_role": {"type": ["string", "null"], "enum": ["cos", "manager", None]},
+                "project": {"type": ["string", "null"], "minLength": 1, "maxLength": 200},
+                "params": {"type": ["object", "null"]},
+                "schedule": {"anyOf": [_SCHEDULE_SCHEMA, {"type": "null"}]},
+                "delivery": {"type": ["string", "null"], "enum": ["queue", "steer", None]},
+                "timeout_seconds": {"type": ["integer", "null"], "minimum": 5, "maximum": 900},
+                "catchup_policy": {"type": ["string", "null"], "enum": ["none", "latest", None]},
+                "enabled": {"type": ["boolean", "null"]},
+            },
+            ("job_id",),
+        ),
+    ),
+    types.Tool(
+        name="herald_cancel_job",
+        description="Cancel a Herald job by job_id (system-owned jobs cannot be cancelled).",
+        inputSchema=_schema({"job_id": {"type": "string", "minLength": 1}}, ("job_id",)),
+    ),
+    types.Tool(
+        name="herald_run_job_now",
+        description="Execute an existing Herald job immediately through the unified pipeline.",
+        inputSchema=_schema(
+            {
+                "job_id": {"type": "string", "minLength": 1},
+                "dry_run": {"type": "boolean", "default": False},
+            },
+            ("job_id",),
+        ),
+    ),
+    types.Tool(
+        name="herald_list_runs",
+        description="List recent Herald plugin runs, optionally filtered by job_id and/or status.",
+        inputSchema=_schema(
+            {
+                "job_id": {"type": ["string", "null"]},
+                "status": {
+                    "type": ["string", "null"],
+                    "enum": [
+                        "running",
+                        "succeeded",
+                        "failed",
+                        "timed_out",
+                        "killed",
+                        "interrupted",
+                        "skipped_locked",
+                        None,
+                    ],
+                },
+                "limit": {"type": "integer", "minimum": 1, "maximum": 500, "default": 50},
+            }
+        ),
+    ),
+    types.Tool(
+        name="herald_get_run",
+        description="Inspect a Herald run record, elapsed duration, and recent plugin log tail.",
+        inputSchema=_schema(
+            {
+                "run_id": {"type": "string", "minLength": 1},
+                "tail_lines": {"type": "integer", "minimum": 0, "maximum": 500, "default": 50},
+            },
+            ("run_id",),
+        ),
+    ),
+    types.Tool(
+        name="herald_kill_run",
+        description="Terminate an active or adopted plugin subprocess group immediately by run_id.",
+        inputSchema=_schema({"run_id": {"type": "string", "minLength": 1}}, ("run_id",)),
+    ),
+    types.Tool(
+        name="herald_plugin_init",
+        description="Create a new Herald plugin directory with starter files and sync uv for script kinds.",
+        inputSchema=_schema(
+            {
+                "plugin_id": {"type": "string", "minLength": 1},
+                "kind": {"type": "string", "enum": ["prompt", "script", "script_prompt"]},
+                "description": {"type": "string"},
+                "dependencies": {"type": ["array", "null"], "items": {"type": "string"}},
+                "params_schema": {"type": ["object", "null"]},
+            },
+            ("plugin_id", "kind", "description"),
+        ),
+    ),
+    types.Tool(
+        name="herald_plugin_update",
+        description="Atomically update prompt.md, plugin.py, dependencies, description, or params_schema.",
+        inputSchema=_schema(
+            {
+                "plugin_id": {"type": "string", "minLength": 1},
+                "prompt": {"type": ["string", "null"]},
+                "code": {"type": ["string", "null"]},
+                "dependencies": {"type": ["array", "null"], "items": {"type": "string"}},
+                "description": {"type": ["string", "null"]},
+                "params_schema": {"type": ["object", "null"]},
+            },
+            ("plugin_id",),
+        ),
+    ),
+    types.Tool(
+        name="herald_plugin_prepare",
+        description="Validate manifest, Jinja2 syntax, and invoke AST, sync uv, and hot-register plugin.",
+        inputSchema=_schema({"plugin_id": {"type": "string", "minLength": 1}}, ("plugin_id",)),
+    ),
+    types.Tool(
+        name="herald_plugin_sync",
+        description="Rescan plugins on disk (or unpack a plugin zip) and hot-register plugins.",
+        inputSchema=_schema(
+            {
+                "zip_path": {"type": ["string", "null"]},
+                "plugin_id": {"type": ["string", "null"]},
+            }
+        ),
+    ),
+    types.Tool(
+        name="herald_plugin_test",
+        description="Execute a ready plugin on a synthetic test job (dry_run=True by default).",
+        inputSchema=_schema(
+            {
+                "plugin_id": {"type": "string", "minLength": 1},
+                "params": {"type": ["object", "null"]},
+                "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 900, "default": 60},
+                "dry_run": {"type": "boolean", "default": True},
+                "target_role": {"type": "string", "enum": ["cos", "manager"], "default": "cos"},
+                "project": {"type": "string", "minLength": 1, "maxLength": 200, "default": "battuta"},
+            },
+            ("plugin_id",),
+        ),
+    ),
+    types.Tool(
+        name="herald_plugin_list",
+        description="List registered Herald plugins with paths, kind, and validation status.",
+        inputSchema=_schema(
+            {
+                "status": {"type": ["string", "null"], "enum": ["unprepared", "ready", "invalid", None]},
+            }
+        ),
+    ),
+    types.Tool(
+        name="herald_plugin_remove",
+        description="Remove a Herald plugin (refuses while active jobs reference it unless force=True).",
+        inputSchema=_schema(
+            {
+                "plugin_id": {"type": "string", "minLength": 1},
+                "force": {"type": "boolean", "default": False},
+            },
+            ("plugin_id",),
+        ),
+    ),
+]
+
+
+class _StrictArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class _ListJobsArgs(_StrictArgs):
+    target_role: TargetRole | None = None
+    status: JobStatus | None = None
+
+
+class _JobIdArgs(_StrictArgs):
+    job_id: str = Field(min_length=1)
+
+
+class _UpdateJobArgs(_StrictArgs):
+    job_id: str = Field(min_length=1)
+    target_role: TargetRole | None = None
+    project: str | None = Field(default=None, min_length=1, max_length=200)
+    params: dict[str, Any] | None = None
+    schedule: ScheduleSpec | None = None
+    delivery: DeliveryMode | None = None
+    timeout_seconds: int | None = Field(default=None, ge=5, le=900)
+    catchup_policy: CatchupPolicy | None = None
+    enabled: bool | None = None
+
+
+class _RunJobNowArgs(_StrictArgs):
+    job_id: str = Field(min_length=1)
+    dry_run: bool = False
+
+
+class _ListRunsArgs(_StrictArgs):
+    job_id: str | None = None
+    status: RunStatus | None = None
+    limit: int = Field(default=50, ge=1, le=500)
+
+
+class _GetRunArgs(_StrictArgs):
+    run_id: str = Field(min_length=1)
+    tail_lines: int = Field(default=50, ge=0, le=500)
+
+
+class _RunIdArgs(_StrictArgs):
+    run_id: str = Field(min_length=1)
+
+
+class _PluginInitArgs(_StrictArgs):
+    plugin_id: str = Field(min_length=1)
+    kind: PluginKind
+    description: str
+    dependencies: list[str] | None = None
+    params_schema: dict[str, Any] | None = None
+
+
+class _PluginUpdateArgs(_StrictArgs):
+    plugin_id: str = Field(min_length=1)
+    prompt: str | None = None
+    code: str | None = None
+    dependencies: list[str] | None = None
+    description: str | None = None
+    params_schema: dict[str, Any] | None = None
+
+
+class _PluginIdArgs(_StrictArgs):
+    plugin_id: str = Field(min_length=1)
+
+
+class _PluginSyncArgs(_StrictArgs):
+    zip_path: str | None = None
+    plugin_id: str | None = None
+
+
+class _PluginTestArgs(_StrictArgs):
+    plugin_id: str = Field(min_length=1)
+    params: dict[str, Any] | None = None
+    timeout_seconds: int = Field(default=60, ge=1, le=900)
+    dry_run: bool = True
+    target_role: TargetRole = "cos"
+    project: str = Field(default="battuta", min_length=1, max_length=200)
+
+
+class _PluginListArgs(_StrictArgs):
+    status: PluginStatus | None = None
+
+
+class _PluginRemoveArgs(_StrictArgs):
+    plugin_id: str = Field(min_length=1)
+    force: bool = False
+
+
+def _parse[T: BaseModel](model_cls: type[T], arguments: dict[str, Any]) -> T:
+    try:
+        return model_cls.model_validate(arguments)
+    except ValidationError as exc:
+        raise HeraldError("invalid_input", str(exc)) from exc
+
+
+def _read_log_tail(log_path: str | None, run_id: str, tail_lines: int) -> list[str]:
+    if not log_path or tail_lines <= 0:
+        return []
+    path = Path(log_path)
+    if not path.is_file():
+        return []
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return []
+    marker = f"[run={run_id}]"
+    matching = [line for line in lines if marker in line]
+    source = matching if matching else lines
+    return source[-tail_lines:]
+
+
+async def _create_job(arguments: dict[str, Any], engine: HeraldEngine) -> dict[str, Any]:
+    req = _parse(JobCreate, arguments)
+    plugin = engine.plugins.get_plugin(req.plugin_id)
+    if plugin is None:
+        raise HeraldError("plugin_not_found", f"Plugin {req.plugin_id!r} not found")
+    if plugin.status != "ready":
+        raise HeraldError(
+            "plugin_not_ready",
+            f"Plugin {req.plugin_id!r} is not ready (status={plugin.status})",
+        )
+    if req.timeout_seconds > engine.settings.max_timeout_seconds:
+        raise HeraldError(
+            "invalid_config",
+            f"timeout_seconds must be in 5..{engine.settings.max_timeout_seconds}",
+        )
+    job, action = await engine.store.create_job(req, now_utc=engine._now())
+    return {"action": action, "job": job.model_dump(mode="json")}
+
+
+async def _list_jobs(arguments: dict[str, Any], engine: HeraldEngine) -> dict[str, Any]:
+    args = _parse(_ListJobsArgs, arguments)
+    jobs = await engine.store.list_jobs(target_role=args.target_role, status=args.status)
+    return {"jobs": [j.model_dump(mode="json") for j in jobs]}
+
+
+async def _get_job(arguments: dict[str, Any], engine: HeraldEngine) -> dict[str, Any]:
+    args = _parse(_JobIdArgs, arguments)
+    job = await engine.store.get_job(args.job_id)
+    if job is None:
+        raise HeraldError("job_not_found", f"Job {args.job_id!r} not found")
+    return {"job": job.model_dump(mode="json")}
+
+
+async def _update_job(arguments: dict[str, Any], engine: HeraldEngine) -> dict[str, Any]:
+    args = _parse(_UpdateJobArgs, arguments)
+    patch_fields = {
+        k: getattr(args, k)
+        for k in args.model_fields_set
+        if k != "job_id"
+    }
+    patch = JobUpdate.model_validate(patch_fields)
+    if patch.timeout_seconds is not None and patch.timeout_seconds > engine.settings.max_timeout_seconds:
+        raise HeraldError(
+            "invalid_config",
+            f"timeout_seconds must be in 5..{engine.settings.max_timeout_seconds}",
+        )
+    job = await engine.store.update_job(args.job_id, patch, now_utc=engine._now())
+    return {"job": job.model_dump(mode="json")}
+
+
+async def _cancel_job(arguments: dict[str, Any], engine: HeraldEngine) -> dict[str, Any]:
+    args = _parse(_JobIdArgs, arguments)
+    job = await engine.store.cancel_job(args.job_id, now_utc=engine._now())
+    return {"job": job.model_dump(mode="json")}
+
+
+async def _run_job_now(arguments: dict[str, Any], engine: HeraldEngine) -> dict[str, Any]:
+    args = _parse(_RunJobNowArgs, arguments)
+    job = await engine.store.get_job(args.job_id)
+    if job is None:
+        raise HeraldError("job_not_found", f"Job {args.job_id!r} not found")
+    if job.status == "cancelled":
+        raise HeraldError("invalid_job_state", f"Cannot run cancelled job {args.job_id!r}")
+    run = await engine.execute_job(job, dry_run=args.dry_run)
+    return {"run": run.model_dump(mode="json")}
+
+
+async def _list_runs(arguments: dict[str, Any], engine: HeraldEngine) -> dict[str, Any]:
+    args = _parse(_ListRunsArgs, arguments)
+    runs = await engine.store.list_runs(job_id=args.job_id, status=args.status, limit=args.limit)
+    return {"runs": [r.model_dump(mode="json") for r in runs]}
+
+
+async def _get_run(arguments: dict[str, Any], engine: HeraldEngine) -> dict[str, Any]:
+    args = _parse(_GetRunArgs, arguments)
+    run = await engine.store.get_run(args.run_id)
+    if run is None:
+        raise HeraldError("run_not_found", f"Run {args.run_id!r} not found")
+    end_time = run.finished_at or engine._now()
+    elapsed_seconds = max(0.0, (end_time - run.started_at).total_seconds())
+    return {
+        "run": run.model_dump(mode="json"),
+        "elapsed_seconds": elapsed_seconds,
+        "log_tail": _read_log_tail(run.log_path, run.id, args.tail_lines),
+    }
+
+
+async def _kill_run(arguments: dict[str, Any], engine: HeraldEngine) -> dict[str, Any]:
+    args = _parse(_RunIdArgs, arguments)
+    run = await engine.store.get_run(args.run_id)
+    if run is None:
+        raise HeraldError("run_not_found", f"Run {args.run_id!r} not found")
+    killed = await engine.runner.kill_run(args.run_id)
+    refreshed = await engine.store.get_run(args.run_id)
+    return {
+        "run_id": args.run_id,
+        "killed": killed,
+        "run": refreshed.model_dump(mode="json") if refreshed is not None else None,
+    }
+
+
+async def _plugin_init(arguments: dict[str, Any], engine: HeraldEngine) -> dict[str, Any]:
+    args = _parse(_PluginInitArgs, arguments)
+    info = await engine.plugins.init_plugin(
+        args.plugin_id,
+        args.kind,
+        args.description,
+        dependencies=args.dependencies,
+        params_schema=args.params_schema,
+    )
+    return {"plugin": info.model_dump(mode="json")}
+
+
+async def _plugin_update(arguments: dict[str, Any], engine: HeraldEngine) -> dict[str, Any]:
+    args = _parse(_PluginUpdateArgs, arguments)
+    info = await engine.plugins.update_plugin(
+        args.plugin_id,
+        prompt=args.prompt,
+        code=args.code,
+        dependencies=args.dependencies,
+        description=args.description,
+        params_schema=args.params_schema,
+    )
+    return {"plugin": info.model_dump(mode="json")}
+
+
+async def _plugin_prepare(arguments: dict[str, Any], engine: HeraldEngine) -> dict[str, Any]:
+    args = _parse(_PluginIdArgs, arguments)
+    info = await engine.plugins.prepare_plugin(args.plugin_id)
+    return {"plugin": info.model_dump(mode="json")}
+
+
+async def _plugin_sync(arguments: dict[str, Any], engine: HeraldEngine) -> dict[str, Any]:
+    args = _parse(_PluginSyncArgs, arguments)
+    plugins = await engine.plugins.sync_plugins(
+        zip_path=Path(args.zip_path) if args.zip_path else None,
+        plugin_id=args.plugin_id,
+    )
+    return {"plugins": [p.model_dump(mode="json") for p in plugins]}
+
+
+async def _plugin_test(arguments: dict[str, Any], engine: HeraldEngine) -> dict[str, Any]:
+    args = _parse(_PluginTestArgs, arguments)
+    return await engine.test_plugin(
+        args.plugin_id,
+        params=args.params,
+        timeout_seconds=args.timeout_seconds,
+        dry_run=args.dry_run,
+        target_role=args.target_role,
+        project=args.project,
+    )
+
+
+async def _plugin_list(arguments: dict[str, Any], engine: HeraldEngine) -> dict[str, Any]:
+    args = _parse(_PluginListArgs, arguments)
+    plugins = engine.plugins.list_plugins()
+    if args.status is not None:
+        plugins = [p for p in plugins if p.status == args.status]
+    return {"plugins": [p.model_dump(mode="json") for p in plugins]}
+
+
+async def _plugin_remove(arguments: dict[str, Any], engine: HeraldEngine) -> dict[str, Any]:
+    args = _parse(_PluginRemoveArgs, arguments)
+    if not args.force:
+        active_jobs = [
+            job
+            for job in await engine.store.list_jobs(status="active")
+            if job.plugin_id == args.plugin_id
+        ]
+        if active_jobs:
+            names = ", ".join(job.name for job in active_jobs)
+            raise HeraldError(
+                "plugin_in_use",
+                f"Plugin {args.plugin_id!r} is referenced by active job(s): {names}",
+            )
+    await engine.plugins.remove_plugin(args.plugin_id)
+    return {"plugin_id": args.plugin_id, "removed": True}
+
+
+_ToolHandler = Callable[[dict[str, Any], HeraldEngine], Awaitable[dict[str, Any]]]
+
+_HANDLERS: dict[str, _ToolHandler] = {
+    "herald_create_job": _create_job,
+    "herald_list_jobs": _list_jobs,
+    "herald_get_job": _get_job,
+    "herald_update_job": _update_job,
+    "herald_cancel_job": _cancel_job,
+    "herald_run_job_now": _run_job_now,
+    "herald_list_runs": _list_runs,
+    "herald_get_run": _get_run,
+    "herald_kill_run": _kill_run,
+    "herald_plugin_init": _plugin_init,
+    "herald_plugin_update": _plugin_update,
+    "herald_plugin_prepare": _plugin_prepare,
+    "herald_plugin_sync": _plugin_sync,
+    "herald_plugin_test": _plugin_test,
+    "herald_plugin_list": _plugin_list,
+    "herald_plugin_remove": _plugin_remove,
+}
+
+
+async def dispatch(
+    name: str,
+    arguments: dict[str, Any],
+    *,
+    engine: HeraldEngine,
+) -> list[types.TextContent]:
+    """Validate and execute a Herald MCP tool call, returning JSON text content."""
+    handler = _HANDLERS.get(name)
+    if handler is None:
+        raise HeraldError("unknown_tool", f"Unknown tool: {name}")
+    data = await handler(arguments, engine)
+    return [types.TextContent(type="text", text=json.dumps(data, ensure_ascii=False))]

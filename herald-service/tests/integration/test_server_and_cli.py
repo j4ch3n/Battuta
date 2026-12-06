@@ -1,0 +1,848 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import zipfile
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+from click.testing import CliRunner
+from mcp import ClientSession
+from mcp.client.streamable_http import streamable_http_client
+
+from battuta_herald.cli import main as cli_main
+from battuta_herald.cli import reconcile_system_jobs
+from battuta_herald.config import HeraldError, Settings
+from battuta_herald.engine import HeraldEngine
+from battuta_herald.locks import ProcessLockManager
+from battuta_herald.plugins import PluginRegistry
+from battuta_herald.runner import SubprocessRunner
+from battuta_herald.schemas import CronSchedule, DecisionResult, JobCreate
+from battuta_herald.server import create_app
+from battuta_herald.store import HeraldStore
+
+pytestmark = pytest.mark.integration
+
+EXPECTED_MCP_TOOLS = {
+    "herald_create_job",
+    "herald_list_jobs",
+    "herald_get_job",
+    "herald_update_job",
+    "herald_cancel_job",
+    "herald_run_job_now",
+    "herald_list_runs",
+    "herald_get_run",
+    "herald_kill_run",
+    "herald_plugin_init",
+    "herald_plugin_update",
+    "herald_plugin_prepare",
+    "herald_plugin_sync",
+    "herald_plugin_test",
+    "herald_plugin_list",
+    "herald_plugin_remove",
+}
+
+
+@pytest.fixture(autouse=True)
+def cleanup_herald_loggers():
+    yield
+    for name, logger in list(logging.Logger.manager.loggerDict.items()):
+        if isinstance(logger, logging.Logger) and name.startswith("battuta_herald."):
+            for handler in list(logger.handlers):
+                logger.removeHandler(handler)
+                handler.close()
+
+
+class FakeMail:
+    def __init__(self) -> None:
+        self.sent: list[dict[str, Any]] = []
+
+    async def send(
+        self,
+        recipient_role: str,
+        *,
+        project: str,
+        objective: str,
+        body: str | None = None,
+        delivery: str = "queue",
+    ) -> dict[str, Any]:
+        payload = {
+            "recipient_role": recipient_role,
+            "project": project,
+            "objective": objective,
+            "body": body,
+            "delivery": delivery,
+        }
+        self.sent.append(payload)
+        return {"ok": True}
+
+
+class FakeDecision:
+    def __init__(self, result: DecisionResult | None = None) -> None:
+        self.calls: list[dict[str, Any]] = []
+        self.result = result or DecisionResult(
+            notify=True,
+            summary="Action needed",
+            reason="Matched criteria",
+            urgency="urgent",
+        )
+
+    async def decide(
+        self,
+        prompt: str,
+        data: Any = None,
+        *,
+        urgency_hint: str | None = None,
+    ) -> DecisionResult:
+        self.calls.append({"prompt": prompt, "data": data, "urgency_hint": urgency_hint})
+        return self.result
+
+
+def _write_fake_uv(tmp_path: Path) -> str:
+    uv_bin = tmp_path / "fake-uv"
+    uv_bin.write_text(
+        "#!/bin/sh\n"
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    uv_bin.chmod(0o755)
+    return str(uv_bin)
+
+
+def _build_engine(tmp_path: Path) -> tuple[HeraldEngine, FakeMail, FakeDecision]:
+    plugins_dir = tmp_path / "plugins"
+    db_path = tmp_path / "herald.db"
+    locks_dir = tmp_path / "locks"
+    uv_bin = _write_fake_uv(tmp_path)
+    settings = Settings(
+        plugins_dir=plugins_dir,
+        db_path=db_path,
+        locks_dir=locks_dir,
+        uv_bin=uv_bin,
+    )
+    store = HeraldStore(db_path)
+    plugins = PluginRegistry(plugins_dir, uv_bin=uv_bin)
+    runner = SubprocessRunner(ProcessLockManager(locks_dir), plugins_dir, kill_grace_seconds=0.2)
+    decision = FakeDecision()
+    mail = FakeMail()
+    engine = HeraldEngine(
+        settings,
+        store,
+        plugins,
+        runner,
+        decision,  # type: ignore[arg-type]
+        mail,  # type: ignore[arg-type]
+        tick_seconds=60.0,
+    )
+    return engine, mail, decision
+
+
+def _body_of(result: Any) -> dict[str, Any]:
+    assert not result.isError, result.content[0].text
+    return json.loads(result.content[0].text)
+
+
+def _error_of(result: Any) -> dict[str, Any]:
+    assert result.isError
+    return json.loads(result.content[0].text)
+
+
+@pytest.fixture
+async def herald_env(tmp_path: Path):
+    engine, mail, decision = _build_engine(tmp_path)
+    app = create_app(engine)
+    started = asyncio.Event()
+    stop = asyncio.Event()
+    lifespan_exc: list[BaseException] = []
+
+    async def _run_lifespan() -> None:
+        try:
+            async with app.router.lifespan_context(app):
+                started.set()
+                await stop.wait()
+        except BaseException as exc:
+            lifespan_exc.append(exc)
+            started.set()
+
+    lifespan_task = asyncio.create_task(_run_lifespan())
+    await started.wait()
+    if lifespan_exc:
+        await lifespan_task
+        raise lifespan_exc[0]
+
+    try:
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(
+            transport=transport,
+            base_url="http://127.0.0.1:8905",
+        ) as client:
+            yield {
+                "engine": engine,
+                "mail": mail,
+                "decision": decision,
+                "app": app,
+                "client": client,
+                "tmp_path": tmp_path,
+            }
+    finally:
+        stop.set()
+        await lifespan_task
+        await engine.store.close()
+
+
+async def test_health_and_dns_rebinding_protection(herald_env: dict[str, Any]) -> None:
+    client: httpx.AsyncClient = herald_env["client"]
+
+    assert (await client.get("/health", headers={"host": "127.0.0.1:8905"})).status_code == 200
+    assert (await client.get("/health", headers={"host": "localhost:8905"})).status_code == 200
+    assert (await client.get("/health", headers={"host": "[::1]:8905"})).status_code == 200
+    assert (await client.get("/health", headers={"host": "evil.example"})).status_code == 403
+    assert (await client.post("/internal/plugins/sync", headers={"host": "evil.example"})).status_code == 403
+    assert (
+        await client.post(
+            "/mcp",
+            headers={"host": "evil.example:8905", "content-type": "application/json"},
+            json={"jsonrpc": "2.0", "id": 1, "method": "initialize"},
+        )
+    ).status_code == 421
+
+
+async def test_mcp_tool_roundtrip_plugins_jobs_and_runs(herald_env: dict[str, Any]) -> None:
+    client: httpx.AsyncClient = herald_env["client"]
+    mail: FakeMail = herald_env["mail"]
+
+    async with streamable_http_client(
+        "http://127.0.0.1:8905/mcp",
+        http_client=client,
+    ) as (read, write, _):
+        async with ClientSession(read, write) as session:
+            await session.initialize()
+            listed = await session.list_tools()
+            assert {tool.name for tool in listed.tools} == EXPECTED_MCP_TOOLS
+
+            init_res = _body_of(
+                await session.call_tool(
+                    "herald_plugin_init",
+                    {
+                        "plugin_id": "nudge-demo",
+                        "kind": "prompt",
+                        "description": "Reusable nudge",
+                    },
+                )
+            )
+            assert init_res["plugin"]["status"] == "unprepared"
+            assert init_res["plugin"]["prompt_file"].endswith("nudge-demo/prompt.md")
+
+            _body_of(
+                await session.call_tool(
+                    "herald_plugin_update",
+                    {
+                        "plugin_id": "nudge-demo",
+                        "prompt": "Reminder for {{event}}!",
+                    },
+                )
+            )
+            prep_res = _body_of(
+                await session.call_tool("herald_plugin_prepare", {"plugin_id": "nudge-demo"})
+            )
+            assert prep_res["plugin"]["status"] == "ready"
+
+            listed_plugins = _body_of(await session.call_tool("herald_plugin_list", {}))
+            assert [p["plugin_id"] for p in listed_plugins["plugins"]] == ["nudge-demo"]
+
+            test_res = _body_of(
+                await session.call_tool(
+                    "herald_plugin_test",
+                    {"plugin_id": "nudge-demo", "params": {"event": "keynote"}, "dry_run": True},
+                )
+            )
+            assert test_res["status"] == "succeeded"
+            assert test_res["notify"] is True
+            assert "Reminder for keynote!" in test_res["would_send"]["body"]
+            assert mail.sent == []
+
+            created = _body_of(
+                await session.call_tool(
+                    "herald_create_job",
+                    {
+                        "name": "keynote-nudge",
+                        "target_role": "cos",
+                        "plugin_id": "nudge-demo",
+                        "params": {"event": "keynote"},
+                        "schedule": {"type": "interval", "seconds": 300},
+                    },
+                )
+            )
+            assert created["action"] == "created"
+            job_id = created["job"]["id"]
+
+            fetched = _body_of(await session.call_tool("herald_get_job", {"job_id": job_id}))
+            assert fetched["job"]["name"] == "keynote-nudge"
+
+            updated = _body_of(
+                await session.call_tool(
+                    "herald_update_job",
+                    {"job_id": job_id, "params": {"event": "board-meeting"}},
+                )
+            )
+            assert updated["job"]["params"] == {"event": "board-meeting"}
+
+            listed_jobs = _body_of(
+                await session.call_tool("herald_list_jobs", {"target_role": "cos"})
+            )
+            assert len(listed_jobs["jobs"]) == 1
+
+            # Active job blocks plugin removal unless force=True.
+            blocked_remove = _error_of(
+                await session.call_tool("herald_plugin_remove", {"plugin_id": "nudge-demo"})
+            )
+            assert blocked_remove["code"] == "plugin_in_use"
+
+            ran = _body_of(
+                await session.call_tool("herald_run_job_now", {"job_id": job_id})
+            )
+            run_id = ran["run"]["id"]
+            assert ran["run"]["status"] == "succeeded"
+            assert len(mail.sent) == 1
+            assert "Reminder for board-meeting!" in mail.sent[0]["body"]
+
+            runs = _body_of(await session.call_tool("herald_list_runs", {"job_id": job_id}))
+            assert any(r["id"] == run_id for r in runs["runs"])
+
+            got_run = _body_of(await session.call_tool("herald_get_run", {"run_id": run_id}))
+            assert got_run["run"]["id"] == run_id
+
+            cancelled = _body_of(await session.call_tool("herald_cancel_job", {"job_id": job_id}))
+            assert cancelled["job"]["status"] == "cancelled"
+
+            removed = _body_of(
+                await session.call_tool("herald_plugin_remove", {"plugin_id": "nudge-demo"})
+            )
+            assert removed["removed"] is True
+
+
+async def test_mcp_kill_run_terminates_active_script_run(herald_env: dict[str, Any]) -> None:
+    client: httpx.AsyncClient = herald_env["client"]
+    engine: HeraldEngine = herald_env["engine"]
+    tmp_path: Path = herald_env["tmp_path"]
+    pid_file = tmp_path / "slow.pid"
+
+    async with streamable_http_client(
+        "http://127.0.0.1:8905/mcp",
+        http_client=client,
+    ) as (read, write, _):
+        async with ClientSession(read, write) as session:
+            await session.initialize()
+            _body_of(
+                await session.call_tool(
+                    "herald_plugin_init",
+                    {"plugin_id": "slow-watch", "kind": "script", "description": "Slow script"},
+                )
+            )
+            _body_of(
+                await session.call_tool(
+                    "herald_plugin_update",
+                    {
+                        "plugin_id": "slow-watch",
+                        "code": (
+                            "import asyncio, os\n"
+                            "from pathlib import Path\n\n"
+                            "async def invoke(ctx, params):\n"
+                            f"    Path({str(pid_file)!r}).write_text(str(os.getpid()))\n"
+                            "    await asyncio.sleep(30)\n"
+                            "    return {'status': 'ok', 'notify': False}\n"
+                        ),
+                    },
+                )
+            )
+            _body_of(await session.call_tool("herald_plugin_prepare", {"plugin_id": "slow-watch"}))
+            created = _body_of(
+                await session.call_tool(
+                    "herald_create_job",
+                    {
+                        "name": "slow-job",
+                        "target_role": "manager",
+                        "plugin_id": "slow-watch",
+                        "schedule": {"type": "once", "delay_seconds": 3600},
+                    },
+                )
+            )
+            job = await engine.store.get_job(created["job"]["id"])
+            assert job is not None
+
+            run_task = asyncio.create_task(engine.execute_job(job))
+            for _ in range(100):
+                if pid_file.exists():
+                    break
+                await asyncio.sleep(0.05)
+            assert pid_file.exists()
+
+            running = _body_of(
+                await session.call_tool("herald_list_runs", {"job_id": job.id, "status": "running"})
+            )
+            assert len(running["runs"]) == 1
+            run_id = running["runs"][0]["id"]
+
+            kill_res = _body_of(await session.call_tool("herald_kill_run", {"run_id": run_id}))
+            assert kill_res["killed"] is True
+
+            finished = await asyncio.wait_for(run_task, timeout=5.0)
+            assert finished.status == "killed"
+
+
+async def test_internal_callback_rejects_bad_token_and_handles_callbacks(
+    herald_env: dict[str, Any],
+) -> None:
+    client: httpx.AsyncClient = herald_env["client"]
+    engine: HeraldEngine = herald_env["engine"]
+    decision: FakeDecision = herald_env["decision"]
+
+    res = await client.post(
+        "/internal/runs/r1/decide",
+        headers={"Authorization": "Bearer wrong"},
+        json={"prompt": "hi", "data": {}},
+    )
+    assert res.status_code == 401
+
+    assert (await client.get("/internal/runs/r1/state/k")).status_code == 401
+
+    # Prepare a ready plugin so /schedule can target it.
+    await engine.plugins.init_plugin("timed-nudge", "prompt", "Nudge")
+    await engine.plugins.update_plugin("timed-nudge", prompt="Nudge: {{msg}}")
+    await engine.plugins.prepare_plugin("timed-nudge")
+
+    token = engine.register_run_token("run-cb-1", "job-parent-1", "manager", False)
+    auth_headers = {"Authorization": f"Bearer {token}"}
+
+    # State CRUD including explicit null value vs missing 404.
+    assert (await client.get("/internal/runs/run-cb-1/state/missing", headers=auth_headers)).status_code == 404
+    put_null = await client.put(
+        "/internal/runs/run-cb-1/state/nullable",
+        headers=auth_headers,
+        json={"value": None},
+    )
+    assert put_null.status_code == 200
+    get_null = await client.get("/internal/runs/run-cb-1/state/nullable", headers=auth_headers)
+    assert get_null.status_code == 200
+    assert get_null.json() == {"found": True, "value": None}
+
+    await client.put(
+        "/internal/runs/run-cb-1/state/cursor",
+        headers=auth_headers,
+        json={"value": {"last_id": "m-42"}},
+    )
+    got = await client.get("/internal/runs/run-cb-1/state/cursor", headers=auth_headers)
+    assert got.status_code == 200 and got.json()["value"] == {"last_id": "m-42"}
+    deleted = await client.delete("/internal/runs/run-cb-1/state/cursor", headers=auth_headers)
+    assert deleted.status_code == 200 and deleted.json()["deleted"] is True
+
+    # Decision callback.
+    dec_res = await client.post(
+        "/internal/runs/run-cb-1/decide",
+        headers=auth_headers,
+        json={"prompt": "Urgent email?", "data": {"from": "ceo"}, "urgency_hint": "urgent"},
+    )
+    assert dec_res.status_code == 200
+    assert dec_res.json()["notify"] is True
+    assert dec_res.json()["urgency"] == "urgent"
+    assert len(decision.calls) == 1
+
+    # Schedule callback defaults target_role to parent run's target_role ("manager").
+    sched_res = await client.post(
+        "/internal/runs/run-cb-1/schedule",
+        headers=auth_headers,
+        json={
+            "name": "child-nudge-1",
+            "plugin_id": "timed-nudge",
+            "params": {"msg": "prep"},
+            "schedule": {"type": "once", "delay_seconds": 600},
+            "idempotency_key": "evt-1",
+        },
+    )
+    assert sched_res.status_code == 200
+    child_job = sched_res.json()
+    assert child_job["action"] == "created"
+    assert child_job["target_role"] == "manager"
+
+    cancel_res = await client.post(
+        "/internal/runs/run-cb-1/cancel",
+        headers=auth_headers,
+        json={"job_id": child_job["id"]},
+    )
+    assert cancel_res.status_code == 200
+    assert cancel_res.json()["status"] == "cancelled"
+
+
+async def test_internal_plugins_sync_hot_registers_on_disk_plugin(herald_env: dict[str, Any]) -> None:
+    client: httpx.AsyncClient = herald_env["client"]
+    engine: HeraldEngine = herald_env["engine"]
+
+    plugin_dir = engine.plugins.plugins_dir / "hot-added"
+    plugin_dir.mkdir(parents=True)
+    (plugin_dir / "manifest.toml").write_text('kind = "prompt"\ndescription = "Hot"\n', encoding="utf-8")
+    (plugin_dir / "prompt.md").write_text("Hello hot plugin", encoding="utf-8")
+
+    assert engine.plugins.get_plugin("hot-added") is None
+
+    res = await client.post("/internal/plugins/sync", json={"plugin_id": "hot-added"})
+    assert res.status_code == 200
+    plugins = res.json()["plugins"]
+    assert len(plugins) == 1
+    assert plugins[0]["plugin_id"] == "hot-added"
+    assert plugins[0]["status"] == "ready"
+    assert engine.plugins.get_plugin("hot-added") is not None
+
+
+async def test_cli_sync_plugin_unpacks_and_notifies_daemon_or_succeeds_offline(
+    herald_env: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tmp_path: Path = herald_env["tmp_path"]
+    engine: HeraldEngine = herald_env["engine"]
+    app = herald_env["app"]
+
+    zip_path = tmp_path / "bundle.zip"
+    with zipfile.ZipFile(zip_path, "w") as zf:
+        zf.writestr("zip-prompt/manifest.toml", 'kind = "prompt"\ndescription = "From zip"\n')
+        zf.writestr("zip-prompt/prompt.md", "Hi {{name}}")
+
+    monkeypatch.setenv("HERALD_PLUGINS_DIR", str(engine.plugins.plugins_dir))
+    monkeypatch.setenv("HERALD_DB_PATH", str(engine.settings.db_path))
+    monkeypatch.setenv("HERALD_LOCKS_DIR", str(engine.settings.locks_dir))
+    monkeypatch.setenv("HERALD_UV_BIN", engine.settings.uv_bin)
+
+    # 1. When daemon is unreachable (offline install), sync-plugin still unpacks & succeeds.
+    monkeypatch.setenv("HERALD_PORT", "59999")
+    runner = CliRunner()
+    offline_res = await asyncio.to_thread(
+        runner.invoke,
+        cli_main,
+        ["sync-plugin", "--zip", str(zip_path)],
+    )
+    assert offline_res.exit_code == 0, offline_res.output
+    assert (engine.plugins.plugins_dir / "zip-prompt" / "prompt.md").is_file()
+
+    # 2. When daemon IS reachable, sync-plugin hot-registers into the running engine.
+    import battuta_herald.cli as cli_mod
+
+    monkeypatch.setenv("HERALD_PORT", "8905")
+    app_transport = httpx.ASGITransport(app=app)
+    orig_client_cls = httpx.Client
+
+    class _ASGISyncShim:
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            del args, kwargs
+
+        def __enter__(self) -> _ASGISyncShim:
+            return self
+
+        def __exit__(self, *args: Any) -> None:
+            return None
+
+        def post(self, url: str, json: dict[str, Any] | None = None) -> httpx.Response:
+            async def _send() -> httpx.Response:
+                async with httpx.AsyncClient(
+                    transport=app_transport,
+                    base_url="http://127.0.0.1:8905",
+                ) as ac:
+                    return await ac.post(url, json=json)
+
+            return asyncio.run(_send())
+
+    del orig_client_cls
+    # Ensure plugin wasn't registered in-memory on the running engine yet.
+    assert engine.plugins.get_plugin("zip-prompt") is None
+    monkeypatch.setattr(cli_mod.httpx, "Client", _ASGISyncShim)
+
+    online_res = await asyncio.to_thread(
+        runner.invoke,
+        cli_main,
+        ["sync-plugin", "--zip", str(zip_path)],
+    )
+    assert online_res.exit_code == 0, online_res.output
+    reg = engine.plugins.get_plugin("zip-prompt")
+    assert reg is not None and reg.status == "ready"
+
+
+async def test_reconcile_system_jobs_is_idempotent_and_detects_conflict(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    db_path = tmp_path / "herald.db"
+    monkeypatch.setenv("HERALD_DB_PATH", str(db_path))
+    monkeypatch.setenv("HERALD_PLUGINS_DIR", str(tmp_path / "plugins"))
+    monkeypatch.setenv("HERALD_LOCKS_DIR", str(tmp_path / "locks"))
+
+    runner = CliRunner()
+    res1 = await asyncio.to_thread(runner.invoke, cli_main, ["reconcile-system-jobs"])
+    assert res1.exit_code == 0, res1.output
+
+    store = HeraldStore(db_path)
+    await store.init()
+    try:
+        dream = await store.get_job("battuta-memory-dream")
+        stance = await store.get_job("battuta-cos-stance-weekly")
+        assert dream is not None
+        assert dream.name == "battuta-memory-dream"
+        assert dream.target_role == "cos"
+        assert dream.plugin_id == "nightly-memory-dream"
+        assert dream.system_owned is True
+        assert isinstance(dream.schedule, CronSchedule) and dream.schedule.expr == "30 5 * * *"
+
+        assert stance is not None
+        assert stance.name == "battuta-cos-stance-weekly"
+        assert stance.target_role == "cos"
+        assert stance.plugin_id == "weekly-cos-stance"
+        assert stance.system_owned is True
+        assert isinstance(stance.schedule, CronSchedule) and stance.schedule.expr == "15 6 * * 1"
+
+        # Second run is an idempotent no-op (even if operator paused a system job).
+        await store.update_job(
+            "battuta-memory-dream",
+            JobUpdate := __import__("battuta_herald.schemas", fromlist=["JobUpdate"]).JobUpdate(enabled=False),
+            now_utc=datetime(2026, 12, 6, 12, 0, tzinfo=timezone.utc),
+        )
+        res2 = await asyncio.to_thread(runner.invoke, cli_main, ["reconcile-system-jobs"])
+        assert res2.exit_code == 0, res2.output
+        dream_after = await store.get_job("battuta-memory-dream")
+        assert dream_after is not None and dream_after.status == "paused"
+
+        # Tampered system job raises ownership conflict.
+        assert store._conn is not None
+        await store._conn.execute(
+            "UPDATE jobs SET system_owned = 0 WHERE id = ?",
+            ("battuta-memory-dream",),
+        )
+        await store._conn.commit()
+        with pytest.raises(HeraldError) as exc:
+            await reconcile_system_jobs(store)
+        assert exc.value.code == "ownership_conflict"
+    finally:
+        await store.close()
+
+    # Non-system job claiming the reserved name also fails via CLI.
+    db_conflict = tmp_path / "conflict.db"
+    conflict_store = HeraldStore(db_conflict)
+    await conflict_store.init()
+    try:
+        await conflict_store.create_job(
+            JobCreate(
+                name="battuta-cos-stance-weekly",
+                target_role="cos",
+                plugin_id="weekly-cos-stance",
+                schedule=CronSchedule(type="cron", expr="0 9 * * *"),
+            ),
+            now_utc=datetime(2026, 12, 6, 12, 0, tzinfo=timezone.utc),
+            system_owned=False,
+        )
+    finally:
+        await conflict_store.close()
+
+    monkeypatch.setenv("HERALD_DB_PATH", str(db_conflict))
+    res_conflict = await asyncio.to_thread(runner.invoke, cli_main, ["reconcile-system-jobs"])
+    assert res_conflict.exit_code != 0
+    assert "conflict" in res_conflict.output.lower()
+
+
+async def test_mcp_plugin_sync_force_remove_and_error_responses(herald_env: dict[str, Any]) -> None:
+    client: httpx.AsyncClient = herald_env["client"]
+    engine: HeraldEngine = herald_env["engine"]
+    tmp_path: Path = herald_env["tmp_path"]
+
+    zip_path = tmp_path / "sync-tool.zip"
+    with zipfile.ZipFile(zip_path, "w") as zf:
+        zf.writestr("from-mcp-zip/manifest.toml", 'kind = "prompt"\ndescription = "Zip tool"\n')
+        zf.writestr("from-mcp-zip/prompt.md", "Synced prompt")
+
+    async with streamable_http_client(
+        "http://127.0.0.1:8905/mcp",
+        http_client=client,
+    ) as (read, write, _):
+        async with ClientSession(read, write) as session:
+            await session.initialize()
+
+            synced = _body_of(
+                await session.call_tool("herald_plugin_sync", {"zip_path": str(zip_path)})
+            )
+            assert [p["plugin_id"] for p in synced["plugins"]] == ["from-mcp-zip"]
+            assert synced["plugins"][0]["status"] == "ready"
+
+            created = _body_of(
+                await session.call_tool(
+                    "herald_create_job",
+                    {
+                        "name": "active-zip-job",
+                        "target_role": "cos",
+                        "plugin_id": "from-mcp-zip",
+                        "schedule": {"type": "once", "delay_seconds": 600},
+                    },
+                )
+            )
+            assert created["action"] == "created"
+
+            # force=True removes the plugin even while an active job references it.
+            removed = _body_of(
+                await session.call_tool(
+                    "herald_plugin_remove",
+                    {"plugin_id": "from-mcp-zip", "force": True},
+                )
+            )
+            assert removed == {"plugin_id": "from-mcp-zip", "removed": True}
+            assert engine.plugins.get_plugin("from-mcp-zip") is None
+
+            missing_job = _error_of(
+                await session.call_tool("herald_get_job", {"job_id": "does-not-exist"})
+            )
+            assert missing_job["code"] == "job_not_found"
+
+            unknown_tool = _error_of(await session.call_tool("herald_no_such_tool", {}))
+            assert unknown_tool["code"] == "unknown_tool"
+
+            bad_args = _error_of(
+                await session.call_tool("herald_list_runs", {"limit": 0})
+            )
+            assert bad_args["code"] == "invalid_input"
+
+
+async def test_sdk_herald_context_roundtrip_and_callback_protections(
+    herald_env: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import io
+    import urllib.error
+    import urllib.request
+
+    from battuta_herald.sdk import HeraldContext
+
+    engine: HeraldEngine = herald_env["engine"]
+    app = herald_env["app"]
+    client: httpx.AsyncClient = herald_env["client"]
+    tmp_path: Path = herald_env["tmp_path"]
+
+    await engine.plugins.init_plugin("timed-nudge", "prompt", "Nudge")
+    await engine.plugins.update_plugin("timed-nudge", prompt="Nudge: {{msg}}")
+    await engine.plugins.prepare_plugin("timed-nudge")
+
+    # Also test system-owned job cannot be cancelled via callback.
+    await reconcile_system_jobs(engine.store)
+
+    token = engine.register_run_token("run-sdk-e2e", "job-sdk-parent", "cos", False)
+
+    # Non-local Host on internal run route is rejected with 403.
+    bad_host = await client.post(
+        "/internal/runs/run-sdk-e2e/decide",
+        headers={"host": "evil.example", "Authorization": f"Bearer {token}"},
+        json={"prompt": "hi", "data": {}},
+    )
+    assert bad_host.status_code == 403
+
+    loop = asyncio.get_running_loop()
+
+    class _FakeUrllibResp:
+        def __init__(self, status: int, body: bytes) -> None:
+            self.status = status
+            self._body = body
+
+        def read(self) -> bytes:
+            return self._body
+
+        def __enter__(self) -> _FakeUrllibResp:
+            return self
+
+        def __exit__(self, *args: Any) -> None:
+            return None
+
+    def asgi_opener_open(
+        self: urllib.request.OpenerDirector,
+        req: urllib.request.Request | str,
+        data: bytes | None = None,
+        timeout: float | None = 30.0,
+    ) -> _FakeUrllibResp:
+        del self, data, timeout
+        assert isinstance(req, urllib.request.Request)
+        headers = {k: v for k, v in req.header_items()}
+        fut = asyncio.run_coroutine_threadsafe(
+            client.request(req.get_method(), req.selector, headers=headers, content=req.data),
+            loop,
+        )
+        resp = fut.result(timeout=5.0)
+        if resp.status_code >= 400:
+            raise urllib.error.HTTPError(
+                req.full_url,
+                resp.status_code,
+                "Error",
+                hdrs=None,  # type: ignore[arg-type]
+                fp=io.BytesIO(resp.content),
+            )
+        return _FakeUrllibResp(resp.status_code, resp.content)
+
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", asgi_opener_open)
+
+    ctx = HeraldContext(
+        job_id="job-sdk-parent",
+        run_id="run-sdk-e2e",
+        plugin_id="calendar-planner",
+        plugin_dir=tmp_path,
+        dry_run=False,
+        callback_url="http://127.0.0.1:8905",
+        run_token=token,
+    )
+
+    assert await ctx.state.get("missing", "default-val") == "default-val"
+    await ctx.state.set("seen", ["a", "b"])
+    assert await ctx.state.get("seen") == ["a", "b"]
+    assert await ctx.state.delete("seen") is True
+
+    decision = await ctx.decide("Notify?", {"items": 2}, urgency_hint="urgent")
+    assert decision.notify is True and decision.summary == "Action needed"
+
+    scheduled = await ctx.schedule(
+        {
+            "name": "sdk-child-nudge",
+            "plugin_id": "timed-nudge",
+            "params": {"msg": "hello"},
+            "schedule": {"type": "once", "delay_seconds": 120},
+        }
+    )
+    assert scheduled["target_role"] == "cos"
+
+    cancelled = await ctx.cancel_job(scheduled["id"])
+    assert cancelled["status"] == "cancelled"
+
+    from battuta_herald.sdk import HeraldCallbackError
+
+    with pytest.raises(HeraldCallbackError) as exc:
+        await ctx.cancel_job("battuta-memory-dream")
+    assert exc.value.status_code == 403
+    assert exc.value.code == "system_owned_protected"
+    del app
+
+
+async def test_cli_sync_plugin_rejects_invalid_plugin(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    plugins_dir = tmp_path / "plugins"
+    bad_plugin = plugins_dir / "broken-script"
+    bad_plugin.mkdir(parents=True)
+    (bad_plugin / "manifest.toml").write_text('kind = "script"\ndescription = "Broken"\n', encoding="utf-8")
+    (bad_plugin / "pyproject.toml").write_text('[project]\nname = "broken"\nversion = "0.1.0"\n', encoding="utf-8")
+    (bad_plugin / "plugin.py").write_text("def invoke(ctx):\n    return {}\n", encoding="utf-8")
+
+    monkeypatch.setenv("HERALD_PLUGINS_DIR", str(plugins_dir))
+    monkeypatch.setenv("HERALD_DB_PATH", str(tmp_path / "herald.db"))
+    monkeypatch.setenv("HERALD_LOCKS_DIR", str(tmp_path / "locks"))
+    monkeypatch.setenv("HERALD_UV_BIN", _write_fake_uv(tmp_path))
+
+    runner = CliRunner()
+    res = await asyncio.to_thread(
+        runner.invoke,
+        cli_main,
+        ["sync-plugin", "--plugin-id", "broken-script"],
+    )
+    assert res.exit_code != 0
+    assert "broken-script" in res.output
