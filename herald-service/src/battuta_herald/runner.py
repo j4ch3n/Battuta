@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import codecs
 import json
 import logging
 import os
@@ -76,12 +77,22 @@ async def _drain_stream(
 ) -> str:
     if stream is None:
         return ""
+    decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
     lines: list[str] = []
+    buffer = ""
     while True:
-        raw_line = await stream.readline()
-        if not raw_line:
+        chunk = await stream.read(65536)
+        if not chunk:
             break
-        text = raw_line.decode("utf-8", errors="replace").rstrip("\r\n")
+        buffer += decoder.decode(chunk, final=False)
+        while "\n" in buffer:
+            line, buffer = buffer.split("\n", 1)
+            text = line.rstrip("\r")
+            lines.append(text)
+            logger.log(level, "[run=%s] %s", run_id, text)
+    buffer += decoder.decode(b"", final=True)
+    if buffer:
+        text = buffer.rstrip("\r")
         lines.append(text)
         logger.log(level, "[run=%s] %s", run_id, text)
     return "\n".join(lines)
@@ -156,6 +167,10 @@ class SubprocessRunner:
 
         active: _ActiveRun | None = None
         lock_acquired = False
+        proc: asyncio.subprocess.Process | None = None
+        pgid: int | None = None
+        stdout_task: asyncio.Task[str] | None = None
+        stderr_task: asyncio.Task[str] | None = None
 
         try:
             job_lock = self._get_job_lock(job_id)
@@ -319,12 +334,32 @@ class SubprocessRunner:
                 log_path=log_path,
             )
         finally:
-            if active is not None:
-                self._active_runs.pop(run_id, None)
-                active.done_event.set()
-            if lock_acquired:
-                self.locks.release(job_id, run_id)
-            result_file.unlink(missing_ok=True)
+            try:
+                if proc is not None and proc.returncode is None and pgid is not None:
+                    if active is not None:
+                        async with active.kill_lock:
+                            if proc.returncode is None:
+                                await asyncio.to_thread(
+                                    self.locks.kill_process_group, pgid, self._kill_grace_seconds
+                                )
+                    else:
+                        await asyncio.to_thread(
+                            self.locks.kill_process_group, pgid, self._kill_grace_seconds
+                        )
+                    await proc.wait()
+                for stream_task in (stdout_task, stderr_task):
+                    if stream_task is not None and not stream_task.done():
+                        stream_task.cancel()
+                pending_streams = [t for t in (stdout_task, stderr_task) if t is not None]
+                if pending_streams:
+                    await asyncio.gather(*pending_streams, return_exceptions=True)
+            finally:
+                if active is not None:
+                    self._active_runs.pop(run_id, None)
+                    active.done_event.set()
+                if lock_acquired:
+                    self.locks.release(job_id, run_id)
+                result_file.unlink(missing_ok=True)
 
     def _parse_outcome(
         self,

@@ -110,13 +110,17 @@ class ProcessLockManager:
         except FileExistsError as exc:
             raise HeraldError("job_locked", f"Job {job_id!r} is already locked") from exc
 
+        opened_file = False
         try:
             os.fchmod(fd, 0o600)
             with os.fdopen(fd, "wb") as handle:
+                opened_file = True
                 handle.write(payload)
                 handle.flush()
                 os.fsync(handle.fileno())
         except BaseException:
+            if not opened_file:
+                os.close(fd)
             lock_path.unlink(missing_ok=True)
             raise
         return lock_path
@@ -146,15 +150,19 @@ class ProcessLockManager:
         payload = record.model_dump_json().encode("utf-8")
         fd, tmp_name = tempfile.mkstemp(dir=self.locks_dir, prefix=f".{job_id}.", suffix=".tmp")
         tmp_path = Path(tmp_name)
+        opened_file = False
         try:
             os.fchmod(fd, 0o600)
             with os.fdopen(fd, "wb") as handle:
+                opened_file = True
                 handle.write(payload)
                 handle.flush()
                 os.fsync(handle.fileno())
             os.replace(tmp_path, lock_path)
             os.chmod(lock_path, 0o600)
         except BaseException:
+            if not opened_file:
+                os.close(fd)
             tmp_path.unlink(missing_ok=True)
             raise
         return lock_path

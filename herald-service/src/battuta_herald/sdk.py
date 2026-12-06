@@ -49,6 +49,8 @@ class _CallbackClient:
         self._base_url = base_url.rstrip("/")
         self._run_token = run_token
         self._timeout_seconds = timeout_seconds
+        # Localhost callbacks must never route through host HTTP_PROXY / ALL_PROXY env vars.
+        self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
     def _request_sync(
         self,
@@ -70,7 +72,7 @@ class _CallbackClient:
 
         req = urllib.request.Request(url, data=data, headers=headers, method=method)
         try:
-            with urllib.request.urlopen(req, timeout=self._timeout_seconds) as resp:
+            with self._opener.open(req, timeout=self._timeout_seconds) as resp:
                 raw = resp.read().decode("utf-8")
                 parsed = json.loads(raw) if raw else {}
                 return resp.status, parsed

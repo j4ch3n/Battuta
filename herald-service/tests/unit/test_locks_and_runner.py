@@ -278,8 +278,17 @@ async def test_runner_sdk_callbacks_and_zero_external_deps(
         def __exit__(self, *args: object) -> None:
             return None
 
-    def fake_urlopen(req: urllib.request.Request, timeout: float = 30.0) -> _FakeResponse:
-        del timeout
+    def fake_opener_open(
+        self: urllib.request.OpenerDirector,
+        req: urllib.request.Request | str,
+        data: bytes | None = None,
+        timeout: float | None = 30.0,
+    ) -> _FakeResponse:
+        del data, timeout
+        assert isinstance(req, urllib.request.Request)
+        proxy_handlers = [h for h in self.handlers if isinstance(h, urllib.request.ProxyHandler)]
+        assert proxy_handlers == []
+
         method = req.get_method()
         url = req.full_url
         auth = req.get_header("Authorization") or ""
@@ -329,7 +338,9 @@ async def test_runner_sdk_callbacks_and_zero_external_deps(
             fp=io.BytesIO(b'{"error_code":"unauthorized","error_message":"bad token"}'),
         )
 
-    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:9")
+    monkeypatch.setenv("ALL_PROXY", "http://127.0.0.1:9")
+    monkeypatch.setattr(urllib.request.OpenerDirector, "open", fake_opener_open)
 
     ctx = HeraldContext(
         job_id="j-sdk",
@@ -652,3 +663,116 @@ async def invoke(ctx, params):
     assert outcome.error_code == "plugin_exception"
     assert "boom in plugin" in (outcome.error_message or "")
     assert "RuntimeError: boom in plugin" in outcome.stderr
+
+
+async def test_runner_cancellation_kills_process_group_and_releases_lock(tmp_path: Path) -> None:
+    plugins_dir = tmp_path / "plugins"
+    locks = ProcessLockManager(tmp_path / "locks")
+    runner = SubprocessRunner(locks, plugins_dir, kill_grace_seconds=0.2)
+
+    pid_file = tmp_path / "cancelled_child.pid"
+    plugin = _make_script_plugin(
+        tmp_path,
+        "cancel-plugin",
+        f"""
+from __future__ import annotations
+import subprocess
+from pathlib import Path
+
+async def invoke(ctx, params):
+    proc = subprocess.Popen(["sleep", "30"])
+    Path({str(pid_file)!r}).write_text(str(proc.pid), encoding="utf-8")
+    proc.wait()
+    return {{"status": "ok", "notify": False}}
+""",
+    )
+
+    task = asyncio.create_task(
+        runner.run_plugin(
+            plugin,
+            job_id="j-cancel",
+            run_id="r-cancel",
+            params={},
+            timeout_seconds=30,
+            callback_url="http://127.0.0.1:0",
+            run_token="tok",
+            dry_run=False,
+        )
+    )
+    for _ in range(40):
+        if pid_file.exists() and locks.inspect("j-cancel").state == "alive":
+            break
+        await asyncio.sleep(0.05)
+    assert locks.inspect("j-cancel").state == "alive"
+    child_pid = int(pid_file.read_text(encoding="utf-8"))
+
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    assert locks.inspect("j-cancel").state == "none"
+    for _ in range(20):
+        if not psutil.pid_exists(child_pid):
+            break
+        await asyncio.sleep(0.05)
+    assert not psutil.pid_exists(child_pid)
+
+
+async def test_runner_handles_large_single_line_output_over_64kib(tmp_path: Path) -> None:
+    plugins_dir = tmp_path / "plugins"
+    locks = ProcessLockManager(tmp_path / "locks")
+    runner = SubprocessRunner(locks, plugins_dir)
+
+    plugin = _make_script_plugin(
+        tmp_path,
+        "bigline-plugin",
+        """
+from __future__ import annotations
+
+async def invoke(ctx, params):
+    print("X" * 75000, end="", flush=True)
+    return {"status": "ok", "notify": False}
+""",
+    )
+    outcome = await runner.run_plugin(
+        plugin,
+        job_id="j-big",
+        run_id="r-big",
+        params={},
+        timeout_seconds=10,
+        callback_url="http://127.0.0.1:0",
+        run_token="tok",
+        dry_run=True,
+    )
+    assert outcome.exit_status == "succeeded", outcome.stderr or outcome.error_message
+    assert len(outcome.stdout) == 75000
+
+
+async def test_runner_surfaces_non_json_serializable_return_as_structured_error(tmp_path: Path) -> None:
+    plugins_dir = tmp_path / "plugins"
+    locks = ProcessLockManager(tmp_path / "locks")
+    runner = SubprocessRunner(locks, plugins_dir)
+
+    plugin = _make_script_plugin(
+        tmp_path,
+        "nonjson-plugin",
+        """
+from __future__ import annotations
+
+async def invoke(ctx, params):
+    return {"status": "ok", "notify": True, "data": {"bad": object()}}
+""",
+    )
+    outcome = await runner.run_plugin(
+        plugin,
+        job_id="j-nonjson",
+        run_id="r-nonjson",
+        params={},
+        timeout_seconds=10,
+        callback_url="http://127.0.0.1:0",
+        run_token="tok",
+        dry_run=True,
+    )
+    assert outcome.exit_status == "failed"
+    assert outcome.error_code == "plugin_exception"
+    assert "TypeError" in (outcome.error_message or "")

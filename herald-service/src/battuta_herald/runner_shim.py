@@ -90,6 +90,7 @@ def main() -> int:
     try:
         raw_result = asyncio.run(invoke_fn(ctx, params))
         result_dict = _coerce_result_dict(raw_result)
+        _write_result(result_file, {"ok": True, "result": result_dict})
     except Exception as exc:
         tb = traceback.format_exc()
         print(tb, file=sys.stderr, flush=True)
@@ -104,7 +105,6 @@ def main() -> int:
         )
         return 1
 
-    _write_result(result_file, {"ok": True, "result": result_dict})
     sys.stdout.flush()
     sys.stderr.flush()
     return 0
