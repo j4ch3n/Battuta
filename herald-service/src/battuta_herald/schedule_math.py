@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from datetime import datetime, timedelta, timezone, tzinfo
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -17,9 +18,27 @@ def _ensure_utc(dt: datetime, label: str) -> datetime:
     return dt.astimezone(timezone.utc)
 
 
+def _resolve_host_tz() -> tzinfo:
+    candidates: list[str] = []
+    env_tz = os.environ.get("TZ")
+    if env_tz:
+        cleaned = env_tz.lstrip(":")
+        candidates.append(cleaned.split("zoneinfo/", 1)[1] if "zoneinfo/" in cleaned else cleaned)
+    localtime_path = os.path.realpath("/etc/localtime")
+    if "zoneinfo/" in localtime_path:
+        candidates.append(localtime_path.split("zoneinfo/", 1)[1])
+
+    for name in candidates:
+        try:
+            return ZoneInfo(name)
+        except ZoneInfoNotFoundError:
+            continue
+    return datetime.now().astimezone().tzinfo or timezone.utc
+
+
 def _resolve_tz(tz_name: str | None) -> tzinfo:
     if tz_name is None:
-        return datetime.now().astimezone().tzinfo or timezone.utc
+        return _resolve_host_tz()
     try:
         return ZoneInfo(tz_name)
     except ZoneInfoNotFoundError as exc:

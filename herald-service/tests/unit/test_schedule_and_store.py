@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import sqlite3
 import stat
 from datetime import datetime, timedelta, timezone
@@ -38,6 +39,19 @@ def test_cron_respects_dst_spring_forward_and_fall_back() -> None:
     assert first_ambig == datetime(2026, 10, 25, 0, 30, tzinfo=timezone.utc)
     second_ambig = compute_next_run_utc(ambig_sched, first_ambig)
     assert second_ambig == datetime(2026, 10, 25, 1, 30, tzinfo=timezone.utc)
+
+    # Nonexistent 01:30 local on spring-forward day (2026-03-29) advances to 02:00 BST (01:00 UTC)
+    gap_next = compute_next_run_utc(ambig_sched, datetime(2026, 3, 29, 0, 30, tzinfo=timezone.utc))
+    assert gap_next == datetime(2026, 3, 29, 1, 0, tzinfo=timezone.utc)
+
+
+def test_cron_uses_host_iana_timezone_when_timezone_and_default_tz_are_none(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("TZ", "Europe/London")
+    sched = CronSchedule(type="cron", expr="30 5 * * *")
+    before_dst = datetime(2026, 3, 28, 6, 0, tzinfo=timezone.utc)
+    assert compute_next_run_utc(sched, before_dst) == datetime(2026, 3, 29, 4, 30, tzinfo=timezone.utc)
 
 
 def test_compute_next_run_utc_supports_default_tz_interval_and_once() -> None:
@@ -217,6 +231,48 @@ async def test_idempotency_key_upserts_active_and_skips_cancelled(tmp_path: Path
             now_utc=now,
         )
         assert action3 == "skipped" and j3.status == "cancelled"
+
+        # Paused jobs are upserted; completed jobs are skipped.
+        paused_job, paused_action = await store.create_job(
+            JobCreate(
+                name="nudge-paused",
+                target_role="cos",
+                plugin_id="timed-nudge",
+                idempotency_key="evt-paused",
+                enabled=False,
+                schedule={"type": "once", "run_at": "2026-12-06T16:00:00Z"},  # type: ignore[arg-type]
+            ),
+            now_utc=now,
+        )
+        assert paused_action == "created" and paused_job.status == "paused"
+
+        upserted_paused, paused_upsert_action = await store.create_job(
+            JobCreate(
+                name="nudge-paused",
+                target_role="cos",
+                plugin_id="timed-nudge",
+                idempotency_key="evt-paused",
+                params={"note": "rescheduled"},
+                schedule={"type": "once", "run_at": "2026-12-06T17:00:00Z"},  # type: ignore[arg-type]
+            ),
+            now_utc=now,
+        )
+        assert paused_upsert_action == "updated"
+        assert upserted_paused.id == paused_job.id
+        assert upserted_paused.params == {"note": "rescheduled"}
+
+        await store.mark_job_completed(paused_job.id, now_utc=now)
+        skipped_completed, completed_action = await store.create_job(
+            JobCreate(
+                name="nudge-paused",
+                target_role="cos",
+                plugin_id="timed-nudge",
+                idempotency_key="evt-paused",
+                schedule={"type": "once", "run_at": "2026-12-06T18:00:00Z"},  # type: ignore[arg-type]
+            ),
+            now_utc=now,
+        )
+        assert completed_action == "skipped" and skipped_completed.status == "completed"
     finally:
         await store.close()
 
@@ -336,5 +392,17 @@ async def test_failure_throttle_cooldown_and_reset_on_success(tmp_path: Path) ->
         assert await store.should_alert_failure("j1", "auth_expired", t0 + timedelta(hours=2), cooldown_seconds=3600) is True
         await store.clear_failure_alerts("j1")
         assert await store.should_alert_failure("j1", "auth_expired", t0 + timedelta(hours=2, minutes=1), cooldown_seconds=3600) is True
+
+        # Concurrent writes serialize cleanly under the store write lock.
+        results = await asyncio.gather(
+            *(store.should_alert_failure("j-concurrent", "boom", t0, cooldown_seconds=3600) for _ in range(5))
+        )
+        assert results.count(True) == 1
+        assert results.count(False) == 4
+
+        with pytest.raises(HeraldError) as dup_run_exc:
+            await store.create_run("j1", "pr-watch", "cos", explicit_id="dup-run")
+            await store.create_run("j1", "pr-watch", "cos", explicit_id="dup-run")
+        assert dup_run_exc.value.code == "run_exists"
     finally:
         await store.close()
