@@ -1,21 +1,24 @@
 ---
 name: notebooklm
-description: Use when studying papers and sources in a persistent NotebookLM notebook, asking grounded questions across a source set, or generating and retrieving NotebookLM audio, slides or other studio outputs through the notebooklm MCP tools.
+description: Use when learning a subject from sources over time, or when understanding must build across a growing body of material. NotebookLM keeps sources, grounded answers with citations, and generated study outputs together, so it suits durable learning and returning to accumulated research through the notebooklm MCP tools.
 ---
 
 # NotebookLM
 
-Use the `notebooklm` MCP tools for persistent study: notebooks that collect sources, grounded answers
-with citations, and studio outputs such as audio or slides. Ordinary web research is enough for a
-single fact, a current event, or a question no source set needs to hold.
+Use the `notebooklm` MCP tools for learning that builds over time. A notebook keeps the sources,
+the grounded answers, and the study outputs together, so later questions start from what is
+already understood. Ordinary web search and direct source reading remain better for a single fact
+or a current event that no accumulated material needs to answer.
 
 ## Choose the mode
 
-- **Quick lookup:** one question with a known answer. Use ordinary search and direct source reading.
-- **Sustained study:** a paper, a new domain, or a body of sources the requester will return to.
-  Create or reuse a notebook, add the sources, and ask grounded questions there.
-- **Long or difficult study:** many sources, heavy synthesis, or long generation. Run it as a delegated
-  research task rather than inline, and report the notebook and source IDs back with the findings.
+- **Quick answer:** a single question that does not add to a body of understanding. Use ordinary
+  search and direct source reading.
+- **Study:** material the learner will keep working with. Create or reuse a notebook, add the
+  sources, and ask grounded questions there, so each answer rests on the same sources.
+- **Long or difficult study:** many sources, heavy synthesis, or long generation. Run it as a
+  delegated research task rather than inline, and report the notebook and source IDs back with the
+  findings.
 
 ## Operate notebooks and sources
 
