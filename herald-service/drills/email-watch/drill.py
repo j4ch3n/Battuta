@@ -1,12 +1,21 @@
-"""Herald script_prompt drill that watches new emails across all connected `gog` accounts."""
+"""Herald script drill that watches unread emails across connected `gog` accounts and notifies when one needs the owner."""
 
 from __future__ import annotations
 
 import json
+import unicodedata
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
-_MAX_SEEN_IDS = 500
+from jinja2 import Environment, FileSystemLoader, StrictUndefined
+
+_MAX_SEEN_IDS = 100
+_MAX_LISTED = 10
+_DEFAULT_QUERY = "is:unread"
+_EMAIL_QUESTION = "Does this email need the owner's attention now?"
+_EMAIL_TRUE = "a direct question or reply needed, a deadline, a billing or security alert, or an operational incident"
+_EMAIL_FALSE = "newsletters, marketing, routine notifications, or low-priority noise"
 _AUTH_ERROR_HINTS = (
     "auth",
     "token",
@@ -20,6 +29,23 @@ _AUTH_ERROR_HINTS = (
     "login",
     "credential",
 )
+
+
+def _clean(value: Any, max_len: int) -> str:
+    """Collapse control characters and whitespace, then cap to `max_len` code points."""
+    flat = "".join(" " if unicodedata.category(ch) == "Cc" else ch for ch in str(value or ""))
+    text = " ".join(flat.split())
+    if len(text) <= max_len:
+        return text
+    return text[: max_len - 1].rstrip() + "…"
+
+
+_TEMPLATES = Environment(
+    loader=FileSystemLoader(Path(__file__).parent / "templates"),
+    undefined=StrictUndefined,
+    autoescape=False,
+)
+_TEMPLATES.filters["clean"] = _clean
 
 
 def _is_auth_failure(text: str) -> bool:
@@ -120,7 +146,7 @@ async def invoke(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
             "message": "No connected Google accounts with Gmail access found via gog auth list",
         }
 
-    query = str(params.get("query") or "newer_than:1d").strip()
+    query = str(params.get("query") or _DEFAULT_QUERY).strip()
     max_results = int(params.get("max_results") or 20)
 
     pending_cursors: dict[str, dict[str, Any]] = {}
@@ -196,34 +222,56 @@ async def invoke(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                 "updated_at": datetime.now(timezone.utc).isoformat(),
             }
 
+    notified: list[tuple[float, dict[str, Any]]] = []
+    for email in new_emails:
+        data = {key: email.get(key) for key in ("account", "from", "subject", "snippet", "date")}
+        decision = await ctx.decide(
+            _EMAIL_QUESTION,
+            true_when=_EMAIL_TRUE,
+            false_when=_EMAIL_FALSE,
+            data=data,
+        )
+        if decision.notify:
+            notified.append((decision.notify_probability, email))
+    notified.sort(key=lambda pair: pair[0], reverse=True)
+
     if not ctx.dry_run:
         for cursor_key, cursor_val in pending_cursors.items():
             await ctx.state.set(cursor_key, cursor_val)
 
-    if not new_emails:
+    if not notified:
         return {
             "status": "ok",
             "notify": False,
-            "message": "No new emails.",
-            "data": {"count": 0, "accounts": accounts, "emails": []},
+            "message": "No new unread emails need attention.",
+            "data": {"count": len(new_emails), "accounts": accounts, "notified": []},
         }
 
-    summary_lines = [
-        f"Found {len(new_emails)} new email(s) across {len(accounts_with_new)} account(s):"
+    listed = [
+        {
+            "account": email["account"],
+            "sender": _clean(email.get("from") or "unknown sender", 120),
+            "subject": _clean(email.get("subject") or "(no subject)", 120),
+            "snippet": _clean(email.get("snippet"), 160),
+        }
+        for _, email in notified[:_MAX_LISTED]
     ]
-    for email in new_emails[:20]:
-        sender = str(email.get("from") or "unknown sender")
-        subject = str(email.get("subject") or "(no subject)")
-        summary_lines.append(f"- [{email['account']}] {sender}: {subject}")
-
+    message = _TEMPLATES.get_template("notify.j2").render(
+        count=len(notified),
+        seen=len(new_emails),
+        accounts_with_new=len(accounts_with_new),
+        emails=listed,
+        more=len(notified) - len(listed),
+        not_notified=len(new_emails) - len(notified),
+    )
     return {
         "status": "ok",
         "notify": True,
-        "objective": f"New emails across {len(accounts_with_new)} account(s) ({len(new_emails)} total)",
-        "message": "\n".join(summary_lines),
+        "objective": f"{len(notified)} email(s) need attention across {len(accounts_with_new)} account(s)",
+        "message": message,
         "data": {
             "count": len(new_emails),
             "accounts": accounts,
-            "emails": new_emails,
+            "notified": [email["id"] for _, email in notified],
         },
     }

@@ -1,0 +1,7 @@
+Herald: {{ count }} email(s) need attention across {{ accounts_with_new }} account(s) ({{ seen }} new unread checked).
+{% for item in emails %}
+- [{{ item.account }}] {{ item.sender }} | {{ item.subject }}{% if item.snippet %}
+  {{ item.snippet }}{% endif %}
+{% endfor %}{% if more %}[+{{ more }} more]
+{% endif %}{% if not_notified %}{{ not_notified }} other new email(s) were not notified.
+{% endif %}

@@ -1,0 +1,3 @@
+Planned {{ planned | length }} calendar message(s):
+{% for item in planned %}- [{{ item.account }}] {{ item.title | clean(120) }} ({{ item.phase }} at {{ item.run_at }})
+{% endfor %}
