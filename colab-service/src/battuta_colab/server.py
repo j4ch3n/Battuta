@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import click
 from mcp.server.fastmcp import FastMCP
 
 from battuta_colab import jobs, machines
@@ -48,6 +49,7 @@ def stop_session(
     return machines.stop_session(name, confirmed=confirmed, force=force)
 
 
+@click.command(help=__doc__)
 def main() -> None:
     mcp.run(transport="streamable-http")
 
