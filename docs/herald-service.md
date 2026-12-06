@@ -61,15 +61,16 @@ Built-in plugins shipped in `herald-plugins.zip` (`herald-service/plugins/`):
   - `battuta-memory-dream` (`30 5 * * *`, `cos`, `nightly-memory-dream`)
   - `battuta-cos-stance-weekly` (`15 6 * * 1`, `cos`, `weekly-cos-stance`)
 
-System-owned jobs can only be paused or resumed (`herald_update_job` with `enabled: false|true`); other edits and `herald_cancel_job` are rejected with `system_owned_protected`.
+System-owned jobs can only be paused, resumed, skipped, or snoozed (`herald_update_job` with `enabled`, `skip_next`, or `paused_until`); other edits and `herald_cancel_job` are rejected with `system_owned_protected`.
 
 Both source setup (`battuta-bot-setup configure`) and release setup (`battuta-bot-setup configure-release --deployment main`) invoke `battuta-herald reconcile-system-jobs`.
 
 ## MCP tools and mail delivery
 
-- **Jobs:** `herald_create_job` (supports `cron`, `interval`, `once`, and `idempotency_key` upsert), `herald_list_jobs`, `herald_get_job`, `herald_update_job`, `herald_cancel_job`, `herald_run_job_now`.
+- **Session briefing:** `herald_hello` (compact list of active/paused jobs, available plugins, and currently running runs).
+- **Jobs:** `herald_create_job` (supports `cron`, `interval`, `once`, and `idempotency_key` upsert), `herald_list_jobs`, `herald_get_job`, `herald_update_job` (supports `skip_next` and `paused_until`), `herald_cancel_job`, `herald_run_job_now`.
 - **Runs:** `herald_list_runs`, `herald_get_run` (includes `elapsed_seconds` and `log_tail`), `herald_kill_run`.
-- **Plugins:** `herald_plugin_init`, `herald_plugin_update`, `herald_plugin_prepare`, `herald_plugin_sync`, `herald_plugin_test` (`dry_run: true` by default), `herald_plugin_list`, `herald_plugin_remove`.
+- **Plugins:** `herald_get_plugin` (full metadata including `params_schema` and raw paths), `herald_plugin_init`, `herald_plugin_update`, `herald_plugin_prepare`, `herald_plugin_sync`, `herald_plugin_test` (`dry_run: true` by default), `herald_plugin_list`, `herald_plugin_remove`.
 
 Notifications and failure alerts (subject to `HERALD_FAILURE_COOLDOWN_SECONDS`) are sent via `agent-mail` with `sender_role: "herald"` to `cos` or `manager` using `queue` or `steer` delivery.
 
