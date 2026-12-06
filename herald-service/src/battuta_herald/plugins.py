@@ -37,6 +37,7 @@ class PluginInfo(BaseModel):
     kind: PluginKind | None = None
     status: PluginStatus
     description: str = ""
+    params_schema: dict[str, Any] = Field(default_factory=dict)
     plugin_dir: Path
     manifest_file: Path
     prompt_file: Path | None = None
@@ -336,6 +337,7 @@ class PluginRegistry:
                 kind=validated_kind,
                 status="unprepared",
                 description=manifest.description,
+                params_schema=manifest.params_schema,
                 plugin_dir=plugin_dir,
                 manifest_file=manifest_file,
                 prompt_file=prompt_file,
@@ -406,6 +408,7 @@ class PluginRegistry:
                 kind=manifest.kind,
                 status="unprepared",
                 description=manifest.description,
+                params_schema=manifest.params_schema,
                 plugin_dir=plugin_dir,
                 manifest_file=manifest_file,
                 prompt_file=prompt_file,
@@ -442,6 +445,7 @@ class PluginRegistry:
 
         kind = manifest.kind if manifest is not None else None
         description = manifest.description if manifest is not None else ""
+        params_schema = manifest.params_schema if manifest is not None else {}
 
         if kind in ("prompt", "script_prompt"):
             prompt_path = plugin_dir / "prompt.md"
@@ -490,6 +494,7 @@ class PluginRegistry:
             kind=kind,
             status="ready" if not errors else "invalid",
             description=description,
+            params_schema=params_schema,
             plugin_dir=plugin_dir,
             manifest_file=manifest_file,
             prompt_file=prompt_file,

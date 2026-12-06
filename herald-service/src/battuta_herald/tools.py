@@ -53,6 +53,20 @@ _SCHEDULE_SCHEMA: dict[str, Any] = {
 
 TOOLS: list[types.Tool] = [
     types.Tool(
+        name="herald_hello",
+        description=(
+            "Establish a Herald session and return a compact briefing of scheduled jobs, "
+            "available plugins (id, kind, status, description), and currently running runs. "
+            "Call this once at the start of any Herald workflow; use herald_get_job or "
+            "herald_get_plugin for full details."
+        ),
+        inputSchema=_schema(
+            {
+                "include_inactive": {"type": "boolean", "default": False},
+            }
+        ),
+    ),
+    types.Tool(
         name="herald_create_job",
         description="Create (or upsert via idempotency_key) a scheduled Herald job targeting cos or manager.",
         inputSchema=_schema(
@@ -223,8 +237,16 @@ TOOLS: list[types.Tool] = [
         ),
     ),
     types.Tool(
+        name="herald_get_plugin",
+        description=(
+            "Inspect one registered Herald plugin in full, including params_schema, "
+            "description, validation status/errors, and raw filesystem paths."
+        ),
+        inputSchema=_schema({"plugin_id": {"type": "string", "minLength": 1}}, ("plugin_id",)),
+    ),
+    types.Tool(
         name="herald_plugin_list",
-        description="List registered Herald plugins with paths, kind, and validation status.",
+        description="List registered Herald plugins with paths, kind, params_schema, and validation status.",
         inputSchema=_schema(
             {
                 "status": {"type": ["string", "null"], "enum": ["unprepared", "ready", "invalid", None]},
@@ -247,6 +269,10 @@ TOOLS: list[types.Tool] = [
 
 class _StrictArgs(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+
+class _HelloArgs(_StrictArgs):
+    include_inactive: bool = False
 
 
 class _ListJobsArgs(_StrictArgs):
@@ -510,6 +536,71 @@ async def _plugin_test(arguments: dict[str, Any], engine: HeraldEngine) -> dict[
     )
 
 
+def _format_schedule_summary(schedule: ScheduleSpec) -> str:
+    if schedule.type == "cron":
+        tz = schedule.timezone or "local"
+        return f"cron {schedule.expr} ({tz})"
+    if schedule.type == "interval":
+        suffix = f" (max {schedule.max_runs})" if schedule.max_runs is not None else ""
+        return f"interval {schedule.seconds}s{suffix}"
+    if schedule.run_at is not None:
+        return f"once {schedule.run_at.isoformat()}"
+    return f"once +{schedule.delay_seconds}s"
+
+
+async def _hello(arguments: dict[str, Any], engine: HeraldEngine) -> dict[str, Any]:
+    args = _parse(_HelloArgs, arguments)
+    all_jobs = await engine.store.list_jobs()
+    jobs = (
+        all_jobs
+        if args.include_inactive
+        else [j for j in all_jobs if j.status in ("active", "paused")]
+    )
+    plugins = engine.plugins.list_plugins()
+    running = await engine.store.list_runs(status="running", limit=50)
+    return {
+        "service": "battuta-herald",
+        "jobs": [
+            {
+                "id": j.id,
+                "name": j.name,
+                "target_role": j.target_role,
+                "plugin_id": j.plugin_id,
+                "status": j.status,
+                "schedule": _format_schedule_summary(j.schedule),
+                "next_run_at": j.next_run_at.isoformat() if j.next_run_at is not None else None,
+            }
+            for j in jobs
+        ],
+        "plugins": [
+            {
+                "plugin_id": p.plugin_id,
+                "kind": p.kind,
+                "status": p.status,
+                "description": p.description,
+            }
+            for p in plugins
+        ],
+        "running_runs": [
+            {
+                "run_id": r.id,
+                "job_id": r.job_id,
+                "plugin_id": r.plugin_id,
+                "started_at": r.started_at.isoformat(),
+            }
+            for r in running
+        ],
+    }
+
+
+async def _get_plugin(arguments: dict[str, Any], engine: HeraldEngine) -> dict[str, Any]:
+    args = _parse(_PluginIdArgs, arguments)
+    info = engine.plugins.get_plugin(args.plugin_id)
+    if info is None:
+        raise HeraldError("plugin_not_found", f"Plugin {args.plugin_id!r} not found")
+    return {"plugin": info.model_dump(mode="json")}
+
+
 async def _plugin_list(arguments: dict[str, Any], engine: HeraldEngine) -> dict[str, Any]:
     args = _parse(_PluginListArgs, arguments)
     plugins = engine.plugins.list_plugins()
@@ -539,6 +630,7 @@ async def _plugin_remove(arguments: dict[str, Any], engine: HeraldEngine) -> dic
 _ToolHandler = Callable[[dict[str, Any], HeraldEngine], Awaitable[dict[str, Any]]]
 
 _HANDLERS: dict[str, _ToolHandler] = {
+    "herald_hello": _hello,
     "herald_create_job": _create_job,
     "herald_list_jobs": _list_jobs,
     "herald_get_job": _get_job,
@@ -548,6 +640,7 @@ _HANDLERS: dict[str, _ToolHandler] = {
     "herald_list_runs": _list_runs,
     "herald_get_run": _get_run,
     "herald_kill_run": _kill_run,
+    "herald_get_plugin": _get_plugin,
     "herald_plugin_init": _plugin_init,
     "herald_plugin_update": _plugin_update,
     "herald_plugin_prepare": _plugin_prepare,

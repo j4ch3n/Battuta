@@ -42,6 +42,8 @@ EXPECTED_MCP_TOOLS = {
     "herald_plugin_prepare",
     "herald_plugin_sync",
     "herald_plugin_test",
+    "herald_hello",
+    "herald_get_plugin",
     "herald_plugin_list",
     "herald_plugin_remove",
 }
@@ -234,11 +236,17 @@ async def test_mcp_tool_roundtrip_plugins_jobs_and_runs(herald_env: dict[str, An
                         "plugin_id": "nudge-demo",
                         "kind": "prompt",
                         "description": "Reusable nudge",
+                        "params_schema": {
+                            "type": "object",
+                            "properties": {"event": {"type": "string"}},
+                            "required": ["event"],
+                        },
                     },
                 )
             )
             assert init_res["plugin"]["status"] == "unprepared"
             assert init_res["plugin"]["prompt_file"].endswith("nudge-demo/prompt.md")
+            assert init_res["plugin"]["params_schema"]["required"] == ["event"]
 
             _body_of(
                 await session.call_tool(
@@ -256,6 +264,19 @@ async def test_mcp_tool_roundtrip_plugins_jobs_and_runs(herald_env: dict[str, An
 
             listed_plugins = _body_of(await session.call_tool("herald_plugin_list", {}))
             assert [p["plugin_id"] for p in listed_plugins["plugins"]] == ["nudge-demo"]
+            assert listed_plugins["plugins"][0]["params_schema"]["required"] == ["event"]
+
+            plugin_detail = _body_of(
+                await session.call_tool("herald_get_plugin", {"plugin_id": "nudge-demo"})
+            )
+            assert plugin_detail["plugin"]["plugin_id"] == "nudge-demo"
+            assert plugin_detail["plugin"]["params_schema"]["required"] == ["event"]
+            assert plugin_detail["plugin"]["prompt_file"].endswith("nudge-demo/prompt.md")
+
+            missing_plugin = _error_of(
+                await session.call_tool("herald_get_plugin", {"plugin_id": "does-not-exist"})
+            )
+            assert missing_plugin["code"] == "plugin_not_found"
 
             test_res = _body_of(
                 await session.call_tool(
@@ -298,6 +319,17 @@ async def test_mcp_tool_roundtrip_plugins_jobs_and_runs(herald_env: dict[str, An
                 await session.call_tool("herald_list_jobs", {"target_role": "cos"})
             )
             assert len(listed_jobs["jobs"]) == 1
+
+            hello = _body_of(await session.call_tool("herald_hello", {}))
+            assert hello["service"] == "battuta-herald"
+            assert len(hello["jobs"]) == 1
+            assert hello["jobs"][0]["name"] == "keynote-nudge"
+            assert hello["jobs"][0]["schedule"] == "interval 300s"
+            assert "params" not in hello["jobs"][0]
+            assert len(hello["plugins"]) == 1
+            assert set(hello["plugins"][0].keys()) == {"plugin_id", "kind", "status", "description"}
+            assert "params_schema" not in hello["plugins"][0]
+            assert hello["running_runs"] == []
 
             # Active job blocks plugin removal unless force=True.
             blocked_remove = _error_of(
