@@ -8,7 +8,10 @@ from mcp.server.fastmcp import FastMCP
 
 from battuta_colab import jobs, machines
 
-mcp = FastMCP("colab-machines")
+HOST = "127.0.0.1"
+PORT = 8906  # long-running host-local service; see the port allocation rule in AGENTS.md
+
+mcp = FastMCP("colab-machines", host=HOST, port=PORT)
 
 
 @mcp.tool()
@@ -42,7 +45,7 @@ def stop_session(name: str, confirmed: bool = False) -> dict[str, Any]:
 
 
 def main() -> None:
-    mcp.run()
+    mcp.run(transport="streamable-http")
 
 
 if __name__ == "__main__":
