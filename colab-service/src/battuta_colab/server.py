@@ -19,7 +19,7 @@ def start_job(
     tpu: str | None = None,
     smoke: bool = False,
 ) -> dict[str, Any]:
-    """Start a detached Colab run of a local .py script and return its job ID at once."""
+    """Start a detached Colab job for a local .py script or .ipynb notebook; returns its job ID at once."""
     return jobs.start_job(script, script_args, gpu=gpu, tpu=tpu, smoke=smoke)
 
 

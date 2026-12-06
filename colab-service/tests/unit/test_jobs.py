@@ -109,3 +109,45 @@ def test_deadline_stops_the_session_and_records_timeout(
 def test_status_of_unknown_job_is_refused(fake_colab) -> None:
     with pytest.raises(JobError, match="unknown job"):
         jobs.job_status("000000000000", fake_colab.root)
+
+
+def _notebook(tmp_path) -> str:
+    path = tmp_path / "check.ipynb"
+    path.write_text('{"cells": [], "nbformat": 4, "nbformat_minor": 5}\n')
+    return str(path)
+
+
+def test_notebook_steps_allocate_run_then_release(fake_colab, tmp_path) -> None:
+    steps = jobs.build_notebook_steps("nb-1", "/x/check.ipynb", gpu="T4")
+    assert steps == [
+        ["colab", "new", "-s", "nb-1", "--gpu", "T4"],
+        ["colab", "exec", "-s", "nb-1", "-f", "/x/check.ipynb"],
+        ["colab", "stop", "-s", "nb-1"],
+    ]
+
+
+def test_notebook_smoke_then_full_run_uses_new_exec_stop(fake_colab, tmp_path) -> None:
+    notebook = _notebook(tmp_path)
+    smoke = jobs.start_job(
+        notebook, smoke=True, gpu="T4", session="nb-check", root=fake_colab.root
+    )
+    assert wait_for_job(smoke["job_id"], fake_colab.root)["state"] == "succeeded"
+
+    full = jobs.start_job(notebook, gpu="T4", session="nb-check", root=fake_colab.root)
+    status = wait_for_job(full["job_id"], fake_colab.root)
+    assert status["state"] == "succeeded"
+    assert "BATTUTA_SMOKE_PASS" in "\n".join(status["log_tail"])
+    calls = fake_colab.calls()
+    assert ["new", "-s", "nb-check", "--gpu", "T4"] in calls
+    assert any(
+        call[:4] == ["exec", "-s", "nb-check", "-f"] and call[-1].endswith(".ipynb")
+        for call in calls
+    )
+    assert ["stop", "-s", "nb-check"] in calls
+
+
+def test_notebook_refuses_arguments(fake_colab, tmp_path) -> None:
+    with pytest.raises(JobError, match="no arguments"):
+        jobs.start_job(
+            _notebook(tmp_path), script_args=["--x"], smoke=True, root=fake_colab.root
+        )

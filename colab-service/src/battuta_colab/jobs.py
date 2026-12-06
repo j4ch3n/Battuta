@@ -49,18 +49,43 @@ def build_colab_argv(
 ) -> list[str]:
     """Build the `colab run` argv as a list. Never joined into a shell string."""
     validate_session(session)
+    argv = [
+        "colab",
+        "run",
+        "--timeout",
+        "0",
+        "-s",
+        session,
+        *_accelerator_args(gpu, tpu),
+    ]
+    return [*argv, script, *script_args]
+
+
+def _accelerator_args(gpu: str | None, tpu: str | None) -> list[str]:
     if gpu and tpu:
         raise JobError("choose one accelerator: a GPU or a TPU")
-    if gpu and gpu not in GPU_TYPES:
-        raise JobError(f"unknown GPU {gpu!r}")
-    if tpu and tpu not in TPU_TYPES:
-        raise JobError(f"unknown TPU {tpu!r}")
-    argv = ["colab", "run", "--timeout", "0", "-s", session]
     if gpu:
-        argv += ["--gpu", gpu]
+        if gpu not in GPU_TYPES:
+            raise JobError(f"unknown GPU {gpu!r}")
+        return ["--gpu", gpu]
     if tpu:
-        argv += ["--tpu", tpu]
-    return [*argv, script, *script_args]
+        if tpu not in TPU_TYPES:
+            raise JobError(f"unknown TPU {tpu!r}")
+        return ["--tpu", tpu]
+    return []
+
+
+def build_notebook_steps(
+    session: str, notebook: str, gpu: str | None = None, tpu: str | None = None
+) -> list[list[str]]:
+    """Allocate, run the notebook in that session, then release it. Every step is an argv list."""
+    validate_session(session)
+    new = ["colab", "new", "-s", session, *_accelerator_args(gpu, tpu)]
+    return [
+        new,
+        ["colab", "exec", "-s", session, "-f", notebook],
+        ["colab", "stop", "-s", session],
+    ]
 
 
 def _sha256(path: Path) -> str:
@@ -104,8 +129,10 @@ def start_job(
 ) -> dict[str, Any]:
     root = root or state_dir()
     source = Path(script).expanduser()
-    if source.suffix != ".py" or not source.is_file():
-        raise JobError("script must be an existing .py file")
+    if source.suffix not in (".py", ".ipynb") or not source.is_file():
+        raise JobError("job file must be an existing .py or .ipynb file")
+    if source.suffix == ".ipynb" and script_args:
+        raise JobError("notebooks take no arguments")
     digest = _sha256(source)
     if not smoke and not smoke_passed(digest, root):
         raise JobError("run a smoke job for this exact script first; it must pass")
@@ -117,8 +144,11 @@ def start_job(
     copied = job_dir / source.name
     shutil.copy2(source, copied)
 
-    args = [*(script_args or []), "--smoke"] if smoke else list(script_args or [])
-    argv = build_colab_argv(session, str(copied), args, gpu, tpu)
+    if source.suffix == ".ipynb":
+        steps = build_notebook_steps(session, str(copied), gpu, tpu)
+    else:
+        args = [*(script_args or []), "--smoke"] if smoke else list(script_args or [])
+        steps = [build_colab_argv(session, str(copied), args, gpu, tpu)]
     record: dict[str, Any] = {
         "job_id": job_id,
         "session": session,
@@ -128,7 +158,7 @@ def start_job(
         "gpu": gpu,
         "tpu": tpu,
         "deadline_seconds": SMOKE_SECONDS if smoke else FULL_SECONDS,
-        "steps": [argv],
+        "steps": steps,
         "started_at": datetime.now(UTC).isoformat(),
     }
     (job_dir / "job.json").write_text(json.dumps(record, indent=2))

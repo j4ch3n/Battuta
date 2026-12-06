@@ -16,9 +16,9 @@ args = sys.argv[1:]
 with open(os.environ["FAKE_COLAB_LOG"], "a") as log:
     log.write(json.dumps(args) + "\\n")
 cmd = args[0] if args else ""
-if cmd == "run":
+if cmd in ("run", "exec"):
     time.sleep(float(os.environ.get("FAKE_RUN_SLEEP", "0")))
-    if "--smoke" in args:
+    if "--smoke" in args or cmd == "exec":
         print("BATTUTA_SMOKE_PASS")
     print("training step")
     sys.exit(int(os.environ.get("FAKE_RUN_EXIT", "0")))
