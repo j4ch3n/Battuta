@@ -11,7 +11,7 @@ Use this skill when implementing or updating a Herald drill on disk (for example
 
 Each drill lives in `<drill_id>/` (lowercase kebab-case, e.g. `email-watch`):
 
-- `manifest.toml` (required): declares `kind` (`"prompt"` or `"script"`), `description`, and `params_schema` (JSON Schema object describing accepted `params`).
+- `manifest.toml` (required): declares `kind` (`"prompt"` or `"script"`), `description`, and `params_schema` (JSON Schema object describing accepted `params`). Optional `default_enabled` (default `true`): when `false`, jobs created for this drill start paused unless the caller passes `enabled`.
 - `prompt.md`: required for `prompt` drills only (Jinja2 template rendered with `StrictUndefined`).
 - `drill.py` + `pyproject.toml`: required for `script` drills. `drill.py` must define top-level `async def invoke(ctx, params)`. Declare every runtime dependency in `pyproject.toml`, including `Jinja2>=3.1,<4` if the drill renders templates.
 - `templates/<name>.j2`: optional for `script` drills; each file is a Jinja2 template for a message the drill builds. Herald checks that every template parses when the drill is prepared.

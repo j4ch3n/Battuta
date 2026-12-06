@@ -38,6 +38,7 @@ class DrillInfo(BaseModel):
     status: Drillstatus
     description: str = ""
     params_schema: dict[str, Any] = Field(default_factory=dict)
+    default_enabled: bool = True
     drill_dir: Path
     manifest_file: Path
     prompt_file: Path | None = None
@@ -128,6 +129,7 @@ def _render_manifest_toml(manifest: DrillManifest) -> str:
         f"kind = {_format_toml_value(manifest.kind)}",
         f"description = {_format_toml_value(manifest.description)}",
         f"params_schema = {_format_toml_value(manifest.params_schema)}",
+        f"default_enabled = {_format_toml_value(manifest.default_enabled)}",
         "",
     ]
     return "\n".join(lines)
@@ -337,6 +339,7 @@ class DrillRegistry:
                 status="unprepared",
                 description=manifest.description,
                 params_schema=manifest.params_schema,
+                default_enabled=manifest.default_enabled,
                 drill_dir=drill_dir,
                 manifest_file=manifest_file,
                 prompt_file=prompt_file,
@@ -378,6 +381,7 @@ class DrillRegistry:
                     kind=manifest.kind,
                     description=manifest.description if description is None else description,
                     params_schema=manifest.params_schema if params_schema is None else params_schema,
+                    default_enabled=manifest.default_enabled,
                 )
                 _atomic_write_text(manifest_file, _render_manifest_toml(updated_manifest))
                 manifest = updated_manifest
@@ -408,6 +412,7 @@ class DrillRegistry:
                 status="unprepared",
                 description=manifest.description,
                 params_schema=manifest.params_schema,
+                default_enabled=manifest.default_enabled,
                 drill_dir=drill_dir,
                 manifest_file=manifest_file,
                 prompt_file=prompt_file,
@@ -445,6 +450,7 @@ class DrillRegistry:
         kind = manifest.kind if manifest is not None else None
         description = manifest.description if manifest is not None else ""
         params_schema = manifest.params_schema if manifest is not None else {}
+        default_enabled = manifest.default_enabled if manifest is not None else True
 
         if kind == "prompt":
             prompt_path = drill_dir / "prompt.md"
@@ -502,6 +508,7 @@ class DrillRegistry:
             status="ready" if not errors else "invalid",
             description=description,
             params_schema=params_schema,
+            default_enabled=default_enabled,
             drill_dir=drill_dir,
             manifest_file=manifest_file,
             prompt_file=prompt_file,

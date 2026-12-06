@@ -35,7 +35,7 @@ Logs rotate daily in UTC with 30-day retention.
 
 ## Drills and execution pipeline
 
-Each drill lives under `HERALD_DRILLS_DIR/<drill_id>/` with a `manifest.toml` declaring `kind` (`prompt` or `script`), `description`, and `params_schema`:
+Each drill lives under `HERALD_DRILLS_DIR/<drill_id>/` with a `manifest.toml` declaring `kind` (`prompt` or `script`), `description`, `params_schema`, and optional `default_enabled` (default `true`; `false` makes new jobs for the drill start paused):
 
 - `prompt`: renders Jinja2 `prompt.md` (`StrictUndefined`) with job `params` and delivers to `target_role`.
 - `script`: executes `drill.py` (`async def invoke(ctx, params)`) in `<drill_id>/.venv/bin/python` (or the daemon Python) inside its own process group (`start_new_session=True`), returning `InvokeResult`.

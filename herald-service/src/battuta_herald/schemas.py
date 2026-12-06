@@ -35,6 +35,7 @@ class DrillManifest(BaseModel):
     kind: DrillKind
     description: str
     params_schema: dict[str, Any] = Field(default_factory=dict)
+    default_enabled: bool = True
 
 
 class DecisionResult(BaseModel):

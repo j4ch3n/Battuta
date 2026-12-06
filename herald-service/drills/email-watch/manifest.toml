@@ -1,3 +1,4 @@
 kind = "script"
+default_enabled = false
 description = "Poll connected Google accounts for new unread emails and notify when one needs the owner."
 params_schema = {type = "object", properties = {query = {type = "string", default = "is:unread", description = "Gmail search query"}, max_results = {type = "integer", default = 20, description = "Maximum messages fetched per account"}, accounts = {type = "array", items = {type = "string"}, description = "Optional allowlist of connected account emails"}}}

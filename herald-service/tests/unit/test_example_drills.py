@@ -105,6 +105,8 @@ async def test_all_six_drills_register_ready_and_pass_ast_and_zero_deps(tmp_path
     ]
     assert [p.drill_id for p in synced] == expected_ids
     assert all(p.status == "ready" and p.errors == [] for p in synced)
+    assert reg.get_drill("email-watch").default_enabled is False
+    assert reg.get_drill("calendar-planner").default_enabled is True
 
     for script_id in ("pr-watch", "email-watch", "calendar-planner"):
         drill_info = reg.get_drill(script_id)
