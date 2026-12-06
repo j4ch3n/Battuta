@@ -8,7 +8,8 @@ import click
 import pytest
 
 from bot_setup import setup_mcp
-from bot_setup.setup_mcp import HarnessServer, register_harness_mcp, write_harness_config
+from bot_setup.manifest import load_profile
+from bot_setup.setup_mcp import HarnessServer, configure_bot_mcp, register_harness_mcp, write_harness_config
 
 STUB = """#!/bin/sh
 state="$HOME/claude-mcp.json"
@@ -22,7 +23,7 @@ SERVER = "fixture-doc"
 
 @pytest.fixture(autouse=True)
 def catalog(monkeypatch):
-    monkeypatch.setattr(setup_mcp, "HARNESS_SERVERS", {SERVER: HarnessServer(url="http://127.0.0.1:9/mcp", timeout_ms=1000)})
+    monkeypatch.setattr(setup_mcp, "HARNESS_SERVERS", {**setup_mcp.HARNESS_SERVERS, SERVER: HarnessServer(url="http://127.0.0.1:9/mcp", timeout_ms=1000)})
 
 
 @pytest.fixture
@@ -90,3 +91,48 @@ def test_harness_file_is_rewritten_only_when_it_changes(tmp_path):
     assert write_harness_config(pi, [SERVER]) is False
     assert write_harness_config(pi, []) is True
     assert json.loads((pi / "harness-mcp.json").read_text()) == {"servers": []}
+
+
+def test_notebooklm_declaration_routes_to_cos_and_researcher_harness_only(tmp_path, monkeypatch):
+    config = {
+        "endpoints": {"notebooklm": "http://127.0.0.1:8999/mcp"},
+        "bot": {"notebooklm": {"roles": ["cos"], "url": "{notebooklm}", "exposure": "codemode"}},
+        "harness": {"notebooklm": {"url": "{notebooklm}"}},
+    }
+    monkeypatch.setattr(setup_mcp, "CONFIG", config)
+    monkeypatch.setattr(setup_mcp, "BOT_SERVERS", config["bot"])
+    monkeypatch.setattr(setup_mcp, "HARNESS_SERVERS", {"notebooklm": HarnessServer(url=config["endpoints"]["notebooklm"])})
+
+    configure_bot_mcp(tmp_path / "cos", ["notebooklm"], role="cos", supabase_url="http://localhost:54321")
+    assert json.loads((tmp_path / "cos/.pi/mcp.json").read_text())["mcpServers"]["notebooklm"] == {
+        "url": "http://127.0.0.1:8999/mcp", "exposure": "codemode"
+    }
+    configure_bot_mcp(tmp_path / "manager", [], role="manager", supabase_url="http://localhost:54321")
+    assert "notebooklm" not in json.loads((tmp_path / "manager/.pi/mcp.json").read_text())["mcpServers"]
+    with pytest.raises(click.ClickException, match="not available to manager"):
+        configure_bot_mcp(tmp_path / "manager", ["notebooklm"], role="manager", supabase_url="http://localhost:54321")
+    write_harness_config(tmp_path / "researcher/.pi", ["notebooklm"])
+    assert json.loads((tmp_path / "researcher/.pi/harness-mcp.json").read_text()) == {
+        "servers": [{"name": "notebooklm", "url": "http://127.0.0.1:8999/mcp"}]
+    }
+    write_harness_config(tmp_path / "other/.pi", [])
+    assert json.loads((tmp_path / "other/.pi/harness-mcp.json").read_text()) == {"servers": []}
+
+
+def test_notebooklm_repository_manifests_select_only_cos_pi_and_researcher_harness(tmp_path):
+    root = setup_mcp.Path(__file__).resolve().parents[4]
+    cos = load_profile(root / "bots/cos-bot/bot.toml", "cos")
+    manager = load_profile(root / "bots/manager-bot/bot.toml", "manager")
+    researcher = load_profile(root / "bots/worker-researcher/bot.toml", "worker")
+    assert "notebooklm" in cos.bot.mcp
+    assert "notebooklm" not in manager.bot.mcp
+    assert "notebooklm" not in researcher.bot.mcp
+    assert "notebooklm" in researcher.harness.mcp
+    configure_bot_mcp(tmp_path / "cos", cos.bot.mcp, role="cos", supabase_url="http://localhost:54321")
+    configure_bot_mcp(tmp_path / "manager", manager.bot.mcp, role="manager", supabase_url="http://localhost:54321")
+    configure_bot_mcp(tmp_path / "researcher", researcher.bot.mcp, role="worker", supabase_url="http://localhost:54321")
+    assert "notebooklm" in json.loads((tmp_path / "cos/.pi/mcp.json").read_text())["mcpServers"]
+    assert "notebooklm" not in json.loads((tmp_path / "manager/.pi/mcp.json").read_text())["mcpServers"]
+    assert "notebooklm" not in json.loads((tmp_path / "researcher/.pi/mcp.json").read_text())["mcpServers"]
+    write_harness_config(tmp_path / "researcher/.pi", researcher.harness.mcp)
+    assert "notebooklm" in {server["name"] for server in json.loads((tmp_path / "researcher/.pi/harness-mcp.json").read_text())["servers"]}

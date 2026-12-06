@@ -10,7 +10,8 @@
 #                Antigravity ACP session has no timeout field.
 #
 # Placeholders in url and header values: {supabase} is SUPABASE_URL without a trailing slash, {memory} is
-# BATTUTA_MEMORY_URL, {memory_read} is its read-only endpoint, and {speech}, {doc}, {location} and {herald} are the endpoints below.
+# BATTUTA_MEMORY_URL, {memory_read} is its read-only endpoint, and {speech}, {doc}, {location}, {herald}
+# and {notebooklm} are the endpoints below.
 # ${VAR} values are environment placeholders that Pi or the harness expands at launch; setup never reads them.
 
 [endpoints]
@@ -18,6 +19,7 @@ speech = "http://127.0.0.1:8902/mcp"
 doc = "http://127.0.0.1:8903/mcp"
 location = "http://127.0.0.1:8904/mcp"
 herald = "http://127.0.0.1:8905/mcp"
+notebooklm = "http://127.0.0.1:8999/mcp"
 
 [bot.assignments]
 roles = ["cos", "manager", "worker"]
@@ -104,3 +106,12 @@ roles = ["cos", "manager"]
 url = "{herald}"
 exposure = "codemode"
 description = "Schedule cron, interval, and one-shot jobs, author and test drills, and supervise active drill runs"
+
+[bot.notebooklm]
+roles = ["cos"]
+url = "{notebooklm}"
+exposure = "codemode"
+description = "Study sources and manage NotebookLM notebooks"
+
+[harness.notebooklm]
+url = "{notebooklm}"
