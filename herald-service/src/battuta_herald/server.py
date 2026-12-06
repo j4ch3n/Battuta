@@ -50,7 +50,12 @@ def _extract_host_without_port(raw_host: str) -> str:
     host = raw_host.strip().lower()
     if host.startswith("["):
         end = host.find("]")
-        return host[: end + 1] if end != -1 else host
+        if end == -1:
+            return ""
+        rest = host[end + 1 :]
+        if rest and not (rest.startswith(":") and rest[1:].isdigit()):
+            return ""
+        return host[: end + 1]
     return host.rsplit(":", 1)[0]
 
 
@@ -150,7 +155,10 @@ def create_app(engine: HeraldEngine) -> Starlette:
             async with manager.run():
                 yield
         finally:
-            await engine.stop()
+            try:
+                await engine.stop()
+            finally:
+                await engine.store.close()
 
     async def health(request: Request) -> JSONResponse:
         if not _local(request):
@@ -227,6 +235,11 @@ def create_app(engine: HeraldEngine) -> Starlette:
                 raise HeraldError(
                     "plugin_not_ready",
                     f"Plugin {req.plugin_id!r} is not ready (status={plugin.status})",
+                )
+            if req.timeout_seconds > engine.settings.max_timeout_seconds:
+                raise HeraldError(
+                    "invalid_timeout",
+                    f"timeout_seconds must be in 5..{engine.settings.max_timeout_seconds}",
                 )
             job, action = await engine.store.create_job(req, now_utc=engine._now())
             return JSONResponse({"action": action, **job.model_dump(mode="json")})

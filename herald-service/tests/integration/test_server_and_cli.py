@@ -200,6 +200,9 @@ async def test_health_and_dns_rebinding_protection(herald_env: dict[str, Any]) -
     assert (await client.get("/health", headers={"host": "127.0.0.1:8905"})).status_code == 200
     assert (await client.get("/health", headers={"host": "localhost:8905"})).status_code == 200
     assert (await client.get("/health", headers={"host": "[::1]:8905"})).status_code == 200
+    assert (await client.get("/health", headers={"host": "[::1]"})).status_code == 200
+    assert (await client.get("/health", headers={"host": "[::1]evil.example"})).status_code == 403
+    assert (await client.get("/health", headers={"host": "[::1]:notaport"})).status_code == 403
     assert (await client.get("/health", headers={"host": "evil.example"})).status_code == 403
     assert (await client.post("/internal/plugins/sync", headers={"host": "evil.example"})).status_code == 403
     assert (
@@ -846,3 +849,59 @@ async def test_cli_sync_plugin_rejects_invalid_plugin(
     )
     assert res.exit_code != 0
     assert "broken-script" in res.output
+
+
+async def test_run_schedule_enforces_max_timeout_and_lifespan_closes_store(
+    tmp_path: Path,
+) -> None:
+    plugins_dir = tmp_path / "plugins"
+    db_path = tmp_path / "herald.db"
+    locks_dir = tmp_path / "locks"
+    uv_bin = _write_fake_uv(tmp_path)
+    settings = Settings(
+        plugins_dir=plugins_dir,
+        db_path=db_path,
+        locks_dir=locks_dir,
+        max_timeout_seconds=60,
+        uv_bin=uv_bin,
+    )
+    store = HeraldStore(db_path)
+    plugins = PluginRegistry(plugins_dir, uv_bin=uv_bin)
+    runner = SubprocessRunner(ProcessLockManager(locks_dir), plugins_dir, kill_grace_seconds=0.2)
+    engine = HeraldEngine(
+        settings,
+        store,
+        plugins,
+        runner,
+        FakeDecision(),  # type: ignore[arg-type]
+        FakeMail(),  # type: ignore[arg-type]
+        tick_seconds=60.0,
+    )
+    app = create_app(engine)
+
+    async with app.router.lifespan_context(app):
+        assert store._conn is not None
+        await engine.plugins.init_plugin("timed-nudge", "prompt", "Nudge")
+        await engine.plugins.update_plugin("timed-nudge", prompt="Nudge!")
+        await engine.plugins.prepare_plugin("timed-nudge")
+
+        token = engine.register_run_token("run-timeout-check", "job-p", "cos", False)
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(
+            transport=transport,
+            base_url="http://127.0.0.1:8905",
+        ) as client:
+            bad = await client.post(
+                "/internal/runs/run-timeout-check/schedule",
+                headers={"Authorization": f"Bearer {token}"},
+                json={
+                    "name": "too-long-timeout",
+                    "plugin_id": "timed-nudge",
+                    "schedule": {"type": "once", "delay_seconds": 60},
+                    "timeout_seconds": 120,
+                },
+            )
+            assert bad.status_code == 400
+            assert bad.json()["code"] == "invalid_timeout"
+
+    assert store._conn is None
