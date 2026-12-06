@@ -52,21 +52,18 @@ def validate_invoke_ast(source: str) -> list[str]:
     except SyntaxError as exc:
         return [f"SyntaxError in plugin.py at line {exc.lineno}: {exc.msg}"]
 
-    async_defs = [
+    invoke_defs = [
         node
         for node in tree.body
-        if isinstance(node, ast.AsyncFunctionDef) and node.name == "invoke"
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name == "invoke"
     ]
-    if not async_defs:
-        has_sync = any(
-            isinstance(node, ast.FunctionDef) and node.name == "invoke"
-            for node in tree.body
-        )
-        if has_sync:
-            return ["'invoke' must be defined as 'async def invoke(ctx, params)'"]
+    if not invoke_defs:
         return ["Missing top-level 'async def invoke(ctx, params)' function"]
 
-    node = async_defs[-1]
+    node = invoke_defs[-1]
+    if not isinstance(node, ast.AsyncFunctionDef):
+        return ["'invoke' must be defined as 'async def invoke(ctx, params)'"]
+
     errors: list[str] = []
     positional_count = len(node.args.posonlyargs) + len(node.args.args)
     if positional_count != 2:
@@ -89,10 +86,14 @@ def _validate_kind(kind: str) -> PluginKind:
     return kind  # type: ignore[return-value]
 
 
+def _format_toml_str(value: str) -> str:
+    return json.dumps(value, ensure_ascii=False).replace("\x7f", "\\u007f")
+
+
 def _format_toml_key(key: str) -> str:
     if _BARE_TOML_KEY_RE.fullmatch(key):
         return key
-    return json.dumps(key)
+    return _format_toml_str(key)
 
 
 def _format_toml_value(value: Any) -> str:
@@ -105,7 +106,7 @@ def _format_toml_value(value: Any) -> str:
             raise HeraldError("invalid_manifest", "Non-finite floats are not allowed in TOML")
         return repr(value)
     if isinstance(value, str):
-        return json.dumps(value)
+        return _format_toml_str(value)
     if isinstance(value, list):
         items = ", ".join(_format_toml_value(item) for item in value)
         return f"[{items}]"
@@ -424,6 +425,7 @@ class PluginRegistry:
     async def _prepare_plugin_locked(self, plugin_id: str) -> PluginInfo:
         plugin_dir = self.plugins_dir / plugin_id
         if not plugin_dir.is_dir():
+            self._plugins.pop(plugin_id, None)
             raise HeraldError("plugin_not_found", f"Plugin '{plugin_id}' not found")
 
         manifest_file = plugin_dir / "manifest.toml"

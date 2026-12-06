@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import stat
 import sys
 import tomllib
@@ -36,6 +37,7 @@ def test_ast_validator_accepts_valid_two_arg_async_invoke(source: str) -> None:
         "async def invoke(ctx, params, *, required_kw):\n    return {}\n",
         "class Helper:\n    async def invoke(ctx, params):\n        return {}\n",
         "async def other(ctx, params):\n    return {}\n",
+        "async def invoke(ctx, params):\n    return {}\ndef invoke(ctx, params):\n    return {}\n",
         "async def invoke(ctx, params:\n    return {}\n",
     ],
 )
@@ -276,3 +278,26 @@ async def test_init_cleanup_on_uv_failure_and_fresh_prompt_read(tmp_path: Path) 
     prompt_path = tmp_path / "plugins" / "fresh-prompt" / "prompt.md"
     prompt_path.write_text("Updated {{ target }}!", encoding="utf-8")
     assert good_reg.render_prompt("fresh-prompt", {"target": "earth"}) == "Updated earth!"
+
+
+async def test_manifest_round_trips_emoji_and_single_sync_prunes_deleted(tmp_path: Path) -> None:
+    reg = PluginRegistry(tmp_path / "plugins", uv_bin="true")
+    desc = "Timed nudge 🔔🚀"
+    await reg.init_plugin(
+        "emoji-nudge",
+        "prompt",
+        desc,
+        params_schema={"🔔": {"default": "🚀"}},
+    )
+    prepared = await reg.prepare_plugin("emoji-nudge")
+    assert prepared.status == "ready"
+    assert prepared.description == desc
+    parsed = tomllib.loads(prepared.manifest_file.read_text(encoding="utf-8"))
+    assert parsed["description"] == desc
+    assert parsed["params_schema"] == {"🔔": {"default": "🚀"}}
+
+    shutil.rmtree(prepared.plugin_dir)
+    with pytest.raises(HeraldError) as exc:
+        await reg.sync_plugins(plugin_id="emoji-nudge")
+    assert exc.value.code == "plugin_not_found"
+    assert reg.get_plugin("emoji-nudge") is None
