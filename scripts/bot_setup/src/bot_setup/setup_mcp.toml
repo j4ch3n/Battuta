@@ -21,6 +21,7 @@ doc = "http://127.0.0.1:8903/mcp"
 location = "http://127.0.0.1:8904/mcp"
 herald = "http://127.0.0.1:8905/mcp"
 notebooklm = "http://127.0.0.1:8999/mcp"
+colab = "http://127.0.0.1:8906/mcp"
 
 [bot.assignments]
 roles = ["cos", "manager", "worker"]
@@ -117,3 +118,13 @@ description = "Study sources and manage NotebookLM notebooks"
 [harness.notebooklm]
 url = "{notebooklm}"
 timeout_ms = 1020000 # NotebookLM generation can run for minutes; same bound as the document service.
+
+# Machine tools for CoS and delegated worker-ml runs; jobs return at once, so the default per-call limit applies.
+[bot.colab-machines]
+roles = ["cos"]
+url = "{colab}"
+exposure = "codemode"
+description = "Start Colab ML jobs for scripts and notebooks, check job status, list sessions and stop them"
+
+[harness.colab-machines]
+url = "{colab}"

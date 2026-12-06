@@ -69,10 +69,12 @@ RestartSec=5
 [Install]
 WantedBy=default.target
 '''
-    components = ("memory", "artifacts", "speech", "doc", "location", "herald") if deployment == "main" else ()
+    components = ("memory", "artifacts", "speech", "doc", "location", "herald", "colab") if deployment == "main" else ()
     for component in components:
-        # Memory runs Claude Code and Herald runs uv/CLI drill subprocesses, which need their own state under HOME.
-        extra = "" if component in ("memory", "herald") else "NoNewPrivileges=true\nProtectSystem=strict\nProtectHome=read-only\n"
+        # Memory runs Claude Code, Herald runs uv/CLI drill subprocesses, and Colab runs the owner's Colab CLI
+        # (its sign-in lives under HOME, and the CLI is installed in ~/.local/bin); they keep HOME writable.
+        extra = "" if component in ("memory", "herald", "colab") else "NoNewPrivileges=true\nProtectSystem=strict\nProtectHome=read-only\n"
+        unit_path = f"{path_value}:{Path.home() / '.local' / 'bin'}" if component == "colab" else path_value
         preflight = f"ExecStartPre={executable} verify-speech\n" if component == "speech" else ""
         if component in ("doc", "location"):
             data = Path.home() / ".battuta" / f"{component}-service"
@@ -88,7 +90,7 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-Environment="PATH={path_value}"
+Environment="PATH={unit_path}"
 Environment=HOME={Path.home()}
 Environment=PYTHONDONTWRITEBYTECODE=1
 UMask=0077

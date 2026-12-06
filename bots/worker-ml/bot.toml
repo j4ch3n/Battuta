@@ -1,0 +1,32 @@
+# Writes ML code and runs it on Colab GPU/TPU through delegated harness runs.
+extends = "../worker-base/base.toml"
+
+[packages]
+pi = ["npm:pi-harness-delegate@0.9.0"]
+pi_library = ["npm:pi-harness-delegate@0.9.0"]
+
+[[files]]
+operation = "copy"
+sources = [{ root = "profile", path = ".pi/delegate/templates/plan.md" }]
+target = ".pi/delegate/templates/plan.md"
+destination = "private"
+policy = "create-only"
+
+[[files]]
+operation = "copy"
+sources = [{ root = "profile", path = ".pi/delegate/templates/implement.md" }]
+target = ".pi/delegate/templates/implement.md"
+destination = "private"
+policy = "create-only"
+
+[[files]]
+operation = "copy"
+sources = [{ root = "profile", path = ".pi/delegate/templates/review.md" }]
+target = ".pi/delegate/templates/review.md"
+destination = "private"
+policy = "create-only"
+
+# Skills shared with delegated harness sessions on the host, copied from the catalog independently of the selection below.
+[harness]
+skills = ["colab-runtime", "research", "read-documents", "artifacts", "ponytail", "ponytail-audit", "ponytail-debt"]
+mcp = ["colab-machines", "battuta-doc"]

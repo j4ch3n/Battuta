@@ -12,7 +12,7 @@ import pytest
 pytestmark = pytest.mark.integration
 
 ROOT = Path(__file__).resolve().parents[4]
-PROJECTS = ("scripts/bot_setup", "scripts/packaging", "memory-service", "speech-service", "location-service", "herald-service", "artifact-service", "project-context-cli")
+PROJECTS = ("scripts/bot_setup", "scripts/packaging", "memory-service", "speech-service", "location-service", "herald-service", "colab-service", "artifact-service", "project-context-cli")
 
 
 @pytest.fixture

@@ -52,6 +52,10 @@ def test_selected_units_are_private_and_never_activated(deployment, count, capsy
     herald = before["battuta-herald.service"].decode()
     assert "run-component --component herald" in herald and "UMask=0077" in herald
     assert "ProtectHome=read-only" not in herald
+    colab = before["battuta-colab.service"].decode()
+    assert "run-component --component colab" in colab and "UMask=0077" in colab
+    assert "ProtectHome=read-only" not in colab
+    assert f"{Path.home()}/.local/bin" in colab
     notebooklm = before["battuta-notebooklm.service"].decode()
     assert "--transport http --host 127.0.0.1 --port 8999" in notebooklm and "notebooklm-mcp" in notebooklm
     assert not (units / "default.target.wants").exists()

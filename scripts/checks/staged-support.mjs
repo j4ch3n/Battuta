@@ -12,6 +12,7 @@ const prefixes = {
   "doc-service": "doc-service/",
   "location-service": "location-service/",
   "herald-service": "herald-service/",
+  "colab-service": "colab-service/",
 };
 const staged = execFileSync("git", ["diff", "--cached", "--no-renames", "--name-only", "-z"], {
   cwd: root,

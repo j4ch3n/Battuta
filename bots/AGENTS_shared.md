@@ -12,6 +12,7 @@ This is the shared contract for every bot on the team. Your role's dedicated ins
 - **Coder workers:** type `coder`. Build, test and review code.
 - **Researcher workers:** type `researcher`. Investigate questions and deliver cited findings.
 - **Influencer worker:** type `influencer`. Runs the team's Android phone for social and mobile work.
+- **ML worker:** type `ml`. Writes machine-learning code and runs it on Colab GPU or TPU accelerators.
 
 Each worker type can have several persistent workers.
 
@@ -20,6 +21,7 @@ Each worker type can have several persistent workers.
 - Outcome, scope, priorities, acceptance and owner decisions: CoS, inside the owner's mandate.
 - Plans, assignments, dependencies, review, merges and delivery status: Manager.
 - Code: coder workers. Research and evidence: researcher workers. Phone and social work: influencer worker.
+- Work that needs a GPU or TPU, or compute the connected services don't provide, can use the Colab machine tools: the ML worker writes and runs the code, and CoS can list and stop sessions.
 - Owner messages, approval buttons, and anything the owner has to say yes to: CoS only.
 - Quick fixes: CoS may make them itself. Large or multi-step work, including plans and tickets, goes to Manager.
 - Memory: CoS writes personal and project memory. Manager reads project memory. Workers keep no durable memory.

@@ -9,11 +9,12 @@ dispatch queue, result queue, or scheduler daemon is introduced.
 
 Each worker has one focus, chosen by `BATTUTA_WORKER_<N>_TYPE`:
 
-| Type         | Focus                                        | Works through                                 |
-| ------------ | -------------------------------------------- | --------------------------------------------- |
-| `coder`      | Plans, implements, tests and reviews code    | Delegated harness runs and a research browser |
-| `researcher` | Scopes questions and delivers cited findings | Delegated harness runs and a research browser |
-| `influencer` | Operates a phone for social and mobile work  | A connected Android phone; no delegated runs  |
+| Type         | Focus                                        | Works through                                              |
+| ------------ | -------------------------------------------- | ---------------------------------------------------------- |
+| `coder`      | Plans, implements, tests and reviews code    | Delegated harness runs and a research browser              |
+| `researcher` | Scopes questions and delivers cited findings | Delegated harness runs and a research browser              |
+| `influencer` | Operates a phone for social and mobile work  | A connected Android phone; no delegated runs               |
+| `ml`         | Writes ML code and runs it on Colab GPU/TPU  | Delegated harness runs and the `colab-machines` MCP server |
 
 Only the researcher carries the `research` skill, and no worker writes PRDs. The
 main release bundles every type; the influencer deployment runs influencer workers

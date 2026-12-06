@@ -53,6 +53,7 @@ const python = [
   "doc-service",
   "location-service",
   "herald-service",
+  "colab-service",
 ];
 const functions = readdirSync(resolve(root, "supabase/functions"), { withFileTypes: true })
   .filter((entry) => entry.isDirectory() && !entry.name.startsWith("_"))

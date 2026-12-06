@@ -21,6 +21,10 @@ delegate:
       plan: { harness: claude, model: claude-sonnet-5-5 }
       research: { harness: agy, model: gemini-4-neon }
       review: { harness: agy, model: gemini-4-hydrogen }
+    ml:
+      plan: { harness: agy, model: gemini-4-neon }
+      implement: { harness: agy, model: gemini-4-neon }
+      review: { harness: agy, model: gemini-4-hydrogen }
 roles:
   manager: manager # mail role for expiry notices and questions
 messages:

@@ -12,8 +12,8 @@ from battuta_packaging import bundle
 from bot_setup.manifest import load_manifest
 from skill_fixtures import manifest_text, write_delegate_templates, write_manifest
 
-PROFILES = ("cos-bot", "manager-bot", "worker-coder", "worker-influencer", "worker-researcher")
-DELEGATING = ("worker-coder", "worker-researcher")
+PROFILES = ("cos-bot", "manager-bot", "worker-coder", "worker-influencer", "worker-ml", "worker-researcher")
+DELEGATING = ("worker-coder", "worker-ml", "worker-researcher")
 
 pytestmark = pytest.mark.integration
 
@@ -123,8 +123,9 @@ def test_staged_archive_separates_documentation_and_bots(source, tmp_path):
         if profile.startswith("worker-"):
             assert not (bot / "abilities.json").exists()
             assert not (bot / ".pi/agents").exists()
-        assert any("pi-browser-use" in package for package in settings["packages"]) == (profile not in ("manager-bot", "worker-influencer"))
-        if profile not in ("manager-bot", "worker-influencer"):
+        no_browser = ("manager-bot", "worker-influencer", "worker-ml")
+        assert any("pi-browser-use" in package for package in settings["packages"]) == (profile not in no_browser)
+        if profile not in no_browser:
             assert settings["pi-browser-use"]["headless"] is True
             assert "userDataDir" not in settings["pi-browser-use"]
         else:

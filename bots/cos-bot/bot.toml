@@ -1,7 +1,7 @@
 [bot]
 role = "cos"
 env_prefix = "COS"
-mcp = ["linear", "memory", "assignments", "assignment-files", "speech", "luma", "battuta-doc", "battuta-location", "battuta-herald", "notebooklm"]
+mcp = ["linear", "memory", "assignments", "assignment-files", "speech", "luma", "battuta-doc", "battuta-location", "battuta-herald", "notebooklm", "colab-machines"]
 
 [runtime]
 pi_coding_agent_dir = "cos-bot/.pi"
@@ -89,6 +89,7 @@ steps = ["telegram", "browser", "dream"]
 include = [
   "agent-mail",
   "browser-evidence",
+  "colab-runtime",
   "communicate-with-manager",
   "manage-google",
   "owner-coaching",

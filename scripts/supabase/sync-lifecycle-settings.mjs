@@ -59,7 +59,8 @@ function delegateModels(value) {
   const models = object(value, "delegate.models");
   const settings = {};
   for (const [role, phases] of Object.entries(models)) {
-    if (role !== "coder" && role !== "researcher") fail(`delegate.models.${role} is not allowed`);
+    if (!["coder", "researcher", "ml"].includes(role))
+      fail(`delegate.models.${role} is not allowed`);
     const path = `delegate.models.${role}`;
     if (Object.keys(object(phases, path)).length === 0) fail(`${path} needs at least one phase`);
     settings[role] = {};
