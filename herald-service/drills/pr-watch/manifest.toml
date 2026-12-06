@@ -1,0 +1,3 @@
+kind = "script"
+description = "Poll GitHub PR checks via gh CLI and notify once when all checks finish."
+params_schema = {type = "object", properties = {pr = {type = "string", description = "Optional PR number, URL, or branch name"}, repo = {type = "string", description = "Optional OWNER/REPO passed to gh --repo"}, required_only = {type = "boolean", default = false, description = "Only inspect required PR checks"}}}

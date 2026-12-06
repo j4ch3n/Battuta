@@ -77,21 +77,23 @@ does not contact Linear).
 
 ## Nightly dream setup
 
-CoS configuration (source or release) provisions the owned nightly task at
-**05:30** process-local time in the stable scheduler store. Configure CoS's `TZ`
-when a specific zone is required. The task asks CoS to call `memory_dream`. A
-missed run may execute when CoS next starts.
+Bot configuration (source `configure` or release `configure-release --deployment main`)
+reconciles the system-owned `battuta-memory-dream` job (`nightly-memory-dream` drill)
+at **05:30** local time in [Herald](herald-service.md). The job asks CoS to call
+`memory_dream`.
 
-1. Stop CoS before configuration, and use the same environment as CoS,
-   including any `PI_SCHEDULER_STATE_FILE` override.
-2. Run normal CoS configuration, or `configure-release` for a release. It
-   preserves unrelated tasks and the owned task's disabled state; conflicting
-   owned tasks fail without changing the store.
-3. Check without starting CoS:
+1. Stop CoS and Herald before configuration, and use the same environment as
+   Herald, including any `HERALD_DB_PATH` override.
+2. Run normal source configuration (`battuta-bot-setup configure`), or
+   `configure-release --deployment main` for a release, which runs
+   `battuta-herald reconcile-system-jobs`. It preserves existing jobs and the
+   dream job's paused state; conflicting records fail without modifying the DB.
+3. Check without starting CoS or Herald:
 
    ```sh
-   test -s "${PI_SCHEDULER_STATE_FILE:-$HOME/.battuta/schedule-prompts.json}"
+   test -s "${HERALD_DB_PATH:-$HOME/.battuta/herald.db}"
+   battuta-herald reconcile-system-jobs
    ```
 
-   It must exit zero; otherwise stop and report the failure. Do not trigger a
+   Both must exit zero; otherwise stop and report the failure. Do not trigger a
    dream as a setup check.

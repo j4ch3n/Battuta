@@ -46,13 +46,11 @@ def test_source_configuration_has_role_appropriate_packages(tmp_path, role):
     sources = [call.args[-1] for call in install.call_args_list if "install" in call.args and "-l" in call.args]
     assert any("pi-telegram" in source for source in sources) == (role == "cos")
     assert not any("pi-subagents" in source for source in sources)
-    assert any("pi-scheduler" in source for source in sources) == (role == "cos")
     if role == "cos":
         assert runtime.call_args_list[0].args[:2] == ("pnpm", "--dir")
-        dream = next(call for call in runtime.call_args_list if call.args[0] == "node")
-        assert dream.args == ("node", str(tmp_path / "memory-client/configure-dream.mjs"), str(bot))
-        assert dream.kwargs["env"]["PI_CODING_AGENT_DIR"] == str(tmp_path / "home/.battuta/pi-bots/cos-bot/.pi")
-        assert dream.kwargs["env"]["PI_AGY_HOME"] == str(tmp_path / "home/.battuta/pi-bots/cos-bot/.pi/antigravity-acp")
+        dream = next(call for call in runtime.call_args_list if call.args[-1] == "reconcile-system-jobs")
+        assert dream.args == ("battuta-herald", "reconcile-system-jobs")
+        assert dream.kwargs["env"]["SUPABASE_URL"] == "http://localhost:54321"
     else:
         assert all(call.args[0] == "pnpm" for call in runtime.call_args_list)
     pi = bot / ".pi"

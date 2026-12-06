@@ -11,6 +11,7 @@ const prefixes = {
   "project-context-cli": "project-context-cli/",
   "doc-service": "doc-service/",
   "location-service": "location-service/",
+  "herald-service": "herald-service/",
 };
 const staged = execFileSync("git", ["diff", "--cached", "--no-renames", "--name-only", "-z"], {
   cwd: root,

@@ -1,0 +1,255 @@
+"""Zero-dependency drill runtime SDK (`HeraldContext`) for Herald subprocesses."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import urllib.error
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+
+class HeraldCallbackError(RuntimeError):
+    """Error raised when a Herald localhost callback fails."""
+
+    def __init__(self, status_code: int, code: str, message: str) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.code = code
+        self.message = message
+
+
+@dataclass(frozen=True)
+class DecisionResult:
+    """Structured decision returned by `await ctx.decide(...)`."""
+
+    notify: bool
+    summary: str
+    reason: str
+    urgency: str = "normal"
+
+
+@dataclass(frozen=True)
+class CmdResult:
+    """Captured result returned by `await ctx.run_cmd(...)`."""
+
+    returncode: int
+    stdout: str
+    stderr: str
+
+
+class _CallbackClient:
+    """Minimal stdlib HTTP+JSON client using `urllib.request` in `asyncio.to_thread`."""
+
+    def __init__(self, base_url: str, run_token: str, timeout_seconds: float = 30.0) -> None:
+        self._base_url = base_url.rstrip("/")
+        self._run_token = run_token
+        self._timeout_seconds = timeout_seconds
+        # Localhost callbacks must never route through host HTTP_PROXY / ALL_PROXY env vars.
+        self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+    def _request_sync(
+        self,
+        method: str,
+        path: str,
+        payload: Any | None = None,
+        *,
+        allow_404: bool = False,
+    ) -> tuple[int, Any]:
+        url = f"{self._base_url}{path}"
+        headers = {
+            "Authorization": f"Bearer {self._run_token}",
+            "Accept": "application/json",
+        }
+        data: bytes | None = None
+        if payload is not None:
+            headers["Content-Type"] = "application/json"
+            data = json.dumps(payload).encode("utf-8")
+
+        req = urllib.request.Request(url, data=data, headers=headers, method=method)
+        try:
+            with self._opener.open(req, timeout=self._timeout_seconds) as resp:
+                raw = resp.read().decode("utf-8")
+                parsed = json.loads(raw) if raw else {}
+                return resp.status, parsed
+        except urllib.error.HTTPError as exc:
+            raw_err = exc.read().decode("utf-8", errors="replace")
+            if allow_404 and exc.code == 404:
+                return 404, None
+            code = "callback_http_error"
+            message = raw_err or str(exc)
+            try:
+                err_obj = json.loads(raw_err)
+                if isinstance(err_obj, dict):
+                    code = str(err_obj.get("error_code") or err_obj.get("code") or code)
+                    message = str(err_obj.get("error_message") or err_obj.get("message") or err_obj.get("detail") or message)
+            except ValueError:
+                pass
+            raise HeraldCallbackError(exc.code, code, message) from exc
+        except urllib.error.URLError as exc:
+            raise HeraldCallbackError(0, "callback_unreachable", f"Failed to reach Herald callback: {exc.reason}") from exc
+
+    async def request(
+        self,
+        method: str,
+        path: str,
+        payload: Any | None = None,
+        *,
+        allow_404: bool = False,
+    ) -> tuple[int, Any]:
+        return await asyncio.to_thread(self._request_sync, method, path, payload, allow_404=allow_404)
+
+
+class _StateClient:
+    """Per-job persistent JSON state accessor backed by Herald's callback API."""
+
+    def __init__(self, client: _CallbackClient, run_id: str) -> None:
+        self._client = client
+        self._run_id = urllib.parse.quote(run_id, safe="")
+
+    def _key_path(self, key: str) -> str:
+        encoded_key = urllib.parse.quote(key, safe="")
+        return f"/internal/runs/{self._run_id}/state/{encoded_key}"
+
+    async def get(self, key: str, default: Any = None) -> Any:
+        """Fetch JSON state for `key`, returning `default` if absent."""
+        status, data = await self._client.request("GET", self._key_path(key), allow_404=True)
+        if status == 404 or data is None:
+            return default
+        if isinstance(data, dict):
+            if "found" in data:
+                return data.get("value") if data["found"] else default
+            if "value" in data:
+                return data["value"]
+        return data
+
+    async def set(self, key: str, value: Any) -> None:
+        """Persist JSON-serializable `value` for `key`."""
+        await self._client.request("PUT", self._key_path(key), {"value": value})
+
+    async def delete(self, key: str) -> bool:
+        """Delete `key`, returning whether a value existed."""
+        status, data = await self._client.request("DELETE", self._key_path(key), allow_404=True)
+        if status == 404:
+            return False
+        if isinstance(data, dict) and "deleted" in data:
+            return bool(data["deleted"])
+        return True
+
+
+class HeraldContext:
+    """Execution context passed as `ctx` to `async def invoke(ctx, params)`."""
+
+    def __init__(
+        self,
+        *,
+        job_id: str,
+        run_id: str,
+        drill_id: str,
+        drill_dir: Path,
+        dry_run: bool,
+        callback_url: str,
+        run_token: str,
+        callback_timeout_seconds: float = 30.0,
+    ) -> None:
+        self._job_id = job_id
+        self._run_id = run_id
+        self._drill_id = drill_id
+        self._drill_dir = Path(drill_dir)
+        self._dry_run = bool(dry_run)
+        self._client = _CallbackClient(callback_url, run_token, timeout_seconds=callback_timeout_seconds)
+        self._state = _StateClient(self._client, run_id)
+
+    @property
+    def job_id(self) -> str:
+        return self._job_id
+
+    @property
+    def run_id(self) -> str:
+        return self._run_id
+
+    @property
+    def drill_id(self) -> str:
+        return self._drill_id
+
+    @property
+    def drill_dir(self) -> Path:
+        return self._drill_dir
+
+    @property
+    def dry_run(self) -> bool:
+        return self._dry_run
+
+    @property
+    def state(self) -> _StateClient:
+        return self._state
+
+    async def decide(
+        self,
+        prompt: str,
+        data: Any = None,
+        *,
+        urgency_hint: str | None = None,
+    ) -> DecisionResult:
+        """Call Herald's Gemini Decision API for a structured boolean triage decision."""
+        encoded_run = urllib.parse.quote(self._run_id, safe="")
+        payload: dict[str, Any] = {"prompt": prompt, "data": data}
+        if urgency_hint is not None:
+            payload["urgency_hint"] = urgency_hint
+        _, resp = await self._client.request("POST", f"/internal/runs/{encoded_run}/decide", payload)
+        return DecisionResult(
+            notify=bool(resp["notify"]),
+            summary=str(resp["summary"]),
+            reason=str(resp["reason"]),
+            urgency=str(resp.get("urgency", "normal")),
+        )
+
+    async def schedule(self, job: dict[str, Any]) -> dict[str, Any]:
+        """Create or upsert a follow-up Herald job (defaults `target_role` to parent job)."""
+        encoded_run = urllib.parse.quote(self._run_id, safe="")
+        _, resp = await self._client.request("POST", f"/internal/runs/{encoded_run}/schedule", job)
+        return dict(resp)
+
+    async def cancel_job(self, job_id: str) -> dict[str, Any]:
+        """Cancel a Herald job by `job_id`."""
+        encoded_run = urllib.parse.quote(self._run_id, safe="")
+        _, resp = await self._client.request(
+            "POST",
+            f"/internal/runs/{encoded_run}/cancel",
+            {"job_id": job_id},
+        )
+        return dict(resp)
+
+    async def run_cmd(
+        self,
+        cmd: list[str],
+        *,
+        timeout: float | None = None,
+        env: dict[str, str] | None = None,
+        cwd: str | Path | None = None,
+    ) -> CmdResult:
+        """Run a host CLI asynchronously and return captured stdout, stderr, and returncode."""
+        merged_env = {**os.environ, **env} if env is not None else None
+        proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+            env=merged_env,
+            cwd=str(cwd) if cwd is not None else None,
+        )
+        try:
+            stdout_b, stderr_b = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+        except BaseException:
+            if proc.returncode is None:
+                proc.kill()
+                await proc.communicate()
+            raise
+        return CmdResult(
+            returncode=proc.returncode if proc.returncode is not None else -1,
+            stdout=stdout_b.decode("utf-8", errors="replace"),
+            stderr=stderr_b.decode("utf-8", errors="replace"),
+        )

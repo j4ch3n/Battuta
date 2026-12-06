@@ -34,10 +34,6 @@ def write_profile_manifest(original: Path, bot: Path) -> None:
         shutil.copy2(original / extends, bot / BASE_NAME)
         text = re.sub(r"(?m)^extends\s*=.*$", f'extends = "{BASE_NAME}"', text, count=1)
     (bot / "bot.toml").write_text(text)
-SHARED = ("memory-client",)
-ENTRY_OUTPUTS = (
-    "bots/_shared/memory-client/dist/configure-scheduler.js", "bots/_shared/memory-client/dist/configure-dream.js",
-)
 
 
 def extract_bundle(archive: Path, destination: Path) -> None:
@@ -119,16 +115,6 @@ def stage_bots(source: Path, destination: Path, *, tag: str, tool_version: str) 
     root_manifest = json.loads((source / "package.json").read_text())
     package_manager = root_manifest["packageManager"]
     overrides = root_manifest.get("pnpm", {}).get("overrides", {})
-    for component in SHARED:
-        package = destination / "bots/_shared" / component
-        package.mkdir(parents=True)
-        for name in ("package.json", "pnpm-lock.yaml"):
-            shutil.copy2(source / component / name, package / name)
-        if overrides:
-            metadata = json.loads((package / "package.json").read_text())
-            metadata.setdefault("pnpm", {})["overrides"] = overrides
-            write_json(package / "package.json", metadata)
-        (package / "dist").mkdir()
     packages = {profile: manifest.packages.pi.copy() for profile, manifest in manifests.items()}
     for profile in profiles:
         bot = destination / "bots" / profile
@@ -173,8 +159,6 @@ def stage_bots(source: Path, destination: Path, *, tag: str, tool_version: str) 
                 if entry.root == "profile" and path.is_file():
                     (bot / entry.path).parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(path, bot / entry.path)
-    for relative in ENTRY_OUTPUTS:
-        (destination / relative).parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(source / "LICENSE", destination / "bots/LICENSE")
     compile_bots(source, destination)
     for profile in profiles:
@@ -190,10 +174,6 @@ def validate_bundle(root: Path) -> dict:
         profiles = bot_profiles(root)
         if set(metadata["skills"]) != set(profiles):
             raise ValueError("profiles")
-        for relative in ENTRY_OUTPUTS:
-            path = root / relative
-            if path.is_symlink() or not path.is_file():
-                raise ValueError(relative)
         for profile in profiles:
             bot = root / "bots" / profile
             manifest = load_profile(bot / "bot.toml", role_of(profile))

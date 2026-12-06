@@ -102,6 +102,7 @@ ls_workspace_folders:
   - "scripts/packaging"
   - "project-context-cli"
   - "artifact-service"
+  - "herald-service"
   - "memory-service"
 
 # list of additional workspace folder paths for cross-package reference support.

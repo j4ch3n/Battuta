@@ -8,7 +8,7 @@ import subprocess
 import click
 from bot_setup.json_config import read_config
 
-from .bundle import SHARED, bot_profiles, validate_bundle, write_json
+from .bundle import bot_profiles, validate_bundle, write_json
 
 
 def check_node(root: Path, node: Path) -> dict:
@@ -34,7 +34,7 @@ def install_runtime(root: Path, *, node: Path) -> None:
     if "pnpm@" + actual != metadata["packageManager"]:
         raise click.ClickException("pnpm must match the release metadata")
     profiles = bot_profiles(root)
-    directories = [root / "bots/_shared" / name for name in SHARED] + [root / "bots" / profile for profile in profiles]
+    directories = [root / "bots" / profile for profile in profiles]
     directories += [
         path.parent for profile in profiles
         for path in (root / "bots" / profile / ".pi/extensions").glob("*/package.json")

@@ -2,7 +2,7 @@
 Battuta {{ tag }} install instructions: Oracle Ampere (main machine)
 ==================================================================
 
-Bundle:        main (CoS, Manager, coder and researcher workers, memory, artifacts, speech, documents, locations)
+Bundle:        main (CoS, Manager, coder and researcher workers, memory, artifacts, speech, documents, locations, herald)
 Platform:      Oracle Linux 9 on AArch64 (OCI Ampere A1)
 {%- else -%}
 Battuta {{ tag }} install instructions: Raspberry Pi (influencer machine)
@@ -27,6 +27,11 @@ Download into a new, empty directory outside the installation path.
   Archive:            {{ release_url }}/{{ archive_name }}
   Archive checksum:   {{ release_url }}/{{ archive_name }}.sha256
   Archive SHA-256:    {{ archive_sha256 }}
+{%- if deployment == "main" %}
+  Herald drills:     {{ release_url }}/herald-drills.zip
+  Herald checksum:    {{ release_url }}/herald-drills.zip.sha256
+  Herald SHA-256:     {{ herald_drills_sha256 }}
+{%- endif %}
   Wheel checksums:    {{ release_url }}/python-tools-SHA256SUMS
   Tool version file:  {{ release_url }}/python-tools-version.txt
 {% for wheel in wheels %}
@@ -36,7 +41,8 @@ Download into a new, empty directory outside the installation path.
 {% endfor %}
 {%- if deployment != "main" %}
 The influencer bundle does not use `battuta-artifacts`, `battuta-memory`,
-`battuta-speech`, `battuta-doc`, or `battuta-location`.
+`battuta-speech`, `battuta-doc`, `battuta-location`, `battuta-herald`, or
+`herald-drills.zip`.
 {% endif %}
 
 2. Verify checksums
@@ -50,6 +56,9 @@ Every check must report OK. Never extract or install an unverified download.
   archive="{{ archive_name }}"
   install_path="$HOME/battuta/latest"
   sha256sum -c "$archive.sha256"
+{%- if deployment == "main" %}
+  sha256sum -c herald-drills.zip.sha256
+{%- endif %}
   sha256sum -c python-tools-SHA256SUMS
   tool_version="$(cat python-tools-version.txt)"
 
@@ -90,7 +99,9 @@ follow section 5 first. Never clear ~/.battuta or service data.
 
 For the main bundle, `claude`, `agy` (signed in with `agy acp --login`), and `gh`
 must be on PATH and signed in for the service user; see RELEASE.md step 4 and
-docs/harness-setup.md for details.
+docs/harness-setup.md for details. RELEASE.md step 5 provisions memory, speech,
+artifacts, and Herald (`battuta-herald sync-drill --zip herald-drills.zip` and
+`battuta-herald reconcile-system-jobs`).
 {%- else %}
 
 ADB is required on this machine: the owner provides an authorized Android device
@@ -117,7 +128,7 @@ sessions are kept. To roll back, rename the releases back the same way.
 Launch is an owner decision. After setup validation passes, generate the
 services and review the printed activation command, which covers
 {%- if deployment == "main" %} memory,
-artifacts, speech, documents, location, CoS, Manager, and the selected workers.
+artifacts, speech, documents, location, herald, CoS, Manager, and the selected workers.
 {%- else %} only the
 influencer worker.
 {%- endif %} Activate it only with owner approval.

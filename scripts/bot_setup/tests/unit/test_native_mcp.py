@@ -8,8 +8,8 @@ import pytest
 from bot_setup.setup_mcp import CONFIG, configure_bot_mcp, write_harness_config
 
 DECLARED = {
-    "cos": ["linear", "memory", "assignments", "speech", "luma", "battuta-doc", "battuta-location"],
-    "manager": ["linear", "memory", "assignments"],
+    "cos": ["linear", "memory", "assignments", "speech", "luma", "battuta-doc", "battuta-location", "battuta-herald"],
+    "manager": ["linear", "memory", "assignments", "battuta-herald"],
     "worker": ["assignments", "assignment-files"],
 }
 SUPABASE = "http://localhost:54321"
@@ -133,3 +133,16 @@ def test_location_harness_server_is_written_only_when_declared(tmp_path):
     write_harness_config(pi, ["battuta-location"])
     assert json.loads((pi / "harness-mcp.json").read_text()) == {
         "servers": [{"name": "battuta-location", "url": CONFIG["endpoints"]["location"]}]}
+
+
+@pytest.mark.parametrize("role", ["cos", "manager"])
+def test_herald_server_is_written_for_cos_and_manager(tmp_path, role):
+    configure_bot_mcp(tmp_path, ["battuta-herald"], role=role, supabase_url=SUPABASE)
+    servers = json.loads((tmp_path / ".pi" / "mcp.json").read_text())["mcpServers"]
+    assert servers["battuta-herald"]["url"] == CONFIG["endpoints"]["herald"]
+
+
+def test_herald_server_is_refused_for_worker(tmp_path):
+    with pytest.raises(click.ClickException, match="not available to worker bots"):
+        configure_bot_mcp(tmp_path, ["battuta-herald"], role="worker", supabase_url=SUPABASE)
+    assert not (tmp_path / ".pi").exists()

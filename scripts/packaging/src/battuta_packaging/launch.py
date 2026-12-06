@@ -67,13 +67,8 @@ def run_bot(root: Path, *, bot: str, env_file: Path, node: Path, mode: str) -> N
     if has_step(manifest, "browser"):
         env.update(validate_browser(profile, private, home=Path.home(), bot=bot, path=env["PATH"]))
     env["BATTUTA_MEMORY_URL"] = values.get("BATTUTA_MEMORY_URL", "http://127.0.0.1:8901/mcp")
-    if role == "cos":
-        helper = root / "bots/_shared/memory-client/dist/configure-scheduler.js"
-        for option, key in (("--print-path", "PI_SCHEDULER_STATE_FILE"), ("--print-catchup", "PI_SCHEDULER_CATCHUP_MAX")):
-            env[key] = subprocess.check_output([str(node), str(helper), option], env=env, text=True).strip()
-        subprocess.run([str(node), str(helper), "--check"], env=env, check=True)
-    else:
-        env = {key: value for key, value in env.items() if "TELEGRAM" not in key and not key.startswith("PI_SCHEDULER")}
+    if role != "cos":
+        env = {key: value for key, value in env.items() if "TELEGRAM" not in key}
     os.umask(0o077)
     os.chdir(profile)
     # Pi's offline flag prevents startup package installs, not provider requests.

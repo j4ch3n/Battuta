@@ -74,7 +74,7 @@ def source(tmp_path, monkeypatch):
             (harness_skill / "SKILL.md").write_text("harness only")
     monkeypatch.setattr(bundle.subprocess, "check_output", lambda *args, **kwargs: "a" * 40)
     def compile_fixture(source, destination):
-        outputs = list(bundle.ENTRY_OUTPUTS)
+        outputs = []
         for profile in bundle.bot_profiles(destination):
             entries = json.loads((destination / "bots" / profile / ".pi/extension-build.json").read_text())
             outputs.extend(f"bots/{profile}/.pi/extensions/{entry['name']}/dist/index.js" for entry in entries)
@@ -176,12 +176,11 @@ def test_memory_release_retains_workspace_overrides(source, tmp_path):
     root_manifest.write_text(json.dumps(data))
     target = tmp_path / "release"
     bundle.stage_bots(source, target, tag="v1.2.3", tool_version="1.2.3+gabc1234")
-    paths = [target / "bots/_shared/memory-client/package.json"]
-    paths.extend(
+    paths = [
         package / "package.json"
         for package in (target / "bots/cos-bot/.pi/extensions").iterdir()
         if json.loads((package / "package.json").read_text()).get("pnpm")
-    )
+    ]
     assert paths
     for path in paths:
         assert json.loads(path.read_text())["pnpm"]["overrides"] == {"example": "1.2.3"}

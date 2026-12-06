@@ -56,7 +56,7 @@ def with_stubs(root, **extra):
     return {**os.environ, "PATH": f"{root / 'bin'}:{os.environ['PATH']}", **extra}
 
 
-def test_launch_exports_worker_context_without_telegram_or_scheduler(checkout, home):
+def test_launch_exports_worker_context_without_telegram(checkout, home):
     root = checkout
     bot = home / ".battuta/pi-bots/worker-1"
     (bot / ".pi").mkdir(parents=True)
@@ -65,11 +65,11 @@ def test_launch_exports_worker_context_without_telegram_or_scheduler(checkout, h
     write_manifest(root / "bots/worker-coder", "worker", [])
     write_delegate_templates(root / "bots/worker-coder")
     configure_browser(root / "bots/worker-coder", bot, home=home, bot="worker-1")
-    stub_command(root, "node", "#!/usr/bin/env python3\nimport json,os,sys\nprint(json.dumps({'args':sys.argv[1:],'role':os.environ.get('AGENT_ROLE'),'workerType':os.environ['BATTUTA_WORKER_TYPE'],'agentDir':os.environ.get('PI_CODING_AGENT_DIR'),'private':[key for key in os.environ if 'TELEGRAM' in key or key.startswith('PI_SCHEDULER')]}))\n")
+    stub_command(root, "node", "#!/usr/bin/env python3\nimport json,os,sys\nprint(json.dumps({'args':sys.argv[1:],'role':os.environ.get('AGENT_ROLE'),'workerType':os.environ['BATTUTA_WORKER_TYPE'],'agentDir':os.environ.get('PI_CODING_AGENT_DIR'),'private':[key for key in os.environ if 'TELEGRAM' in key]}))\n")
     stub_command(root, "chromium-browser", "#!/bin/sh\nexit 99\n")
     env_file = root / ".env"
     env_file.write_text('BATTUTA_WORKER_1_TYPE=coder\nBATTUTA_WORKER_TYPE=must-not-override\nSUPABASE_URL=http://127.0.0.1:54321\nSUPABASE_SECRET_KEY=private-sentinel\n')
-    env = with_stubs(root, COS_TELEGRAM_TOKEN="private-sentinel", PI_SCHEDULER_STATE_FILE="private-sentinel")
+    env = with_stubs(root, COS_TELEGRAM_TOKEN="private-sentinel")
     args = ("--bot-dir", str(bot), "--env-file", str(env_file))
     result = launch(root, env, *args)
     assert result.returncode == 0, result.stderr

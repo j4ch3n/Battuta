@@ -15,14 +15,14 @@ human acceptance, not agent-run setup checks.
 
 Ask the owner which bundle to set up if not specified. Each bundle has its own
 platform archive and install instructions: main uses `oracle-ampere`, influencer uses
-`raspberry-pi`. Each bundle installs only its wheels: main needs all eight, and
-influencer omits `battuta-artifacts`, `battuta-memory`, `battuta-speech`, `battuta-doc` and `battuta-location`. The bundle controls private
+`raspberry-pi`. Each bundle installs only its wheels: main needs all nine, and
+influencer omits `battuta-artifacts`, `battuta-memory`, `battuta-speech`, `battuta-doc`, `battuta-location`, `battuta-herald`, and `herald-drills.zip`. The bundle controls private
 configuration and generated services, not the files included in the archive.
 
-| Bundle             | `deployment` | Configured bots                                     | Services to activate after approval                                            | Setup validation                                                                           |
-| ------------------ | ------------ | --------------------------------------------------- | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
-| Main machine       | `main`       | CoS, Manager, selected coder and researcher workers | memory, artifacts, speech, documents, location, CoS, Manager, selected workers | Bundle validation, private configuration and named service status                          |
-| Influencer machine | `influencer` | Exactly one influencer worker                       | selected worker                                                                | Bundle validation, worker private configuration, ADB availability and named service status |
+| Bundle             | `deployment` | Configured bots                                     | Services to activate after approval                                                    | Setup validation                                                                           |
+| ------------------ | ------------ | --------------------------------------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Main machine       | `main`       | CoS, Manager, selected coder and researcher workers | memory, artifacts, speech, documents, location, herald, CoS, Manager, selected workers | Bundle validation, private configuration and named service status                          |
+| Influencer machine | `influencer` | Exactly one influencer worker                       | selected worker                                                                        | Bundle validation, worker private configuration, ADB availability and named service status |
 
 Set both `deployment` and `platform` in the trusted shell before continuing:
 `deployment=main platform=oracle-ampere` or
@@ -40,7 +40,6 @@ services are not removed, disabled or stopped by choosing a bundle.
 
 <install-path>/bots/
   release.json                         # Tag, versions and role selections
-  _shared/<component>/dist/             # Compiled shared extensions/helpers
   cos-bot/                             # Generated AGENTS.md, .pi/skills and extensions
   manager-bot/
   worker-coder/                        # Worker type profiles
@@ -61,7 +60,7 @@ complete per-role skills, resources, notices, and dependency manifests/lockfiles
 JavaScript dependencies and Pi packages are installed **inside the installation**.
 Python servers/CLIs are separate wheels installed into uv-managed environments.
 
-Existing private configuration, scheduler and dream files are left untouched.
+Existing private configuration, Herald database/drill state, and dream files are left untouched.
 Setup creates missing files and summarizes created and untouched destinations.
 Existing settings also skip browser configuration; review skipped steps before
 launch. Unexpected private resources, instructions, symlinks, or malformed
@@ -96,7 +95,7 @@ and rename the previous tag directory back to `latest`.
 
 **The active release is always `~/battuta/latest`.** Pi continues a bot's session
 only from the same working directory (`<install-path>/bots/<profile>`), and CoS's
-Telegram connection and scheduled tasks are bound to that directory and session.
+Telegram connection is bound to that directory and session.
 A different path starts fresh sessions, so CoS must be reconnected with
 `/telegram-connect` from the Pi UI. Symlinks do not help: the working directory
 resolves to the link target. Private state under `~/.battuta`, including
@@ -140,7 +139,8 @@ keep using that download directory and its verified assets:
 
 - `battuta-vX.Y.Z-<platform>-arm64.tar.gz` and its `.sha256`, for your platform.
 - Wheels for your bundle (filenames use underscores): `battuta-project`, `battuta-bot-setup`,
-  and `battuta-packaging`; main also needs `battuta-artifacts`, `battuta-memory`, `battuta-speech`, `battuta-doc` and `battuta-location`.
+  and `battuta-packaging`; main also needs `battuta-artifacts`, `battuta-memory`, `battuta-speech`, `battuta-doc`, `battuta-location`, and `battuta-herald`.
+- `herald-drills.zip` and `herald-drills.zip.sha256` (main bundle only).
 - `python-tools-version.txt` and `python-tools-SHA256SUMS`.
 
 Set the real tag and platform. `install_path` is always `~/battuta/latest`, owned
@@ -154,11 +154,14 @@ platform=oracle-ampere # raspberry-pi for the influencer bundle
 archive="battuta-$version-$platform-arm64.tar.gz"
 install_path="$HOME/battuta/latest"
 sha256sum -c "$archive.sha256"
+if [[ "${deployment:-}" == main ]]; then
+  sha256sum -c herald-drills.zip.sha256
+fi
 sha256sum -c python-tools-SHA256SUMS
 tool_version="$(cat python-tools-version.txt)"
 ```
 
-Both checksum checks must report `OK` for every asset. If the rendered instructions
+All checksum checks must report `OK` for every asset. If the rendered instructions
 already verified these unchanged assets and installed the selected Python tools,
 retain their variables and continue at step 3 after checking host prerequisites.
 Never extract or install an unverified download.
@@ -175,7 +178,7 @@ source installations, or `--with` arguments.
 
 ```bash
 case "$deployment" in
-  main) packages="battuta-project battuta-artifacts battuta-memory battuta-speech battuta-doc battuta-location battuta-bot-setup battuta-packaging" ;;
+  main) packages="battuta-project battuta-artifacts battuta-memory battuta-speech battuta-doc battuta-location battuta-herald battuta-bot-setup battuta-packaging" ;;
   influencer) packages="battuta-project battuta-bot-setup battuta-packaging" ;;
 esac
 for package in $packages; do
@@ -276,9 +279,12 @@ exactly one entry, for example `BATTUTA_WORKER_1_TYPE=influencer`. Each type is 
 `bots/worker-<type>` profile; invalid selections fail before launch. See [worker types](docs/bot-setup.md#worker-types).
 Changes require a restart, not live autoscaling.
 
-For `main` only, stop CoS before configuration. Configuration provisions the nightly dream
-task; a missed run may execute when CoS next starts. The dream runs in a Claude Code worker on
-the memory service host, so `claude` must be installed and signed in for the service user.
+For `main` only, stop CoS and Herald before configuration. Configuration reconciles the
+system-owned Herald jobs (`battuta-memory-dream` and `battuta-cos-stance-weekly`). The
+dream runs in a Claude Code worker on the memory service host, so `claude` must be
+installed and signed in for the service user. Set `GEMINI_API_KEY` (and optional
+`HERALD_DECISION_MODEL`) in `.env.prod` if using Herald `script_prompt` drills such as
+`email-watch`.
 Coder and researcher workers delegate to both `claude` and `agy`, so both must be on `PATH` and
 signed in for the service user (`agy acp --login` for Antigravity; see
 [harness setup](docs/harness-setup.md)).
@@ -340,8 +346,9 @@ activation, not before those services exist.
 
 ## 5. Provision application services
 
-In the same trusted private shell, load the same environment used by services.
-For the main bundle provision memory, speech and artifacts; the influencer bundle
+In the same trusted private shell (from the download directory holding
+`herald-drills.zip`), load the same environment used by services.
+For the main bundle provision memory, speech, artifacts, and Herald; the influencer bundle
 uses none of them. Before `battuta-artifact setup`, the env file must contain both
 `BATTUTA_ARTIFACT_BASE_URL` and `BATTUTA_PUBLIC_ARTIFACT_BASE_URL` (`https://<domain>`);
 setup stops before any schema change otherwise:
@@ -359,10 +366,12 @@ if [[ "${deployment:?Choose main or influencer}" == main ]]; then
   battuta-packaging install-speech
   battuta-packaging verify-speech
   battuta-artifact setup
+  battuta-herald sync-drill --zip herald-drills.zip
+  battuta-herald reconcile-system-jobs
 fi
 ```
 
-These provision the selected memory model/data, artifact schema, and (main only) speech assets without starting bots.
+These provision the selected memory model/data, artifact schema, and (main only) speech assets and Herald built-in drills/system jobs without starting bots.
 If verification reports a mismatch, stop and report it; do not repair installed
 data as a setup check.
 Every command must succeed. Optional offline model input and detailed native
@@ -379,7 +388,7 @@ battuta-packaging install-services --root "$install_path" \
   --deployment "${deployment:?Choose main or influencer}"
 ```
 
-The main bundle writes CoS, Manager, memory, artifact, speech, document, location, and
+The main bundle writes CoS, Manager, memory, artifact, speech, document, location, herald, and
 `battuta-worker@.service` definitions. The influencer bundle writes only the
 `battuta-worker@.service` definition. Confirm the printed activation
 list matches the table above before proceeding.
@@ -473,7 +482,7 @@ the owner confirms it.
 | CoS and worker browsers                                                | [Browser setup](docs/browser-setup.md)                                          |
 | Google CLI                                                             | [Google setup](docs/gogcli-setup.md)                                            |
 | Luma                                                                   | [Luma setup](docs/luma-setup.md)                                                |
-| CoS scheduler                                                          | [Scheduler](docs/scheduler.md)                                                  |
+| Herald scheduler and drills (main only)                                | [Herald service](docs/herald-service.md)                                        |
 | Obsidian project notes (main only)                                     | `OBSIDIAN_FOLDER` in [private configuration](#4-create-private-configuration)   |
 | Per-role skills                                                        | [Skill management](docs/skill-management.md)                                    |
 | Source extensions/contributor tools                                    | [Pi extensions](docs/pi-extensions.md), [OpenCode](docs/opencode.md)            |

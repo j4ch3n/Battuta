@@ -1,16 +1,15 @@
 """Generate current release-owned configuration outside the installation."""
 
-import json
 import os
 from pathlib import Path
-import subprocess
+import shutil
 
 import click
 
 from .browser import browser_directories, browser_settings
 from .harness_skills import HARNESS_SKILLS, install_harness_skills, prepared_harness_skills
 from .env import read_env, required
-from .instances import agy_home_environment, deployment_workers, instance_paths, worker_environment
+from .instances import deployment_workers, instance_paths, worker_environment
 from .install import run
 from .json_config import read_config
 from .setup_mcp import configure_bot_mcp, register_harness_mcp, validate_memory_url, write_harness_config
@@ -82,13 +81,9 @@ def configure_release(root: Path, *, env_file: Path, home: Path, deployment: str
         read_config(profile / ".pi/web-search.json")
         if role == "cos":
             telegram_files.append((private / ".pi/telegram.json", merged_json(private / ".pi/telegram.json", profile / ".pi/telegram.json", telegram)))
-    if deployment == "main":
-        helper = root / "bots/_shared/memory-client/dist/configure-scheduler.js"
-        if not helper.is_file():
-            raise click.ClickException(f"Missing compiled scheduler helper: {helper}")
-        dream = helper.with_name("configure-dream.js")
-        if not dream.is_file():
-            raise click.ClickException(f"Missing compiled dream helper: {dream}")
+    herald_cli = shutil.which("battuta-herald") if deployment == "main" else None
+    if deployment == "main" and not herald_cli:
+        raise click.ClickException("Install battuta-herald before configuring the main release")
     # Provision only after every instance has passed preflight; never start a bot.
     results = []
     skipped = []
@@ -118,12 +113,9 @@ def configure_release(root: Path, *, env_file: Path, home: Path, deployment: str
         results.extend(install_harness_skills(profile / HARNESS_SKILLS, manifest, home))
         results.extend(prepare_files(root, profile, private, [rule.model_copy(update={"policy": "create-only"}) for rule in manifest.files if rule.destination == "private"]))
     if deployment == "main":
-        _, cos_profile, cos_private = instance_paths(root, home, "cos-bot")
-        cos_packages = load_profile(cos_profile / "bot.toml", "cos").packages.pi
-        dream_env = {**os.environ, **values, "HOME": str(home), "PI_CODING_AGENT_DIR": str(cos_private / ".pi"), **agy_home_environment(cos_packages, cos_private / ".pi")}
-        dream_result = run("node", str(dream), str(root / "bots/cos-bot"), "--release", env=dream_env, stdout=subprocess.PIPE, text=True)
-        if dream_result is not None:
-            results.extend((Path(item["path"]), item["created"]) for item in json.loads(dream_result.stdout))
+        assert herald_cli is not None
+        herald_env = {**os.environ, **values, "HOME": str(home)}
+        run(herald_cli, "reconcile-system-jobs", env=herald_env)
     for path, content in telegram_files:
         results.append((path, write_file(path, content, policy="replace") if content is not None else False))
     click.echo(f"Configured {deployment} deployment with {len(workers)} worker(s); no bots started.")

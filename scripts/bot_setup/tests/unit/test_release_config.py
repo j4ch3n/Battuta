@@ -30,14 +30,13 @@ def deployment(tmp_path, monkeypatch):
         (bot / ".pi/web-search.json").write_text('{"fetchContent":{"userAgent":"fixture"}}')
         if role == "cos-bot":
             (bot / ".pi/telegram.json").write_bytes((Path(__file__).parents[4] / "bots/cos-bot/.pi/telegram.json").read_bytes())
-    helper = root / "bots/_shared/memory-client/dist/configure-scheduler.js"
-    helper.parent.mkdir(parents=True)
-    helper.touch()
-    helper.with_name("configure-dream.js").touch()
     gh = tmp_path / "stub-bin/gh"
     gh.parent.mkdir()
     gh.write_text("#!/bin/sh\nexit 0\n")
     gh.chmod(0o755)
+    herald = tmp_path / "stub-bin/battuta-herald"
+    herald.write_text("#!/bin/sh\nexit 0\n")
+    herald.chmod(0o755)
     monkeypatch.setenv("PATH", f"{gh.parent}:{os.environ['PATH']}")
     monkeypatch.setattr(release, "run", lambda *args, **kwargs: None)
     registrations.clear()
@@ -48,15 +47,22 @@ def deployment(tmp_path, monkeypatch):
 registrations = []
 
 
-def test_release_provisions_dream_before_scheduler_initialization(deployment, monkeypatch):
+def test_release_reconciles_herald_system_jobs(deployment, tmp_path, monkeypatch):
     root, home, env_file = deployment
     calls = []
     monkeypatch.setattr(release, "run", lambda *args, **kwargs: calls.append((args, kwargs)))
     release.configure_release(root, env_file=env_file, home=home)
     args, kwargs = calls[0]
-    assert args == ("node", str(root / "bots/_shared/memory-client/dist/configure-dream.js"), str(root / "bots/cos-bot"), "--release")
-    assert kwargs["env"]["PI_CODING_AGENT_DIR"] == str(home / ".battuta/pi-bots/cos-bot/.pi")
-    assert kwargs["env"]["PI_AGY_HOME"] == str(home / ".battuta/pi-bots/cos-bot/.pi/antigravity-acp")
+    assert args == (str(tmp_path / "stub-bin/battuta-herald"), "reconcile-system-jobs")
+    assert kwargs["env"]["HOME"] == str(home)
+
+
+def test_missing_herald_cli_fails_before_writes(deployment, tmp_path):
+    root, home, env_file = deployment
+    (tmp_path / "stub-bin/battuta-herald").unlink()
+    with pytest.raises(click.ClickException, match="battuta-herald"):
+        release.configure_release(root, env_file=env_file, home=home)
+    assert not home.exists()
 
 
 def test_release_preserves_existing_files_and_reports_skips(deployment, capsys):

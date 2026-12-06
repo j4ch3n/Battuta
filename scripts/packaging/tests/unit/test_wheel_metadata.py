@@ -29,3 +29,36 @@ def test_unpinned_or_local_requirements_fail(requirement):
 def test_internal_wheel_pin_conflicts_fail_closed():
     with pytest.raises(click.ClickException, match="lockfiles disagree"):
         wheels.check_internal_pins({"battuta-project": ["click==8.1.8"], "battuta-artifacts": ["click==8.2.0", "battuta-project @ https://example.com/project.whl"]})
+
+
+def test_build_herald_drills_packs_drills_and_writes_sha256(tmp_path):
+    import hashlib
+    import zipfile
+
+    source = tmp_path / "source"
+    drill = source / "herald-service/drills/sample-drill"
+    (drill / "__pycache__").mkdir(parents=True)
+    (drill / "__pycache__/drill.cpython-312.pyc").write_bytes(b"pyc")
+    (drill / "manifest.toml").write_text('kind = "prompt"\ndescription = "sample"\n')
+    (drill / "prompt.md").write_text("Hello\n")
+
+    output = tmp_path / "assets"
+    archive = wheels.build_herald_drills(source, output)
+    assert archive == output / "herald-drills.zip"
+    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+    assert (output / "herald-drills.zip.sha256").read_text() == f"{digest}  herald-drills.zip\n"
+    with zipfile.ZipFile(archive) as zf:
+        assert sorted(zf.namelist()) == ["sample-drill/manifest.toml", "sample-drill/prompt.md"]
+
+
+def test_build_herald_drills_rejects_symlinks(tmp_path):
+    source = tmp_path / "source"
+    drill = source / "herald-service/drills/sample-drill"
+    drill.mkdir(parents=True)
+    (drill / "manifest.toml").write_text('kind = "prompt"\ndescription = "sample"\n')
+    secret = tmp_path / "secret.txt"
+    secret.write_text("secret")
+    (drill / "prompt.md").symlink_to(secret)
+
+    with pytest.raises(click.ClickException, match="symlinks"):
+        wheels.build_herald_drills(source, tmp_path / "assets")

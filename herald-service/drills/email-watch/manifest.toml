@@ -1,0 +1,3 @@
+kind = "script_prompt"
+description = "Poll all connected Google accounts for new emails and triage batches via Gemini."
+params_schema = {type = "object", properties = {query = {type = "string", default = "newer_than:1d", description = "Gmail search query"}, max_results = {type = "integer", default = 20, description = "Maximum messages fetched per account"}, accounts = {type = "array", items = {type = "string"}, description = "Optional allowlist of connected account emails"}}}

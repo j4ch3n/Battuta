@@ -11,7 +11,6 @@ from urllib.parse import unquote
 import click
 import pytest
 
-from battuta_packaging.bundle import ENTRY_OUTPUTS
 from bot_setup.manifest import load_manifest
 from skill_fixtures import manifest_text, write_delegate_templates, write_manifest
 
@@ -24,10 +23,6 @@ pytestmark = pytest.mark.integration
 def installed(tmp_path):
     root, home = tmp_path / "install", tmp_path / "home"
     node = Path(shutil.which("node")).resolve()
-    for entry in ENTRY_OUTPUTS:
-        path = root / entry
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("export default function () {}")
     for profile in PROFILES:
         bot = root / "bots" / profile
         (bot / ".pi/skills").mkdir(parents=True, exist_ok=True)
@@ -81,7 +76,6 @@ def installed(tmp_path):
             }}))
         if name == "cos-bot":
             (pi / "telegram.json").write_text("{}")
-    (root / "bots/_shared/memory-client/dist/configure-scheduler.js").write_text('if(process.argv.includes("--print-path")) console.log("fixture-scheduler"); else if(process.argv.includes("--print-catchup")) console.log("0");')
     binary = home / "bin"
     binary.mkdir(parents=True)
     chromium = binary / "chromium-browser"

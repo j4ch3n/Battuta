@@ -73,10 +73,11 @@ compaction.
 
 ## Nightly dream
 
-To pause dreams, stop CoS, set the owned scheduler job's `enabled` to `false`,
-then restart only with owner approval.
+To pause dreams, pause the system-owned `battuta-memory-dream` job in
+[Herald](herald-service.md) (`herald_update_job` with `enabled: false`).
 
-The scheduler asks CoS to call `memory_dream` at 05:30. The tool:
+Herald's `battuta-memory-dream` job (`nightly-memory-dream` drill) asks CoS to
+call `memory_dream` at 05:30. The tool:
 
 1. reads `memory_dream_status` and computes the window: from local midnight of the
    last successful dream, or 14 days back on the first run;

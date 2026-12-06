@@ -1,0 +1,3 @@
+kind = "prompt"
+description = "Trigger the nightly memory dream and summarize what it returned."
+params_schema = {}

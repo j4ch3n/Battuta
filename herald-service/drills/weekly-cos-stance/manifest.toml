@@ -1,0 +1,3 @@
+kind = "prompt"
+description = "Run the weekly CoS stance review and report only what changed."
+params_schema = {}
