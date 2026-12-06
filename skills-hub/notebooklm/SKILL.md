@@ -1,11 +1,13 @@
 ---
 name: notebooklm
-description: Use when learning a subject from sources over time, or when understanding must build across a growing body of material. NotebookLM keeps sources, grounded answers with citations, and generated study outputs together, so it suits durable learning and returning to accumulated research through the notebooklm MCP tools.
+description: Use when the owner is learning a topic from several sources they will return to, such as papers, reports or books, a new domain built up over sessions, or accumulated research turned into study material like summaries, slides, audio or quizzes. Not for one-off facts, current events or quick web lookups.
 ---
 
 # NotebookLM
 
-Operate NotebookLM through the `notebooklm` MCP tools. Read each tool's schema for its parameters.
+NotebookLM keeps the sources for a topic in one notebook and answers from them, with citations, so
+understanding builds across sessions instead of starting over. It can also turn those sources into
+study outputs. Use the `notebooklm` MCP tools. Read each tool's schema for its parameters.
 Keep every notebook, source, research run and studio output ID from the results, and pass
 explicit IDs on each call.
 
