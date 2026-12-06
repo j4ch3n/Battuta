@@ -1,0 +1,3 @@
+kind = "prompt"
+description = "Deliver a scheduled reminder nudge for an upcoming event or task."
+params_schema = {type = "object", required = ["event", "message"], properties = {event = {type = "string", description = "Event or task title"}, message = {type = "string", description = "Reminder message for the recipient"}, starts_at = {type = "string", description = "Optional ISO 8601 start timestamp"}}}
