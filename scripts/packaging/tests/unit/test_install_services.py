@@ -23,6 +23,8 @@ def deployment(tmp_path, monkeypatch):
     monkeypatch.setattr(services, "check_node", lambda *a: {})
     monkeypatch.setattr(services.subprocess, "check_output", lambda *a, **k: str(tmp_path / "tool-bin") + "\n")
     monkeypatch.setattr(services.subprocess, "run", lambda *a, **k: SimpleNamespace(returncode=0, stdout=""))
+    (tmp_path / "tool-bin").mkdir()
+    (tmp_path / "tool-bin/notebooklm-mcp").write_text("")
     return tmp_path / "release", env_file, Path("/tools/node"), tmp_path / "config/systemd/user"
 
 
@@ -50,8 +52,21 @@ def test_selected_units_are_private_and_never_activated(deployment, count, capsy
     herald = before["battuta-herald.service"].decode()
     assert "run-component --component herald" in herald and "UMask=0077" in herald
     assert "ProtectHome=read-only" not in herald
+    notebooklm = before["battuta-notebooklm.service"].decode()
+    assert "--transport http --host 127.0.0.1 --port 8999" in notebooklm and "notebooklm-mcp" in notebooklm
     assert not (units / "default.target.wants").exists()
     assert ("battuta-worker@3.service" in capsys.readouterr().out) == (count == 3)
+
+
+def test_notebooklm_service_is_main_only_and_needs_the_pinned_tool(deployment, tmp_path):
+    root, env, node, units = deployment
+    services.install_services(root, env_file=env, node=node, deployment="influencer")
+    assert not (units / "battuta-notebooklm.service").exists()
+    written = set(units.iterdir())
+    (tmp_path / "tool-bin/notebooklm-mcp").unlink()
+    with pytest.raises(click.ClickException, match="notebooklm-py"):
+        services.install_services(root, env_file=env, node=node)
+    assert set(units.iterdir()) == written
 
 
 @pytest.mark.parametrize("symlink", [False, True], ids=["custom-file", "symlink"])

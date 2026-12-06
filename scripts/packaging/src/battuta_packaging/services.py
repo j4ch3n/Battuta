@@ -32,6 +32,8 @@ def install_services(root: Path, *, env_file: Path, node: Path, replace: bool = 
     for path in (root, env_file, node, tools, Path(uv).parent, Path.home()):
         if re.search(r"[^a-zA-Z0-9_./-]", str(path)):
             raise click.ClickException("Service paths must not contain spaces or systemd special characters")
+    if deployment == "main" and not (tools / "notebooklm-mcp").is_file():
+        raise click.ClickException("Install notebooklm-py[mcp,headless]==0.8.7 with uv tool before installing the main services")
     active = subprocess.run(["systemctl", "--user", "list-units", "battuta-worker@*.service", "--all", "--plain", "--no-legend"], capture_output=True, text=True)
     if active.returncode:
         raise click.ClickException("Cannot inspect existing worker services")
@@ -97,7 +99,27 @@ RestartSec=5
 [Install]
 WantedBy=default.target
 '''
-    directory = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "systemd/user"
+    if deployment == "main":
+        # Upstream server run directly from the pinned tool install; no Battuta wrapper. It keeps the operator's HOME so cookie refresh can write its profile.
+        units["battuta-notebooklm.service"] = f'''[Unit]
+Description=Battuta NotebookLM MCP server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+Environment="PATH={path_value}"
+Environment=HOME={Path.home()}
+Environment=PYTHONDONTWRITEBYTECODE=1
+UMask=0077
+ExecStart={tools / "notebooklm-mcp"} --transport http --host 127.0.0.1 --port 8999
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
+'''
+    directory =Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "systemd/user"
     for parent in (directory.parent.parent, directory.parent, directory):
         if parent.is_symlink() or (parent.exists() and not parent.is_dir()):
             raise click.ClickException(f"Unsafe service directory: {parent}")
@@ -117,6 +139,6 @@ WantedBy=default.target
                 temporary.unlink(missing_ok=True)
     selected = [*(f"battuta-{component}.service" for component in components)]
     if deployment == "main":
-        selected.extend(["battuta-cos.service", "battuta-manager.service"])
+        selected.extend(["battuta-cos.service", "battuta-manager.service", "battuta-notebooklm.service"])
     selected.extend(sorted(expected))
     click.echo("Installed units without activation. After owner approval:\nsystemctl --user daemon-reload\nsystemctl --user enable --now " + " ".join(selected))
