@@ -2,7 +2,7 @@
 Battuta {{ tag }} install instructions: Oracle Ampere (main machine)
 ==================================================================
 
-Bundle:        main (CoS, Manager, coder and researcher workers, memory, artifacts, speech, documents, locations, herald, NotebookLM)
+Bundle:        main (CoS, Manager, coder, researcher and ML workers, memory, artifacts, speech, documents, locations, herald, NotebookLM, Colab machine tools)
 Platform:      Oracle Linux 9 on AArch64 (OCI Ampere A1)
 {%- else -%}
 Battuta {{ tag }} install instructions: Raspberry Pi (influencer machine)
@@ -42,7 +42,7 @@ Download into a new, empty directory outside the installation path.
 {%- if deployment != "main" %}
 The influencer bundle does not use `battuta-artifacts`, `battuta-memory`,
 `battuta-speech`, `battuta-doc`, `battuta-location`, `battuta-herald`,
-`herald-drills.zip`, or the NotebookLM service.
+`battuta-colab`, `herald-drills.zip`, or the NotebookLM service.
 {% endif %}
 
 2. Verify checksums
@@ -77,6 +77,12 @@ The main bundle also needs the pinned upstream NotebookLM tool, which is not a B
 (see RELEASE.md step 2 and docs/notebooklm-setup.md):
 
   uv tool install --managed-python --python 3.12 --no-build --force "notebooklm-py[mcp,headless]==0.8.7"
+
+The main bundle's Colab machine tools also need the Colab CLI, which is not a Battuta wheel, and
+the owner's Colab sign-in, writer key and Hugging Face token (see RELEASE.md step 2 and
+docs/colab-service-setup.md):
+
+  uv tool install --managed-python --python 3.12 --no-build --force "google-colab-cli==0.8.1"
 {%- endif %}
   export PATH="$(uv tool dir --bin):$PATH"
 {%- for wheel in wheels %}
@@ -134,7 +140,7 @@ sessions are kept. To roll back, rename the releases back the same way.
 Launch is an owner decision. After setup validation passes, generate the
 services and review the printed activation command, which covers
 {%- if deployment == "main" %} memory,
-artifacts, speech, documents, location, herald, NotebookLM, CoS, Manager, and the selected workers.
+artifacts, speech, documents, location, herald, NotebookLM, Colab machine tools, CoS, Manager, and the selected workers.
 {%- else %} only the
 influencer worker.
 {%- endif %} Activate it only with owner approval.

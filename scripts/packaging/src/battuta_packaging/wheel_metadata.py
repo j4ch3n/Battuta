@@ -35,6 +35,7 @@ PROJECTS = {
     "battuta-doc": "doc-service",
     "battuta-location": "location-service",
     "battuta-herald": "herald-service",
+    "battuta-colab": "colab-service",
     "battuta-packaging": "scripts/packaging",
 }
 

@@ -49,7 +49,8 @@ Research runs use the `research` template, which names the `research` skill.
 ## MCP servers
 
 `[harness] mcp` selects servers for delegated runs. Coder and researcher workers
-declare `battuta-doc`, `battuta-location` and `speech`; review runs use the same servers.
+declare `battuta-doc`, `battuta-location` and `speech`; review runs use the same servers. ML worker
+runs declare `colab-machines`.
 
 - **Claude Code:** delegated sessions use only their worker's `.pi/harness-mcp.json`
   selections, ignoring user and project MCP settings. The document server's timeout is

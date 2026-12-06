@@ -15,14 +15,14 @@ human acceptance, not agent-run setup checks.
 
 Ask the owner which bundle to set up if not specified. Each bundle has its own
 platform archive and install instructions: main uses `oracle-ampere`, influencer uses
-`raspberry-pi`. Each bundle installs only its wheels: main needs all nine, and
-influencer omits `battuta-artifacts`, `battuta-memory`, `battuta-speech`, `battuta-doc`, `battuta-location`, `battuta-herald`, `herald-drills.zip`, and the NotebookLM service. The bundle controls private
+`raspberry-pi`. Each bundle installs only its wheels: main needs all ten, and
+influencer omits `battuta-artifacts`, `battuta-memory`, `battuta-speech`, `battuta-doc`, `battuta-location`, `battuta-herald`, `battuta-colab`, `herald-drills.zip`, and the NotebookLM service. The bundle controls private
 configuration and generated services, not the files included in the archive.
 
-| Bundle             | `deployment` | Configured bots                                     | Services to activate after approval                                                    | Setup validation                                                                           |
-| ------------------ | ------------ | --------------------------------------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| Main machine       | `main`       | CoS, Manager, selected coder and researcher workers | memory, artifacts, speech, documents, location, herald, CoS, Manager, selected workers | Bundle validation, private configuration and named service status                          |
-| Influencer machine | `influencer` | Exactly one influencer worker                       | selected worker                                                                        | Bundle validation, worker private configuration, ADB availability and named service status |
+| Bundle             | `deployment` | Configured bots                                         | Services to activate after approval                                                                         | Setup validation                                                                           |
+| ------------------ | ------------ | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Main machine       | `main`       | CoS, Manager, selected coder, researcher and ML workers | memory, artifacts, speech, documents, location, herald, Colab machine tools, CoS, Manager, selected workers | Bundle validation, private configuration and named service status                          |
+| Influencer machine | `influencer` | Exactly one influencer worker                           | selected worker                                                                                             | Bundle validation, worker private configuration, ADB availability and named service status |
 
 Set both `deployment` and `platform` in the trusted shell before continuing:
 `deployment=main platform=oracle-ampere` or
@@ -139,8 +139,9 @@ keep using that download directory and its verified assets:
 
 - `battuta-vX.Y.Z-<platform>-arm64.tar.gz` and its `.sha256`, for your platform.
 - Wheels for your bundle (filenames use underscores): `battuta-project`, `battuta-bot-setup`,
-  and `battuta-packaging`; main also needs `battuta-artifacts`, `battuta-memory`, `battuta-speech`, `battuta-doc`, `battuta-location`, and `battuta-herald`.
+  and `battuta-packaging`; main also needs `battuta-artifacts`, `battuta-memory`, `battuta-speech`, `battuta-doc`, `battuta-location`, `battuta-herald`, and `battuta-colab`.
 - Main also needs the pinned upstream NotebookLM tool, which is not a Battuta wheel; see [NotebookLM setup](docs/notebooklm-setup.md).
+- Main also needs the Google Colab CLI `0.8.1`, which is not a Battuta wheel, and the owner's Colab sign-in and keys; see [Colab machine tools setup](docs/colab-service-setup.md).
 - `herald-drills.zip` and `herald-drills.zip.sha256` (main bundle only).
 - `python-tools-version.txt` and `python-tools-SHA256SUMS`.
 
@@ -179,7 +180,7 @@ source installations, or `--with` arguments.
 
 ```bash
 case "$deployment" in
-  main) packages="battuta-project battuta-artifacts battuta-memory battuta-speech battuta-doc battuta-location battuta-herald battuta-bot-setup battuta-packaging" ;;
+  main) packages="battuta-project battuta-artifacts battuta-memory battuta-speech battuta-doc battuta-location battuta-herald battuta-colab battuta-bot-setup battuta-packaging" ;;
   influencer) packages="battuta-project battuta-bot-setup battuta-packaging" ;;
 esac
 for package in $packages; do
@@ -389,8 +390,8 @@ battuta-packaging install-services --root "$install_path" \
   --deployment "${deployment:?Choose main or influencer}"
 ```
 
-The main bundle writes CoS, Manager, memory, artifact, speech, document, location, herald, NotebookLM, and
-`battuta-worker@.service` definitions. The influencer bundle writes only the
+The main bundle writes CoS, Manager, memory, artifact, speech, document, location, herald, NotebookLM, Colab machine tools
+(`battuta-colab.service`), and `battuta-worker@.service` definitions. The influencer bundle writes only the
 `battuta-worker@.service` definition. Confirm the printed activation
 list matches the table above before proceeding.
 
@@ -484,6 +485,7 @@ the owner confirms it.
 | Document parsing MCP (main only)                                       | [Document service setup](docs/doc-service-setup.md)                             |
 | Location MCP and map exports (main only)                               | [Location service setup](docs/location-service-setup.md)                        |
 | NotebookLM MCP for CoS and researcher harness (main only)              | [NotebookLM setup](docs/notebooklm-setup.md)                                    |
+| Colab machine tools for CoS and ML worker runs (main only)             | [Colab machine tools setup](docs/colab-service-setup.md)                        |
 | Artifact service and CLI                                               | [Artifact setup](docs/artifact-service-setup.md)                                |
 | Project-management CLI                                                 | Installed with the Python wheels above                                          |
 | Assignment MCP                                                         | [Assignment setup](docs/assignments-setup.md)                                   |

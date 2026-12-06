@@ -31,7 +31,7 @@ system-owned jobs (`battuta-herald reconcile-system-jobs`); see
 [Herald service](herald-service.md) and [memory runtime](memory-service.md#nightly-dream).
 
 `BATTUTA_WORKER_<N>_TYPE` entries select workers in each environment file;
-for example, `BATTUTA_WORKER_1_TYPE=coder` selects a coder as worker-1 (types: `coder`, `researcher`, `influencer`). No entries selects none.
+for example, `BATTUTA_WORKER_1_TYPE=coder` selects a coder as worker-1 (types: `coder`, `researcher`, `influencer`, `ml`). No entries selects none.
 Each bot gets its own tmux pane. Worker state uses
 `$HOME/.battuta/pi-bots/worker-N/.pi`. `make dev` retains the `services` window for
 memory and Edge Functions; Supabase must already be running. Worker launch waits
