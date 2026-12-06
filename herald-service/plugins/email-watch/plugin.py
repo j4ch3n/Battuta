@@ -185,7 +185,7 @@ async def invoke(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                 continue
             seen_set.add(msg_id)
             account_new_ids.append(msg_id)
-            new_emails.append({"account": account, "id": msg_id, **item})
+            new_emails.append({**item, "account": account, "id": msg_id})
 
         if account_new_ids:
             accounts_with_new.append(account)
@@ -196,8 +196,9 @@ async def invoke(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                 "updated_at": datetime.now(timezone.utc).isoformat(),
             }
 
-    for cursor_key, cursor_val in pending_cursors.items():
-        await ctx.state.set(cursor_key, cursor_val)
+    if not ctx.dry_run:
+        for cursor_key, cursor_val in pending_cursors.items():
+            await ctx.state.set(cursor_key, cursor_val)
 
     if not new_emails:
         return {

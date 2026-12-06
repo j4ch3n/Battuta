@@ -292,6 +292,28 @@ async def test_email_watch_multi_account_cursor_batch_and_prompt(tmp_path: Path)
     assert [item["id"] for item in r3.data["emails"]] == ["b-2"]
     assert r3.data["emails"][0]["account"] == "bob@work.org"
 
+    # Dry-run with item containing null account/id preserves normalized values and leaves state untouched.
+    mailbox["alice@example.com"].insert(
+        0,
+        {"id": None, "threadId": "a-dry-1", "account": None, "subject": "Urgent", "from": "ceo@example.com"},
+    )
+    snapshot = json.loads(json.dumps(ctx.state.data))
+    dry_ctx = FakeContext("email-watch", PLUGINS_ROOT / "email-watch", gog_handler, dry_run=True, state=FakeState(snapshot))
+    r_dry = InvokeResult.model_validate(await invoke(dry_ctx, {}))
+    assert r_dry.status == "ok"
+    assert r_dry.notify is True
+    assert r_dry.data is not None
+    assert r_dry.data["emails"][0]["id"] == "a-dry-1"
+    assert r_dry.data["emails"][0]["account"] == "alice@example.com"
+    assert dry_ctx.state.data == ctx.state.data
+
+    # Subsequent real run still processes a-dry-1 since dry-run did not advance cursors.
+    r4 = InvokeResult.model_validate(await invoke(ctx, {}))
+    assert r4.status == "ok"
+    assert r4.notify is True
+    assert r4.data is not None
+    assert [item["id"] for item in r4.data["emails"]] == ["a-dry-1"]
+
 
 @pytest.mark.parametrize("failure_mode", ["invalid_account_entry", "auth_check_exit", "gmail_auth_stderr"])
 async def test_email_watch_surfaces_auth_expired_and_preserves_cursors(failure_mode: str) -> None:
@@ -400,12 +422,15 @@ async def test_calendar_planner_multi_account_decide_schedule_and_idempotency() 
         seen_keys.add(key)
         return {"action": action, "id": "job-nudge-1", **job}
 
+    # Seed a stale evaluated entry (>24h ago) to verify pruning on state update.
+    stale_iso = (now - timedelta(hours=48)).isoformat()
     ctx = FakeContext(
         "calendar-planner",
         PLUGINS_ROOT / "calendar-planner",
         gog_handler,
         decide_handler=decide_handler,
         schedule_handler=schedule_handler,
+        state=FakeState({"evaluated_events": {"old@example.com:evt-old:" + stale_iso: stale_iso}}),
     )
 
     first = InvokeResult.model_validate(await invoke(ctx, {}))
@@ -413,6 +438,8 @@ async def test_calendar_planner_multi_account_decide_schedule_and_idempotency() 
     assert first.notify is True
     assert len(ctx.decide_calls) == 2
     assert len(ctx.schedule_calls) == 1
+    assert "old@example.com:evt-old:" + stale_iso not in ctx.state.data["evaluated_events"]
+    assert len(ctx.state.data["evaluated_events"]) == 2
 
     scheduled = ctx.schedule_calls[0]
     assert scheduled["plugin_id"] == "timed-nudge"
@@ -423,10 +450,29 @@ async def test_calendar_planner_multi_account_decide_schedule_and_idempotency() 
     scheduled_at = datetime.fromisoformat(scheduled["schedule"]["run_at"])
     assert scheduled_at == keynote_start - timedelta(minutes=15)
 
-    # Re-run when idempotency_key already planned -> notify=False
+    # Second run with unchanged events makes 0 ctx.decide and 0 ctx.schedule calls -> notify=False
     second = InvokeResult.model_validate(await invoke(ctx, {}))
     assert second.status == "ok"
     assert second.notify is False
+    assert len(ctx.decide_calls) == 2
+    assert len(ctx.schedule_calls) == 1
+
+    # dry_run=True evaluates without writing ctx.state or scheduling; lead_minutes=0 uses exact start time.
+    dry_ctx = FakeContext(
+        "calendar-planner",
+        PLUGINS_ROOT / "calendar-planner",
+        gog_handler,
+        decide_handler=decide_handler,
+        schedule_handler=schedule_handler,
+        dry_run=True,
+    )
+    dry_res = InvokeResult.model_validate(await invoke(dry_ctx, {"lead_minutes": 0}))
+    assert dry_res.status == "ok"
+    assert dry_res.notify is True
+    assert dry_ctx.state.data == {}
+    assert len(dry_ctx.schedule_calls) == 0
+    assert dry_res.data is not None
+    assert datetime.fromisoformat(dry_res.data["newly_planned"][0]["run_at"]) == keynote_start
 
 
 async def test_calendar_planner_surfaces_auth_expired_and_zero_events_and_missing_gog() -> None:

@@ -8,6 +8,9 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 _DEFAULT_LEAD_MINUTES = 15
+_EVALUATED_STATE_KEY = "evaluated_events"
+_PRUNE_HORIZON = timedelta(hours=24)
+_MAX_EVALUATED_ENTRIES = 500
 _AUTH_ERROR_HINTS = (
     "auth",
     "token",
@@ -105,6 +108,26 @@ def _job_name_for_event(account: str, event_id: str, start_utc_iso: str) -> str:
     return f"cal-nudge-{digest}"
 
 
+def _prune_evaluated(raw_state: Any, cutoff: datetime) -> dict[str, str]:
+    if not isinstance(raw_state, dict):
+        return {}
+    kept: list[tuple[datetime, str, str]] = []
+    for key, raw_start in raw_state.items():
+        if not isinstance(key, str) or not isinstance(raw_start, str):
+            continue
+        try:
+            parsed = datetime.fromisoformat(raw_start)
+        except ValueError:
+            continue
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        parsed_utc = parsed.astimezone(timezone.utc)
+        if parsed_utc >= cutoff:
+            kept.append((parsed_utc, key, parsed_utc.isoformat()))
+    kept.sort(key=lambda item: item[0], reverse=True)
+    return {key: iso for _, key, iso in kept[:_MAX_EVALUATED_ENTRIES]}
+
+
 async def invoke(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     """Inspect upcoming calendar events across all `gog` accounts and schedule nudges."""
     try:
@@ -149,11 +172,17 @@ async def invoke(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
             "message": "No connected Google accounts with Calendar access found via gog auth list",
         }
 
-    lead_minutes = int(params.get("lead_minutes") or _DEFAULT_LEAD_MINUTES)
+    raw_lead = params.get("lead_minutes")
+    lead_minutes = _DEFAULT_LEAD_MINUTES if raw_lead is None else int(raw_lead)
     days_param = params.get("days")
     range_flags = ["--days", str(int(days_param))] if days_param is not None else ["--today"]
 
     now = datetime.now(timezone.utc)
+    evaluated_state = _prune_evaluated(
+        await ctx.state.get(_EVALUATED_STATE_KEY),
+        now - _PRUNE_HORIZON,
+    )
+    updated_evaluated = dict(evaluated_state)
     candidates: list[dict[str, Any]] = []
 
     for account in accounts:
@@ -222,8 +251,24 @@ async def invoke(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
 
     newly_planned: list[dict[str, Any]] = []
     already_planned: list[dict[str, Any]] = []
+    evaluated_count = 0
 
     for cand in candidates:
+        start_utc = cand["start_dt"].astimezone(timezone.utc)
+        start_utc_iso = start_utc.isoformat()
+        event_key = f"{cand['account']}:{cand['event_id']}:{start_utc_iso}"
+        if event_key in evaluated_state:
+            already_planned.append(
+                {
+                    "account": cand["account"],
+                    "event_id": cand["event_id"],
+                    "summary": cand["summary"],
+                    "action": "cached",
+                }
+            )
+            continue
+
+        evaluated_count += 1
         decision = await ctx.decide(
             (
                 "Decide whether this upcoming calendar event warrants a proactive reminder nudge "
@@ -241,16 +286,15 @@ async def invoke(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                 "attendees_count": cand["attendees_count"],
             },
         )
+        updated_evaluated[event_key] = start_utc_iso
         if not decision.notify:
             continue
 
-        start_utc = cand["start_dt"].astimezone(timezone.utc)
         nudge_at = start_utc - timedelta(minutes=lead_minutes)
         if nudge_at < now:
             nudge_at = now
 
-        start_utc_iso = start_utc.isoformat()
-        idempotency_key = f"calendar-nudge:{cand['account']}:{cand['event_id']}:{start_utc_iso}"
+        idempotency_key = f"calendar-nudge:{event_key}"
         job_payload = {
             "name": _job_name_for_event(cand["account"], cand["event_id"], start_utc_iso),
             "plugin_id": "timed-nudge",
@@ -282,6 +326,12 @@ async def invoke(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         else:
             already_planned.append(entry)
 
+    if not ctx.dry_run and updated_evaluated != evaluated_state:
+        await ctx.state.set(
+            _EVALUATED_STATE_KEY,
+            _prune_evaluated(updated_evaluated, now - _PRUNE_HORIZON),
+        )
+
     if not newly_planned:
         return {
             "status": "ok",
@@ -289,7 +339,7 @@ async def invoke(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
             "message": "No new calendar nudges planned.",
             "data": {
                 "accounts": accounts,
-                "evaluated": len(candidates),
+                "evaluated": evaluated_count,
                 "newly_planned": [],
                 "already_planned": already_planned,
             },
@@ -306,7 +356,7 @@ async def invoke(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         "message": "\n".join(lines),
         "data": {
             "accounts": accounts,
-            "evaluated": len(candidates),
+            "evaluated": evaluated_count,
             "newly_planned": newly_planned,
             "already_planned": already_planned,
         },
