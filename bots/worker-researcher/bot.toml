@@ -34,7 +34,7 @@ policy = "create-only"
 
 # Skills shared with delegated harness sessions on the host, copied from the catalog independently of the selection below.
 [harness]
-skills = ["research", "read-documents", "artifacts", "geo-service"]
+skills = ["research", "read-documents", "artifacts", "geo-service", "notebooklm"]
 mcp = ["battuta-doc", "speech", "battuta-location", "notebooklm"]
 
 [skills]

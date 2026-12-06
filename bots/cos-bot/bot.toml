@@ -102,4 +102,5 @@ include = [
   "impeccable",
   "geo-service",
   "herald",
+  "notebooklm",
 ]

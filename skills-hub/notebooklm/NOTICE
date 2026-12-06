@@ -1,0 +1,3 @@
+Upstream: notebooklm-py 0.8.7 (teng-lin/notebooklm-py), MIT License.
+The notebooklm skill's guidance is adapted from the upstream notebooklm skill for the
+shared notebooklm MCP connection. The upstream license text is kept in LICENSE.
