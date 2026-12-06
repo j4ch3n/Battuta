@@ -10,7 +10,7 @@ import pytest
 from pydantic import ValidationError
 
 from battuta_herald.config import HeraldError, Settings
-from battuta_herald.logging_setup import configure_daemon_logger, get_plugin_logger
+from battuta_herald.logging_setup import configure_daemon_logger, get_drill_logger
 from battuta_herald.schemas import (
     CronSchedule,
     DecisionResult,
@@ -20,7 +20,7 @@ from battuta_herald.schemas import (
     JobRecord,
     JobUpdate,
     OnceSchedule,
-    PluginManifest,
+    DrillManifest,
     RunRecord,
 )
 
@@ -28,7 +28,7 @@ from battuta_herald.schemas import (
 def test_settings_defaults_and_env_overrides(tmp_path: Path) -> None:
     defaults = Settings.from_env({})
     home = Path.home()
-    assert defaults.plugins_dir == home / ".battuta" / "herald-plugins"
+    assert defaults.drills_dir == home / ".battuta" / "herald-drills"
     assert defaults.db_path == home / ".battuta" / "herald.db"
     assert defaults.locks_dir == home / ".battuta" / "herald-locks"
     assert defaults.host == "127.0.0.1"
@@ -43,7 +43,7 @@ def test_settings_defaults_and_env_overrides(tmp_path: Path) -> None:
 
     overridden = Settings.from_env(
         {
-            "HERALD_PLUGINS_DIR": str(tmp_path / "plugins"),
+            "HERALD_DRILLS_DIR": str(tmp_path / "drills"),
             "HERALD_DB_PATH": str(tmp_path / "custom.db"),
             "HERALD_LOCKS_DIR": str(tmp_path / "locks"),
             "HERALD_HOST": "localhost",
@@ -57,7 +57,7 @@ def test_settings_defaults_and_env_overrides(tmp_path: Path) -> None:
             "HERALD_UV_BIN": "/opt/bin/uv",
         }
     )
-    assert overridden.plugins_dir == tmp_path / "plugins"
+    assert overridden.drills_dir == tmp_path / "drills"
     assert overridden.db_path == tmp_path / "custom.db"
     assert overridden.locks_dir == tmp_path / "locks"
     assert overridden.host == "localhost"
@@ -103,20 +103,20 @@ def test_decision_result_is_frozen_and_forbids_extra() -> None:
         DecisionResult(notify=False, summary="s", reason="r", extra=1)  # type: ignore[call-arg]
 
 
-def test_plugin_manifest_validates_kind_and_forbids_extra() -> None:
-    m = PluginManifest(kind="script_prompt", description="Watch inbox")
+def test_drill_manifest_validates_kind_and_forbids_extra() -> None:
+    m = DrillManifest(kind="script_prompt", description="Watch inbox")
     assert m.params_schema == {}
     with pytest.raises(ValidationError):
-        PluginManifest(kind="agent", description="Unsupported")  # type: ignore[arg-type]
+        DrillManifest(kind="agent", description="Unsupported")  # type: ignore[arg-type]
     with pytest.raises(ValidationError):
-        PluginManifest(kind="prompt", description="Ok", unexpected=True)  # type: ignore[call-arg]
+        DrillManifest(kind="prompt", description="Ok", unexpected=True)  # type: ignore[call-arg]
 
 
 def test_schedule_spec_discriminates_cron_interval_once() -> None:
     c = JobCreate(
         name="dream",
         target_role="cos",
-        plugin_id="nightly-memory-dream",
+        drill_id="nightly-memory-dream",
         schedule={"type": "cron", "expr": "30 5 * * *", "timezone": "Europe/London"},  # type: ignore[arg-type]
     )
     assert isinstance(c.schedule, CronSchedule)
@@ -129,7 +129,7 @@ def test_schedule_spec_discriminates_cron_interval_once() -> None:
     interval_job = JobCreate(
         name="pr-poll",
         target_role="manager",
-        plugin_id="pr-watch",
+        drill_id="pr-watch",
         schedule={"type": "interval", "seconds": 60},  # type: ignore[arg-type]
     )
     assert isinstance(interval_job.schedule, IntervalSchedule)
@@ -138,7 +138,7 @@ def test_schedule_spec_discriminates_cron_interval_once() -> None:
         JobCreate(
             name="bad",
             target_role="worker-1",  # type: ignore[arg-type]
-            plugin_id="x",
+            drill_id="x",
             schedule={"type": "interval", "seconds": 60},  # type: ignore[arg-type]
         )
 
@@ -176,7 +176,7 @@ def test_job_update_job_record_and_run_record_forbid_extra() -> None:
         name="dream",
         target_role="cos",
         project="battuta",
-        plugin_id="nightly-memory-dream",
+        drill_id="nightly-memory-dream",
         params={},
         schedule=CronSchedule(expr="30 5 * * *"),
         delivery="queue",
@@ -193,7 +193,7 @@ def test_job_update_job_record_and_run_record_forbid_extra() -> None:
     run = RunRecord(
         id="run-1",
         job_id="job-1",
-        plugin_id="nightly-memory-dream",
+        drill_id="nightly-memory-dream",
         target_role="cos",
         status="running",
         started_at=now,
@@ -211,11 +211,11 @@ def cleanup_herald_loggers():
                 handler.close()
 
 
-def test_loggers_use_timed_rotating_handler_under_plugins_dir(
+def test_loggers_use_timed_rotating_handler_under_drills_dir(
     tmp_path: Path, cleanup_herald_loggers: None
 ) -> None:
     daemon_log = configure_daemon_logger(tmp_path)
-    plugin_log = get_plugin_logger(tmp_path, "pr-watch")
+    drill_log = get_drill_logger(tmp_path, "pr-watch")
 
     handlers = [h for h in daemon_log.handlers if isinstance(h, TimedRotatingFileHandler)]
     assert len(handlers) == 1
@@ -226,26 +226,26 @@ def test_loggers_use_timed_rotating_handler_under_plugins_dir(
     assert handlers[0].formatter.converter is time.gmtime
     assert Path(handlers[0].baseFilename) == (tmp_path / "_logs" / "herald.log").resolve()
 
-    plugin_handlers = [h for h in plugin_log.handlers if isinstance(h, TimedRotatingFileHandler)]
-    assert len(plugin_handlers) == 1
-    assert plugin_handlers[0].backupCount == 30
-    assert plugin_handlers[0].when == "MIDNIGHT"
-    assert plugin_handlers[0].utc is True
-    assert plugin_handlers[0].formatter is not None
-    assert plugin_handlers[0].formatter.converter is time.gmtime
-    assert Path(plugin_handlers[0].baseFilename) == (tmp_path / "pr-watch" / "logs" / "plugin.log").resolve()
+    drill_handlers = [h for h in drill_log.handlers if isinstance(h, TimedRotatingFileHandler)]
+    assert len(drill_handlers) == 1
+    assert drill_handlers[0].backupCount == 30
+    assert drill_handlers[0].when == "MIDNIGHT"
+    assert drill_handlers[0].utc is True
+    assert drill_handlers[0].formatter is not None
+    assert drill_handlers[0].formatter.converter is time.gmtime
+    assert Path(drill_handlers[0].baseFilename) == (tmp_path / "pr-watch" / "logs" / "drill.log").resolve()
 
     assert (tmp_path / "_logs").is_dir()
     assert (tmp_path / "pr-watch" / "logs").is_dir()
 
     daemon_log.info("daemon booted")
-    plugin_log.info("plugin invoked")
-    for h in [*daemon_log.handlers, *plugin_log.handlers]:
+    drill_log.info("drill invoked")
+    for h in [*daemon_log.handlers, *drill_log.handlers]:
         h.flush()
     daemon_text = (tmp_path / "_logs" / "herald.log").read_text(encoding="utf-8")
-    plugin_text = (tmp_path / "pr-watch" / "logs" / "plugin.log").read_text(encoding="utf-8")
+    drill_text = (tmp_path / "pr-watch" / "logs" / "drill.log").read_text(encoding="utf-8")
     assert "Z INFO battuta_herald.daemon daemon booted" in daemon_text
-    assert "Z INFO battuta_herald.plugin.pr-watch plugin invoked" in plugin_text
+    assert "Z INFO battuta_herald.drill.pr-watch drill invoked" in drill_text
 
     # Reconfiguring with a new directory replaces rather than duplicates handlers.
     second_dir = tmp_path / "second"
@@ -256,7 +256,7 @@ def test_loggers_use_timed_rotating_handler_under_plugins_dir(
     assert Path(handlers_2[0].baseFilename) == (second_dir / "_logs" / "herald.log").resolve()
 
 
-def test_get_plugin_logger_rejects_traversal(tmp_path: Path) -> None:
+def test_get_drill_logger_rejects_traversal(tmp_path: Path) -> None:
     with pytest.raises(HeraldError) as exc:
-        get_plugin_logger(tmp_path, "../escape")
-    assert exc.value.code == "invalid_plugin_id"
+        get_drill_logger(tmp_path, "../escape")
+    assert exc.value.code == "invalid_drill_id"

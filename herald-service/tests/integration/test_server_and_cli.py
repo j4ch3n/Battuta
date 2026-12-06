@@ -19,7 +19,7 @@ from battuta_herald.cli import reconcile_system_jobs
 from battuta_herald.config import HeraldError, Settings
 from battuta_herald.engine import HeraldEngine
 from battuta_herald.locks import ProcessLockManager
-from battuta_herald.plugins import PluginRegistry
+from battuta_herald.drills import DrillRegistry
 from battuta_herald.runner import SubprocessRunner
 from battuta_herald.schemas import CronSchedule, DecisionResult, JobCreate
 from battuta_herald.server import create_app
@@ -37,15 +37,15 @@ EXPECTED_MCP_TOOLS = {
     "herald_list_runs",
     "herald_get_run",
     "herald_kill_run",
-    "herald_plugin_init",
-    "herald_plugin_update",
-    "herald_plugin_prepare",
-    "herald_plugin_sync",
-    "herald_plugin_test",
+    "herald_drill_init",
+    "herald_drill_update",
+    "herald_drill_prepare",
+    "herald_drill_sync",
+    "herald_drill_test",
     "herald_hello",
-    "herald_get_plugin",
-    "herald_plugin_list",
-    "herald_plugin_remove",
+    "herald_get_drill",
+    "herald_drill_list",
+    "herald_drill_remove",
 }
 
 
@@ -116,25 +116,25 @@ def _write_fake_uv(tmp_path: Path) -> str:
 
 
 def _build_engine(tmp_path: Path) -> tuple[HeraldEngine, FakeMail, FakeDecision]:
-    plugins_dir = tmp_path / "plugins"
+    drills_dir = tmp_path / "drills"
     db_path = tmp_path / "herald.db"
     locks_dir = tmp_path / "locks"
     uv_bin = _write_fake_uv(tmp_path)
     settings = Settings(
-        plugins_dir=plugins_dir,
+        drills_dir=drills_dir,
         db_path=db_path,
         locks_dir=locks_dir,
         uv_bin=uv_bin,
     )
     store = HeraldStore(db_path)
-    plugins = PluginRegistry(plugins_dir, uv_bin=uv_bin)
-    runner = SubprocessRunner(ProcessLockManager(locks_dir), plugins_dir, kill_grace_seconds=0.2)
+    drills = DrillRegistry(drills_dir, uv_bin=uv_bin)
+    runner = SubprocessRunner(ProcessLockManager(locks_dir), drills_dir, kill_grace_seconds=0.2)
     decision = FakeDecision()
     mail = FakeMail()
     engine = HeraldEngine(
         settings,
         store,
-        plugins,
+        drills,
         runner,
         decision,  # type: ignore[arg-type]
         mail,  # type: ignore[arg-type]
@@ -206,7 +206,7 @@ async def test_health_and_dns_rebinding_protection(herald_env: dict[str, Any]) -
     assert (await client.get("/health", headers={"host": "[::1]evil.example"})).status_code == 403
     assert (await client.get("/health", headers={"host": "[::1]:notaport"})).status_code == 403
     assert (await client.get("/health", headers={"host": "evil.example"})).status_code == 403
-    assert (await client.post("/internal/plugins/sync", headers={"host": "evil.example"})).status_code == 403
+    assert (await client.post("/internal/drills/sync", headers={"host": "evil.example"})).status_code == 403
     assert (
         await client.post(
             "/mcp",
@@ -216,7 +216,7 @@ async def test_health_and_dns_rebinding_protection(herald_env: dict[str, Any]) -
     ).status_code == 421
 
 
-async def test_mcp_tool_roundtrip_plugins_jobs_and_runs(herald_env: dict[str, Any]) -> None:
+async def test_mcp_tool_roundtrip_drills_jobs_and_runs(herald_env: dict[str, Any]) -> None:
     client: httpx.AsyncClient = herald_env["client"]
     mail: FakeMail = herald_env["mail"]
 
@@ -231,9 +231,9 @@ async def test_mcp_tool_roundtrip_plugins_jobs_and_runs(herald_env: dict[str, An
 
             init_res = _body_of(
                 await session.call_tool(
-                    "herald_plugin_init",
+                    "herald_drill_init",
                     {
-                        "plugin_id": "nudge-demo",
+                        "drill_id": "nudge-demo",
                         "kind": "prompt",
                         "description": "Reusable nudge",
                         "params_schema": {
@@ -244,44 +244,44 @@ async def test_mcp_tool_roundtrip_plugins_jobs_and_runs(herald_env: dict[str, An
                     },
                 )
             )
-            assert init_res["plugin"]["status"] == "unprepared"
-            assert init_res["plugin"]["prompt_file"].endswith("nudge-demo/prompt.md")
-            assert init_res["plugin"]["params_schema"]["required"] == ["event"]
+            assert init_res["drill"]["status"] == "unprepared"
+            assert init_res["drill"]["prompt_file"].endswith("nudge-demo/prompt.md")
+            assert init_res["drill"]["params_schema"]["required"] == ["event"]
 
             _body_of(
                 await session.call_tool(
-                    "herald_plugin_update",
+                    "herald_drill_update",
                     {
-                        "plugin_id": "nudge-demo",
+                        "drill_id": "nudge-demo",
                         "prompt": "Reminder for {{event}}!",
                     },
                 )
             )
             prep_res = _body_of(
-                await session.call_tool("herald_plugin_prepare", {"plugin_id": "nudge-demo"})
+                await session.call_tool("herald_drill_prepare", {"drill_id": "nudge-demo"})
             )
-            assert prep_res["plugin"]["status"] == "ready"
+            assert prep_res["drill"]["status"] == "ready"
 
-            listed_plugins = _body_of(await session.call_tool("herald_plugin_list", {}))
-            assert [p["plugin_id"] for p in listed_plugins["plugins"]] == ["nudge-demo"]
-            assert listed_plugins["plugins"][0]["params_schema"]["required"] == ["event"]
+            listed_drills = _body_of(await session.call_tool("herald_drill_list", {}))
+            assert [p["drill_id"] for p in listed_drills["drills"]] == ["nudge-demo"]
+            assert listed_drills["drills"][0]["params_schema"]["required"] == ["event"]
 
-            plugin_detail = _body_of(
-                await session.call_tool("herald_get_plugin", {"plugin_id": "nudge-demo"})
+            drill_detail = _body_of(
+                await session.call_tool("herald_get_drill", {"drill_id": "nudge-demo"})
             )
-            assert plugin_detail["plugin"]["plugin_id"] == "nudge-demo"
-            assert plugin_detail["plugin"]["params_schema"]["required"] == ["event"]
-            assert plugin_detail["plugin"]["prompt_file"].endswith("nudge-demo/prompt.md")
+            assert drill_detail["drill"]["drill_id"] == "nudge-demo"
+            assert drill_detail["drill"]["params_schema"]["required"] == ["event"]
+            assert drill_detail["drill"]["prompt_file"].endswith("nudge-demo/prompt.md")
 
-            missing_plugin = _error_of(
-                await session.call_tool("herald_get_plugin", {"plugin_id": "does-not-exist"})
+            missing_drill = _error_of(
+                await session.call_tool("herald_get_drill", {"drill_id": "does-not-exist"})
             )
-            assert missing_plugin["code"] == "plugin_not_found"
+            assert missing_drill["code"] == "drill_not_found"
 
             test_res = _body_of(
                 await session.call_tool(
-                    "herald_plugin_test",
-                    {"plugin_id": "nudge-demo", "params": {"event": "keynote"}, "dry_run": True},
+                    "herald_drill_test",
+                    {"drill_id": "nudge-demo", "params": {"event": "keynote"}, "dry_run": True},
                 )
             )
             assert test_res["status"] == "succeeded"
@@ -295,7 +295,7 @@ async def test_mcp_tool_roundtrip_plugins_jobs_and_runs(herald_env: dict[str, An
                     {
                         "name": "keynote-nudge",
                         "target_role": "cos",
-                        "plugin_id": "nudge-demo",
+                        "drill_id": "nudge-demo",
                         "params": {"event": "keynote"},
                         "schedule": {"type": "interval", "seconds": 300},
                     },
@@ -326,16 +326,16 @@ async def test_mcp_tool_roundtrip_plugins_jobs_and_runs(herald_env: dict[str, An
             assert hello["jobs"][0]["name"] == "keynote-nudge"
             assert hello["jobs"][0]["schedule"] == "interval 300s"
             assert "params" not in hello["jobs"][0]
-            assert len(hello["plugins"]) == 1
-            assert set(hello["plugins"][0].keys()) == {"plugin_id", "kind", "status", "description"}
-            assert "params_schema" not in hello["plugins"][0]
+            assert len(hello["drills"]) == 1
+            assert set(hello["drills"][0].keys()) == {"drill_id", "kind", "status", "description"}
+            assert "params_schema" not in hello["drills"][0]
             assert hello["running_runs"] == []
 
-            # Active job blocks plugin removal unless force=True.
+            # Active job blocks drill removal unless force=True.
             blocked_remove = _error_of(
-                await session.call_tool("herald_plugin_remove", {"plugin_id": "nudge-demo"})
+                await session.call_tool("herald_drill_remove", {"drill_id": "nudge-demo"})
             )
-            assert blocked_remove["code"] == "plugin_in_use"
+            assert blocked_remove["code"] == "drill_in_use"
 
             ran = _body_of(
                 await session.call_tool("herald_run_job_now", {"job_id": job_id})
@@ -355,7 +355,7 @@ async def test_mcp_tool_roundtrip_plugins_jobs_and_runs(herald_env: dict[str, An
             assert cancelled["job"]["status"] == "cancelled"
 
             removed = _body_of(
-                await session.call_tool("herald_plugin_remove", {"plugin_id": "nudge-demo"})
+                await session.call_tool("herald_drill_remove", {"drill_id": "nudge-demo"})
             )
             assert removed["removed"] is True
 
@@ -374,15 +374,15 @@ async def test_mcp_kill_run_terminates_active_script_run(herald_env: dict[str, A
             await session.initialize()
             _body_of(
                 await session.call_tool(
-                    "herald_plugin_init",
-                    {"plugin_id": "slow-watch", "kind": "script", "description": "Slow script"},
+                    "herald_drill_init",
+                    {"drill_id": "slow-watch", "kind": "script", "description": "Slow script"},
                 )
             )
             _body_of(
                 await session.call_tool(
-                    "herald_plugin_update",
+                    "herald_drill_update",
                     {
-                        "plugin_id": "slow-watch",
+                        "drill_id": "slow-watch",
                         "code": (
                             "import asyncio, os\n"
                             "from pathlib import Path\n\n"
@@ -394,14 +394,14 @@ async def test_mcp_kill_run_terminates_active_script_run(herald_env: dict[str, A
                     },
                 )
             )
-            _body_of(await session.call_tool("herald_plugin_prepare", {"plugin_id": "slow-watch"}))
+            _body_of(await session.call_tool("herald_drill_prepare", {"drill_id": "slow-watch"}))
             created = _body_of(
                 await session.call_tool(
                     "herald_create_job",
                     {
                         "name": "slow-job",
                         "target_role": "manager",
-                        "plugin_id": "slow-watch",
+                        "drill_id": "slow-watch",
                         "schedule": {"type": "once", "delay_seconds": 3600},
                     },
                 )
@@ -445,10 +445,10 @@ async def test_internal_callback_rejects_bad_token_and_handles_callbacks(
 
     assert (await client.get("/internal/runs/r1/state/k")).status_code == 401
 
-    # Prepare a ready plugin so /schedule can target it.
-    await engine.plugins.init_plugin("timed-nudge", "prompt", "Nudge")
-    await engine.plugins.update_plugin("timed-nudge", prompt="Nudge: {{msg}}")
-    await engine.plugins.prepare_plugin("timed-nudge")
+    # Prepare a ready drill so /schedule can target it.
+    await engine.drills.init_drill("timed-nudge", "prompt", "Nudge")
+    await engine.drills.update_drill("timed-nudge", prompt="Nudge: {{msg}}")
+    await engine.drills.prepare_drill("timed-nudge")
 
     token = engine.register_run_token("run-cb-1", "job-parent-1", "manager", False)
     auth_headers = {"Authorization": f"Bearer {token}"}
@@ -492,7 +492,7 @@ async def test_internal_callback_rejects_bad_token_and_handles_callbacks(
         headers=auth_headers,
         json={
             "name": "child-nudge-1",
-            "plugin_id": "timed-nudge",
+            "drill_id": "timed-nudge",
             "params": {"msg": "prep"},
             "schedule": {"type": "once", "delay_seconds": 600},
             "idempotency_key": "evt-1",
@@ -512,27 +512,27 @@ async def test_internal_callback_rejects_bad_token_and_handles_callbacks(
     assert cancel_res.json()["status"] == "cancelled"
 
 
-async def test_internal_plugins_sync_hot_registers_on_disk_plugin(herald_env: dict[str, Any]) -> None:
+async def test_internal_drills_sync_hot_registers_on_disk_drill(herald_env: dict[str, Any]) -> None:
     client: httpx.AsyncClient = herald_env["client"]
     engine: HeraldEngine = herald_env["engine"]
 
-    plugin_dir = engine.plugins.plugins_dir / "hot-added"
-    plugin_dir.mkdir(parents=True)
-    (plugin_dir / "manifest.toml").write_text('kind = "prompt"\ndescription = "Hot"\n', encoding="utf-8")
-    (plugin_dir / "prompt.md").write_text("Hello hot plugin", encoding="utf-8")
+    drill_dir = engine.drills.drills_dir / "hot-added"
+    drill_dir.mkdir(parents=True)
+    (drill_dir / "manifest.toml").write_text('kind = "prompt"\ndescription = "Hot"\n', encoding="utf-8")
+    (drill_dir / "prompt.md").write_text("Hello hot drill", encoding="utf-8")
 
-    assert engine.plugins.get_plugin("hot-added") is None
+    assert engine.drills.get_drill("hot-added") is None
 
-    res = await client.post("/internal/plugins/sync", json={"plugin_id": "hot-added"})
+    res = await client.post("/internal/drills/sync", json={"drill_id": "hot-added"})
     assert res.status_code == 200
-    plugins = res.json()["plugins"]
-    assert len(plugins) == 1
-    assert plugins[0]["plugin_id"] == "hot-added"
-    assert plugins[0]["status"] == "ready"
-    assert engine.plugins.get_plugin("hot-added") is not None
+    drills = res.json()["drills"]
+    assert len(drills) == 1
+    assert drills[0]["drill_id"] == "hot-added"
+    assert drills[0]["status"] == "ready"
+    assert engine.drills.get_drill("hot-added") is not None
 
 
-async def test_cli_sync_plugin_unpacks_and_notifies_daemon_or_succeeds_offline(
+async def test_cli_sync_drill_unpacks_and_notifies_daemon_or_succeeds_offline(
     herald_env: dict[str, Any],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -545,23 +545,23 @@ async def test_cli_sync_plugin_unpacks_and_notifies_daemon_or_succeeds_offline(
         zf.writestr("zip-prompt/manifest.toml", 'kind = "prompt"\ndescription = "From zip"\n')
         zf.writestr("zip-prompt/prompt.md", "Hi {{name}}")
 
-    monkeypatch.setenv("HERALD_PLUGINS_DIR", str(engine.plugins.plugins_dir))
+    monkeypatch.setenv("HERALD_DRILLS_DIR", str(engine.drills.drills_dir))
     monkeypatch.setenv("HERALD_DB_PATH", str(engine.settings.db_path))
     monkeypatch.setenv("HERALD_LOCKS_DIR", str(engine.settings.locks_dir))
     monkeypatch.setenv("HERALD_UV_BIN", engine.settings.uv_bin)
 
-    # 1. When daemon is unreachable (offline install), sync-plugin still unpacks & succeeds.
+    # 1. When daemon is unreachable (offline install), sync-drill still unpacks & succeeds.
     monkeypatch.setenv("HERALD_PORT", "59999")
     runner = CliRunner()
     offline_res = await asyncio.to_thread(
         runner.invoke,
         cli_main,
-        ["sync-plugin", "--zip", str(zip_path)],
+        ["sync-drill", "--zip", str(zip_path)],
     )
     assert offline_res.exit_code == 0, offline_res.output
-    assert (engine.plugins.plugins_dir / "zip-prompt" / "prompt.md").is_file()
+    assert (engine.drills.drills_dir / "zip-prompt" / "prompt.md").is_file()
 
-    # 2. When daemon IS reachable, sync-plugin hot-registers into the running engine.
+    # 2. When daemon IS reachable, sync-drill hot-registers into the running engine.
     import battuta_herald.cli as cli_mod
 
     monkeypatch.setenv("HERALD_PORT", "8905")
@@ -589,17 +589,17 @@ async def test_cli_sync_plugin_unpacks_and_notifies_daemon_or_succeeds_offline(
             return asyncio.run(_send())
 
     del orig_client_cls
-    # Ensure plugin wasn't registered in-memory on the running engine yet.
-    assert engine.plugins.get_plugin("zip-prompt") is None
+    # Ensure drill wasn't registered in-memory on the running engine yet.
+    assert engine.drills.get_drill("zip-prompt") is None
     monkeypatch.setattr(cli_mod.httpx, "Client", _ASGISyncShim)
 
     online_res = await asyncio.to_thread(
         runner.invoke,
         cli_main,
-        ["sync-plugin", "--zip", str(zip_path)],
+        ["sync-drill", "--zip", str(zip_path)],
     )
     assert online_res.exit_code == 0, online_res.output
-    reg = engine.plugins.get_plugin("zip-prompt")
+    reg = engine.drills.get_drill("zip-prompt")
     assert reg is not None and reg.status == "ready"
 
 
@@ -609,7 +609,7 @@ async def test_reconcile_system_jobs_is_idempotent_and_detects_conflict(
 ) -> None:
     db_path = tmp_path / "herald.db"
     monkeypatch.setenv("HERALD_DB_PATH", str(db_path))
-    monkeypatch.setenv("HERALD_PLUGINS_DIR", str(tmp_path / "plugins"))
+    monkeypatch.setenv("HERALD_DRILLS_DIR", str(tmp_path / "drills"))
     monkeypatch.setenv("HERALD_LOCKS_DIR", str(tmp_path / "locks"))
 
     runner = CliRunner()
@@ -624,14 +624,14 @@ async def test_reconcile_system_jobs_is_idempotent_and_detects_conflict(
         assert dream is not None
         assert dream.name == "battuta-memory-dream"
         assert dream.target_role == "cos"
-        assert dream.plugin_id == "nightly-memory-dream"
+        assert dream.drill_id == "nightly-memory-dream"
         assert dream.system_owned is True
         assert isinstance(dream.schedule, CronSchedule) and dream.schedule.expr == "30 5 * * *"
 
         assert stance is not None
         assert stance.name == "battuta-cos-stance-weekly"
         assert stance.target_role == "cos"
-        assert stance.plugin_id == "weekly-cos-stance"
+        assert stance.drill_id == "weekly-cos-stance"
         assert stance.system_owned is True
         assert isinstance(stance.schedule, CronSchedule) and stance.schedule.expr == "15 6 * * 1"
 
@@ -668,7 +668,7 @@ async def test_reconcile_system_jobs_is_idempotent_and_detects_conflict(
             JobCreate(
                 name="battuta-cos-stance-weekly",
                 target_role="cos",
-                plugin_id="weekly-cos-stance",
+                drill_id="weekly-cos-stance",
                 schedule=CronSchedule(type="cron", expr="0 9 * * *"),
             ),
             now_utc=datetime(2026, 12, 6, 12, 0, tzinfo=timezone.utc),
@@ -683,7 +683,7 @@ async def test_reconcile_system_jobs_is_idempotent_and_detects_conflict(
     assert "conflict" in res_conflict.output.lower()
 
 
-async def test_mcp_plugin_sync_force_remove_and_error_responses(herald_env: dict[str, Any]) -> None:
+async def test_mcp_drill_sync_force_remove_and_error_responses(herald_env: dict[str, Any]) -> None:
     client: httpx.AsyncClient = herald_env["client"]
     engine: HeraldEngine = herald_env["engine"]
     tmp_path: Path = herald_env["tmp_path"]
@@ -701,10 +701,10 @@ async def test_mcp_plugin_sync_force_remove_and_error_responses(herald_env: dict
             await session.initialize()
 
             synced = _body_of(
-                await session.call_tool("herald_plugin_sync", {"zip_path": str(zip_path)})
+                await session.call_tool("herald_drill_sync", {"zip_path": str(zip_path)})
             )
-            assert [p["plugin_id"] for p in synced["plugins"]] == ["from-mcp-zip"]
-            assert synced["plugins"][0]["status"] == "ready"
+            assert [p["drill_id"] for p in synced["drills"]] == ["from-mcp-zip"]
+            assert synced["drills"][0]["status"] == "ready"
 
             created = _body_of(
                 await session.call_tool(
@@ -712,22 +712,22 @@ async def test_mcp_plugin_sync_force_remove_and_error_responses(herald_env: dict
                     {
                         "name": "active-zip-job",
                         "target_role": "cos",
-                        "plugin_id": "from-mcp-zip",
+                        "drill_id": "from-mcp-zip",
                         "schedule": {"type": "once", "delay_seconds": 600},
                     },
                 )
             )
             assert created["action"] == "created"
 
-            # force=True removes the plugin even while an active job references it.
+            # force=True removes the drill even while an active job references it.
             removed = _body_of(
                 await session.call_tool(
-                    "herald_plugin_remove",
-                    {"plugin_id": "from-mcp-zip", "force": True},
+                    "herald_drill_remove",
+                    {"drill_id": "from-mcp-zip", "force": True},
                 )
             )
-            assert removed == {"plugin_id": "from-mcp-zip", "removed": True}
-            assert engine.plugins.get_plugin("from-mcp-zip") is None
+            assert removed == {"drill_id": "from-mcp-zip", "removed": True}
+            assert engine.drills.get_drill("from-mcp-zip") is None
 
             missing_job = _error_of(
                 await session.call_tool("herald_get_job", {"job_id": "does-not-exist"})
@@ -758,9 +758,9 @@ async def test_sdk_herald_context_roundtrip_and_callback_protections(
     client: httpx.AsyncClient = herald_env["client"]
     tmp_path: Path = herald_env["tmp_path"]
 
-    await engine.plugins.init_plugin("timed-nudge", "prompt", "Nudge")
-    await engine.plugins.update_plugin("timed-nudge", prompt="Nudge: {{msg}}")
-    await engine.plugins.prepare_plugin("timed-nudge")
+    await engine.drills.init_drill("timed-nudge", "prompt", "Nudge")
+    await engine.drills.update_drill("timed-nudge", prompt="Nudge: {{msg}}")
+    await engine.drills.prepare_drill("timed-nudge")
 
     # Also test system-owned job cannot be cancelled via callback.
     await reconcile_system_jobs(engine.store)
@@ -820,8 +820,8 @@ async def test_sdk_herald_context_roundtrip_and_callback_protections(
     ctx = HeraldContext(
         job_id="job-sdk-parent",
         run_id="run-sdk-e2e",
-        plugin_id="calendar-planner",
-        plugin_dir=tmp_path,
+        drill_id="calendar-planner",
+        drill_dir=tmp_path,
         dry_run=False,
         callback_url="http://127.0.0.1:8905",
         run_token=token,
@@ -838,7 +838,7 @@ async def test_sdk_herald_context_roundtrip_and_callback_protections(
     scheduled = await ctx.schedule(
         {
             "name": "sdk-child-nudge",
-            "plugin_id": "timed-nudge",
+            "drill_id": "timed-nudge",
             "params": {"msg": "hello"},
             "schedule": {"type": "once", "delay_seconds": 120},
         }
@@ -857,18 +857,18 @@ async def test_sdk_herald_context_roundtrip_and_callback_protections(
     del app
 
 
-async def test_cli_sync_plugin_rejects_invalid_plugin(
+async def test_cli_sync_drill_rejects_invalid_drill(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    plugins_dir = tmp_path / "plugins"
-    bad_plugin = plugins_dir / "broken-script"
-    bad_plugin.mkdir(parents=True)
-    (bad_plugin / "manifest.toml").write_text('kind = "script"\ndescription = "Broken"\n', encoding="utf-8")
-    (bad_plugin / "pyproject.toml").write_text('[project]\nname = "broken"\nversion = "0.1.0"\n', encoding="utf-8")
-    (bad_plugin / "plugin.py").write_text("def invoke(ctx):\n    return {}\n", encoding="utf-8")
+    drills_dir = tmp_path / "drills"
+    bad_drill = drills_dir / "broken-script"
+    bad_drill.mkdir(parents=True)
+    (bad_drill / "manifest.toml").write_text('kind = "script"\ndescription = "Broken"\n', encoding="utf-8")
+    (bad_drill / "pyproject.toml").write_text('[project]\nname = "broken"\nversion = "0.1.0"\n', encoding="utf-8")
+    (bad_drill / "drill.py").write_text("def invoke(ctx):\n    return {}\n", encoding="utf-8")
 
-    monkeypatch.setenv("HERALD_PLUGINS_DIR", str(plugins_dir))
+    monkeypatch.setenv("HERALD_DRILLS_DIR", str(drills_dir))
     monkeypatch.setenv("HERALD_DB_PATH", str(tmp_path / "herald.db"))
     monkeypatch.setenv("HERALD_LOCKS_DIR", str(tmp_path / "locks"))
     monkeypatch.setenv("HERALD_UV_BIN", _write_fake_uv(tmp_path))
@@ -877,7 +877,7 @@ async def test_cli_sync_plugin_rejects_invalid_plugin(
     res = await asyncio.to_thread(
         runner.invoke,
         cli_main,
-        ["sync-plugin", "--plugin-id", "broken-script"],
+        ["sync-drill", "--drill-id", "broken-script"],
     )
     assert res.exit_code != 0
     assert "broken-script" in res.output
@@ -886,24 +886,24 @@ async def test_cli_sync_plugin_rejects_invalid_plugin(
 async def test_run_schedule_enforces_max_timeout_and_lifespan_closes_store(
     tmp_path: Path,
 ) -> None:
-    plugins_dir = tmp_path / "plugins"
+    drills_dir = tmp_path / "drills"
     db_path = tmp_path / "herald.db"
     locks_dir = tmp_path / "locks"
     uv_bin = _write_fake_uv(tmp_path)
     settings = Settings(
-        plugins_dir=plugins_dir,
+        drills_dir=drills_dir,
         db_path=db_path,
         locks_dir=locks_dir,
         max_timeout_seconds=60,
         uv_bin=uv_bin,
     )
     store = HeraldStore(db_path)
-    plugins = PluginRegistry(plugins_dir, uv_bin=uv_bin)
-    runner = SubprocessRunner(ProcessLockManager(locks_dir), plugins_dir, kill_grace_seconds=0.2)
+    drills = DrillRegistry(drills_dir, uv_bin=uv_bin)
+    runner = SubprocessRunner(ProcessLockManager(locks_dir), drills_dir, kill_grace_seconds=0.2)
     engine = HeraldEngine(
         settings,
         store,
-        plugins,
+        drills,
         runner,
         FakeDecision(),  # type: ignore[arg-type]
         FakeMail(),  # type: ignore[arg-type]
@@ -913,9 +913,9 @@ async def test_run_schedule_enforces_max_timeout_and_lifespan_closes_store(
 
     async with app.router.lifespan_context(app):
         assert store._conn is not None
-        await engine.plugins.init_plugin("timed-nudge", "prompt", "Nudge")
-        await engine.plugins.update_plugin("timed-nudge", prompt="Nudge!")
-        await engine.plugins.prepare_plugin("timed-nudge")
+        await engine.drills.init_drill("timed-nudge", "prompt", "Nudge")
+        await engine.drills.update_drill("timed-nudge", prompt="Nudge!")
+        await engine.drills.prepare_drill("timed-nudge")
 
         token = engine.register_run_token("run-timeout-check", "job-p", "cos", False)
         transport = httpx.ASGITransport(app=app)
@@ -928,7 +928,7 @@ async def test_run_schedule_enforces_max_timeout_and_lifespan_closes_store(
                 headers={"Authorization": f"Bearer {token}"},
                 json={
                     "name": "too-long-timeout",
-                    "plugin_id": "timed-nudge",
+                    "drill_id": "timed-nudge",
                     "schedule": {"type": "once", "delay_seconds": 60},
                     "timeout_seconds": 120,
                 },

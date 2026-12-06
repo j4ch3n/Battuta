@@ -1,4 +1,4 @@
-"""Herald script plugin that plans `timed-nudge` reminders from Google Calendar."""
+"""Herald script drill that plans `timed-nudge` reminders from Google Calendar."""
 
 from __future__ import annotations
 
@@ -297,7 +297,7 @@ async def invoke(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         idempotency_key = f"calendar-nudge:{event_key}"
         job_payload = {
             "name": _job_name_for_event(cand["account"], cand["event_id"], start_utc_iso),
-            "plugin_id": "timed-nudge",
+            "drill_id": "timed-nudge",
             "params": {
                 "event": cand["summary"],
                 "message": decision.summary or f"Starting in {lead_minutes} minutes.",

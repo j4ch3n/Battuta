@@ -63,7 +63,7 @@ def test_verified_artifacts_install_without_source_or_constraints(tmp_path):
     env["PATH"] = f"{stubs}{os.pathsep}{env['PATH']}"
     def run(*args, **kwargs):
         return subprocess.run(args, env=kwargs.pop("env", env), cwd=tmp_path, check=True, text=True, **kwargs)
-    for manifest in (assets / "python-tools-SHA256SUMS", assets / f"{archive}.sha256", assets / "herald-plugins.zip.sha256"):
+    for manifest in (assets / "python-tools-SHA256SUMS", assets / f"{archive}.sha256", assets / "herald-drills.zip.sha256"):
         for line in manifest.read_text().splitlines():
             digest, name = line.split()
             assert Path(name).name == name
@@ -134,10 +134,10 @@ for value in data['requires']:
         settings = json.loads((root / "bots/cos-bot/.pi/settings.json").read_text())
         assert "extensions" not in settings
         assert (root / "bots/cos-bot/.pi/extensions/dream/dist/index.js").is_file()
-        run(str(installed["battuta-herald"][0] / "battuta-herald"), "sync-plugin", "--zip", str(assets / "herald-plugins.zip"), env=configure_env)
+        run(str(installed["battuta-herald"][0] / "battuta-herald"), "sync-drill", "--zip", str(assets / "herald-drills.zip"), env=configure_env)
         run(str(installed["battuta-herald"][0] / "battuta-herald"), "reconcile-system-jobs", env=configure_env)
         assert (Path(env["HOME"]) / ".battuta/herald.db").is_file()
-        assert (Path(env["HOME"]) / ".battuta/herald-plugins/nightly-memory-dream/manifest.toml").is_file()
+        assert (Path(env["HOME"]) / ".battuta/herald-drills/nightly-memory-dream/manifest.toml").is_file()
         run(str(installed["battuta-memory"][1] / "bin/python"), "-c", "import sqlite3, onnxruntime, tokenizers, jieba; c=sqlite3.connect(':memory:'); c.execute('create virtual table t using fts5(x)'); c.close(); assert 'CPUExecutionProvider' in onnxruntime.get_available_providers()")
     assert f"WorkingDirectory={root}/bots\n" in (units / "battuta-worker@.service").read_text()
     # Upgrade: rename latest to its tag and reinstall at the same path, so units and private state carry over.

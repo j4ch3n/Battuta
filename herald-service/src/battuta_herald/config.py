@@ -15,7 +15,7 @@ DEFAULT_FAILURE_COOLDOWN_SECONDS = 21600
 DEFAULT_MAX_TIMEOUT_SECONDS = 900
 DEFAULT_UV_BIN = "uv"
 
-PLUGIN_ID_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+DRILL_ID_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 JOB_NAME_PATTERN = re.compile(r"^[a-z0-9][a-z0-9._-]{1,80}$")
 
 
@@ -53,7 +53,7 @@ def _parse_int(
 class Settings:
     """Runtime configuration for the Herald daemon and CLI."""
 
-    plugins_dir: Path
+    drills_dir: Path
     db_path: Path
     locks_dir: Path
     host: str = DEFAULT_HOST
@@ -73,12 +73,12 @@ class Settings:
         source: Mapping[str, str] = os.environ if env is None else env
         battuta_home = Path.home() / ".battuta"
 
-        plugins_raw = source.get("HERALD_PLUGINS_DIR") or str(battuta_home / "herald-plugins")
+        drills_raw = source.get("HERALD_DRILLS_DIR") or str(battuta_home / "herald-drills")
         db_raw = source.get("HERALD_DB_PATH") or str(battuta_home / "herald.db")
         locks_raw = source.get("HERALD_LOCKS_DIR") or str(battuta_home / "herald-locks")
 
         return cls(
-            plugins_dir=Path(plugins_raw).expanduser(),
+            drills_dir=Path(drills_raw).expanduser(),
             db_path=Path(db_raw).expanduser(),
             locks_dir=Path(locks_raw).expanduser(),
             host=source.get("HERALD_HOST") or DEFAULT_HOST,

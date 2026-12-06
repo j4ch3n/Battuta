@@ -1,4 +1,4 @@
-"""Herald script plugin that watches GitHub PR checks via the `gh` CLI."""
+"""Herald script drill that watches GitHub PR checks via the `gh` CLI."""
 
 from __future__ import annotations
 

@@ -11,7 +11,7 @@ from .bundle import stage_bots, validate_bundle, extract_bundle
 from .runtime import install_runtime
 from .launch import run_bot
 from bot_setup.env import read_env
-from .wheel_metadata import build_herald_plugins, build_wheels
+from .wheel_metadata import build_herald_drills, build_wheels
 from .instructions import BUNDLES, render_instructions
 
 
@@ -30,12 +30,12 @@ def wheels(source, output, tag, tool_version):
     build_wheels(source, output, tag=tag, tool_version=tool_version)
 
 
-@main.command("build-herald-plugins")
+@main.command("build-herald-drills")
 @click.option("--source", required=True, type=click.Path(exists=True, file_okay=False, path_type=Path, resolve_path=True))
 @click.option("--output", required=True, type=click.Path(file_okay=False, path_type=Path))
-def herald_plugins(source, output):
-    """Pack built-in Herald plugins into standalone herald-plugins.zip."""
-    build_herald_plugins(source, output)
+def herald_drills(source, output):
+    """Pack built-in Herald drills into standalone herald-drills.zip."""
+    build_herald_drills(source, output)
 
 
 @main.command("render-instructions")

@@ -1,4 +1,4 @@
-"""Async SQLite persistence for Herald jobs, runs, plugin state, and failure alerts."""
+"""Async SQLite persistence for Herald jobs, runs, drill state, and failure alerts."""
 
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     name TEXT NOT NULL UNIQUE,
     target_role TEXT NOT NULL,
     project TEXT NOT NULL,
-    plugin_id TEXT NOT NULL,
+    drill_id TEXT NOT NULL,
     params_json TEXT NOT NULL,
     schedule_json TEXT NOT NULL,
     delivery TEXT NOT NULL,
@@ -64,7 +64,7 @@ CREATE INDEX IF NOT EXISTS idx_jobs_due
 CREATE TABLE IF NOT EXISTS runs (
     id TEXT PRIMARY KEY,
     job_id TEXT NOT NULL,
-    plugin_id TEXT NOT NULL,
+    drill_id TEXT NOT NULL,
     target_role TEXT NOT NULL,
     status TEXT NOT NULL,
     started_at TEXT NOT NULL,
@@ -197,7 +197,7 @@ class HeraldStore:
             name=row["name"],
             target_role=row["target_role"],
             project=row["project"],
-            plugin_id=row["plugin_id"],
+            drill_id=row["drill_id"],
             params=json.loads(row["params_json"]),
             schedule=schedule,
             delivery=row["delivery"],
@@ -229,7 +229,7 @@ class HeraldStore:
         return RunRecord(
             id=row["id"],
             job_id=row["job_id"],
-            plugin_id=row["plugin_id"],
+            drill_id=row["drill_id"],
             target_role=row["target_role"],
             status=row["status"],
             started_at=started_at,
@@ -341,7 +341,7 @@ class HeraldStore:
                     await conn.execute(
                         """
                         UPDATE jobs
-                        SET name = ?, project = ?, plugin_id = ?, params_json = ?,
+                        SET name = ?, project = ?, drill_id = ?, params_json = ?,
                             schedule_json = ?, delivery = ?, timeout_seconds = ?,
                             catchup_policy = ?, status = ?, system_owned = ?,
                             updated_at = ?, next_run_at = ?
@@ -350,7 +350,7 @@ class HeraldStore:
                         (
                             req.name,
                             req.project,
-                            req.plugin_id,
+                            req.drill_id,
                             json.dumps(req.params),
                             _serialize_schedule(req.schedule),
                             req.delivery,
@@ -390,7 +390,7 @@ class HeraldStore:
             await conn.execute(
                 """
                 INSERT INTO jobs (
-                    id, name, target_role, project, plugin_id, params_json,
+                    id, name, target_role, project, drill_id, params_json,
                     schedule_json, delivery, timeout_seconds, catchup_policy,
                     idempotency_key, status, system_owned, run_count,
                     created_at, updated_at, next_run_at, last_run_at
@@ -401,7 +401,7 @@ class HeraldStore:
                     req.name,
                     req.target_role,
                     req.project,
-                    req.plugin_id,
+                    req.drill_id,
                     json.dumps(req.params),
                     _serialize_schedule(req.schedule),
                     req.delivery,
@@ -635,7 +635,7 @@ class HeraldStore:
     async def create_run(
         self,
         job_id: str,
-        plugin_id: str,
+        drill_id: str,
         target_role: TargetRole,
         *,
         started_at: datetime | None = None,
@@ -646,7 +646,7 @@ class HeraldStore:
         log_path: str | None = None,
         explicit_id: str | None = None,
     ) -> RunRecord:
-        """Persist a new plugin run record."""
+        """Persist a new drill run record."""
         async with self._write_lock:
             conn = self._require_conn()
             run_id = explicit_id or uuid.uuid4().hex
@@ -655,14 +655,14 @@ class HeraldStore:
                 await conn.execute(
                     """
                     INSERT INTO runs (
-                        id, job_id, plugin_id, target_role, status, started_at,
+                        id, job_id, drill_id, target_role, status, started_at,
                         pid, pgid, dry_run, log_path
                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         run_id,
                         job_id,
-                        plugin_id,
+                        drill_id,
                         target_role,
                         status,
                         started_iso,

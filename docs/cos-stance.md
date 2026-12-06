@@ -49,7 +49,7 @@ A confirmation counts only when an observation's latest day is later than the it
 
 ### Weekly job
 
-[Herald](herald-service.md) owns the system job `battuta-cos-stance-weekly` (`weekly-cos-stance` plugin, Mondays 06:15 local time, after the 05:30 dream window). `battuta-herald reconcile-system-jobs` creates the job if missing, leaves a matching system-owned job alone (including paused state), and raises an `ownership_conflict` if an existing record conflicts. It shares no id, name, prompt or state path with the dream job.
+[Herald](herald-service.md) owns the system job `battuta-cos-stance-weekly` (`weekly-cos-stance` drill, Mondays 06:15 local time, after the 05:30 dream window). `battuta-herald reconcile-system-jobs` creates the job if missing, leaves a matching system-owned job alone (including paused state), and raises an `ownership_conflict` if an existing record conflicts. It shares no id, name, prompt or state path with the dream job.
 
 Source configuration (`battuta-bot-setup configure`) and release configuration (`battuta-bot-setup configure-release --deployment main`) both invoke `battuta-herald reconcile-system-jobs` idempotently.
 

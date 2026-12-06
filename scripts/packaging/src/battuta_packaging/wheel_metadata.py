@@ -38,40 +38,40 @@ PROJECTS = {
     "battuta-packaging": "scripts/packaging",
 }
 
-PLUGIN_ID_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
-_IGNORED_PLUGIN_PARTS = {"__pycache__", ".venv", ".pytest_cache", ".mypy_cache"}
-_IGNORED_PLUGIN_FILES = {".DS_Store"}
+DRILL_ID_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+_IGNORED_DRILL_PARTS = {"__pycache__", ".venv", ".pytest_cache", ".mypy_cache"}
+_IGNORED_DRILL_FILES = {".DS_Store"}
 
 
-def build_herald_plugins(source: Path, output: Path) -> Path:
-    """Pack `herald-service/plugins/*` into a deterministic `herald-plugins.zip` and `.sha256`."""
-    plugins_root = source / "herald-service/plugins"
-    if plugins_root.is_symlink() or not plugins_root.is_dir():
-        raise click.ClickException(f"Missing Herald plugins directory: {plugins_root}")
-    plugin_dirs = sorted(
-        (entry for entry in plugins_root.iterdir() if entry.name not in _IGNORED_PLUGIN_FILES),
+def build_herald_drills(source: Path, output: Path) -> Path:
+    """Pack `herald-service/drills/*` into a deterministic `herald-drills.zip` and `.sha256`."""
+    drills_root = source / "herald-service/drills"
+    if drills_root.is_symlink() or not drills_root.is_dir():
+        raise click.ClickException(f"Missing Herald drills directory: {drills_root}")
+    drill_dirs = sorted(
+        (entry for entry in drills_root.iterdir() if entry.name not in _IGNORED_DRILL_FILES),
         key=lambda p: p.name,
     )
-    if not plugin_dirs:
-        raise click.ClickException(f"No plugins found under {plugins_root}")
+    if not drill_dirs:
+        raise click.ClickException(f"No drills found under {drills_root}")
     files: list[tuple[Path, str]] = []
-    for plugin_dir in plugin_dirs:
-        if plugin_dir.is_symlink() or not plugin_dir.is_dir() or not PLUGIN_ID_PATTERN.fullmatch(plugin_dir.name):
-            raise click.ClickException(f"Invalid Herald plugin directory: {plugin_dir}")
-        if not (plugin_dir / "manifest.toml").is_file():
-            raise click.ClickException(f"Missing manifest.toml in Herald plugin: {plugin_dir.name}")
-        for item in sorted(plugin_dir.rglob("*"), key=lambda p: p.relative_to(plugins_root).as_posix()):
-            rel = item.relative_to(plugins_root)
-            if any(part in _IGNORED_PLUGIN_PARTS for part in rel.parts) or item.name in _IGNORED_PLUGIN_FILES:
+    for drill_dir in drill_dirs:
+        if drill_dir.is_symlink() or not drill_dir.is_dir() or not DRILL_ID_PATTERN.fullmatch(drill_dir.name):
+            raise click.ClickException(f"Invalid Herald drill directory: {drill_dir}")
+        if not (drill_dir / "manifest.toml").is_file():
+            raise click.ClickException(f"Missing manifest.toml in Herald drill: {drill_dir.name}")
+        for item in sorted(drill_dir.rglob("*"), key=lambda p: p.relative_to(drills_root).as_posix()):
+            rel = item.relative_to(drills_root)
+            if any(part in _IGNORED_DRILL_PARTS for part in rel.parts) or item.name in _IGNORED_DRILL_FILES:
                 continue
             if item.suffix in {".pyc", ".pyo"}:
                 continue
             if item.is_symlink():
-                raise click.ClickException(f"Herald plugin resources must not be symlinks: {rel}")
+                raise click.ClickException(f"Herald drill resources must not be symlinks: {rel}")
             if item.is_file():
                 files.append((item, rel.as_posix()))
     output.mkdir(parents=True, exist_ok=True)
-    archive = output / "herald-plugins.zip"
+    archive = output / "herald-drills.zip"
     with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         for path, arcname in files:
             info = zipfile.ZipInfo(arcname, date_time=(2025, 1, 1, 0, 0, 0))
@@ -79,7 +79,7 @@ def build_herald_plugins(source: Path, output: Path) -> Path:
             info.external_attr = 0o100644 << 16
             zf.writestr(info, path.read_bytes())
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-    (output / "herald-plugins.zip.sha256").write_text(f"{digest}  herald-plugins.zip\n")
+    (output / "herald-drills.zip.sha256").write_text(f"{digest}  herald-drills.zip\n")
     return archive
 
 

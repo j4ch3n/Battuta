@@ -20,8 +20,8 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from battuta_herald.config import HeraldError
 from battuta_herald.locks import LockRecord, ProcessLockManager
-from battuta_herald.logging_setup import get_plugin_logger
-from battuta_herald.plugins import PluginInfo
+from battuta_herald.logging_setup import get_drill_logger
+from battuta_herald.drills import DrillInfo
 from battuta_herald.schemas import InvokeResult
 from battuta_herald.store import HeraldStore
 
@@ -29,7 +29,7 @@ SubprocessExitStatus = Literal["succeeded", "failed", "timed_out", "killed", "sk
 
 
 class SubprocessOutcome(BaseModel):
-    """Structured outcome returned by `SubprocessRunner.run_plugin`."""
+    """Structured outcome returned by `SubprocessRunner.run_drill`."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -49,7 +49,7 @@ class SubprocessOutcome(BaseModel):
 class _ActiveRun:
     job_id: str
     run_id: str
-    plugin_id: str
+    drill_id: str
     proc: asyncio.subprocess.Process
     pgid: int
     kill_requested: bool = False
@@ -104,18 +104,18 @@ def _flush_logger(logger: logging.Logger) -> None:
 
 
 class SubprocessRunner:
-    """Spawn, supervise, lock, and cleanly terminate plugin subprocess groups."""
+    """Spawn, supervise, lock, and cleanly terminate drill subprocess groups."""
 
     def __init__(
         self,
         locks: ProcessLockManager,
-        plugins_dir: Path,
+        drills_dir: Path,
         *,
         kill_grace_seconds: float = 5.0,
         adopt_poll_seconds: float = 0.2,
     ) -> None:
         self.locks = locks
-        self.plugins_dir = Path(plugins_dir)
+        self.drills_dir = Path(drills_dir)
         self._kill_grace_seconds = kill_grace_seconds
         self._adopt_poll_seconds = adopt_poll_seconds
         self._job_locks: dict[str, asyncio.Lock] = {}
@@ -129,16 +129,16 @@ class SubprocessRunner:
             self._job_locks[job_id] = lock
         return lock
 
-    def resolve_python(self, plugin: PluginInfo) -> Path:
-        """Return `<plugin_dir>/.venv/bin/python` if present, else `sys.executable`."""
-        venv_python = plugin.plugin_dir / ".venv" / "bin" / "python"
+    def resolve_python(self, drill: DrillInfo) -> Path:
+        """Return `<drill_dir>/.venv/bin/python` if present, else `sys.executable`."""
+        venv_python = drill.drill_dir / ".venv" / "bin" / "python"
         if venv_python.exists():
             return venv_python
         return Path(sys.executable)
 
-    async def run_plugin(
+    async def run_drill(
         self,
-        plugin: PluginInfo,
+        drill: DrillInfo,
         *,
         job_id: str,
         run_id: str,
@@ -148,15 +148,15 @@ class SubprocessRunner:
         run_token: str,
         dry_run: bool,
     ) -> SubprocessOutcome:
-        """Execute a script plugin in its own process group with lock and timeout enforcement."""
-        plugin_logger = get_plugin_logger(self.plugins_dir, plugin.plugin_id)
-        log_path = str((self.plugins_dir / plugin.plugin_id / "logs" / "plugin.log").resolve())
+        """Execute a script drill in its own process group with lock and timeout enforcement."""
+        drill_logger = get_drill_logger(self.drills_dir, drill.drill_id)
+        log_path = str((self.drills_dir / drill.drill_id / "logs" / "drill.log").resolve())
 
-        if plugin.plugin_file is None or not plugin.plugin_file.is_file():
+        if drill.drill_file is None or not drill.drill_file.is_file():
             return SubprocessOutcome(
                 exit_status="failed",
-                error_code="plugin_missing",
-                error_message=f"Plugin {plugin.plugin_id!r} has no plugin.py",
+                error_code="drill_missing",
+                error_message=f"Drill {drill.drill_id!r} has no drill.py",
                 log_path=log_path,
             )
 
@@ -189,7 +189,7 @@ class SubprocessRunner:
 
                 shim_path = Path(__file__).resolve().parent / "runner_shim.py"
                 shim_dir = str(shim_path.parent)
-                python_exe = self.resolve_python(plugin)
+                python_exe = self.resolve_python(drill)
 
                 env = os.environ.copy()
                 env["HERALD_CALLBACK_URL"] = callback_url
@@ -203,7 +203,7 @@ class SubprocessRunner:
                     stdin=asyncio.subprocess.PIPE,
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.PIPE,
-                    cwd=str(plugin.plugin_dir),
+                    cwd=str(drill.drill_dir),
                     env=env,
                     start_new_session=True,
                 )
@@ -248,7 +248,7 @@ class SubprocessRunner:
                 active = _ActiveRun(
                     job_id=job_id,
                     run_id=run_id,
-                    plugin_id=plugin.plugin_id,
+                    drill_id=drill.drill_id,
                     proc=proc,
                     pgid=pgid,
                 )
@@ -256,11 +256,11 @@ class SubprocessRunner:
 
             stdin_payload = json.dumps(
                 {
-                    "plugin_file": str(plugin.plugin_file),
-                    "plugin_dir": str(plugin.plugin_dir),
+                    "drill_file": str(drill.drill_file),
+                    "drill_dir": str(drill.drill_dir),
                     "job_id": job_id,
                     "run_id": run_id,
-                    "plugin_id": plugin.plugin_id,
+                    "drill_id": drill.drill_id,
                     "params": params,
                     "callback_url": callback_url,
                     "run_token": run_token,
@@ -270,10 +270,10 @@ class SubprocessRunner:
             ).encode("utf-8")
 
             stdout_task = asyncio.create_task(
-                _drain_stream(proc.stdout, plugin_logger, logging.INFO, run_id)
+                _drain_stream(proc.stdout, drill_logger, logging.INFO, run_id)
             )
             stderr_task = asyncio.create_task(
-                _drain_stream(proc.stderr, plugin_logger, logging.WARNING, run_id)
+                _drain_stream(proc.stderr, drill_logger, logging.WARNING, run_id)
             )
 
             if proc.stdin is not None:
@@ -296,7 +296,7 @@ class SubprocessRunner:
                 await proc.wait()
 
             stdout_text, stderr_text = await asyncio.gather(stdout_task, stderr_task)
-            _flush_logger(plugin_logger)
+            _flush_logger(drill_logger)
 
             if active.kill_requested:
                 return SubprocessOutcome(
@@ -307,7 +307,7 @@ class SubprocessRunner:
                     stdout=stdout_text,
                     stderr=stderr_text,
                     error_code="killed",
-                    error_message="Plugin run was killed",
+                    error_message="Drill run was killed",
                     log_path=log_path,
                 )
 
@@ -320,7 +320,7 @@ class SubprocessRunner:
                     stdout=stdout_text,
                     stderr=stderr_text,
                     error_code="timeout",
-                    error_message=f"Plugin timed out after {timeout_seconds}s",
+                    error_message=f"Drill timed out after {timeout_seconds}s",
                     log_path=log_path,
                 )
 
@@ -381,7 +381,7 @@ class SubprocessRunner:
                 stdout=stdout,
                 stderr=stderr,
                 error_code="subprocess_failed",
-                error_message=f"Plugin exited with code {returncode} without writing result",
+                error_message=f"Drill exited with code {returncode} without writing result",
                 log_path=log_path,
             )
 
@@ -395,7 +395,7 @@ class SubprocessRunner:
                 stdout=stdout,
                 stderr=stderr,
                 error_code="subprocess_failed",
-                error_message=f"Plugin exited with code {returncode} without producing InvokeResult",
+                error_message=f"Drill exited with code {returncode} without producing InvokeResult",
                 log_path=log_path,
             )
 
@@ -424,8 +424,8 @@ class SubprocessRunner:
                 pgid=pgid,
                 stdout=stdout,
                 stderr=stderr,
-                error_code=str(err_code or "plugin_exception"),
-                error_message=str(err_msg or f"Plugin failed with exit code {returncode}"),
+                error_code=str(err_code or "drill_exception"),
+                error_message=str(err_msg or f"Drill failed with exit code {returncode}"),
                 log_path=log_path,
             )
 
@@ -456,7 +456,7 @@ class SubprocessRunner:
         )
 
     async def kill_run(self, run_id: str) -> bool:
-        """Terminate an active or adopted plugin run's process group and release its lock."""
+        """Terminate an active or adopted drill run's process group and release its lock."""
         active = self._active_runs.get(run_id)
         if active is not None:
             active.kill_requested = True
@@ -645,7 +645,7 @@ class SubprocessRunner:
         return recovered_run_ids
 
     async def shutdown_all(self) -> None:
-        """Terminate all active and adopted plugin process groups and release their locks."""
+        """Terminate all active and adopted drill process groups and release their locks."""
         active_ids = list(self._active_runs)
         adopted_ids = list(self._adopted_runs)
 

@@ -103,4 +103,4 @@ url = "{speech}"
 roles = ["cos", "manager"]
 url = "{herald}"
 exposure = "codemode"
-description = "Schedule cron, interval, and one-shot jobs, author and test plugins, and supervise active plugin runs"
+description = "Schedule cron, interval, and one-shot jobs, author and test drills, and supervise active drill runs"

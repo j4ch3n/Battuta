@@ -35,12 +35,12 @@ def _coerce_result_dict(raw: Any) -> dict[str, Any]:
     raise TypeError(f"invoke() must return a dict or InvokeResult, got {type(raw).__name__}")
 
 
-def _load_plugin_module(plugin_file: Path) -> Any:
-    spec = importlib.util.spec_from_file_location("herald_user_plugin", str(plugin_file))
+def _load_drill_module(drill_file: Path) -> Any:
+    spec = importlib.util.spec_from_file_location("herald_user_drill", str(drill_file))
     if spec is None or spec.loader is None:
-        raise ImportError(f"Could not create module spec for {plugin_file}")
+        raise ImportError(f"Could not create module spec for {drill_file}")
     module = importlib.util.module_from_spec(spec)
-    sys.modules["herald_user_plugin"] = module
+    sys.modules["herald_user_drill"] = module
     spec.loader.exec_module(module)
     return module
 
@@ -49,19 +49,19 @@ def main() -> int:
     raw_input = sys.stdin.read()
     config = json.loads(raw_input)
 
-    plugin_file = Path(config["plugin_file"])
-    plugin_dir = Path(config["plugin_dir"])
+    drill_file = Path(config["drill_file"])
+    drill_dir = Path(config["drill_dir"])
     result_file = Path(config["result_file"])
 
-    plugin_dir_str = str(plugin_dir)
-    if plugin_dir_str not in sys.path:
-        sys.path.insert(0, plugin_dir_str)
+    drill_dir_str = str(drill_dir)
+    if drill_dir_str not in sys.path:
+        sys.path.insert(0, drill_dir_str)
 
     ctx = sdk.HeraldContext(
         job_id=str(config["job_id"]),
         run_id=str(config["run_id"]),
-        plugin_id=str(config["plugin_id"]),
-        plugin_dir=plugin_dir,
+        drill_id=str(config["drill_id"]),
+        drill_dir=drill_dir,
         dry_run=bool(config["dry_run"]),
         callback_url=str(config["callback_url"]),
         run_token=str(config["run_token"]),
@@ -69,10 +69,10 @@ def main() -> int:
     params = dict(config.get("params") or {})
 
     try:
-        module = _load_plugin_module(plugin_file)
+        module = _load_drill_module(drill_file)
         invoke_fn = getattr(module, "invoke", None)
         if invoke_fn is None or not inspect.iscoroutinefunction(invoke_fn):
-            raise TypeError("plugin.py must define 'async def invoke(ctx, params)'")
+            raise TypeError("drill.py must define 'async def invoke(ctx, params)'")
     except Exception as exc:
         tb = traceback.format_exc()
         print(tb, file=sys.stderr, flush=True)
@@ -80,7 +80,7 @@ def main() -> int:
             result_file,
             {
                 "ok": False,
-                "error_code": "plugin_load_error",
+                "error_code": "drill_load_error",
                 "error_message": f"{type(exc).__name__}: {exc}",
                 "traceback": tb,
             },
@@ -98,7 +98,7 @@ def main() -> int:
             result_file,
             {
                 "ok": False,
-                "error_code": "plugin_exception",
+                "error_code": "drill_exception",
                 "error_message": f"{type(exc).__name__}: {exc}",
                 "traceback": tb,
             },

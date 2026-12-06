@@ -1,7 +1,7 @@
 [project]
 name = "battuta-herald"
 dynamic = ["version"]
-description = "Host-local MCP scheduler, plugin runner, and notification daemon"
+description = "Host-local MCP scheduler, drill runner, and notification daemon"
 requires-python = ">=3.12,<3.13"
 dependencies = [
   "aiosqlite>=0.21,<1",

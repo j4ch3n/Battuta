@@ -20,7 +20,7 @@ import pytest
 
 from battuta_herald.config import HeraldError
 from battuta_herald.locks import ProcessLockManager
-from battuta_herald.plugins import PluginInfo
+from battuta_herald.drills import DrillInfo
 from battuta_herald.runner import SubprocessRunner
 from battuta_herald.schemas import CronSchedule, InvokeResult, JobCreate
 from battuta_herald.sdk import HeraldCallbackError, HeraldContext
@@ -37,23 +37,23 @@ def cleanup_herald_loggers():
                 handler.close()
 
 
-def _make_script_plugin(tmp_path: Path, plugin_id: str, code: str) -> PluginInfo:
-    plugin_dir = tmp_path / "plugins" / plugin_id
-    plugin_dir.mkdir(parents=True, exist_ok=True)
-    manifest_file = plugin_dir / "manifest.toml"
-    manifest_file.write_text(f'kind = "script"\ndescription = "{plugin_id}"\nparams_schema = {{}}\n', encoding="utf-8")
-    pyproject_file = plugin_dir / "pyproject.toml"
-    pyproject_file.write_text(f'[project]\nname = "herald-plugin-{plugin_id}"\nversion = "0.1.0"\n', encoding="utf-8")
-    plugin_file = plugin_dir / "plugin.py"
-    plugin_file.write_text(code, encoding="utf-8")
-    return PluginInfo(
-        plugin_id=plugin_id,
+def _make_script_drill(tmp_path: Path, drill_id: str, code: str) -> DrillInfo:
+    drill_dir = tmp_path / "drills" / drill_id
+    drill_dir.mkdir(parents=True, exist_ok=True)
+    manifest_file = drill_dir / "manifest.toml"
+    manifest_file.write_text(f'kind = "script"\ndescription = "{drill_id}"\nparams_schema = {{}}\n', encoding="utf-8")
+    pyproject_file = drill_dir / "pyproject.toml"
+    pyproject_file.write_text(f'[project]\nname = "herald-drill-{drill_id}"\nversion = "0.1.0"\n', encoding="utf-8")
+    drill_file = drill_dir / "drill.py"
+    drill_file.write_text(code, encoding="utf-8")
+    return DrillInfo(
+        drill_id=drill_id,
         kind="script",
         status="ready",
-        description=plugin_id,
-        plugin_dir=plugin_dir,
+        description=drill_id,
+        drill_dir=drill_dir,
         manifest_file=manifest_file,
-        plugin_file=plugin_file,
+        drill_file=drill_file,
         pyproject_file=pyproject_file,
         errors=[],
     )
@@ -151,14 +151,14 @@ def test_lock_handles_corrupt_lockfile_and_kill_group_escalates_sigkill(tmp_path
 
 
 async def test_runner_kills_hung_subprocess_group_on_timeout(tmp_path: Path) -> None:
-    plugins_dir = tmp_path / "plugins"
+    drills_dir = tmp_path / "drills"
     locks = ProcessLockManager(tmp_path / "locks")
-    runner = SubprocessRunner(locks, plugins_dir, kill_grace_seconds=0.2)
+    runner = SubprocessRunner(locks, drills_dir, kill_grace_seconds=0.2)
 
     pid_file = tmp_path / "child.pid"
-    plugin = _make_script_plugin(
+    drill = _make_script_drill(
         tmp_path,
-        "hung-plugin",
+        "hung-drill",
         f"""
 from __future__ import annotations
 import subprocess
@@ -172,8 +172,8 @@ async def invoke(ctx, params):
 """,
     )
 
-    outcome = await runner.run_plugin(
-        plugin,
+    outcome = await runner.run_drill(
+        drill,
         job_id="j1",
         run_id="r1",
         params={},
@@ -194,14 +194,14 @@ async def invoke(ctx, params):
     assert not psutil.pid_exists(child_pid)
 
 
-async def test_runner_executes_valid_plugin_and_parses_invoke_result(tmp_path: Path) -> None:
-    plugins_dir = tmp_path / "plugins"
+async def test_runner_executes_valid_drill_and_parses_invoke_result(tmp_path: Path) -> None:
+    drills_dir = tmp_path / "drills"
     locks = ProcessLockManager(tmp_path / "locks")
-    runner = SubprocessRunner(locks, plugins_dir, kill_grace_seconds=0.2)
+    runner = SubprocessRunner(locks, drills_dir, kill_grace_seconds=0.2)
 
-    plugin = _make_script_plugin(
+    drill = _make_script_drill(
         tmp_path,
-        "good-plugin",
+        "good-drill",
         """
 from __future__ import annotations
 import os
@@ -216,8 +216,8 @@ async def invoke(ctx, params):
 """,
     )
 
-    outcome = await runner.run_plugin(
-        plugin,
+    outcome = await runner.run_drill(
+        drill,
         job_id="j-good",
         run_id="r-good",
         params={"who": "world"},
@@ -232,7 +232,7 @@ async def invoke(ctx, params):
     assert "hello stderr" in outcome.stderr
     assert locks.inspect("j-good").state == "none"
 
-    log_file = plugins_dir / "good-plugin" / "logs" / "plugin.log"
+    log_file = drills_dir / "good-drill" / "logs" / "drill.log"
     assert log_file.is_file()
     log_text = log_file.read_text(encoding="utf-8")
     assert "hello stdout job=j-good name=world" in log_text
@@ -345,8 +345,8 @@ async def test_runner_sdk_callbacks_and_zero_external_deps(
     ctx = HeraldContext(
         job_id="j-sdk",
         run_id="r-sdk",
-        plugin_id="sdk-plugin",
-        plugin_dir=tmp_path,
+        drill_id="sdk-drill",
+        drill_dir=tmp_path,
         dry_run=True,
         callback_url="http://127.0.0.1:8905",
         run_token="secret-tok",
@@ -362,7 +362,7 @@ async def test_runner_sdk_callbacks_and_zero_external_deps(
     dec = await ctx.decide("Should notify?", {"count": 3}, urgency_hint="urgent")
     assert dec.notify is True and dec.urgency == "urgent" and dec.summary == "Important"
 
-    scheduled = await ctx.schedule({"name": "nudge-1", "plugin_id": "timed-nudge"})
+    scheduled = await ctx.schedule({"name": "nudge-1", "drill_id": "timed-nudge"})
     assert scheduled["id"] == "job-child-1"
     cancelled = await ctx.cancel_job("job-child-1")
     assert cancelled["status"] == "cancelled"
@@ -372,8 +372,8 @@ async def test_runner_sdk_callbacks_and_zero_external_deps(
     bad_ctx = HeraldContext(
         job_id="j-sdk",
         run_id="r-other",
-        plugin_id="sdk-plugin",
-        plugin_dir=tmp_path,
+        drill_id="sdk-drill",
+        drill_dir=tmp_path,
         dry_run=False,
         callback_url="http://127.0.0.1:8905",
         run_token="bad-tok",
@@ -384,12 +384,12 @@ async def test_runner_sdk_callbacks_and_zero_external_deps(
     assert exc.value.code == "unauthorized"
 
     # Also verify ctx.run_cmd inside a real SubprocessRunner subprocess.
-    plugins_dir = tmp_path / "plugins"
+    drills_dir = tmp_path / "drills"
     locks = ProcessLockManager(tmp_path / "locks")
-    runner = SubprocessRunner(locks, plugins_dir)
-    plugin = _make_script_plugin(
+    runner = SubprocessRunner(locks, drills_dir)
+    drill = _make_script_drill(
         tmp_path,
-        "sdk-plugin",
+        "sdk-drill",
         """
 from __future__ import annotations
 import sys
@@ -401,12 +401,12 @@ async def invoke(ctx, params):
     return {
         "status": "ok",
         "notify": True,
-        "data": {"dry_run": ctx.dry_run, "plugin_id": ctx.plugin_id},
+        "data": {"dry_run": ctx.dry_run, "drill_id": ctx.drill_id},
     }
 """,
     )
-    outcome = await runner.run_plugin(
-        plugin,
+    outcome = await runner.run_drill(
+        drill,
         job_id="j-sdk",
         run_id="r-sdk",
         params={},
@@ -417,18 +417,18 @@ async def invoke(ctx, params):
     )
     assert outcome.exit_status == "succeeded", outcome.stderr or outcome.error_message
     assert outcome.result is not None
-    assert outcome.result.data == {"dry_run": True, "plugin_id": "sdk-plugin"}
+    assert outcome.result.data == {"dry_run": True, "drill_id": "sdk-drill"}
 
 
 async def test_runner_skips_locked_job_and_supports_kill_run_and_shutdown(tmp_path: Path) -> None:
-    plugins_dir = tmp_path / "plugins"
+    drills_dir = tmp_path / "drills"
     locks = ProcessLockManager(tmp_path / "locks")
-    runner = SubprocessRunner(locks, plugins_dir, kill_grace_seconds=0.2)
+    runner = SubprocessRunner(locks, drills_dir, kill_grace_seconds=0.2)
 
     pid_file = tmp_path / "running.pid"
-    plugin = _make_script_plugin(
+    drill = _make_script_drill(
         tmp_path,
-        "slow-plugin",
+        "slow-drill",
         f"""
 from __future__ import annotations
 import asyncio
@@ -443,8 +443,8 @@ async def invoke(ctx, params):
     )
 
     task = asyncio.create_task(
-        runner.run_plugin(
-            plugin,
+        runner.run_drill(
+            drill,
             job_id="j-slow",
             run_id="r-slow-1",
             params={},
@@ -460,8 +460,8 @@ async def invoke(ctx, params):
         await asyncio.sleep(0.05)
     assert locks.inspect("j-slow").state == "alive"
 
-    skipped = await runner.run_plugin(
-        plugin,
+    skipped = await runner.run_drill(
+        drill,
         job_id="j-slow",
         run_id="r-slow-2",
         params={},
@@ -481,8 +481,8 @@ async def invoke(ctx, params):
     # Verify shutdown_all kills active runs and releases their locks.
     pid_file.unlink()
     task2 = asyncio.create_task(
-        runner.run_plugin(
-            plugin,
+        runner.run_drill(
+            drill,
             job_id="j-slow",
             run_id="r-slow-3",
             params={},
@@ -506,7 +506,7 @@ async def test_runner_recover_on_startup_handles_pid_reuse_expired_and_adopted(t
     store = HeraldStore(tmp_path / "herald.db")
     await store.init()
     locks = ProcessLockManager(tmp_path / "locks")
-    runner = SubprocessRunner(locks, tmp_path / "plugins", kill_grace_seconds=0.2)
+    runner = SubprocessRunner(locks, tmp_path / "drills", kill_grace_seconds=0.2)
 
     now = datetime.now(timezone.utc)
     # Create dummy jobs so runs have realistic job IDs.
@@ -514,7 +514,7 @@ async def test_runner_recover_on_startup_handles_pid_reuse_expired_and_adopted(t
         JobCreate(
             name="reused-job",
             target_role="cos",
-            plugin_id="p1",
+            drill_id="p1",
             schedule=CronSchedule(type="cron", expr="0 * * * *"),
         ),
         now_utc=now,
@@ -524,7 +524,7 @@ async def test_runner_recover_on_startup_handles_pid_reuse_expired_and_adopted(t
         JobCreate(
             name="expired-job",
             target_role="cos",
-            plugin_id="p1",
+            drill_id="p1",
             schedule=CronSchedule(type="cron", expr="0 * * * *"),
         ),
         now_utc=now,
@@ -534,7 +534,7 @@ async def test_runner_recover_on_startup_handles_pid_reuse_expired_and_adopted(t
         JobCreate(
             name="adopted-job",
             target_role="cos",
-            plugin_id="p1",
+            drill_id="p1",
             schedule=CronSchedule(type="cron", expr="0 * * * *"),
         ),
         now_utc=now,
@@ -544,7 +544,7 @@ async def test_runner_recover_on_startup_handles_pid_reuse_expired_and_adopted(t
         JobCreate(
             name="nolock-job",
             target_role="cos",
-            plugin_id="p1",
+            drill_id="p1",
             schedule=CronSchedule(type="cron", expr="0 * * * *"),
         ),
         now_utc=now,
@@ -626,31 +626,31 @@ async def test_runner_recover_on_startup_handles_pid_reuse_expired_and_adopted(t
         await store.close()
 
 
-async def test_runner_prefers_plugin_venv_python_and_surfaces_plugin_exception(tmp_path: Path) -> None:
-    plugins_dir = tmp_path / "plugins"
+async def test_runner_prefers_drill_venv_python_and_surfaces_drill_exception(tmp_path: Path) -> None:
+    drills_dir = tmp_path / "drills"
     locks = ProcessLockManager(tmp_path / "locks")
-    runner = SubprocessRunner(locks, plugins_dir)
+    runner = SubprocessRunner(locks, drills_dir)
 
-    plugin = _make_script_plugin(
+    drill = _make_script_drill(
         tmp_path,
-        "err-plugin",
+        "err-drill",
         """
 from __future__ import annotations
 
 async def invoke(ctx, params):
-    raise RuntimeError("boom in plugin")
+    raise RuntimeError("boom in drill")
 """,
     )
     # Symlink a fake .venv/bin/python pointing to sys.executable to verify .venv preference.
-    venv_bin = plugin.plugin_dir / ".venv" / "bin"
+    venv_bin = drill.drill_dir / ".venv" / "bin"
     venv_bin.mkdir(parents=True)
     venv_python = venv_bin / "python"
     venv_python.symlink_to(sys.executable)
 
-    assert runner.resolve_python(plugin) == venv_python
+    assert runner.resolve_python(drill) == venv_python
 
-    outcome = await runner.run_plugin(
-        plugin,
+    outcome = await runner.run_drill(
+        drill,
         job_id="j-err",
         run_id="r-err",
         params={},
@@ -660,20 +660,20 @@ async def invoke(ctx, params):
         dry_run=False,
     )
     assert outcome.exit_status == "failed"
-    assert outcome.error_code == "plugin_exception"
-    assert "boom in plugin" in (outcome.error_message or "")
-    assert "RuntimeError: boom in plugin" in outcome.stderr
+    assert outcome.error_code == "drill_exception"
+    assert "boom in drill" in (outcome.error_message or "")
+    assert "RuntimeError: boom in drill" in outcome.stderr
 
 
 async def test_runner_cancellation_kills_process_group_and_releases_lock(tmp_path: Path) -> None:
-    plugins_dir = tmp_path / "plugins"
+    drills_dir = tmp_path / "drills"
     locks = ProcessLockManager(tmp_path / "locks")
-    runner = SubprocessRunner(locks, plugins_dir, kill_grace_seconds=0.2)
+    runner = SubprocessRunner(locks, drills_dir, kill_grace_seconds=0.2)
 
     pid_file = tmp_path / "cancelled_child.pid"
-    plugin = _make_script_plugin(
+    drill = _make_script_drill(
         tmp_path,
-        "cancel-plugin",
+        "cancel-drill",
         f"""
 from __future__ import annotations
 import subprocess
@@ -688,8 +688,8 @@ async def invoke(ctx, params):
     )
 
     task = asyncio.create_task(
-        runner.run_plugin(
-            plugin,
+        runner.run_drill(
+            drill,
             job_id="j-cancel",
             run_id="r-cancel",
             params={},
@@ -719,13 +719,13 @@ async def invoke(ctx, params):
 
 
 async def test_runner_handles_large_single_line_output_over_64kib(tmp_path: Path) -> None:
-    plugins_dir = tmp_path / "plugins"
+    drills_dir = tmp_path / "drills"
     locks = ProcessLockManager(tmp_path / "locks")
-    runner = SubprocessRunner(locks, plugins_dir)
+    runner = SubprocessRunner(locks, drills_dir)
 
-    plugin = _make_script_plugin(
+    drill = _make_script_drill(
         tmp_path,
-        "bigline-plugin",
+        "bigline-drill",
         """
 from __future__ import annotations
 
@@ -734,8 +734,8 @@ async def invoke(ctx, params):
     return {"status": "ok", "notify": False}
 """,
     )
-    outcome = await runner.run_plugin(
-        plugin,
+    outcome = await runner.run_drill(
+        drill,
         job_id="j-big",
         run_id="r-big",
         params={},
@@ -749,13 +749,13 @@ async def invoke(ctx, params):
 
 
 async def test_runner_surfaces_non_json_serializable_return_as_structured_error(tmp_path: Path) -> None:
-    plugins_dir = tmp_path / "plugins"
+    drills_dir = tmp_path / "drills"
     locks = ProcessLockManager(tmp_path / "locks")
-    runner = SubprocessRunner(locks, plugins_dir)
+    runner = SubprocessRunner(locks, drills_dir)
 
-    plugin = _make_script_plugin(
+    drill = _make_script_drill(
         tmp_path,
-        "nonjson-plugin",
+        "nonjson-drill",
         """
 from __future__ import annotations
 
@@ -763,8 +763,8 @@ async def invoke(ctx, params):
     return {"status": "ok", "notify": True, "data": {"bad": object()}}
 """,
     )
-    outcome = await runner.run_plugin(
-        plugin,
+    outcome = await runner.run_drill(
+        drill,
         job_id="j-nonjson",
         run_id="r-nonjson",
         params={},
@@ -774,5 +774,5 @@ async def invoke(ctx, params):
         dry_run=True,
     )
     assert outcome.exit_status == "failed"
-    assert outcome.error_code == "plugin_exception"
+    assert outcome.error_code == "drill_exception"
     assert "TypeError" in (outcome.error_message or "")

@@ -78,7 +78,7 @@ does not contact Linear).
 ## Nightly dream setup
 
 Bot configuration (source `configure` or release `configure-release --deployment main`)
-reconciles the system-owned `battuta-memory-dream` job (`nightly-memory-dream` plugin)
+reconciles the system-owned `battuta-memory-dream` job (`nightly-memory-dream` drill)
 at **05:30** local time in [Herald](herald-service.md). The job asks CoS to call
 `memory_dream`.
 

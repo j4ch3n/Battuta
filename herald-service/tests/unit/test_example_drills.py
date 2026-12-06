@@ -12,11 +12,11 @@ from typing import Any
 import pytest
 
 from battuta_herald.config import JOB_NAME_PATTERN, HeraldError
-from battuta_herald.plugins import PluginRegistry, validate_invoke_ast
+from battuta_herald.drills import DrillRegistry, validate_invoke_ast
 from battuta_herald.schemas import InvokeResult
 from battuta_herald.sdk import CmdResult, DecisionResult
 
-PLUGINS_ROOT = Path(__file__).resolve().parents[2] / "plugins"
+DRILLS_ROOT = Path(__file__).resolve().parents[2] / "drills"
 
 
 class FakeState:
@@ -35,8 +35,8 @@ class FakeState:
 
 @dataclass
 class FakeContext:
-    plugin_id: str
-    plugin_dir: Path
+    drill_id: str
+    drill_dir: Path
     run_cmd_handler: Any
     decide_handler: Any = None
     schedule_handler: Any = None
@@ -79,22 +79,22 @@ class FakeContext:
         return await self.schedule_handler(job)
 
 
-def _load_plugin_invoke(plugin_id: str) -> Any:
-    plugin_file = PLUGINS_ROOT / plugin_id / "plugin.py"
-    assert plugin_file.is_file(), f"Missing plugin.py for {plugin_id}"
-    spec = importlib.util.spec_from_file_location(f"test_example_{plugin_id.replace('-', '_')}", plugin_file)
+def _load_drill_invoke(drill_id: str) -> Any:
+    drill_file = DRILLS_ROOT / drill_id / "drill.py"
+    assert drill_file.is_file(), f"Missing drill.py for {drill_id}"
+    spec = importlib.util.spec_from_file_location(f"test_example_{drill_id.replace('-', '_')}", drill_file)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module.invoke
 
 
-async def test_all_six_plugins_register_ready_and_pass_ast_and_zero_deps(tmp_path: Path) -> None:
-    copied = tmp_path / "plugins"
-    shutil.copytree(PLUGINS_ROOT, copied)
+async def test_all_six_drills_register_ready_and_pass_ast_and_zero_deps(tmp_path: Path) -> None:
+    copied = tmp_path / "drills"
+    shutil.copytree(DRILLS_ROOT, copied)
 
-    reg = PluginRegistry(copied, uv_bin="true")
-    synced = await reg.sync_plugins()
+    reg = DrillRegistry(copied, uv_bin="true")
+    synced = await reg.sync_drills()
     expected_ids = [
         "calendar-planner",
         "email-watch",
@@ -103,25 +103,25 @@ async def test_all_six_plugins_register_ready_and_pass_ast_and_zero_deps(tmp_pat
         "timed-nudge",
         "weekly-cos-stance",
     ]
-    assert [p.plugin_id for p in synced] == expected_ids
+    assert [p.drill_id for p in synced] == expected_ids
     assert all(p.status == "ready" and p.errors == [] for p in synced)
 
     for script_id in ("pr-watch", "email-watch", "calendar-planner"):
-        plugin_info = reg.get_plugin(script_id)
-        assert plugin_info is not None
-        assert plugin_info.plugin_file is not None
-        assert plugin_info.pyproject_file is not None
-        assert validate_invoke_ast(plugin_info.plugin_file.read_text(encoding="utf-8")) == []
-        pyproject = tomllib.loads(plugin_info.pyproject_file.read_text(encoding="utf-8"))
+        drill_info = reg.get_drill(script_id)
+        assert drill_info is not None
+        assert drill_info.drill_file is not None
+        assert drill_info.pyproject_file is not None
+        assert validate_invoke_ast(drill_info.drill_file.read_text(encoding="utf-8")) == []
+        pyproject = tomllib.loads(drill_info.pyproject_file.read_text(encoding="utf-8"))
         assert pyproject["project"]["dependencies"] == []
 
 
-async def test_prompt_plugins_render_expected_parameters(tmp_path: Path) -> None:
-    copied = tmp_path / "plugins"
-    shutil.copytree(PLUGINS_ROOT, copied)
+async def test_prompt_drills_render_expected_parameters(tmp_path: Path) -> None:
+    copied = tmp_path / "drills"
+    shutil.copytree(DRILLS_ROOT, copied)
 
-    reg = PluginRegistry(copied, uv_bin="true")
-    await reg.sync_plugins()
+    reg = DrillRegistry(copied, uv_bin="true")
+    await reg.sync_drills()
 
     assert reg.render_prompt("nightly-memory-dream", {}).strip()
     assert reg.render_prompt("weekly-cos-stance", {}).strip()
@@ -151,7 +151,7 @@ async def test_prompt_plugins_render_expected_parameters(tmp_path: Path) -> None
 
 
 async def test_pr_watch_pending_finished_and_error() -> None:
-    invoke = _load_plugin_invoke("pr-watch")
+    invoke = _load_drill_invoke("pr-watch")
 
     async def pending_cmd(_cmd: list[str]) -> CmdResult:
         return CmdResult(
@@ -165,7 +165,7 @@ async def test_pr_watch_pending_finished_and_error() -> None:
             stderr="",
         )
 
-    pending_ctx = FakeContext("pr-watch", PLUGINS_ROOT / "pr-watch", pending_cmd)
+    pending_ctx = FakeContext("pr-watch", DRILLS_ROOT / "pr-watch", pending_cmd)
     pending_res = InvokeResult.model_validate(await invoke(pending_ctx, {"pr": 42, "repo": "org/repo"}))
     assert pending_res.status == "ok"
     assert pending_res.notify is False
@@ -176,7 +176,7 @@ async def test_pr_watch_pending_finished_and_error() -> None:
     async def empty_cmd(_cmd: list[str]) -> CmdResult:
         return CmdResult(returncode=0, stdout="[]", stderr="")
 
-    empty_ctx = FakeContext("pr-watch", PLUGINS_ROOT / "pr-watch", empty_cmd)
+    empty_ctx = FakeContext("pr-watch", DRILLS_ROOT / "pr-watch", empty_cmd)
     empty_res = InvokeResult.model_validate(await invoke(empty_ctx, {"pr": 42}))
     assert empty_res.status == "ok"
     assert empty_res.notify is False
@@ -194,7 +194,7 @@ async def test_pr_watch_pending_finished_and_error() -> None:
             stderr="",
         )
 
-    finished_ctx = FakeContext("pr-watch", PLUGINS_ROOT / "pr-watch", finished_cmd)
+    finished_ctx = FakeContext("pr-watch", DRILLS_ROOT / "pr-watch", finished_cmd)
     finished_res = InvokeResult.model_validate(await invoke(finished_ctx, {"pr": "42", "required_only": True}))
     assert "--required" in finished_ctx.cmd_calls[0]
     assert finished_res.status == "ok"
@@ -206,7 +206,7 @@ async def test_pr_watch_pending_finished_and_error() -> None:
     async def failed_cmd(_cmd: list[str]) -> CmdResult:
         return CmdResult(returncode=1, stdout="", stderr="To get started with GitHub CLI, please run: gh auth login")
 
-    failed_ctx = FakeContext("pr-watch", PLUGINS_ROOT / "pr-watch", failed_cmd)
+    failed_ctx = FakeContext("pr-watch", DRILLS_ROOT / "pr-watch", failed_cmd)
     failed_res = InvokeResult.model_validate(await invoke(failed_ctx, {"pr": 42}))
     assert failed_res.status == "error"
     assert failed_res.error_code is not None
@@ -214,18 +214,18 @@ async def test_pr_watch_pending_finished_and_error() -> None:
     async def missing_cmd(_cmd: list[str]) -> CmdResult:
         raise FileNotFoundError("gh")
 
-    missing_ctx = FakeContext("pr-watch", PLUGINS_ROOT / "pr-watch", missing_cmd)
+    missing_ctx = FakeContext("pr-watch", DRILLS_ROOT / "pr-watch", missing_cmd)
     missing_res = InvokeResult.model_validate(await invoke(missing_ctx, {}))
     assert missing_res.status == "error"
     assert missing_res.error_code is not None
 
 
 async def test_email_watch_multi_account_cursor_batch_and_prompt(tmp_path: Path) -> None:
-    invoke = _load_plugin_invoke("email-watch")
-    copied = tmp_path / "plugins"
-    shutil.copytree(PLUGINS_ROOT, copied)
-    reg = PluginRegistry(copied, uv_bin="true")
-    await reg.sync_plugins()
+    invoke = _load_drill_invoke("email-watch")
+    copied = tmp_path / "drills"
+    shutil.copytree(DRILLS_ROOT, copied)
+    reg = DrillRegistry(copied, uv_bin="true")
+    await reg.sync_drills()
 
     mailbox: dict[str, list[dict[str, Any]]] = {
         "alice@example.com": [],
@@ -250,7 +250,7 @@ async def test_email_watch_multi_account_cursor_batch_and_prompt(tmp_path: Path)
         assert "--wrap-untrusted" in cmd
         return CmdResult(returncode=0, stdout=json.dumps({"threads": mailbox[account]}), stderr="")
 
-    ctx = FakeContext("email-watch", PLUGINS_ROOT / "email-watch", gog_handler)
+    ctx = FakeContext("email-watch", DRILLS_ROOT / "email-watch", gog_handler)
 
     # 0 emails across all accounts -> notify=False
     r0 = InvokeResult.model_validate(await invoke(ctx, {}))
@@ -298,7 +298,7 @@ async def test_email_watch_multi_account_cursor_batch_and_prompt(tmp_path: Path)
         {"id": None, "threadId": "a-dry-1", "account": None, "subject": "Urgent", "from": "ceo@example.com"},
     )
     snapshot = json.loads(json.dumps(ctx.state.data))
-    dry_ctx = FakeContext("email-watch", PLUGINS_ROOT / "email-watch", gog_handler, dry_run=True, state=FakeState(snapshot))
+    dry_ctx = FakeContext("email-watch", DRILLS_ROOT / "email-watch", gog_handler, dry_run=True, state=FakeState(snapshot))
     r_dry = InvokeResult.model_validate(await invoke(dry_ctx, {}))
     assert r_dry.status == "ok"
     assert r_dry.notify is True
@@ -317,7 +317,7 @@ async def test_email_watch_multi_account_cursor_batch_and_prompt(tmp_path: Path)
 
 @pytest.mark.parametrize("failure_mode", ["invalid_account_entry", "auth_check_exit", "gmail_auth_stderr"])
 async def test_email_watch_surfaces_auth_expired_and_preserves_cursors(failure_mode: str) -> None:
-    invoke = _load_plugin_invoke("email-watch")
+    invoke = _load_drill_invoke("email-watch")
 
     async def gog_handler(cmd: list[str]) -> CmdResult:
         if cmd[:3] == ["gog", "auth", "list"]:
@@ -346,7 +346,7 @@ async def test_email_watch_surfaces_auth_expired_and_preserves_cursors(failure_m
             stderr="",
         )
 
-    ctx = FakeContext("email-watch", PLUGINS_ROOT / "email-watch", gog_handler)
+    ctx = FakeContext("email-watch", DRILLS_ROOT / "email-watch", gog_handler)
     res = InvokeResult.model_validate(await invoke(ctx, {}))
     assert res.status == "error"
     assert res.error_code == "auth_expired"
@@ -355,7 +355,7 @@ async def test_email_watch_surfaces_auth_expired_and_preserves_cursors(failure_m
 
 
 async def test_calendar_planner_multi_account_decide_schedule_and_idempotency() -> None:
-    invoke = _load_plugin_invoke("calendar-planner")
+    invoke = _load_drill_invoke("calendar-planner")
     now = datetime.now(timezone.utc).replace(microsecond=0)
     keynote_start = now + timedelta(hours=2)
     lunch_start = now + timedelta(hours=4)
@@ -426,7 +426,7 @@ async def test_calendar_planner_multi_account_decide_schedule_and_idempotency() 
     stale_iso = (now - timedelta(hours=48)).isoformat()
     ctx = FakeContext(
         "calendar-planner",
-        PLUGINS_ROOT / "calendar-planner",
+        DRILLS_ROOT / "calendar-planner",
         gog_handler,
         decide_handler=decide_handler,
         schedule_handler=schedule_handler,
@@ -442,7 +442,7 @@ async def test_calendar_planner_multi_account_decide_schedule_and_idempotency() 
     assert len(ctx.state.data["evaluated_events"]) == 2
 
     scheduled = ctx.schedule_calls[0]
-    assert scheduled["plugin_id"] == "timed-nudge"
+    assert scheduled["drill_id"] == "timed-nudge"
     assert JOB_NAME_PATTERN.fullmatch(scheduled["name"])
     assert scheduled["idempotency_key"]
     assert scheduled["params"]["event"] == "Keynote Talk"
@@ -460,7 +460,7 @@ async def test_calendar_planner_multi_account_decide_schedule_and_idempotency() 
     # dry_run=True evaluates without writing ctx.state or scheduling; lead_minutes=0 uses exact start time.
     dry_ctx = FakeContext(
         "calendar-planner",
-        PLUGINS_ROOT / "calendar-planner",
+        DRILLS_ROOT / "calendar-planner",
         gog_handler,
         decide_handler=decide_handler,
         schedule_handler=schedule_handler,
@@ -476,7 +476,7 @@ async def test_calendar_planner_multi_account_decide_schedule_and_idempotency() 
 
 
 async def test_calendar_planner_surfaces_auth_expired_and_zero_events_and_missing_gog() -> None:
-    invoke = _load_plugin_invoke("calendar-planner")
+    invoke = _load_drill_invoke("calendar-planner")
 
     async def auth_fail_cmd(cmd: list[str]) -> CmdResult:
         if cmd[:3] == ["gog", "auth", "list"]:
@@ -487,7 +487,7 @@ async def test_calendar_planner_surfaces_auth_expired_and_zero_events_and_missin
             )
         return CmdResult(returncode=1, stdout="", stderr="invalid_grant: Token has been expired or revoked")
 
-    ctx = FakeContext("calendar-planner", PLUGINS_ROOT / "calendar-planner", auth_fail_cmd)
+    ctx = FakeContext("calendar-planner", DRILLS_ROOT / "calendar-planner", auth_fail_cmd)
     res = InvokeResult.model_validate(await invoke(ctx, {}))
     assert res.status == "error"
     assert res.error_code == "auth_expired"
@@ -501,7 +501,7 @@ async def test_calendar_planner_surfaces_auth_expired_and_zero_events_and_missin
             )
         return CmdResult(returncode=0, stdout=json.dumps([]), stderr="")
 
-    empty_ctx = FakeContext("calendar-planner", PLUGINS_ROOT / "calendar-planner", empty_events_cmd)
+    empty_ctx = FakeContext("calendar-planner", DRILLS_ROOT / "calendar-planner", empty_events_cmd)
     empty_res = InvokeResult.model_validate(await invoke(empty_ctx, {}))
     assert empty_res.status == "ok"
     assert empty_res.notify is False
@@ -509,13 +509,13 @@ async def test_calendar_planner_surfaces_auth_expired_and_zero_events_and_missin
     async def missing_gog_cmd(_cmd: list[str]) -> CmdResult:
         raise FileNotFoundError("gog")
 
-    missing_ctx = FakeContext("calendar-planner", PLUGINS_ROOT / "calendar-planner", missing_gog_cmd)
+    missing_ctx = FakeContext("calendar-planner", DRILLS_ROOT / "calendar-planner", missing_gog_cmd)
     missing_res = InvokeResult.model_validate(await invoke(missing_ctx, {}))
     assert missing_res.status == "error"
     assert missing_res.error_code == "gog_missing"
 
-    email_invoke = _load_plugin_invoke("email-watch")
-    email_missing_ctx = FakeContext("email-watch", PLUGINS_ROOT / "email-watch", missing_gog_cmd)
+    email_invoke = _load_drill_invoke("email-watch")
+    email_missing_ctx = FakeContext("email-watch", DRILLS_ROOT / "email-watch", missing_gog_cmd)
     email_missing_res = InvokeResult.model_validate(await email_invoke(email_missing_ctx, {}))
     assert email_missing_res.status == "error"
     assert email_missing_res.error_code == "gog_missing"

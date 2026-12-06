@@ -1,4 +1,4 @@
-"""Unified plugin execution pipeline, run-token auth, and background scheduler."""
+"""Unified drill execution pipeline, run-token auth, and background scheduler."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from battuta_herald.config import HeraldError, Settings
 from battuta_herald.decision import DecisionClient
 from battuta_herald.logging_setup import configure_daemon_logger
 from battuta_herald.mail import AgentMailClient
-from battuta_herald.plugins import PluginInfo, PluginRegistry
+from battuta_herald.drills import DrillInfo, DrillRegistry
 from battuta_herald.runner import SubprocessOutcome, SubprocessRunner
 from battuta_herald.schedule_math import compute_next_run_utc
 from battuta_herald.schemas import (
@@ -26,7 +26,7 @@ from battuta_herald.schemas import (
     InvokeResult,
     JobRecord,
     OnceSchedule,
-    PluginKind,
+    DrillKind,
     RunRecord,
     RunStatus,
     TargetRole,
@@ -53,17 +53,17 @@ class _RunTokenEntry:
 @dataclass(frozen=True)
 class _ExecutionDetails:
     run: RunRecord
-    plugin_kind: PluginKind | None
+    drill_kind: DrillKind | None
     invoke_result: InvokeResult | None
     would_send: dict[str, Any] | None
     stdout: str
     stderr: str
 
 
-def _format_header(job: JobRecord, run_id: str, kind: PluginKind | str) -> str:
+def _format_header(job: JobRecord, run_id: str, kind: DrillKind | str) -> str:
     return (
         f"[Herald job={job.name} id={job.id} run={run_id} "
-        f"plugin={job.plugin_id} kind={kind}]"
+        f"drill={job.drill_id} kind={kind}]"
     )
 
 
@@ -74,7 +74,7 @@ def _format_script_content(result: InvokeResult) -> str:
         return json.dumps(result.data, ensure_ascii=False, indent=2, default=str)
     if result.objective is not None and result.objective.strip():
         return result.objective
-    return "Plugin requested notification."
+    return "Drill requested notification."
 
 
 def _format_decision_content(decision: DecisionResult, result: InvokeResult) -> str:
@@ -101,13 +101,13 @@ def _build_decision_data(result: InvokeResult) -> Any:
 
 
 class HeraldEngine:
-    """Orchestrates Herald scheduling, unified plugin execution, and delivery."""
+    """Orchestrates Herald scheduling, unified drill execution, and delivery."""
 
     def __init__(
         self,
         settings: Settings,
         store: HeraldStore,
-        plugins: PluginRegistry,
+        drills: DrillRegistry,
         runner: SubprocessRunner,
         decision: DecisionClient,
         mail: AgentMailClient,
@@ -121,7 +121,7 @@ class HeraldEngine:
             raise HeraldError("invalid_config", "tick_seconds must be positive")
         self.settings = settings
         self.store = store
-        self.plugins = plugins
+        self.drills = drills
         self.runner = runner
         self.decision = decision
         self.mail = mail
@@ -177,15 +177,15 @@ class HeraldEngine:
         self._run_tokens.pop(run_id, None)
 
     async def start(self) -> None:
-        """Initialize storage, recover locks/runs, sync plugins, and start scheduler."""
+        """Initialize storage, recover locks/runs, sync drills, and start scheduler."""
         if self._ticker_task is not None and not self._ticker_task.done():
             return
-        self._logger = configure_daemon_logger(self.settings.plugins_dir)
+        self._logger = configure_daemon_logger(self.settings.drills_dir)
         await self.store.init()
         recovered = await self.runner.recover_on_startup(self.store)
         if recovered:
             self._logger.info("Recovered %d run(s) on startup: %s", len(recovered), recovered)
-        await self.plugins.sync_plugins()
+        await self.drills.sync_drills()
         self._stop_event.clear()
         self._ticker_task = asyncio.create_task(
             self._scheduler_loop(),
@@ -349,9 +349,9 @@ class HeraldEngine:
         details = await self._execute_pipeline(job, dry_run=dry_run, is_test=False)
         return details.run
 
-    async def test_plugin(
+    async def test_drill(
         self,
-        plugin_id: str,
+        drill_id: str,
         params: dict[str, Any] | None = None,
         *,
         timeout_seconds: int = 60,
@@ -359,14 +359,14 @@ class HeraldEngine:
         target_role: TargetRole = "cos",
         project: str = "battuta",
     ) -> dict[str, Any]:
-        """Run a plugin through the unified pipeline on a synthetic non-scheduled job."""
-        plugin = self.plugins.get_plugin(plugin_id)
-        if plugin is None:
-            raise HeraldError("plugin_not_found", f"Plugin {plugin_id!r} not found")
-        if plugin.status != "ready" or plugin.kind is None:
+        """Run a drill through the unified pipeline on a synthetic non-scheduled job."""
+        drill = self.drills.get_drill(drill_id)
+        if drill is None:
+            raise HeraldError("drill_not_found", f"Drill {drill_id!r} not found")
+        if drill.status != "ready" or drill.kind is None:
             raise HeraldError(
-                "plugin_not_ready",
-                f"Plugin {plugin_id!r} is not ready (status={plugin.status})",
+                "drill_not_ready",
+                f"Drill {drill_id!r} is not ready (status={drill.status})",
             )
         if timeout_seconds <= 0 or timeout_seconds > self.settings.max_timeout_seconds:
             raise HeraldError(
@@ -377,10 +377,10 @@ class HeraldEngine:
         now = self._now()
         synthetic_job = JobRecord(
             id=f"test-{uuid.uuid4().hex[:12]}",
-            name=f"test-{plugin_id}",
+            name=f"test-{drill_id}",
             target_role=target_role,
             project=project,
-            plugin_id=plugin_id,
+            drill_id=drill_id,
             params=dict(params or {}),
             schedule=OnceSchedule(type="once", delay_seconds=0),
             delivery="queue",
@@ -397,8 +397,8 @@ class HeraldEngine:
         details = await self._execute_pipeline(synthetic_job, dry_run=dry_run, is_test=True)
         run = details.run
         return {
-            "plugin_id": plugin_id,
-            "kind": details.plugin_kind,
+            "drill_id": drill_id,
+            "kind": details.drill_kind,
             "run_id": run.id,
             "status": run.status,
             "dry_run": dry_run,
@@ -428,33 +428,33 @@ class HeraldEngine:
         started_at = self._now()
         run = await self.store.create_run(
             job.id,
-            job.plugin_id,
+            job.drill_id,
             job.target_role,
             started_at=started_at,
             status="running",
             dry_run=dry_run,
         )
-        plugin = self.plugins.get_plugin(job.plugin_id)
-        if plugin is None or plugin.status != "ready" or plugin.kind is None:
-            code = "plugin_not_found" if plugin is None else "plugin_not_ready"
+        drill = self.drills.get_drill(job.drill_id)
+        if drill is None or drill.status != "ready" or drill.kind is None:
+            code = "drill_not_found" if drill is None else "drill_not_ready"
             msg = (
-                f"Plugin {job.plugin_id!r} not found"
-                if plugin is None
-                else f"Plugin {job.plugin_id!r} is not ready (status={plugin.status})"
+                f"Drill {job.drill_id!r} not found"
+                if drill is None
+                else f"Drill {job.drill_id!r} is not ready (status={drill.status})"
             )
             failed_run = await self._record_and_alert_failure(
                 job,
                 run.id,
-                plugin_kind=plugin.kind if plugin is not None else None,
+                drill_kind=drill.kind if drill is not None else None,
                 run_status="failed",
                 error_code=code,
                 error_message=msg,
                 dry_run=dry_run,
                 is_test=is_test,
             )
-            return _ExecutionDetails(failed_run, plugin.kind if plugin else None, None, None, "", "")
+            return _ExecutionDetails(failed_run, drill.kind if drill else None, None, None, "", "")
 
-        kind = plugin.kind
+        kind = drill.kind
         invoke_result: InvokeResult | None = None
         outcome: SubprocessOutcome | None = None
         run_finished = False
@@ -464,7 +464,7 @@ class HeraldEngine:
             if kind == "prompt":
                 invoke_result = InvokeResult(status="ok", notify=True, data=dict(job.params))
             else:
-                outcome = await self._run_script_stage(job, plugin, run.id, dry_run=dry_run)
+                outcome = await self._run_script_stage(job, drill, run.id, dry_run=dry_run)
                 if outcome.exit_status == "skipped_locked":
                     skipped = await self.store.finish_run(
                         run.id,
@@ -497,10 +497,10 @@ class HeraldEngine:
                     failed = await self._record_and_alert_failure(
                         job,
                         run.id,
-                        plugin_kind=kind,
+                        drill_kind=kind,
                         run_status=outcome.exit_status,
                         error_code=outcome.error_code or "subprocess_failed",
-                        error_message=outcome.error_message or "Plugin subprocess failed",
+                        error_message=outcome.error_message or "Drill subprocess failed",
                         dry_run=dry_run,
                         is_test=is_test,
                         pid=outcome.pid,
@@ -518,12 +518,12 @@ class HeraldEngine:
                     failed = await self._record_and_alert_failure(
                         job,
                         run.id,
-                        plugin_kind=kind,
+                        drill_kind=kind,
                         run_status="failed",
-                        error_code=invoke_result.error_code or "plugin_error",
+                        error_code=invoke_result.error_code or "drill_error",
                         error_message=(
                             invoke_result.message
-                            or f"Plugin {plugin.plugin_id!r} reported status='error'"
+                            or f"Drill {drill.drill_id!r} reported status='error'"
                         ),
                         dry_run=dry_run,
                         is_test=is_test,
@@ -546,7 +546,7 @@ class HeraldEngine:
             # Stage 2: optional prompt / Decision stage
             stage2 = await self._run_prompt_decision_stage(
                 job,
-                plugin,
+                drill,
                 invoke_result,
                 run.id,
             )
@@ -555,7 +555,7 @@ class HeraldEngine:
                 failed = await self._record_and_alert_failure(
                     job,
                     run.id,
-                    plugin_kind=kind,
+                    drill_kind=kind,
                     run_status="failed",
                     error_code=err_code,
                     error_message=err_msg,
@@ -669,7 +669,7 @@ class HeraldEngine:
             failed = await self._record_and_alert_failure(
                 job,
                 run.id,
-                plugin_kind=kind,
+                drill_kind=kind,
                 run_status="failed",
                 error_code=err_code,
                 error_message=err_msg,
@@ -693,7 +693,7 @@ class HeraldEngine:
     async def _run_script_stage(
         self,
         job: JobRecord,
-        plugin: PluginInfo,
+        drill: DrillInfo,
         run_id: str,
         *,
         dry_run: bool,
@@ -701,8 +701,8 @@ class HeraldEngine:
         run_token = self.register_run_token(run_id, job.id, job.target_role, dry_run)
         timeout = min(job.timeout_seconds, self.settings.max_timeout_seconds)
         try:
-            return await self.runner.run_plugin(
-                plugin,
+            return await self.runner.run_drill(
+                drill,
                 job_id=job.id,
                 run_id=run_id,
                 params=dict(job.params),
@@ -717,27 +717,27 @@ class HeraldEngine:
     async def _run_prompt_decision_stage(
         self,
         job: JobRecord,
-        plugin: PluginInfo,
+        drill: DrillInfo,
         invoke_result: InvokeResult,
         run_id: str,
     ) -> tuple[bool, DecisionResult | None, str, str, str | None] | tuple[str, str, str]:
-        kind = plugin.kind
+        kind = drill.kind
         if kind == "prompt":
             try:
-                rendered = self.plugins.render_prompt(plugin.plugin_id, dict(job.params))
+                rendered = self.drills.render_prompt(drill.drill_id, dict(job.params))
             except HeraldError as exc:
                 return ("error", exc.code, exc.message)
-            objective = f"Herald: {job.name} ({plugin.plugin_id})"
+            objective = f"Herald: {job.name} ({drill.drill_id})"
             return (True, None, objective, rendered, rendered)
 
         if kind == "script":
             if not isinstance(invoke_result.notify, bool):
                 return (
                     "error",
-                    "invalid_plugin_contract",
-                    f"Script plugin {plugin.plugin_id!r} must return boolean 'notify' on status='ok'",
+                    "invalid_drill_contract",
+                    f"Script drill {drill.drill_id!r} must return boolean 'notify' on status='ok'",
                 )
-            objective = invoke_result.objective or f"Herald: {job.name} ({plugin.plugin_id})"
+            objective = invoke_result.objective or f"Herald: {job.name} ({drill.drill_id})"
             content = _format_script_content(invoke_result) if invoke_result.notify else ""
             return (invoke_result.notify, None, objective, content, invoke_result.message)
 
@@ -752,7 +752,7 @@ class HeraldEngine:
             "data": invoke_result.data,
         }
         try:
-            rendered = self.plugins.render_prompt(plugin.plugin_id, render_ctx)
+            rendered = self.drills.render_prompt(drill.drill_id, render_ctx)
             decision_result = await self.decision.decide(
                 rendered,
                 _build_decision_data(invoke_result),
@@ -765,7 +765,7 @@ class HeraldEngine:
         objective = (
             invoke_result.objective
             or decision_result.summary.strip()
-            or f"Herald: {job.name} ({plugin.plugin_id})"
+            or f"Herald: {job.name} ({drill.drill_id})"
         )
         content = (
             _format_decision_content(decision_result, invoke_result)
@@ -779,7 +779,7 @@ class HeraldEngine:
         job: JobRecord,
         run_id: str,
         *,
-        plugin_kind: PluginKind | None,
+        drill_kind: DrillKind | None,
         run_status: RunStatus,
         error_code: str,
         error_message: str,
@@ -819,10 +819,10 @@ class HeraldEngine:
         if not should_alert:
             return failed_run
 
-        header = _format_header(job, run_id, plugin_kind or "unknown")
+        header = _format_header(job, run_id, drill_kind or "unknown")
         lines = [
             header,
-            f"Failure in job '{job.name}' (plugin '{job.plugin_id}'):",
+            f"Failure in job '{job.name}' (drill '{job.drill_id}'):",
             f"Error code: {error_code}",
             f"Error message: {error_message}",
         ]

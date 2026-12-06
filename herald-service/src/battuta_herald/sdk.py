@@ -1,4 +1,4 @@
-"""Zero-dependency plugin runtime SDK (`HeraldContext`) for Herald subprocesses."""
+"""Zero-dependency drill runtime SDK (`HeraldContext`) for Herald subprocesses."""
 
 from __future__ import annotations
 
@@ -149,8 +149,8 @@ class HeraldContext:
         *,
         job_id: str,
         run_id: str,
-        plugin_id: str,
-        plugin_dir: Path,
+        drill_id: str,
+        drill_dir: Path,
         dry_run: bool,
         callback_url: str,
         run_token: str,
@@ -158,8 +158,8 @@ class HeraldContext:
     ) -> None:
         self._job_id = job_id
         self._run_id = run_id
-        self._plugin_id = plugin_id
-        self._plugin_dir = Path(plugin_dir)
+        self._drill_id = drill_id
+        self._drill_dir = Path(drill_dir)
         self._dry_run = bool(dry_run)
         self._client = _CallbackClient(callback_url, run_token, timeout_seconds=callback_timeout_seconds)
         self._state = _StateClient(self._client, run_id)
@@ -173,12 +173,12 @@ class HeraldContext:
         return self._run_id
 
     @property
-    def plugin_id(self) -> str:
-        return self._plugin_id
+    def drill_id(self) -> str:
+        return self._drill_id
 
     @property
-    def plugin_dir(self) -> Path:
-        return self._plugin_dir
+    def drill_dir(self) -> Path:
+        return self._drill_dir
 
     @property
     def dry_run(self) -> bool:

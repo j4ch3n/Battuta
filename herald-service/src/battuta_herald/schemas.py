@@ -1,4 +1,4 @@
-"""Pydantic v2 schemas for Herald plugins, schedules, jobs, and runs."""
+"""Pydantic v2 schemas for Herald drills, schedules, jobs, and runs."""
 
 from __future__ import annotations
 
@@ -9,9 +9,9 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from croniter import croniter
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from battuta_herald.config import JOB_NAME_PATTERN, PLUGIN_ID_PATTERN
+from battuta_herald.config import JOB_NAME_PATTERN, DRILL_ID_PATTERN
 
-PluginKind = Literal["prompt", "script", "script_prompt"]
+DrillKind = Literal["prompt", "script", "script_prompt"]
 TargetRole = Literal["cos", "manager"]
 DeliveryMode = Literal["queue", "steer"]
 CatchupPolicy = Literal["none", "latest"]
@@ -27,12 +27,12 @@ RunStatus = Literal[
 ]
 
 
-class PluginManifest(BaseModel):
-    """Schema for `<plugin_id>/manifest.toml`."""
+class DrillManifest(BaseModel):
+    """Schema for `<drill_id>/manifest.toml`."""
 
     model_config = ConfigDict(extra="forbid")
 
-    kind: PluginKind
+    kind: DrillKind
     description: str
     params_schema: dict[str, Any] = Field(default_factory=dict)
 
@@ -136,7 +136,7 @@ class JobCreate(BaseModel):
     name: str = Field(pattern=JOB_NAME_PATTERN.pattern)
     target_role: TargetRole
     project: str = Field(default="battuta", min_length=1, max_length=200)
-    plugin_id: str = Field(pattern=PLUGIN_ID_PATTERN.pattern)
+    drill_id: str = Field(pattern=DRILL_ID_PATTERN.pattern)
     params: dict[str, Any] = Field(default_factory=dict)
     schedule: ScheduleSpec
     delivery: DeliveryMode = "queue"
@@ -179,7 +179,7 @@ class JobRecord(BaseModel):
     name: str
     target_role: TargetRole
     project: str
-    plugin_id: str
+    drill_id: str
     params: dict[str, Any]
     schedule: ScheduleSpec
     delivery: DeliveryMode
@@ -198,13 +198,13 @@ class JobRecord(BaseModel):
 
 
 class RunRecord(BaseModel):
-    """Persisted Herald plugin execution record with UTC timestamps."""
+    """Persisted Herald drill execution record with UTC timestamps."""
 
     model_config = ConfigDict(extra="forbid")
 
     id: str
     job_id: str
-    plugin_id: str
+    drill_id: str
     target_role: TargetRole
     status: RunStatus
     started_at: datetime

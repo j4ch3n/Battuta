@@ -28,9 +28,9 @@ Download into a new, empty directory outside the installation path.
   Archive checksum:   {{ release_url }}/{{ archive_name }}.sha256
   Archive SHA-256:    {{ archive_sha256 }}
 {%- if deployment == "main" %}
-  Herald plugins:     {{ release_url }}/herald-plugins.zip
-  Herald checksum:    {{ release_url }}/herald-plugins.zip.sha256
-  Herald SHA-256:     {{ herald_plugins_sha256 }}
+  Herald drills:     {{ release_url }}/herald-drills.zip
+  Herald checksum:    {{ release_url }}/herald-drills.zip.sha256
+  Herald SHA-256:     {{ herald_drills_sha256 }}
 {%- endif %}
   Wheel checksums:    {{ release_url }}/python-tools-SHA256SUMS
   Tool version file:  {{ release_url }}/python-tools-version.txt
@@ -42,7 +42,7 @@ Download into a new, empty directory outside the installation path.
 {%- if deployment != "main" %}
 The influencer bundle does not use `battuta-artifacts`, `battuta-memory`,
 `battuta-speech`, `battuta-doc`, `battuta-location`, `battuta-herald`, or
-`herald-plugins.zip`.
+`herald-drills.zip`.
 {% endif %}
 
 2. Verify checksums
@@ -57,7 +57,7 @@ Every check must report OK. Never extract or install an unverified download.
   install_path="$HOME/battuta/latest"
   sha256sum -c "$archive.sha256"
 {%- if deployment == "main" %}
-  sha256sum -c herald-plugins.zip.sha256
+  sha256sum -c herald-drills.zip.sha256
 {%- endif %}
   sha256sum -c python-tools-SHA256SUMS
   tool_version="$(cat python-tools-version.txt)"
@@ -100,7 +100,7 @@ follow section 5 first. Never clear ~/.battuta or service data.
 For the main bundle, `claude`, `agy` (signed in with `agy acp --login`), and `gh`
 must be on PATH and signed in for the service user; see RELEASE.md step 4 and
 docs/harness-setup.md for details. RELEASE.md step 5 provisions memory, speech,
-artifacts, and Herald (`battuta-herald sync-plugin --zip herald-plugins.zip` and
+artifacts, and Herald (`battuta-herald sync-drill --zip herald-drills.zip` and
 `battuta-herald reconcile-system-jobs`).
 {%- else %}
 

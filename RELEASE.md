@@ -16,7 +16,7 @@ human acceptance, not agent-run setup checks.
 Ask the owner which bundle to set up if not specified. Each bundle has its own
 platform archive and install instructions: main uses `oracle-ampere`, influencer uses
 `raspberry-pi`. Each bundle installs only its wheels: main needs all nine, and
-influencer omits `battuta-artifacts`, `battuta-memory`, `battuta-speech`, `battuta-doc`, `battuta-location`, `battuta-herald`, and `herald-plugins.zip`. The bundle controls private
+influencer omits `battuta-artifacts`, `battuta-memory`, `battuta-speech`, `battuta-doc`, `battuta-location`, `battuta-herald`, and `herald-drills.zip`. The bundle controls private
 configuration and generated services, not the files included in the archive.
 
 | Bundle             | `deployment` | Configured bots                                     | Services to activate after approval                                                    | Setup validation                                                                           |
@@ -60,7 +60,7 @@ complete per-role skills, resources, notices, and dependency manifests/lockfiles
 JavaScript dependencies and Pi packages are installed **inside the installation**.
 Python servers/CLIs are separate wheels installed into uv-managed environments.
 
-Existing private configuration, Herald database/plugin state, and dream files are left untouched.
+Existing private configuration, Herald database/drill state, and dream files are left untouched.
 Setup creates missing files and summarizes created and untouched destinations.
 Existing settings also skip browser configuration; review skipped steps before
 launch. Unexpected private resources, instructions, symlinks, or malformed
@@ -140,7 +140,7 @@ keep using that download directory and its verified assets:
 - `battuta-vX.Y.Z-<platform>-arm64.tar.gz` and its `.sha256`, for your platform.
 - Wheels for your bundle (filenames use underscores): `battuta-project`, `battuta-bot-setup`,
   and `battuta-packaging`; main also needs `battuta-artifacts`, `battuta-memory`, `battuta-speech`, `battuta-doc`, `battuta-location`, and `battuta-herald`.
-- `herald-plugins.zip` and `herald-plugins.zip.sha256` (main bundle only).
+- `herald-drills.zip` and `herald-drills.zip.sha256` (main bundle only).
 - `python-tools-version.txt` and `python-tools-SHA256SUMS`.
 
 Set the real tag and platform. `install_path` is always `~/battuta/latest`, owned
@@ -155,7 +155,7 @@ archive="battuta-$version-$platform-arm64.tar.gz"
 install_path="$HOME/battuta/latest"
 sha256sum -c "$archive.sha256"
 if [[ "${deployment:-}" == main ]]; then
-  sha256sum -c herald-plugins.zip.sha256
+  sha256sum -c herald-drills.zip.sha256
 fi
 sha256sum -c python-tools-SHA256SUMS
 tool_version="$(cat python-tools-version.txt)"
@@ -283,7 +283,7 @@ For `main` only, stop CoS and Herald before configuration. Configuration reconci
 system-owned Herald jobs (`battuta-memory-dream` and `battuta-cos-stance-weekly`). The
 dream runs in a Claude Code worker on the memory service host, so `claude` must be
 installed and signed in for the service user. Set `GEMINI_API_KEY` (and optional
-`HERALD_DECISION_MODEL`) in `.env.prod` if using Herald `script_prompt` plugins such as
+`HERALD_DECISION_MODEL`) in `.env.prod` if using Herald `script_prompt` drills such as
 `email-watch`.
 Coder and researcher workers delegate to both `claude` and `agy`, so both must be on `PATH` and
 signed in for the service user (`agy acp --login` for Antigravity; see
@@ -347,7 +347,7 @@ activation, not before those services exist.
 ## 5. Provision application services
 
 In the same trusted private shell (from the download directory holding
-`herald-plugins.zip`), load the same environment used by services.
+`herald-drills.zip`), load the same environment used by services.
 For the main bundle provision memory, speech, artifacts, and Herald; the influencer bundle
 uses none of them. Before `battuta-artifact setup`, the env file must contain both
 `BATTUTA_ARTIFACT_BASE_URL` and `BATTUTA_PUBLIC_ARTIFACT_BASE_URL` (`https://<domain>`);
@@ -366,12 +366,12 @@ if [[ "${deployment:?Choose main or influencer}" == main ]]; then
   battuta-packaging install-speech
   battuta-packaging verify-speech
   battuta-artifact setup
-  battuta-herald sync-plugin --zip herald-plugins.zip
+  battuta-herald sync-drill --zip herald-drills.zip
   battuta-herald reconcile-system-jobs
 fi
 ```
 
-These provision the selected memory model/data, artifact schema, and (main only) speech assets and Herald built-in plugins/system jobs without starting bots.
+These provision the selected memory model/data, artifact schema, and (main only) speech assets and Herald built-in drills/system jobs without starting bots.
 If verification reports a mismatch, stop and report it; do not repair installed
 data as a setup check.
 Every command must succeed. Optional offline model input and detailed native
@@ -482,7 +482,7 @@ the owner confirms it.
 | CoS and worker browsers                                                | [Browser setup](docs/browser-setup.md)                                          |
 | Google CLI                                                             | [Google setup](docs/gogcli-setup.md)                                            |
 | Luma                                                                   | [Luma setup](docs/luma-setup.md)                                                |
-| Herald scheduler and plugins (main only)                               | [Herald service](docs/herald-service.md)                                        |
+| Herald scheduler and drills (main only)                                | [Herald service](docs/herald-service.md)                                        |
 | Obsidian project notes (main only)                                     | `OBSIDIAN_FOLDER` in [private configuration](#4-create-private-configuration)   |
 | Per-role skills                                                        | [Skill management](docs/skill-management.md)                                    |
 | Source extensions/contributor tools                                    | [Pi extensions](docs/pi-extensions.md), [OpenCode](docs/opencode.md)            |

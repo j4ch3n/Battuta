@@ -1,4 +1,4 @@
-"""Plugin discovery, AST validation, atomic authoring, and safe zip sync."""
+"""Drill discovery, AST validation, atomic authoring, and safe zip sync."""
 
 from __future__ import annotations
 
@@ -19,29 +19,29 @@ from typing import Any, Literal
 from jinja2 import Environment, StrictUndefined, TemplateError
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from battuta_herald.config import DEFAULT_UV_BIN, PLUGIN_ID_PATTERN, HeraldError
-from battuta_herald.schemas import PluginKind, PluginManifest
+from battuta_herald.config import DEFAULT_UV_BIN, DRILL_ID_PATTERN, HeraldError
+from battuta_herald.schemas import DrillKind, DrillManifest
 
-PluginStatus = Literal["unprepared", "ready", "invalid"]
+Drillstatus = Literal["unprepared", "ready", "invalid"]
 
 _BARE_TOML_KEY_RE = re.compile(r"^[A-Za-z0-9_-]+$")
-_VALID_KINDS: tuple[PluginKind, ...] = ("prompt", "script", "script_prompt")
+_VALID_KINDS: tuple[DrillKind, ...] = ("prompt", "script", "script_prompt")
 
 
-class PluginInfo(BaseModel):
-    """Registered plugin metadata, filesystem paths, and validation state."""
+class DrillInfo(BaseModel):
+    """Registered drill metadata, filesystem paths, and validation state."""
 
     model_config = ConfigDict(extra="forbid")
 
-    plugin_id: str
-    kind: PluginKind | None = None
-    status: PluginStatus
+    drill_id: str
+    kind: DrillKind | None = None
+    status: Drillstatus
     description: str = ""
     params_schema: dict[str, Any] = Field(default_factory=dict)
-    plugin_dir: Path
+    drill_dir: Path
     manifest_file: Path
     prompt_file: Path | None = None
-    plugin_file: Path | None = None
+    drill_file: Path | None = None
     pyproject_file: Path | None = None
     errors: list[str] = Field(default_factory=list)
 
@@ -51,7 +51,7 @@ def validate_invoke_ast(source: str) -> list[str]:
     try:
         tree = ast.parse(source)
     except SyntaxError as exc:
-        return [f"SyntaxError in plugin.py at line {exc.lineno}: {exc.msg}"]
+        return [f"SyntaxError in drill.py at line {exc.lineno}: {exc.msg}"]
 
     invoke_defs = [
         node
@@ -76,14 +76,14 @@ def validate_invoke_ast(source: str) -> list[str]:
     return errors
 
 
-def _validate_plugin_id(plugin_id: str) -> None:
-    if not PLUGIN_ID_PATTERN.fullmatch(plugin_id):
-        raise HeraldError("invalid_plugin_id", f"Invalid plugin_id: {plugin_id!r}")
+def _validate_drill_id(drill_id: str) -> None:
+    if not DRILL_ID_PATTERN.fullmatch(drill_id):
+        raise HeraldError("invalid_drill_id", f"Invalid drill_id: {drill_id!r}")
 
 
-def _validate_kind(kind: str) -> PluginKind:
+def _validate_kind(kind: str) -> DrillKind:
     if kind not in _VALID_KINDS:
-        raise HeraldError("invalid_plugin_kind", f"Invalid plugin kind: {kind!r}")
+        raise HeraldError("invalid_drill_kind", f"Invalid drill kind: {kind!r}")
     return kind  # type: ignore[return-value]
 
 
@@ -123,7 +123,7 @@ def _format_toml_value(value: Any) -> str:
     )
 
 
-def _render_manifest_toml(manifest: PluginManifest) -> str:
+def _render_manifest_toml(manifest: DrillManifest) -> str:
     lines = [
         f"kind = {_format_toml_value(manifest.kind)}",
         f"description = {_format_toml_value(manifest.description)}",
@@ -133,16 +133,16 @@ def _render_manifest_toml(manifest: PluginManifest) -> str:
     return "\n".join(lines)
 
 
-def _render_pyproject_toml(plugin_id: str, project_data: dict[str, Any] | None = None) -> str:
+def _render_pyproject_toml(drill_id: str, project_data: dict[str, Any] | None = None) -> str:
     data = dict(project_data) if project_data else {}
     project = dict(data.get("project") or {})
-    project.setdefault("name", f"herald-plugin-{plugin_id}")
+    project.setdefault("name", f"herald-drill-{drill_id}")
     project.setdefault("version", "0.1.0")
     project.setdefault("requires-python", ">=3.12,<3.13")
     project.setdefault("dependencies", [])
     deps = project["dependencies"]
     if not isinstance(deps, list) or not all(isinstance(d, str) for d in deps):
-        raise HeraldError("invalid_plugin_update", "dependencies must be a list of strings")
+        raise HeraldError("invalid_drill_update", "dependencies must be a list of strings")
 
     lines = ["[project]"]
     for key, val in project.items():
@@ -169,11 +169,11 @@ def _render_pyproject_toml(plugin_id: str, project_data: dict[str, Any] | None =
     return "\n".join(lines)
 
 
-def _starter_prompt(plugin_id: str) -> str:
-    return f"<!-- Prompt template for Herald plugin '{plugin_id}' -->\nEvaluate or deliver notification for this plugin run.\n"
+def _starter_prompt(drill_id: str) -> str:
+    return f"<!-- Prompt template for Herald drill '{drill_id}' -->\nEvaluate or deliver notification for this drill run.\n"
 
 
-def _starter_plugin_code() -> str:
+def _starter_drill_code() -> str:
     return (
         "from __future__ import annotations\n\n"
         "from typing import Any\n\n\n"
@@ -217,7 +217,7 @@ def _ensure_no_symlink_components(base: Path, target: Path) -> None:
 def _validate_zip_member(dest: Path, info: zipfile.ZipInfo) -> PurePosixPath:
     mode = (info.external_attr >> 16) & 0o170000
     if mode == stat.S_IFLNK:
-        raise HeraldError("invalid_zip", f"Symlink entries are not allowed in plugin zip: {info.filename}")
+        raise HeraldError("invalid_zip", f"Symlink entries are not allowed in drill zip: {info.filename}")
 
     raw_name = info.filename
     if not raw_name or "\x00" in raw_name or "\\" in raw_name:
@@ -239,143 +239,143 @@ def _validate_zip_member(dest: Path, info: zipfile.ZipInfo) -> PurePosixPath:
         raise HeraldError("invalid_zip", f"Empty zip entry path: {raw_name!r}")
 
     top_dir = posix_path.parts[0]
-    if not PLUGIN_ID_PATTERN.fullmatch(top_dir):
-        raise HeraldError("invalid_zip", f"Invalid top-level plugin directory in zip: {top_dir!r}")
+    if not DRILL_ID_PATTERN.fullmatch(top_dir):
+        raise HeraldError("invalid_zip", f"Invalid top-level drill directory in zip: {top_dir!r}")
 
     if not info.is_dir() and len(posix_path.parts) < 2:
-        raise HeraldError("invalid_zip", f"Zip file entry must live under a plugin directory: {raw_name!r}")
+        raise HeraldError("invalid_zip", f"Zip file entry must live under a drill directory: {raw_name!r}")
 
     resolved_member = (dest / posix_path).resolve()
     if not resolved_member.is_relative_to(dest) or resolved_member == dest:
-        raise HeraldError("invalid_zip", f"Zip entry escapes plugins directory: {raw_name!r}")
+        raise HeraldError("invalid_zip", f"Zip entry escapes drills directory: {raw_name!r}")
 
     _ensure_no_symlink_components(dest, dest.joinpath(*posix_path.parts))
     return posix_path
 
 
-def _kind_paths(plugin_dir: Path, kind: PluginKind | None) -> tuple[Path | None, Path | None, Path | None]:
-    prompt_file = plugin_dir / "prompt.md"
-    plugin_file = plugin_dir / "plugin.py"
-    pyproject_file = plugin_dir / "pyproject.toml"
+def _kind_paths(drill_dir: Path, kind: DrillKind | None) -> tuple[Path | None, Path | None, Path | None]:
+    prompt_file = drill_dir / "prompt.md"
+    drill_file = drill_dir / "drill.py"
+    pyproject_file = drill_dir / "pyproject.toml"
     if kind == "prompt":
         return prompt_file, None, None
     if kind == "script":
-        return None, plugin_file, pyproject_file
+        return None, drill_file, pyproject_file
     if kind == "script_prompt":
-        return prompt_file, plugin_file, pyproject_file
+        return prompt_file, drill_file, pyproject_file
     return (
         prompt_file if prompt_file.exists() else None,
-        plugin_file if plugin_file.exists() else None,
+        drill_file if drill_file.exists() else None,
         pyproject_file if pyproject_file.exists() else None,
     )
 
 
-class PluginRegistry:
-    """In-memory and on-disk registry for Herald plugins."""
+class DrillRegistry:
+    """In-memory and on-disk registry for Herald drills."""
 
     def __init__(
         self,
-        plugins_dir: Path,
+        drills_dir: Path,
         uv_bin: str = DEFAULT_UV_BIN,
         *,
         uv_timeout_seconds: float = 120.0,
     ) -> None:
-        self.plugins_dir = Path(plugins_dir)
+        self.drills_dir = Path(drills_dir)
         self.uv_bin = uv_bin
         self._uv_timeout_seconds = uv_timeout_seconds
-        self._plugins: dict[str, PluginInfo] = {}
+        self._drills: dict[str, DrillInfo] = {}
         self._lock = asyncio.Lock()
         self._jinja_env = Environment(undefined=StrictUndefined, autoescape=False)
 
-    async def init_plugin(
+    async def init_drill(
         self,
-        plugin_id: str,
-        kind: PluginKind,
+        drill_id: str,
+        kind: DrillKind,
         description: str,
         dependencies: list[str] | None = None,
         params_schema: dict[str, Any] | None = None,
-    ) -> PluginInfo:
-        """Create a new plugin directory with starter files and sync `uv` for script kinds."""
-        _validate_plugin_id(plugin_id)
+    ) -> DrillInfo:
+        """Create a new drill directory with starter files and sync `uv` for script kinds."""
+        _validate_drill_id(drill_id)
         validated_kind = _validate_kind(kind)
 
         async with self._lock:
-            plugin_dir = self.plugins_dir / plugin_id
-            manifest_file = plugin_dir / "manifest.toml"
-            if manifest_file.exists() or (plugin_dir.exists() and any(plugin_dir.iterdir())):
-                raise HeraldError("plugin_exists", f"Plugin '{plugin_id}' already exists")
+            drill_dir = self.drills_dir / drill_id
+            manifest_file = drill_dir / "manifest.toml"
+            if manifest_file.exists() or (drill_dir.exists() and any(drill_dir.iterdir())):
+                raise HeraldError("drill_exists", f"Drill '{drill_id}' already exists")
 
-            manifest = PluginManifest(
+            manifest = DrillManifest(
                 kind=validated_kind,
                 description=description,
                 params_schema=params_schema or {},
             )
-            created_dir = not plugin_dir.exists()
-            plugin_dir.mkdir(parents=True, exist_ok=True)
+            created_dir = not drill_dir.exists()
+            drill_dir.mkdir(parents=True, exist_ok=True)
             try:
                 _atomic_write_text(manifest_file, _render_manifest_toml(manifest))
 
                 if validated_kind in ("prompt", "script_prompt"):
-                    _atomic_write_text(plugin_dir / "prompt.md", _starter_prompt(plugin_id))
+                    _atomic_write_text(drill_dir / "prompt.md", _starter_prompt(drill_id))
 
                 if validated_kind in ("script", "script_prompt"):
                     pyproject_text = _render_pyproject_toml(
-                        plugin_id,
+                        drill_id,
                         {"project": {"dependencies": list(dependencies or [])}},
                     )
-                    _atomic_write_text(plugin_dir / "pyproject.toml", pyproject_text)
-                    _atomic_write_text(plugin_dir / "plugin.py", _starter_plugin_code())
-                    await self._run_uv_sync(plugin_dir)
+                    _atomic_write_text(drill_dir / "pyproject.toml", pyproject_text)
+                    _atomic_write_text(drill_dir / "drill.py", _starter_drill_code())
+                    await self._run_uv_sync(drill_dir)
             except BaseException:
                 if created_dir:
-                    shutil.rmtree(plugin_dir, ignore_errors=True)
+                    shutil.rmtree(drill_dir, ignore_errors=True)
                 raise
 
-            prompt_file, plugin_file, pyproject_file = _kind_paths(plugin_dir, validated_kind)
-            info = PluginInfo(
-                plugin_id=plugin_id,
+            prompt_file, drill_file, pyproject_file = _kind_paths(drill_dir, validated_kind)
+            info = DrillInfo(
+                drill_id=drill_id,
                 kind=validated_kind,
                 status="unprepared",
                 description=manifest.description,
                 params_schema=manifest.params_schema,
-                plugin_dir=plugin_dir,
+                drill_dir=drill_dir,
                 manifest_file=manifest_file,
                 prompt_file=prompt_file,
-                plugin_file=plugin_file,
+                drill_file=drill_file,
                 pyproject_file=pyproject_file,
                 errors=[],
             )
-            self._plugins[plugin_id] = info
+            self._drills[drill_id] = info
             return info
 
-    async def update_plugin(
+    async def update_drill(
         self,
-        plugin_id: str,
+        drill_id: str,
         *,
         prompt: str | None = None,
         code: str | None = None,
         dependencies: list[str] | None = None,
         description: str | None = None,
         params_schema: dict[str, Any] | None = None,
-    ) -> PluginInfo:
-        """Atomically update plugin files on disk and mark the plugin for preparation."""
-        _validate_plugin_id(plugin_id)
+    ) -> DrillInfo:
+        """Atomically update drill files on disk and mark the drill for preparation."""
+        _validate_drill_id(drill_id)
         async with self._lock:
-            plugin_dir = self.plugins_dir / plugin_id
-            manifest_file = plugin_dir / "manifest.toml"
+            drill_dir = self.drills_dir / drill_id
+            manifest_file = drill_dir / "manifest.toml"
             if not manifest_file.is_file():
-                raise HeraldError("plugin_not_found", f"Plugin '{plugin_id}' not found")
+                raise HeraldError("drill_not_found", f"Drill '{drill_id}' not found")
 
             manifest = self._load_manifest(manifest_file)
             if prompt is not None and manifest.kind == "script":
-                raise HeraldError("invalid_plugin_update", "Cannot set prompt on a 'script' plugin")
+                raise HeraldError("invalid_drill_update", "Cannot set prompt on a 'script' drill")
             if code is not None and manifest.kind == "prompt":
-                raise HeraldError("invalid_plugin_update", "Cannot set code on a 'prompt' plugin")
+                raise HeraldError("invalid_drill_update", "Cannot set code on a 'prompt' drill")
             if dependencies is not None and manifest.kind == "prompt":
-                raise HeraldError("invalid_plugin_update", "Cannot set dependencies on a 'prompt' plugin")
+                raise HeraldError("invalid_drill_update", "Cannot set dependencies on a 'prompt' drill")
 
             if description is not None or params_schema is not None:
-                updated_manifest = PluginManifest(
+                updated_manifest = DrillManifest(
                     kind=manifest.kind,
                     description=manifest.description if description is None else description,
                     params_schema=manifest.params_schema if params_schema is None else params_schema,
@@ -384,13 +384,13 @@ class PluginRegistry:
                 manifest = updated_manifest
 
             if prompt is not None:
-                _atomic_write_text(plugin_dir / "prompt.md", prompt)
+                _atomic_write_text(drill_dir / "prompt.md", prompt)
 
             if code is not None:
-                _atomic_write_text(plugin_dir / "plugin.py", code)
+                _atomic_write_text(drill_dir / "drill.py", code)
 
             if dependencies is not None:
-                pyproject_file = plugin_dir / "pyproject.toml"
+                pyproject_file = drill_dir / "pyproject.toml"
                 existing_data: dict[str, Any] = {}
                 if pyproject_file.is_file():
                     try:
@@ -400,40 +400,40 @@ class PluginRegistry:
                 project_section = dict(existing_data.get("project") or {})
                 project_section["dependencies"] = list(dependencies)
                 existing_data["project"] = project_section
-                _atomic_write_text(pyproject_file, _render_pyproject_toml(plugin_id, existing_data))
+                _atomic_write_text(pyproject_file, _render_pyproject_toml(drill_id, existing_data))
 
-            prompt_file, plugin_file, pyproject_file = _kind_paths(plugin_dir, manifest.kind)
-            info = PluginInfo(
-                plugin_id=plugin_id,
+            prompt_file, drill_file, pyproject_file = _kind_paths(drill_dir, manifest.kind)
+            info = DrillInfo(
+                drill_id=drill_id,
                 kind=manifest.kind,
                 status="unprepared",
                 description=manifest.description,
                 params_schema=manifest.params_schema,
-                plugin_dir=plugin_dir,
+                drill_dir=drill_dir,
                 manifest_file=manifest_file,
                 prompt_file=prompt_file,
-                plugin_file=plugin_file,
+                drill_file=drill_file,
                 pyproject_file=pyproject_file,
                 errors=[],
             )
-            self._plugins[plugin_id] = info
+            self._drills[drill_id] = info
             return info
 
-    async def prepare_plugin(self, plugin_id: str) -> PluginInfo:
+    async def prepare_drill(self, drill_id: str) -> DrillInfo:
         """Validate manifest, prompt Jinja syntax, script AST, and sync `uv`; hot-register result."""
-        _validate_plugin_id(plugin_id)
+        _validate_drill_id(drill_id)
         async with self._lock:
-            return await self._prepare_plugin_locked(plugin_id)
+            return await self._prepare_drill_locked(drill_id)
 
-    async def _prepare_plugin_locked(self, plugin_id: str) -> PluginInfo:
-        plugin_dir = self.plugins_dir / plugin_id
-        if not plugin_dir.is_dir():
-            self._plugins.pop(plugin_id, None)
-            raise HeraldError("plugin_not_found", f"Plugin '{plugin_id}' not found")
+    async def _prepare_drill_locked(self, drill_id: str) -> DrillInfo:
+        drill_dir = self.drills_dir / drill_id
+        if not drill_dir.is_dir():
+            self._drills.pop(drill_id, None)
+            raise HeraldError("drill_not_found", f"Drill '{drill_id}' not found")
 
-        manifest_file = plugin_dir / "manifest.toml"
+        manifest_file = drill_dir / "manifest.toml"
         errors: list[str] = []
-        manifest: PluginManifest | None = None
+        manifest: DrillManifest | None = None
 
         if not manifest_file.is_file():
             errors.append("Missing manifest.toml")
@@ -448,7 +448,7 @@ class PluginRegistry:
         params_schema = manifest.params_schema if manifest is not None else {}
 
         if kind in ("prompt", "script_prompt"):
-            prompt_path = plugin_dir / "prompt.md"
+            prompt_path = drill_dir / "prompt.md"
             if not prompt_path.is_file():
                 errors.append("Missing prompt.md")
             else:
@@ -461,7 +461,7 @@ class PluginRegistry:
                     errors.append(f"Invalid Jinja2 syntax in prompt.md: {exc}")
 
         if kind in ("script", "script_prompt"):
-            pyproject_path = plugin_dir / "pyproject.toml"
+            pyproject_path = drill_dir / "pyproject.toml"
             pyproject_valid = False
             if not pyproject_path.is_file():
                 errors.append("Missing pyproject.toml")
@@ -472,133 +472,133 @@ class PluginRegistry:
                 except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
                     errors.append(f"Invalid pyproject.toml: {exc}")
 
-            plugin_path = plugin_dir / "plugin.py"
-            if not plugin_path.is_file():
-                errors.append("Missing plugin.py")
+            drill_path = drill_dir / "drill.py"
+            if not drill_path.is_file():
+                errors.append("Missing drill.py")
             else:
                 try:
-                    source = plugin_path.read_text(encoding="utf-8")
+                    source = drill_path.read_text(encoding="utf-8")
                     errors.extend(validate_invoke_ast(source))
                 except (OSError, UnicodeDecodeError) as exc:
-                    errors.append(f"Failed to read plugin.py: {exc}")
+                    errors.append(f"Failed to read drill.py: {exc}")
 
             if pyproject_valid:
                 try:
-                    await self._run_uv_sync(plugin_dir)
+                    await self._run_uv_sync(drill_dir)
                 except HeraldError as exc:
                     errors.append(exc.message)
 
-        prompt_file, plugin_file, pyproject_file = _kind_paths(plugin_dir, kind)
-        info = PluginInfo(
-            plugin_id=plugin_id,
+        prompt_file, drill_file, pyproject_file = _kind_paths(drill_dir, kind)
+        info = DrillInfo(
+            drill_id=drill_id,
             kind=kind,
             status="ready" if not errors else "invalid",
             description=description,
             params_schema=params_schema,
-            plugin_dir=plugin_dir,
+            drill_dir=drill_dir,
             manifest_file=manifest_file,
             prompt_file=prompt_file,
-            plugin_file=plugin_file,
+            drill_file=drill_file,
             pyproject_file=pyproject_file,
             errors=errors,
         )
-        self._plugins[plugin_id] = info
+        self._drills[drill_id] = info
         return info
 
-    async def sync_plugins(
+    async def sync_drills(
         self,
         *,
         zip_path: Path | None = None,
-        plugin_id: str | None = None,
-    ) -> list[PluginInfo]:
+        drill_id: str | None = None,
+    ) -> list[DrillInfo]:
         """Safely unpack `zip_path` if provided, rescan disk, prepare, and hot-register."""
-        if plugin_id is not None:
-            _validate_plugin_id(plugin_id)
+        if drill_id is not None:
+            _validate_drill_id(drill_id)
 
         async with self._lock:
             if zip_path is not None:
                 self._safe_extract_zip(Path(zip_path))
 
-            if plugin_id is not None:
-                info = await self._prepare_plugin_locked(plugin_id)
+            if drill_id is not None:
+                info = await self._prepare_drill_locked(drill_id)
                 return [info]
 
-            self.plugins_dir.mkdir(parents=True, exist_ok=True)
+            self.drills_dir.mkdir(parents=True, exist_ok=True)
             discovered: list[str] = []
-            for entry in sorted(self.plugins_dir.iterdir(), key=lambda p: p.name):
+            for entry in sorted(self.drills_dir.iterdir(), key=lambda p: p.name):
                 if not entry.is_dir():
                     continue
                 if entry.name.startswith("_") or entry.name.startswith("."):
                     continue
-                if not PLUGIN_ID_PATTERN.fullmatch(entry.name):
+                if not DRILL_ID_PATTERN.fullmatch(entry.name):
                     continue
                 discovered.append(entry.name)
 
             discovered_set = set(discovered)
-            for existing_id in list(self._plugins):
+            for existing_id in list(self._drills):
                 if existing_id not in discovered_set:
-                    self._plugins.pop(existing_id, None)
+                    self._drills.pop(existing_id, None)
 
-            results: list[PluginInfo] = []
+            results: list[DrillInfo] = []
             for pid in discovered:
-                results.append(await self._prepare_plugin_locked(pid))
+                results.append(await self._prepare_drill_locked(pid))
             return results
 
-    def list_plugins(self) -> list[PluginInfo]:
-        """Return all registered plugins sorted by `plugin_id`."""
-        return sorted(self._plugins.values(), key=lambda item: item.plugin_id)
+    def list_drills(self) -> list[DrillInfo]:
+        """Return all registered drills sorted by `drill_id`."""
+        return sorted(self._drills.values(), key=lambda item: item.drill_id)
 
-    def get_plugin(self, plugin_id: str) -> PluginInfo | None:
-        """Return the registered `PluginInfo` for `plugin_id`, if present."""
-        return self._plugins.get(plugin_id)
+    def get_drill(self, drill_id: str) -> DrillInfo | None:
+        """Return the registered `DrillInfo` for `drill_id`, if present."""
+        return self._drills.get(drill_id)
 
-    async def remove_plugin(self, plugin_id: str) -> None:
-        """Unregister `plugin_id` and delete its directory from disk."""
-        _validate_plugin_id(plugin_id)
+    async def remove_drill(self, drill_id: str) -> None:
+        """Unregister `drill_id` and delete its directory from disk."""
+        _validate_drill_id(drill_id)
         async with self._lock:
-            plugin_dir = self.plugins_dir / plugin_id
-            existed = plugin_id in self._plugins or plugin_dir.exists()
+            drill_dir = self.drills_dir / drill_id
+            existed = drill_id in self._drills or drill_dir.exists()
             if not existed:
-                raise HeraldError("plugin_not_found", f"Plugin '{plugin_id}' not found")
-            self._plugins.pop(plugin_id, None)
-            if plugin_dir.exists():
-                shutil.rmtree(plugin_dir)
+                raise HeraldError("drill_not_found", f"Drill '{drill_id}' not found")
+            self._drills.pop(drill_id, None)
+            if drill_dir.exists():
+                shutil.rmtree(drill_dir)
 
-    def render_prompt(self, plugin_id: str, context: dict[str, Any]) -> str:
+    def render_prompt(self, drill_id: str, context: dict[str, Any]) -> str:
         """Read `prompt.md` fresh from disk and render it with `StrictUndefined`."""
-        plugin = self._plugins.get(plugin_id)
-        if plugin is None:
-            raise HeraldError("plugin_not_found", f"Plugin '{plugin_id}' is not registered")
-        if plugin.status != "ready":
+        drill = self._drills.get(drill_id)
+        if drill is None:
+            raise HeraldError("drill_not_found", f"Drill '{drill_id}' is not registered")
+        if drill.status != "ready":
             raise HeraldError(
-                "plugin_not_ready",
-                f"Plugin '{plugin_id}' is not ready (status={plugin.status})",
+                "drill_not_ready",
+                f"Drill '{drill_id}' is not ready (status={drill.status})",
             )
-        if plugin.prompt_file is None or not plugin.prompt_file.is_file():
-            raise HeraldError("prompt_missing", f"Plugin '{plugin_id}' has no prompt.md")
+        if drill.prompt_file is None or not drill.prompt_file.is_file():
+            raise HeraldError("prompt_missing", f"Drill '{drill_id}' has no prompt.md")
 
         try:
-            template_text = plugin.prompt_file.read_text(encoding="utf-8")
+            template_text = drill.prompt_file.read_text(encoding="utf-8")
             return self._jinja_env.from_string(template_text).render(context)
         except (OSError, UnicodeDecodeError, TemplateError) as exc:
             raise HeraldError(
                 "prompt_render_error",
-                f"Failed to render prompt for '{plugin_id}': {exc}",
+                f"Failed to render prompt for '{drill_id}': {exc}",
             ) from exc
 
-    def _load_manifest(self, manifest_file: Path) -> PluginManifest:
+    def _load_manifest(self, manifest_file: Path) -> DrillManifest:
         try:
             raw = tomllib.loads(manifest_file.read_text(encoding="utf-8"))
-            return PluginManifest.model_validate(raw)
+            return DrillManifest.model_validate(raw)
         except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError, ValidationError) as exc:
             raise HeraldError("invalid_manifest", f"Invalid manifest.toml: {exc}") from exc
 
     def _safe_extract_zip(self, zip_path: Path) -> None:
         if not zip_path.is_file():
-            raise HeraldError("invalid_zip", f"Plugin zip not found: {zip_path}")
+            raise HeraldError("invalid_zip", f"Drill zip not found: {zip_path}")
 
-        self.plugins_dir.mkdir(parents=True, exist_ok=True)
-        dest = self.plugins_dir.resolve()
+        self.drills_dir.mkdir(parents=True, exist_ok=True)
+        dest = self.drills_dir.resolve()
 
         try:
             with zipfile.ZipFile(zip_path, "r") as zf:
@@ -617,15 +617,15 @@ class PluginRegistry:
         except HeraldError:
             raise
         except (OSError, zipfile.BadZipFile) as exc:
-            raise HeraldError("invalid_zip", f"Invalid plugin zip '{zip_path}': {exc}") from exc
+            raise HeraldError("invalid_zip", f"Invalid drill zip '{zip_path}': {exc}") from exc
 
-    async def _run_uv_sync(self, plugin_dir: Path) -> None:
+    async def _run_uv_sync(self, drill_dir: Path) -> None:
         try:
             proc = await asyncio.create_subprocess_exec(
                 self.uv_bin,
                 "sync",
                 "--project",
-                str(plugin_dir),
+                str(drill_dir),
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
             )
@@ -642,12 +642,12 @@ class PluginRegistry:
             await proc.communicate()
             raise HeraldError(
                 "uv_sync_timeout",
-                f"uv sync timed out after {self._uv_timeout_seconds}s for {plugin_dir.name}",
+                f"uv sync timed out after {self._uv_timeout_seconds}s for {drill_dir.name}",
             ) from exc
 
         if proc.returncode != 0:
             detail = (stderr or stdout or b"").decode("utf-8", errors="replace").strip()
             raise HeraldError(
                 "uv_sync_failed",
-                f"uv sync failed for {plugin_dir.name} (exit {proc.returncode}): {detail}",
+                f"uv sync failed for {drill_dir.name} (exit {proc.returncode}): {detail}",
             )

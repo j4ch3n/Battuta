@@ -69,7 +69,7 @@ WantedBy=default.target
 '''
     components = ("memory", "artifacts", "speech", "doc", "location", "herald") if deployment == "main" else ()
     for component in components:
-        # Memory runs Claude Code and Herald runs uv/CLI plugin subprocesses, which need their own state under HOME.
+        # Memory runs Claude Code and Herald runs uv/CLI drill subprocesses, which need their own state under HOME.
         extra = "" if component in ("memory", "herald") else "NoNewPrivileges=true\nProtectSystem=strict\nProtectHome=read-only\n"
         preflight = f"ExecStartPre={executable} verify-speech\n" if component == "speech" else ""
         if component in ("doc", "location"):

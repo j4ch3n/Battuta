@@ -13,14 +13,14 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from battuta_herald.config import HeraldError
 from battuta_herald.engine import HeraldEngine
-from battuta_herald.plugins import PluginStatus
+from battuta_herald.drills import Drillstatus
 from battuta_herald.schemas import (
     CatchupPolicy,
     DeliveryMode,
     JobCreate,
     JobStatus,
     JobUpdate,
-    PluginKind,
+    DrillKind,
     RunStatus,
     ScheduleSpec,
     TargetRole,
@@ -57,9 +57,9 @@ TOOLS: list[types.Tool] = [
         name="herald_hello",
         description=(
             "Establish a Herald session and return a compact briefing of scheduled jobs, "
-            "available plugins (id, kind, status, description), and currently running runs. "
+            "available drills (id, kind, status, description), and currently running runs. "
             "Call this once at the start of any Herald workflow; use herald_get_job or "
-            "herald_get_plugin for full details."
+            "herald_get_drill for full details."
         ),
         inputSchema=_schema(
             {
@@ -75,7 +75,7 @@ TOOLS: list[types.Tool] = [
                 "name": {"type": "string", "minLength": 2, "maxLength": 81},
                 "target_role": {"type": "string", "enum": ["cos", "manager"]},
                 "project": {"type": "string", "minLength": 1, "maxLength": 200, "default": "battuta"},
-                "plugin_id": {"type": "string", "minLength": 1},
+                "drill_id": {"type": "string", "minLength": 1},
                 "params": {"type": "object", "default": {}},
                 "schedule": _SCHEDULE_SCHEMA,
                 "delivery": {"type": "string", "enum": ["queue", "steer"], "default": "queue"},
@@ -84,7 +84,7 @@ TOOLS: list[types.Tool] = [
                 "idempotency_key": {"type": ["string", "null"]},
                 "enabled": {"type": "boolean", "default": True},
             },
-            ("name", "target_role", "plugin_id", "schedule"),
+            ("name", "target_role", "drill_id", "schedule"),
         ),
     ),
     types.Tool(
@@ -146,7 +146,7 @@ TOOLS: list[types.Tool] = [
     ),
     types.Tool(
         name="herald_list_runs",
-        description="List recent Herald plugin runs, optionally filtered by job_id and/or status.",
+        description="List recent Herald drill runs, optionally filtered by job_id and/or status.",
         inputSchema=_schema(
             {
                 "job_id": {"type": ["string", "null"]},
@@ -169,7 +169,7 @@ TOOLS: list[types.Tool] = [
     ),
     types.Tool(
         name="herald_get_run",
-        description="Inspect a Herald run record, elapsed duration, and recent plugin log tail.",
+        description="Inspect a Herald run record, elapsed duration, and recent drill log tail.",
         inputSchema=_schema(
             {
                 "run_id": {"type": "string", "minLength": 1},
@@ -180,79 +180,79 @@ TOOLS: list[types.Tool] = [
     ),
     types.Tool(
         name="herald_kill_run",
-        description="Terminate an active or adopted plugin subprocess group immediately by run_id.",
+        description="Terminate an active or adopted drill subprocess group immediately by run_id.",
         inputSchema=_schema({"run_id": {"type": "string", "minLength": 1}}, ("run_id",)),
     ),
     types.Tool(
-        name="herald_plugin_init",
-        description="Create a new Herald plugin directory with starter files and sync uv for script kinds.",
+        name="herald_drill_init",
+        description="Create a new Herald drill directory with starter files and sync uv for script kinds.",
         inputSchema=_schema(
             {
-                "plugin_id": {"type": "string", "minLength": 1},
+                "drill_id": {"type": "string", "minLength": 1},
                 "kind": {"type": "string", "enum": ["prompt", "script", "script_prompt"]},
                 "description": {"type": "string"},
                 "dependencies": {"type": ["array", "null"], "items": {"type": "string"}},
                 "params_schema": {"type": ["object", "null"]},
             },
-            ("plugin_id", "kind", "description"),
+            ("drill_id", "kind", "description"),
         ),
     ),
     types.Tool(
-        name="herald_plugin_update",
-        description="Atomically update prompt.md, plugin.py, dependencies, description, or params_schema.",
+        name="herald_drill_update",
+        description="Atomically update prompt.md, drill.py, dependencies, description, or params_schema.",
         inputSchema=_schema(
             {
-                "plugin_id": {"type": "string", "minLength": 1},
+                "drill_id": {"type": "string", "minLength": 1},
                 "prompt": {"type": ["string", "null"]},
                 "code": {"type": ["string", "null"]},
                 "dependencies": {"type": ["array", "null"], "items": {"type": "string"}},
                 "description": {"type": ["string", "null"]},
                 "params_schema": {"type": ["object", "null"]},
             },
-            ("plugin_id",),
+            ("drill_id",),
         ),
     ),
     types.Tool(
-        name="herald_plugin_prepare",
-        description="Validate manifest, Jinja2 syntax, and invoke AST, sync uv, and hot-register plugin.",
-        inputSchema=_schema({"plugin_id": {"type": "string", "minLength": 1}}, ("plugin_id",)),
+        name="herald_drill_prepare",
+        description="Validate manifest, Jinja2 syntax, and invoke AST, sync uv, and hot-register drill.",
+        inputSchema=_schema({"drill_id": {"type": "string", "minLength": 1}}, ("drill_id",)),
     ),
     types.Tool(
-        name="herald_plugin_sync",
-        description="Rescan plugins on disk (or unpack a plugin zip) and hot-register plugins.",
+        name="herald_drill_sync",
+        description="Rescan drills on disk (or unpack a drill zip) and hot-register drills.",
         inputSchema=_schema(
             {
                 "zip_path": {"type": ["string", "null"]},
-                "plugin_id": {"type": ["string", "null"]},
+                "drill_id": {"type": ["string", "null"]},
             }
         ),
     ),
     types.Tool(
-        name="herald_plugin_test",
-        description="Execute a ready plugin on a synthetic test job (dry_run=True by default).",
+        name="herald_drill_test",
+        description="Execute a ready drill on a synthetic test job (dry_run=True by default).",
         inputSchema=_schema(
             {
-                "plugin_id": {"type": "string", "minLength": 1},
+                "drill_id": {"type": "string", "minLength": 1},
                 "params": {"type": ["object", "null"]},
                 "timeout_seconds": {"type": "integer", "minimum": 1, "maximum": 900, "default": 60},
                 "dry_run": {"type": "boolean", "default": True},
                 "target_role": {"type": "string", "enum": ["cos", "manager"], "default": "cos"},
                 "project": {"type": "string", "minLength": 1, "maxLength": 200, "default": "battuta"},
             },
-            ("plugin_id",),
+            ("drill_id",),
         ),
     ),
     types.Tool(
-        name="herald_get_plugin",
+        name="herald_get_drill",
         description=(
-            "Inspect one registered Herald plugin in full, including params_schema, "
+            "Inspect one registered Herald drill in full, including params_schema, "
             "description, validation status/errors, and raw filesystem paths."
         ),
-        inputSchema=_schema({"plugin_id": {"type": "string", "minLength": 1}}, ("plugin_id",)),
+        inputSchema=_schema({"drill_id": {"type": "string", "minLength": 1}}, ("drill_id",)),
     ),
     types.Tool(
-        name="herald_plugin_list",
-        description="List registered Herald plugins with paths, kind, params_schema, and validation status.",
+        name="herald_drill_list",
+        description="List registered Herald drills with paths, kind, params_schema, and validation status.",
         inputSchema=_schema(
             {
                 "status": {"type": ["string", "null"], "enum": ["unprepared", "ready", "invalid", None]},
@@ -260,14 +260,14 @@ TOOLS: list[types.Tool] = [
         ),
     ),
     types.Tool(
-        name="herald_plugin_remove",
-        description="Remove a Herald plugin (refuses while active jobs reference it unless force=True).",
+        name="herald_drill_remove",
+        description="Remove a Herald drill (refuses while active jobs reference it unless force=True).",
         inputSchema=_schema(
             {
-                "plugin_id": {"type": "string", "minLength": 1},
+                "drill_id": {"type": "string", "minLength": 1},
                 "force": {"type": "boolean", "default": False},
             },
-            ("plugin_id",),
+            ("drill_id",),
         ),
     ),
 ]
@@ -324,16 +324,16 @@ class _RunIdArgs(_StrictArgs):
     run_id: str = Field(min_length=1)
 
 
-class _PluginInitArgs(_StrictArgs):
-    plugin_id: str = Field(min_length=1)
-    kind: PluginKind
+class _DrillInitArgs(_StrictArgs):
+    drill_id: str = Field(min_length=1)
+    kind: DrillKind
     description: str
     dependencies: list[str] | None = None
     params_schema: dict[str, Any] | None = None
 
 
-class _PluginUpdateArgs(_StrictArgs):
-    plugin_id: str = Field(min_length=1)
+class _DrillUpdateArgs(_StrictArgs):
+    drill_id: str = Field(min_length=1)
     prompt: str | None = None
     code: str | None = None
     dependencies: list[str] | None = None
@@ -341,17 +341,17 @@ class _PluginUpdateArgs(_StrictArgs):
     params_schema: dict[str, Any] | None = None
 
 
-class _PluginIdArgs(_StrictArgs):
-    plugin_id: str = Field(min_length=1)
+class _DrillIdArgs(_StrictArgs):
+    drill_id: str = Field(min_length=1)
 
 
-class _PluginSyncArgs(_StrictArgs):
+class _DrillsyncArgs(_StrictArgs):
     zip_path: str | None = None
-    plugin_id: str | None = None
+    drill_id: str | None = None
 
 
-class _PluginTestArgs(_StrictArgs):
-    plugin_id: str = Field(min_length=1)
+class _DrillTestArgs(_StrictArgs):
+    drill_id: str = Field(min_length=1)
     params: dict[str, Any] | None = None
     timeout_seconds: int = Field(default=60, ge=1, le=900)
     dry_run: bool = True
@@ -359,12 +359,12 @@ class _PluginTestArgs(_StrictArgs):
     project: str = Field(default="battuta", min_length=1, max_length=200)
 
 
-class _PluginListArgs(_StrictArgs):
-    status: PluginStatus | None = None
+class _DrillListArgs(_StrictArgs):
+    status: Drillstatus | None = None
 
 
-class _PluginRemoveArgs(_StrictArgs):
-    plugin_id: str = Field(min_length=1)
+class _DrillRemoveArgs(_StrictArgs):
+    drill_id: str = Field(min_length=1)
     force: bool = False
 
 
@@ -393,13 +393,13 @@ def _read_log_tail(log_path: str | None, run_id: str, tail_lines: int) -> list[s
 
 async def _create_job(arguments: dict[str, Any], engine: HeraldEngine) -> dict[str, Any]:
     req = _parse(JobCreate, arguments)
-    plugin = engine.plugins.get_plugin(req.plugin_id)
-    if plugin is None:
-        raise HeraldError("plugin_not_found", f"Plugin {req.plugin_id!r} not found")
-    if plugin.status != "ready":
+    drill = engine.drills.get_drill(req.drill_id)
+    if drill is None:
+        raise HeraldError("drill_not_found", f"Drill {req.drill_id!r} not found")
+    if drill.status != "ready":
         raise HeraldError(
-            "plugin_not_ready",
-            f"Plugin {req.plugin_id!r} is not ready (status={plugin.status})",
+            "drill_not_ready",
+            f"Drill {req.drill_id!r} is not ready (status={drill.status})",
         )
     if req.timeout_seconds > engine.settings.max_timeout_seconds:
         raise HeraldError(
@@ -492,50 +492,50 @@ async def _kill_run(arguments: dict[str, Any], engine: HeraldEngine) -> dict[str
     }
 
 
-async def _plugin_init(arguments: dict[str, Any], engine: HeraldEngine) -> dict[str, Any]:
-    args = _parse(_PluginInitArgs, arguments)
-    info = await engine.plugins.init_plugin(
-        args.plugin_id,
+async def _drill_init(arguments: dict[str, Any], engine: HeraldEngine) -> dict[str, Any]:
+    args = _parse(_DrillInitArgs, arguments)
+    info = await engine.drills.init_drill(
+        args.drill_id,
         args.kind,
         args.description,
         dependencies=args.dependencies,
         params_schema=args.params_schema,
     )
-    return {"plugin": info.model_dump(mode="json")}
+    return {"drill": info.model_dump(mode="json")}
 
 
-async def _plugin_update(arguments: dict[str, Any], engine: HeraldEngine) -> dict[str, Any]:
-    args = _parse(_PluginUpdateArgs, arguments)
-    info = await engine.plugins.update_plugin(
-        args.plugin_id,
+async def _drill_update(arguments: dict[str, Any], engine: HeraldEngine) -> dict[str, Any]:
+    args = _parse(_DrillUpdateArgs, arguments)
+    info = await engine.drills.update_drill(
+        args.drill_id,
         prompt=args.prompt,
         code=args.code,
         dependencies=args.dependencies,
         description=args.description,
         params_schema=args.params_schema,
     )
-    return {"plugin": info.model_dump(mode="json")}
+    return {"drill": info.model_dump(mode="json")}
 
 
-async def _plugin_prepare(arguments: dict[str, Any], engine: HeraldEngine) -> dict[str, Any]:
-    args = _parse(_PluginIdArgs, arguments)
-    info = await engine.plugins.prepare_plugin(args.plugin_id)
-    return {"plugin": info.model_dump(mode="json")}
+async def _drill_prepare(arguments: dict[str, Any], engine: HeraldEngine) -> dict[str, Any]:
+    args = _parse(_DrillIdArgs, arguments)
+    info = await engine.drills.prepare_drill(args.drill_id)
+    return {"drill": info.model_dump(mode="json")}
 
 
-async def _plugin_sync(arguments: dict[str, Any], engine: HeraldEngine) -> dict[str, Any]:
-    args = _parse(_PluginSyncArgs, arguments)
-    plugins = await engine.plugins.sync_plugins(
+async def _drill_sync(arguments: dict[str, Any], engine: HeraldEngine) -> dict[str, Any]:
+    args = _parse(_DrillsyncArgs, arguments)
+    drills = await engine.drills.sync_drills(
         zip_path=Path(args.zip_path) if args.zip_path else None,
-        plugin_id=args.plugin_id,
+        drill_id=args.drill_id,
     )
-    return {"plugins": [p.model_dump(mode="json") for p in plugins]}
+    return {"drills": [p.model_dump(mode="json") for p in drills]}
 
 
-async def _plugin_test(arguments: dict[str, Any], engine: HeraldEngine) -> dict[str, Any]:
-    args = _parse(_PluginTestArgs, arguments)
-    return await engine.test_plugin(
-        args.plugin_id,
+async def _drill_test(arguments: dict[str, Any], engine: HeraldEngine) -> dict[str, Any]:
+    args = _parse(_DrillTestArgs, arguments)
+    return await engine.test_drill(
+        args.drill_id,
         params=args.params,
         timeout_seconds=args.timeout_seconds,
         dry_run=args.dry_run,
@@ -564,7 +564,7 @@ async def _hello(arguments: dict[str, Any], engine: HeraldEngine) -> dict[str, A
         if args.include_inactive
         else [j for j in all_jobs if j.status in ("active", "paused")]
     )
-    plugins = engine.plugins.list_plugins()
+    drills = engine.drills.list_drills()
     running = await engine.store.list_runs(status="running", limit=50)
     return {
         "service": "battuta-herald",
@@ -573,7 +573,7 @@ async def _hello(arguments: dict[str, Any], engine: HeraldEngine) -> dict[str, A
                 "id": j.id,
                 "name": j.name,
                 "target_role": j.target_role,
-                "plugin_id": j.plugin_id,
+                "drill_id": j.drill_id,
                 "status": j.status,
                 "schedule": _format_schedule_summary(j.schedule),
                 "next_run_at": j.next_run_at.isoformat() if j.next_run_at is not None else None,
@@ -586,20 +586,20 @@ async def _hello(arguments: dict[str, Any], engine: HeraldEngine) -> dict[str, A
             }
             for j in jobs
         ],
-        "plugins": [
+        "drills": [
             {
-                "plugin_id": p.plugin_id,
+                "drill_id": p.drill_id,
                 "kind": p.kind,
                 "status": p.status,
                 "description": p.description,
             }
-            for p in plugins
+            for p in drills
         ],
         "running_runs": [
             {
                 "run_id": r.id,
                 "job_id": r.job_id,
-                "plugin_id": r.plugin_id,
+                "drill_id": r.drill_id,
                 "started_at": r.started_at.isoformat(),
             }
             for r in running
@@ -607,38 +607,38 @@ async def _hello(arguments: dict[str, Any], engine: HeraldEngine) -> dict[str, A
     }
 
 
-async def _get_plugin(arguments: dict[str, Any], engine: HeraldEngine) -> dict[str, Any]:
-    args = _parse(_PluginIdArgs, arguments)
-    info = engine.plugins.get_plugin(args.plugin_id)
+async def _get_drill(arguments: dict[str, Any], engine: HeraldEngine) -> dict[str, Any]:
+    args = _parse(_DrillIdArgs, arguments)
+    info = engine.drills.get_drill(args.drill_id)
     if info is None:
-        raise HeraldError("plugin_not_found", f"Plugin {args.plugin_id!r} not found")
-    return {"plugin": info.model_dump(mode="json")}
+        raise HeraldError("drill_not_found", f"Drill {args.drill_id!r} not found")
+    return {"drill": info.model_dump(mode="json")}
 
 
-async def _plugin_list(arguments: dict[str, Any], engine: HeraldEngine) -> dict[str, Any]:
-    args = _parse(_PluginListArgs, arguments)
-    plugins = engine.plugins.list_plugins()
+async def _drill_list(arguments: dict[str, Any], engine: HeraldEngine) -> dict[str, Any]:
+    args = _parse(_DrillListArgs, arguments)
+    drills = engine.drills.list_drills()
     if args.status is not None:
-        plugins = [p for p in plugins if p.status == args.status]
-    return {"plugins": [p.model_dump(mode="json") for p in plugins]}
+        drills = [p for p in drills if p.status == args.status]
+    return {"drills": [p.model_dump(mode="json") for p in drills]}
 
 
-async def _plugin_remove(arguments: dict[str, Any], engine: HeraldEngine) -> dict[str, Any]:
-    args = _parse(_PluginRemoveArgs, arguments)
+async def _drill_remove(arguments: dict[str, Any], engine: HeraldEngine) -> dict[str, Any]:
+    args = _parse(_DrillRemoveArgs, arguments)
     if not args.force:
         active_jobs = [
             job
             for job in await engine.store.list_jobs(status="active")
-            if job.plugin_id == args.plugin_id
+            if job.drill_id == args.drill_id
         ]
         if active_jobs:
             names = ", ".join(job.name for job in active_jobs)
             raise HeraldError(
-                "plugin_in_use",
-                f"Plugin {args.plugin_id!r} is referenced by active job(s): {names}",
+                "drill_in_use",
+                f"Drill {args.drill_id!r} is referenced by active job(s): {names}",
             )
-    await engine.plugins.remove_plugin(args.plugin_id)
-    return {"plugin_id": args.plugin_id, "removed": True}
+    await engine.drills.remove_drill(args.drill_id)
+    return {"drill_id": args.drill_id, "removed": True}
 
 
 _ToolHandler = Callable[[dict[str, Any], HeraldEngine], Awaitable[dict[str, Any]]]
@@ -654,14 +654,14 @@ _HANDLERS: dict[str, _ToolHandler] = {
     "herald_list_runs": _list_runs,
     "herald_get_run": _get_run,
     "herald_kill_run": _kill_run,
-    "herald_get_plugin": _get_plugin,
-    "herald_plugin_init": _plugin_init,
-    "herald_plugin_update": _plugin_update,
-    "herald_plugin_prepare": _plugin_prepare,
-    "herald_plugin_sync": _plugin_sync,
-    "herald_plugin_test": _plugin_test,
-    "herald_plugin_list": _plugin_list,
-    "herald_plugin_remove": _plugin_remove,
+    "herald_get_drill": _get_drill,
+    "herald_drill_init": _drill_init,
+    "herald_drill_update": _drill_update,
+    "herald_drill_prepare": _drill_prepare,
+    "herald_drill_sync": _drill_sync,
+    "herald_drill_test": _drill_test,
+    "herald_drill_list": _drill_list,
+    "herald_drill_remove": _drill_remove,
 }
 
 

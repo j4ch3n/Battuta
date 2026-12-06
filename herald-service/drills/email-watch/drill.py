@@ -1,4 +1,4 @@
-"""Herald script_prompt plugin that watches new emails across all connected `gog` accounts."""
+"""Herald script_prompt drill that watches new emails across all connected `gog` accounts."""
 
 from __future__ import annotations
 

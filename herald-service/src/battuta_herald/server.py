@@ -1,4 +1,4 @@
-"""Host-local Streamable HTTP MCP server and authenticated plugin callback API."""
+"""Host-local Streamable HTTP MCP server and authenticated drill callback API."""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ from battuta_herald.decision import DecisionClient
 from battuta_herald.engine import HeraldEngine, RunContext
 from battuta_herald.locks import ProcessLockManager
 from battuta_herald.mail import AgentMailClient
-from battuta_herald.plugins import PluginRegistry
+from battuta_herald.drills import DrillRegistry
 from battuta_herald.runner import SubprocessRunner
 from battuta_herald.schemas import JobCreate
 from battuta_herald.store import HeraldStore
@@ -37,10 +37,10 @@ _ERROR_STATUS_CODES: dict[str, int] = {
     "system_owned_protected": 403,
     "job_not_found": 404,
     "run_not_found": 404,
-    "plugin_not_found": 404,
+    "drill_not_found": 404,
     "job_exists": 409,
     "job_conflict": 409,
-    "plugin_exists": 409,
+    "drill_exists": 409,
     "decision_failed": 502,
     "decision_unavailable": 503,
 }
@@ -228,13 +228,13 @@ def create_app(engine: HeraldEngine) -> Starlette:
                 req = JobCreate.model_validate(payload)
             except ValidationError as exc:
                 raise HeraldError("invalid_input", str(exc)) from exc
-            plugin = engine.plugins.get_plugin(req.plugin_id)
-            if plugin is None:
-                raise HeraldError("plugin_not_found", f"Plugin {req.plugin_id!r} not found")
-            if plugin.status != "ready":
+            drill = engine.drills.get_drill(req.drill_id)
+            if drill is None:
+                raise HeraldError("drill_not_found", f"Drill {req.drill_id!r} not found")
+            if drill.status != "ready":
                 raise HeraldError(
-                    "plugin_not_ready",
-                    f"Plugin {req.plugin_id!r} is not ready (status={plugin.status})",
+                    "drill_not_ready",
+                    f"Drill {req.drill_id!r} is not ready (status={drill.status})",
                 )
             if req.timeout_seconds > engine.settings.max_timeout_seconds:
                 raise HeraldError(
@@ -260,22 +260,22 @@ def create_app(engine: HeraldEngine) -> Starlette:
         except HeraldError as exc:
             return _error_response(exc)
 
-    async def plugins_sync(request: Request) -> JSONResponse:
+    async def drills_sync(request: Request) -> JSONResponse:
         if not _local(request):
             return _forbidden_response()
         try:
             payload = await _parse_json_dict(request, allow_empty=True)
             zip_raw = payload.get("zip_path")
-            plugin_id = payload.get("plugin_id")
+            drill_id = payload.get("drill_id")
             if zip_raw is not None and not isinstance(zip_raw, str):
                 raise HeraldError("invalid_input", "zip_path must be a string")
-            if plugin_id is not None and not isinstance(plugin_id, str):
-                raise HeraldError("invalid_input", "plugin_id must be a string")
-            synced = await engine.plugins.sync_plugins(
+            if drill_id is not None and not isinstance(drill_id, str):
+                raise HeraldError("invalid_input", "drill_id must be a string")
+            synced = await engine.drills.sync_drills(
                 zip_path=Path(zip_raw) if zip_raw else None,
-                plugin_id=plugin_id,
+                drill_id=drill_id,
             )
-            return JSONResponse({"plugins": [p.model_dump(mode="json") for p in synced]})
+            return JSONResponse({"drills": [p.model_dump(mode="json") for p in synced]})
         except HeraldError as exc:
             return _error_response(exc)
 
@@ -292,7 +292,7 @@ def create_app(engine: HeraldEngine) -> Starlette:
             ),
             Route("/internal/runs/{run_id}/schedule", endpoint=run_schedule, methods=["POST"]),
             Route("/internal/runs/{run_id}/cancel", endpoint=run_cancel, methods=["POST"]),
-            Route("/internal/plugins/sync", endpoint=plugins_sync, methods=["POST"]),
+            Route("/internal/drills/sync", endpoint=drills_sync, methods=["POST"]),
         ],
     )
 
@@ -300,9 +300,9 @@ def create_app(engine: HeraldEngine) -> Starlette:
 def build_app(settings: Settings) -> Starlette:
     """Construct a `HeraldEngine` from `settings` and return its ASGI `Starlette` app."""
     store = HeraldStore(settings.db_path)
-    plugins = PluginRegistry(settings.plugins_dir, uv_bin=settings.uv_bin)
-    runner = SubprocessRunner(ProcessLockManager(settings.locks_dir), settings.plugins_dir)
+    drills = DrillRegistry(settings.drills_dir, uv_bin=settings.uv_bin)
+    runner = SubprocessRunner(ProcessLockManager(settings.locks_dir), settings.drills_dir)
     decision = DecisionClient(settings.gemini_api_key, settings.decision_model)
     mail = AgentMailClient(settings.supabase_url, settings.supabase_secret_key)
-    engine = HeraldEngine(settings, store, plugins, runner, decision, mail)
+    engine = HeraldEngine(settings, store, drills, runner, decision, mail)
     return create_app(engine)

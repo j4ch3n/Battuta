@@ -1,6 +1,6 @@
 # Herald service operations
 
-Host-local Streamable HTTP MCP server, cron/interval/one-shot scheduler, and plugin daemon (`battuta-herald serve`, systemd unit `battuta-herald.service`, main bundle only). CoS and Manager connect to it as the `battuta-herald` MCP server; workers have no Herald connection.
+Host-local Streamable HTTP MCP server, cron/interval/one-shot scheduler, and drill daemon (`battuta-herald serve`, systemd unit `battuta-herald.service`, main bundle only). CoS and Manager connect to it as the `battuta-herald` MCP server; workers have no Herald connection.
 
 ## Endpoints and port allocation
 
@@ -9,7 +9,7 @@ Default endpoint: `http://127.0.0.1:8905/mcp`. `HERALD_HOST` and `HERALD_PORT` o
 - `/mcp`: Streamable HTTP MCP endpoint for `cos` and `manager`.
 - `/health`: `GET` returning `{"status":"ok"}`.
 - `/internal/runs/{run_id}/*`: loopback-only callback API (`/decide`, `/state/{key}`, `/schedule`, `/cancel`) authenticated with per-run bearer tokens (`HERALD_RUN_TOKEN`).
-- `/internal/plugins/sync`: loopback-only endpoint used by `battuta-herald sync-plugin` to hot-register plugins into a running daemon.
+- `/internal/drills/sync`: loopback-only endpoint used by `battuta-herald sync-drill` to hot-register drills into a running daemon.
 
 Requests to `/mcp`, `/health`, and `/internal/*` refuse `Host` headers outside `127.0.0.1`, `localhost`, and `[::1]` to block DNS-rebinding attacks.
 
@@ -19,11 +19,11 @@ Requests to `/mcp`, `/health`, and `/internal/*` refuse `Host` headers outside `
 
 Default paths live under `~/.battuta/` with `0700`/`0600` private permissions (`umask 077`):
 
-| Path / Env override                                 | Purpose                                                                                                               |
-| --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `~/.battuta/herald.db` (`HERALD_DB_PATH`)           | SQLite WAL database (`jobs`, `runs`, `job_state`, `failure_alerts`)                                                   |
-| `~/.battuta/herald-plugins/` (`HERALD_PLUGINS_DIR`) | Plugin directories (`<plugin_id>/`), daemon log (`_logs/herald.log`), per-plugin logs (`<plugin_id>/logs/plugin.log`) |
-| `~/.battuta/herald-locks/` (`HERALD_LOCKS_DIR`)     | Per-job PID/create-time lockfiles for subprocess supervision                                                          |
+| Path / Env override                               | Purpose                                                                                                          |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `~/.battuta/herald.db` (`HERALD_DB_PATH`)         | SQLite WAL database (`jobs`, `runs`, `job_state`, `failure_alerts`)                                              |
+| `~/.battuta/herald-drills/` (`HERALD_DRILLS_DIR`) | Drill directories (`<drill_id>/`), daemon log (`_logs/herald.log`), per-drill logs (`<drill_id>/logs/drill.log`) |
+| `~/.battuta/herald-locks/` (`HERALD_LOCKS_DIR`)   | Per-job PID/create-time lockfiles for subprocess supervision                                                     |
 
 Additional environment variables:
 
@@ -34,17 +34,17 @@ Additional environment variables:
 
 Logs rotate daily in UTC with 30-day retention.
 
-## Plugins and execution pipeline
+## Drills and execution pipeline
 
-Each plugin lives under `HERALD_PLUGINS_DIR/<plugin_id>/` with a `manifest.toml` declaring `kind` (`prompt`, `script`, or `script_prompt`), `description`, and `params_schema`:
+Each drill lives under `HERALD_DRILLS_DIR/<drill_id>/` with a `manifest.toml` declaring `kind` (`prompt`, `script`, or `script_prompt`), `description`, and `params_schema`:
 
 - `prompt`: renders Jinja2 `prompt.md` (`StrictUndefined`) with job `params` and delivers to `target_role`.
-- `script`: executes `plugin.py` (`async def invoke(ctx, params)`) in `<plugin_id>/.venv/bin/python` (or the daemon Python) inside its own process group (`start_new_session=True`), returning `InvokeResult`.
-- `script_prompt`: runs `plugin.py`; when `notify` is not `false`, renders `prompt.md` and evaluates it with `DecisionClient` (`Gemini`) before deciding whether to mail.
+- `script`: executes `drill.py` (`async def invoke(ctx, params)`) in `<drill_id>/.venv/bin/python` (or the daemon Python) inside its own process group (`start_new_session=True`), returning `InvokeResult`.
+- `script_prompt`: runs `drill.py`; when `notify` is not `false`, renders `prompt.md` and evaluates it with `DecisionClient` (`Gemini`) before deciding whether to mail.
 
-Script subprocesses receive `HeraldContext` (`ctx.job_id`, `ctx.run_id`, `ctx.plugin_id`, `ctx.plugin_dir`, `ctx.dry_run`, `ctx.state`, `ctx.decide`, `ctx.schedule`, `ctx.cancel_job`, `ctx.run_cmd`). On daemon startup, Herald inspects existing lockfiles, terminates expired process groups, adopts live subprocesses, and marks orphaned `running` rows `interrupted`.
+Script subprocesses receive `HeraldContext` (`ctx.job_id`, `ctx.run_id`, `ctx.drill_id`, `ctx.drill_dir`, `ctx.dry_run`, `ctx.state`, `ctx.decide`, `ctx.schedule`, `ctx.cancel_job`, `ctx.run_cmd`). On daemon startup, Herald inspects existing lockfiles, terminates expired process groups, adopts live subprocesses, and marks orphaned `running` rows `interrupted`.
 
-Built-in plugins shipped in `herald-plugins.zip` (`herald-service/plugins/`):
+Built-in drills shipped in `herald-drills.zip` (`herald-service/drills/`):
 
 - `nightly-memory-dream` (`prompt`)
 - `weekly-cos-stance` (`prompt`)
@@ -56,7 +56,7 @@ Built-in plugins shipped in `herald-plugins.zip` (`herald-service/plugins/`):
 ## CLI and system-owned jobs
 
 - `battuta-herald serve [--host HOST] [--port PORT]`: start the Streamable HTTP MCP server and scheduler loop.
-- `battuta-herald sync-plugin [--zip PATH ...] [--plugin-id ID]`: safely unpack plugin zip archives (rejecting symlinks and path traversal), validate manifests, Jinja2 templates, and `invoke` ASTs, run `uv sync` for `script`/`script_prompt` plugins, and hot-register into a running daemon.
+- `battuta-herald sync-drill [--zip PATH ...] [--drill-id ID]`: safely unpack drill zip archives (rejecting symlinks and path traversal), validate manifests, Jinja2 templates, and `invoke` ASTs, run `uv sync` for `script`/`script_prompt` drills, and hot-register into a running daemon.
 - `battuta-herald reconcile-system-jobs`: idempotently create system-owned jobs in `herald.db`, raising `ownership_conflict` if an existing record conflicts:
   - `battuta-memory-dream` (`30 5 * * *`, `cos`, `nightly-memory-dream`)
   - `battuta-cos-stance-weekly` (`15 6 * * 1`, `cos`, `weekly-cos-stance`)
@@ -67,10 +67,10 @@ Both source setup (`battuta-bot-setup configure`) and release setup (`battuta-bo
 
 ## MCP tools and mail delivery
 
-- **Session briefing:** `herald_hello` (compact list of active/paused jobs, available plugins, and currently running runs).
+- **Session briefing:** `herald_hello` (compact list of active/paused jobs, available drills, and currently running runs).
 - **Jobs:** `herald_create_job` (supports `cron`, `interval`, `once`, and `idempotency_key` upsert), `herald_list_jobs`, `herald_get_job`, `herald_update_job` (supports `skip_next` and `paused_until`), `herald_cancel_job`, `herald_run_job_now`.
 - **Runs:** `herald_list_runs`, `herald_get_run` (includes `elapsed_seconds` and `log_tail`), `herald_kill_run`.
-- **Plugins:** `herald_get_plugin` (full metadata including `params_schema` and raw paths), `herald_plugin_init`, `herald_plugin_update`, `herald_plugin_prepare`, `herald_plugin_sync`, `herald_plugin_test` (`dry_run: true` by default), `herald_plugin_list`, `herald_plugin_remove`.
+- **Drills:** `herald_get_drill` (full metadata including `params_schema` and raw paths), `herald_drill_init`, `herald_drill_update`, `herald_drill_prepare`, `herald_drill_sync`, `herald_drill_test` (`dry_run: true` by default), `herald_drill_list`, `herald_drill_remove`.
 
 Notifications and failure alerts (subject to `HERALD_FAILURE_COOLDOWN_SECONDS`) are sent via `agent-mail` with `sender_role: "herald"` to `cos` or `manager` using `queue` or `steer` delivery.
 
@@ -82,4 +82,4 @@ systemctl --user status battuta-herald.service
 journalctl --user -u battuta-herald.service -n 50
 ```
 
-Logs live at `~/.battuta/herald-plugins/_logs/herald.log` and `~/.battuta/herald-plugins/<plugin_id>/logs/plugin.log`.
+Logs live at `~/.battuta/herald-drills/_logs/herald.log` and `~/.battuta/herald-drills/<drill_id>/logs/drill.log`.

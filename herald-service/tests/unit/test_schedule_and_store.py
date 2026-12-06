@@ -115,7 +115,7 @@ async def test_store_persists_utc_iso_timestamps_and_handles_job_lifecycle(tmp_p
             JobCreate(
                 name="pr-poll",
                 target_role="manager",
-                plugin_id="pr-watch",
+                drill_id="pr-watch",
                 params={"pr": 12},
                 schedule={"type": "interval", "seconds": 60},  # type: ignore[arg-type]
             ),
@@ -182,7 +182,7 @@ async def test_idempotency_key_upserts_active_and_skips_cancelled(tmp_path: Path
             JobCreate(
                 name="nudge-1",
                 target_role="cos",
-                plugin_id="timed-nudge",
+                drill_id="timed-nudge",
                 idempotency_key="evt-42",
                 schedule={"type": "once", "run_at": "2026-12-06T13:45:00Z"},  # type: ignore[arg-type]
             ),
@@ -195,7 +195,7 @@ async def test_idempotency_key_upserts_active_and_skips_cancelled(tmp_path: Path
             JobCreate(
                 name="nudge-mgr",
                 target_role="manager",
-                plugin_id="timed-nudge",
+                drill_id="timed-nudge",
                 idempotency_key="evt-42",
                 schedule={"type": "once", "run_at": "2026-12-06T13:45:00Z"},  # type: ignore[arg-type]
             ),
@@ -208,7 +208,7 @@ async def test_idempotency_key_upserts_active_and_skips_cancelled(tmp_path: Path
             JobCreate(
                 name="nudge-1",
                 target_role="cos",
-                plugin_id="timed-nudge",
+                drill_id="timed-nudge",
                 idempotency_key="evt-42",
                 params={"note": "moved"},
                 schedule={"type": "once", "run_at": "2026-12-06T14:45:00Z"},  # type: ignore[arg-type]
@@ -224,7 +224,7 @@ async def test_idempotency_key_upserts_active_and_skips_cancelled(tmp_path: Path
             JobCreate(
                 name="nudge-1",
                 target_role="cos",
-                plugin_id="timed-nudge",
+                drill_id="timed-nudge",
                 idempotency_key="evt-42",
                 schedule={"type": "once", "run_at": "2026-12-06T15:45:00Z"},  # type: ignore[arg-type]
             ),
@@ -237,7 +237,7 @@ async def test_idempotency_key_upserts_active_and_skips_cancelled(tmp_path: Path
             JobCreate(
                 name="nudge-paused",
                 target_role="cos",
-                plugin_id="timed-nudge",
+                drill_id="timed-nudge",
                 idempotency_key="evt-paused",
                 enabled=False,
                 schedule={"type": "once", "run_at": "2026-12-06T16:00:00Z"},  # type: ignore[arg-type]
@@ -250,7 +250,7 @@ async def test_idempotency_key_upserts_active_and_skips_cancelled(tmp_path: Path
             JobCreate(
                 name="nudge-paused",
                 target_role="cos",
-                plugin_id="timed-nudge",
+                drill_id="timed-nudge",
                 idempotency_key="evt-paused",
                 params={"note": "rescheduled"},
                 schedule={"type": "once", "run_at": "2026-12-06T17:00:00Z"},  # type: ignore[arg-type]
@@ -266,7 +266,7 @@ async def test_idempotency_key_upserts_active_and_skips_cancelled(tmp_path: Path
             JobCreate(
                 name="nudge-paused",
                 target_role="cos",
-                plugin_id="timed-nudge",
+                drill_id="timed-nudge",
                 idempotency_key="evt-paused",
                 schedule={"type": "once", "run_at": "2026-12-06T18:00:00Z"},  # type: ignore[arg-type]
             ),
@@ -286,7 +286,7 @@ async def test_system_owned_jobs_are_protected_from_non_system_mutations(tmp_pat
             JobCreate(
                 name="battuta-memory-dream",
                 target_role="cos",
-                plugin_id="nightly-memory-dream",
+                drill_id="nightly-memory-dream",
                 idempotency_key="sys:dream",
                 schedule={"type": "cron", "expr": "30 5 * * *"},  # type: ignore[arg-type]
             ),
@@ -307,7 +307,7 @@ async def test_system_owned_jobs_are_protected_from_non_system_mutations(tmp_pat
                 JobCreate(
                     name="battuta-memory-dream",
                     target_role="cos",
-                    plugin_id="nightly-memory-dream",
+                    drill_id="nightly-memory-dream",
                     idempotency_key="sys:dream",
                     schedule={"type": "interval", "seconds": 60},  # type: ignore[arg-type]
                 ),
@@ -343,7 +343,7 @@ async def test_runs_and_job_state_crud(tmp_path: Path) -> None:
             started_at=t0,
             pid=1234,
             pgid=1234,
-            log_path="/tmp/plugin.log",
+            log_path="/tmp/drill.log",
         )
         assert run1.status == "running"
         assert (await store.get_run(run1.id)) == run1

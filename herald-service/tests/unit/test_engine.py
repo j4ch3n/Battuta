@@ -11,7 +11,7 @@ import pytest
 from battuta_herald.config import HeraldError, Settings
 from battuta_herald.engine import HeraldEngine, RunContext
 from battuta_herald.locks import ProcessLockManager
-from battuta_herald.plugins import PluginInfo, PluginRegistry
+from battuta_herald.drills import DrillInfo, DrillRegistry
 from battuta_herald.runner import SubprocessOutcome, SubprocessRunner
 from battuta_herald.schemas import (
     CronSchedule,
@@ -100,9 +100,9 @@ class FakeRunner:
         self.locks: Any = None
         self.on_run: Any = None
 
-    async def run_plugin(
+    async def run_drill(
         self,
-        plugin: PluginInfo,
+        drill: DrillInfo,
         *,
         job_id: str,
         run_id: str,
@@ -114,7 +114,7 @@ class FakeRunner:
     ) -> SubprocessOutcome:
         self.calls.append(
             {
-                "plugin_id": plugin.plugin_id,
+                "drill_id": drill.drill_id,
                 "job_id": job_id,
                 "run_id": run_id,
                 "params": params,
@@ -163,13 +163,13 @@ async def _make_env(
     cooldown_seconds: int = 3600,
     tick_seconds: float = 0.05,
     initial_now: datetime | None = None,
-) -> tuple[HeraldEngine, HeraldStore, PluginRegistry, FakeRunner, FakeDecision, FakeMail, FakeClock]:
-    plugins_dir = tmp_path / "plugins"
+) -> tuple[HeraldEngine, HeraldStore, DrillRegistry, FakeRunner, FakeDecision, FakeMail, FakeClock]:
+    drills_dir = tmp_path / "drills"
     db_path = tmp_path / "herald.db"
     locks_dir = tmp_path / "locks"
 
     settings = Settings(
-        plugins_dir=plugins_dir,
+        drills_dir=drills_dir,
         db_path=db_path,
         locks_dir=locks_dir,
         failure_cooldown_seconds=cooldown_seconds,
@@ -177,7 +177,7 @@ async def _make_env(
     store = HeraldStore(db_path)
     await store.init()
 
-    registry = PluginRegistry(plugins_dir, uv_bin="true")
+    registry = DrillRegistry(drills_dir, uv_bin="true")
     runner = FakeRunner(outcomes)
     runner.locks = _NoLockInspector()
     decision = FakeDecision(decision_result, error=decision_error)
@@ -197,35 +197,35 @@ async def _make_env(
     return engine, store, registry, runner, decision, mail, clock
 
 
-async def _register_prompt_plugin(registry: PluginRegistry, plugin_id: str, prompt_text: str) -> PluginInfo:
-    await registry.init_plugin(plugin_id, "prompt", f"Prompt {plugin_id}")
-    await registry.update_plugin(plugin_id, prompt=prompt_text)
-    info = await registry.prepare_plugin(plugin_id)
+async def _register_prompt_drill(registry: DrillRegistry, drill_id: str, prompt_text: str) -> DrillInfo:
+    await registry.init_drill(drill_id, "prompt", f"Prompt {drill_id}")
+    await registry.update_drill(drill_id, prompt=prompt_text)
+    info = await registry.prepare_drill(drill_id)
     assert info.status == "ready"
     return info
 
 
-async def _register_script_plugin(registry: PluginRegistry, plugin_id: str) -> PluginInfo:
-    await registry.init_plugin(plugin_id, "script", f"Script {plugin_id}")
-    await registry.update_plugin(
-        plugin_id,
+async def _register_script_drill(registry: DrillRegistry, drill_id: str) -> DrillInfo:
+    await registry.init_drill(drill_id, "script", f"Script {drill_id}")
+    await registry.update_drill(
+        drill_id,
         code=(
             "from typing import Any\n"
             "async def invoke(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:\n"
             "    return {'status': 'ok', 'notify': False}\n"
         ),
     )
-    info = await registry.prepare_plugin(plugin_id)
+    info = await registry.prepare_drill(drill_id)
     assert info.status == "ready"
     return info
 
 
-async def _register_script_prompt_plugin(
-    registry: PluginRegistry, plugin_id: str, prompt_text: str
-) -> PluginInfo:
-    await registry.init_plugin(plugin_id, "script_prompt", f"Script+Prompt {plugin_id}")
-    await registry.update_plugin(
-        plugin_id,
+async def _register_script_prompt_drill(
+    registry: DrillRegistry, drill_id: str, prompt_text: str
+) -> DrillInfo:
+    await registry.init_drill(drill_id, "script_prompt", f"Script+Prompt {drill_id}")
+    await registry.update_drill(
+        drill_id,
         code=(
             "from typing import Any\n"
             "async def invoke(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:\n"
@@ -233,21 +233,21 @@ async def _register_script_prompt_plugin(
         ),
         prompt=prompt_text,
     )
-    info = await registry.prepare_plugin(plugin_id)
+    info = await registry.prepare_drill(drill_id)
     assert info.status == "ready"
     return info
 
 
-async def test_prompt_plugin_renders_and_mails_without_subprocess(tmp_path: Path) -> None:
+async def test_prompt_drill_renders_and_mails_without_subprocess(tmp_path: Path) -> None:
     engine, store, registry, runner, decision, mail, clock = await _make_env(tmp_path)
     try:
-        await _register_prompt_plugin(registry, "timed-nudge", "Encourage owner before {{ event }}!")
+        await _register_prompt_drill(registry, "timed-nudge", "Encourage owner before {{ event }}!")
         job, _ = await store.create_job(
             JobCreate(
                 name="speech-nudge",
                 target_role="cos",
                 project="battuta",
-                plugin_id="timed-nudge",
+                drill_id="timed-nudge",
                 params={"event": "keynote"},
                 schedule=OnceSchedule(type="once", delay_seconds=0),
                 delivery="steer",
@@ -267,7 +267,7 @@ async def test_prompt_plugin_renders_and_mails_without_subprocess(tmp_path: Path
         assert sent["project"] == "battuta"
         assert sent["delivery"] == "steer"
         expected_header = (
-            f"[Herald job=speech-nudge id={job.id} run={run.id} plugin=timed-nudge kind=prompt]"
+            f"[Herald job=speech-nudge id={job.id} run={run.id} drill=timed-nudge kind=prompt]"
         )
         assert sent["body"].startswith(expected_header)
         assert "Encourage owner before keynote!" in sent["body"]
@@ -279,7 +279,7 @@ async def test_prompt_plugin_renders_and_mails_without_subprocess(tmp_path: Path
         await store.close()
 
 
-async def test_script_plugin_honors_notify_bool_and_stop_flag(tmp_path: Path) -> None:
+async def test_script_drill_honors_notify_bool_and_stop_flag(tmp_path: Path) -> None:
     outcomes = [
         SubprocessOutcome(
             exit_status="succeeded",
@@ -304,12 +304,12 @@ async def test_script_plugin_honors_notify_bool_and_stop_flag(tmp_path: Path) ->
     ]
     engine, store, registry, runner, decision, mail, clock = await _make_env(tmp_path, outcomes=outcomes)
     try:
-        await _register_script_plugin(registry, "pr-watch")
+        await _register_script_drill(registry, "pr-watch")
         job, _ = await store.create_job(
             JobCreate(
                 name="watch-pr-42",
                 target_role="manager",
-                plugin_id="pr-watch",
+                drill_id="pr-watch",
                 params={"pr": 42},
                 schedule=IntervalSchedule(type="interval", seconds=60),
             ),
@@ -331,7 +331,7 @@ async def test_script_plugin_honors_notify_bool_and_stop_flag(tmp_path: Path) ->
         assert mail.sent[0]["recipient_role"] == "manager"
         assert mail.sent[0]["objective"] == "PR #42 checks passed"
         assert mail.sent[0]["delivery"] == "steer"
-        assert f"[Herald job=watch-pr-42 id={job.id} run={run2.id} plugin=pr-watch kind=script]" in mail.sent[0]["body"]
+        assert f"[Herald job=watch-pr-42 id={job.id} run={run2.id} drill=pr-watch kind=script]" in mail.sent[0]["body"]
         assert "All CI checks green." in mail.sent[0]["body"]
 
         after_r2 = await store.get_job(job.id)
@@ -340,7 +340,7 @@ async def test_script_plugin_honors_notify_bool_and_stop_flag(tmp_path: Path) ->
         await store.close()
 
 
-async def test_script_plugin_rejects_none_notify_as_contract_error(tmp_path: Path) -> None:
+async def test_script_drill_rejects_none_notify_as_contract_error(tmp_path: Path) -> None:
     outcomes = [
         SubprocessOutcome(
             exit_status="succeeded",
@@ -349,12 +349,12 @@ async def test_script_plugin_rejects_none_notify_as_contract_error(tmp_path: Pat
     ]
     engine, store, registry, _, _, mail, clock = await _make_env(tmp_path, outcomes=outcomes)
     try:
-        await _register_script_plugin(registry, "bad-script")
+        await _register_script_drill(registry, "bad-script")
         job, _ = await store.create_job(
             JobCreate(
                 name="bad-script-job",
                 target_role="cos",
-                plugin_id="bad-script",
+                drill_id="bad-script",
                 schedule=IntervalSchedule(type="interval", seconds=60),
             ),
             now_utc=clock.now,
@@ -362,9 +362,9 @@ async def test_script_plugin_rejects_none_notify_as_contract_error(tmp_path: Pat
 
         run = await engine.execute_job(job)
         assert run.status == "failed"
-        assert run.error_code == "invalid_plugin_contract"
+        assert run.error_code == "invalid_drill_contract"
         assert len(mail.sent) == 1
-        assert "invalid_plugin_contract" in mail.sent[0]["objective"]
+        assert "invalid_drill_contract" in mail.sent[0]["objective"]
     finally:
         await store.close()
 
@@ -398,7 +398,7 @@ async def test_script_prompt_short_circuits_on_notify_false_and_filters_with_dec
     ]
     engine, store, registry, _, decision, mail, clock = await _make_env(tmp_path, outcomes=outcomes)
     try:
-        await _register_script_prompt_plugin(
+        await _register_script_prompt_drill(
             registry,
             "email-watch",
             "Filter for account {{ account }}: {{ message }} ({{ data['emails']|length }} items)",
@@ -407,7 +407,7 @@ async def test_script_prompt_short_circuits_on_notify_false_and_filters_with_dec
             JobCreate(
                 name="inbox-watch",
                 target_role="cos",
-                plugin_id="email-watch",
+                drill_id="email-watch",
                 params={"account": "work"},
                 schedule=IntervalSchedule(type="interval", seconds=300),
             ),
@@ -456,7 +456,7 @@ async def test_script_prompt_short_circuits_on_notify_false_and_filters_with_dec
         await store.close()
 
 
-async def test_plugin_error_surfaces_throttled_alert_to_target_role(tmp_path: Path) -> None:
+async def test_drill_error_surfaces_throttled_alert_to_target_role(tmp_path: Path) -> None:
     outcomes = [
         SubprocessOutcome(
             exit_status="succeeded",
@@ -469,7 +469,7 @@ async def test_plugin_error_surfaces_throttled_alert_to_target_role(tmp_path: Pa
         SubprocessOutcome(
             exit_status="timed_out",
             error_code="timeout",
-            error_message="Plugin timed out after 60s",
+            error_message="Drill timed out after 60s",
         ),
         SubprocessOutcome(
             exit_status="succeeded",
@@ -484,12 +484,12 @@ async def test_plugin_error_surfaces_throttled_alert_to_target_role(tmp_path: Pa
         tmp_path, outcomes=outcomes, cooldown_seconds=3600
     )
     try:
-        await _register_script_plugin(registry, "email-watch")
+        await _register_script_drill(registry, "email-watch")
         job, _ = await store.create_job(
             JobCreate(
                 name="email-poll",
                 target_role="cos",
-                plugin_id="email-watch",
+                drill_id="email-watch",
                 schedule=IntervalSchedule(type="interval", seconds=300),
             ),
             now_utc=clock.now,
@@ -547,12 +547,12 @@ async def test_decision_error_and_skipped_locked_handling(tmp_path: Path) -> Non
         decision_error=HeraldError("decision_unavailable", "GEMINI_API_KEY is not configured"),
     )
     try:
-        await _register_script_prompt_plugin(registry, "triage", "Check {{ data }}")
+        await _register_script_prompt_drill(registry, "triage", "Check {{ data }}")
         job, _ = await store.create_job(
             JobCreate(
                 name="triage-job",
                 target_role="manager",
-                plugin_id="triage",
+                drill_id="triage",
                 schedule=IntervalSchedule(type="interval", seconds=60),
             ),
             now_utc=clock.now,
@@ -570,7 +570,7 @@ async def test_decision_error_and_skipped_locked_handling(tmp_path: Path) -> Non
         await store.close()
 
 
-async def test_dry_run_and_test_plugin_do_not_send_mail_or_mutate_jobs(tmp_path: Path) -> None:
+async def test_dry_run_and_test_drill_do_not_send_mail_or_mutate_jobs(tmp_path: Path) -> None:
     outcomes = [
         SubprocessOutcome(
             exit_status="succeeded",
@@ -581,20 +581,20 @@ async def test_dry_run_and_test_plugin_do_not_send_mail_or_mutate_jobs(tmp_path:
         SubprocessOutcome(
             exit_status="succeeded",
             result=InvokeResult(status="ok", notify=None, message="Raw data", data={"count": 3}),
-            stdout="plugin stdout",
-            stderr="plugin stderr",
+            stdout="drill stdout",
+            stderr="drill stderr",
         ),
     ]
     engine, store, registry, _, decision, mail, clock = await _make_env(tmp_path, outcomes=outcomes)
     try:
-        await _register_script_plugin(registry, "pr-watch")
-        await _register_script_prompt_plugin(registry, "email-watch", "Evaluate {{ message }}")
+        await _register_script_drill(registry, "pr-watch")
+        await _register_script_prompt_drill(registry, "email-watch", "Evaluate {{ message }}")
 
         job, _ = await store.create_job(
             JobCreate(
                 name="pr-job",
                 target_role="cos",
-                plugin_id="pr-watch",
+                drill_id="pr-watch",
                 schedule=IntervalSchedule(type="interval", seconds=60),
             ),
             now_utc=clock.now,
@@ -608,19 +608,19 @@ async def test_dry_run_and_test_plugin_do_not_send_mail_or_mutate_jobs(tmp_path:
         persisted_job = await store.get_job(job.id)
         assert persisted_job is not None and persisted_job.status == "active"
 
-        test_out = await engine.test_plugin(
+        test_out = await engine.test_drill(
             "email-watch",
             {"folder": "INBOX"},
             timeout_seconds=30,
             dry_run=True,
         )
-        assert test_out["plugin_id"] == "email-watch"
+        assert test_out["drill_id"] == "email-watch"
         assert test_out["kind"] == "script_prompt"
         assert test_out["status"] == "succeeded"
         assert test_out["dry_run"] is True
         assert test_out["notify"] is True
-        assert test_out["stdout"] == "plugin stdout"
-        assert test_out["stderr"] == "plugin stderr"
+        assert test_out["stdout"] == "drill stdout"
+        assert test_out["stderr"] == "drill stderr"
         assert test_out["result"]["message"] == "Raw data"
         assert test_out["decision"]["summary"] == decision.result.summary
         assert test_out["would_send"] is not None
@@ -652,12 +652,12 @@ async def test_run_token_registered_during_execution_and_revoked_in_finally(tmp_
 
     runner.on_run = _inspect_token
     try:
-        await _register_script_plugin(registry, "pr-watch")
+        await _register_script_drill(registry, "pr-watch")
         job, _ = await store.create_job(
             JobCreate(
                 name="token-job",
                 target_role="manager",
-                plugin_id="pr-watch",
+                drill_id="pr-watch",
                 schedule=IntervalSchedule(type="interval", seconds=60),
             ),
             now_utc=clock.now,
@@ -683,14 +683,14 @@ async def test_scheduler_catchup_policies_and_max_runs_completion(tmp_path: Path
     t0 = datetime(2026, 12, 6, 10, 0, tzinfo=timezone.utc)
     engine, store, registry, _, _, mail, clock = await _make_env(tmp_path, initial_now=t0)
     try:
-        await _register_prompt_plugin(registry, "ping", "Ping {{ label }}")
+        await _register_prompt_drill(registry, "ping", "Ping {{ label }}")
 
         # Job 1: catchup_policy="none", due at 10:01, now jumps to 10:05:30 -> skipped to future without running.
         none_job, _ = await store.create_job(
             JobCreate(
                 name="skip-missed",
                 target_role="cos",
-                plugin_id="ping",
+                drill_id="ping",
                 params={"label": "none"},
                 schedule=IntervalSchedule(type="interval", seconds=60),
                 catchup_policy="none",
@@ -702,7 +702,7 @@ async def test_scheduler_catchup_policies_and_max_runs_completion(tmp_path: Path
             JobCreate(
                 name="run-latest",
                 target_role="cos",
-                plugin_id="ping",
+                drill_id="ping",
                 params={"label": "latest"},
                 schedule=IntervalSchedule(type="interval", seconds=60, max_runs=2),
                 catchup_policy="latest",
@@ -749,8 +749,8 @@ async def test_engine_start_stop_recovers_syncs_and_cancels_active_tasks(tmp_pat
         tmp_path, tick_seconds=0.02, initial_now=t0
     )
     try:
-        # Write a prompt plugin directly on disk so start() must sync_plugins() to discover it.
-        pdir = tmp_path / "plugins" / "disk-nudge"
+        # Write a prompt drill directly on disk so start() must sync_drills() to discover it.
+        pdir = tmp_path / "drills" / "disk-nudge"
         pdir.mkdir(parents=True, exist_ok=True)
         (pdir / "manifest.toml").write_text(
             'kind = "prompt"\ndescription = "On disk"\nparams_schema = {}\n',
@@ -762,7 +762,7 @@ async def test_engine_start_stop_recovers_syncs_and_cancels_active_tasks(tmp_pat
             JobCreate(
                 name="once-disk",
                 target_role="cos",
-                plugin_id="disk-nudge",
+                drill_id="disk-nudge",
                 schedule=OnceSchedule(type="once", delay_seconds=0),
             ),
             now_utc=t0,
@@ -770,7 +770,7 @@ async def test_engine_start_stop_recovers_syncs_and_cancels_active_tasks(tmp_pat
 
         await engine.start()
         assert runner.recover_calls == 1
-        assert registry.get_plugin("disk-nudge") is not None
+        assert registry.get_drill("disk-nudge") is not None
 
         for _ in range(50):
             if mail.sent:
@@ -801,12 +801,12 @@ async def test_stop_cancels_inflight_job_tasks_cleanly_and_revokes_token(tmp_pat
 
     runner.on_run = _hang
     try:
-        await _register_script_plugin(registry, "slow-script")
+        await _register_script_drill(registry, "slow-script")
         job, _ = await store.create_job(
             JobCreate(
                 name="slow-job",
                 target_role="cos",
-                plugin_id="slow-script",
+                drill_id="slow-script",
                 schedule=OnceSchedule(type="once", delay_seconds=0),
             ),
             now_utc=t0,
@@ -829,15 +829,15 @@ async def test_stop_cancels_inflight_job_tasks_cleanly_and_revokes_token(tmp_pat
 
 
 async def test_real_subprocess_runner_pipeline_and_mail_failure_handling(tmp_path: Path) -> None:
-    plugins_dir = tmp_path / "plugins"
+    drills_dir = tmp_path / "drills"
     db_path = tmp_path / "herald.db"
     locks_dir = tmp_path / "locks"
-    settings = Settings(plugins_dir=plugins_dir, db_path=db_path, locks_dir=locks_dir)
+    settings = Settings(drills_dir=drills_dir, db_path=db_path, locks_dir=locks_dir)
     store = HeraldStore(db_path)
     await store.init()
-    registry = PluginRegistry(plugins_dir, uv_bin="true")
+    registry = DrillRegistry(drills_dir, uv_bin="true")
     locks = ProcessLockManager(locks_dir)
-    runner = SubprocessRunner(locks, plugins_dir)
+    runner = SubprocessRunner(locks, drills_dir)
     decision = FakeDecision()
     mail = FakeMail()
     clock = FakeClock(datetime(2026, 12, 6, 10, 0, tzinfo=timezone.utc))
@@ -852,8 +852,8 @@ async def test_real_subprocess_runner_pipeline_and_mail_failure_handling(tmp_pat
         clock=clock,
     )
     try:
-        await registry.init_plugin("real-script", "script", "Real script")
-        await registry.update_plugin(
+        await registry.init_drill("real-script", "script", "Real script")
+        await registry.update_drill(
             "real-script",
             code=(
                 "from typing import Any\n"
@@ -867,13 +867,13 @@ async def test_real_subprocess_runner_pipeline_and_mail_failure_handling(tmp_pat
                 "    }\n"
             ),
         )
-        assert (await registry.prepare_plugin("real-script")).status == "ready"
+        assert (await registry.prepare_drill("real-script")).status == "ready"
 
         job, _ = await store.create_job(
             JobCreate(
                 name="real-job",
                 target_role="manager",
-                plugin_id="real-script",
+                drill_id="real-script",
                 params={"who": "manager"},
                 schedule=IntervalSchedule(type="interval", seconds=60),
             ),
@@ -897,15 +897,15 @@ async def test_real_subprocess_runner_pipeline_and_mail_failure_handling(tmp_pat
         await store.close()
 
 
-async def test_missing_prompt_var_missing_plugin_and_test_plugin_validation(tmp_path: Path) -> None:
+async def test_missing_prompt_var_missing_drill_and_test_drill_validation(tmp_path: Path) -> None:
     engine, store, registry, _, _, mail, clock = await _make_env(tmp_path)
     try:
-        await _register_prompt_plugin(registry, "needs-var", "Missing {{ required_var }}")
+        await _register_prompt_drill(registry, "needs-var", "Missing {{ required_var }}")
         job_bad_var, _ = await store.create_job(
             JobCreate(
                 name="bad-var-job",
                 target_role="cos",
-                plugin_id="needs-var",
+                drill_id="needs-var",
                 params={},
                 schedule=IntervalSchedule(type="interval", seconds=60),
             ),
@@ -916,35 +916,35 @@ async def test_missing_prompt_var_missing_plugin_and_test_plugin_validation(tmp_
         assert r_var.error_code == "prompt_render_error"
         assert len(mail.sent) == 1
 
-        job_missing_plugin, _ = await store.create_job(
+        job_missing_drill, _ = await store.create_job(
             JobCreate(
-                name="missing-plugin-job",
+                name="missing-drill-job",
                 target_role="cos",
-                plugin_id="deleted-plugin",
+                drill_id="deleted-drill",
                 schedule=IntervalSchedule(type="interval", seconds=60),
             ),
             now_utc=clock.now,
         )
-        r_missing = await engine.execute_job(job_missing_plugin)
+        r_missing = await engine.execute_job(job_missing_drill)
         assert r_missing.status == "failed"
-        assert r_missing.error_code == "plugin_not_found"
+        assert r_missing.error_code == "drill_not_found"
         assert len(mail.sent) == 2
 
         with pytest.raises(HeraldError) as nf_exc:
-            await engine.test_plugin("no-such-plugin", {})
-        assert nf_exc.value.code == "plugin_not_found"
+            await engine.test_drill("no-such-drill", {})
+        assert nf_exc.value.code == "drill_not_found"
 
-        await registry.init_plugin("unprepped", "prompt", "Unprepared")
+        await registry.init_drill("unprepped", "prompt", "Unprepared")
         with pytest.raises(HeraldError) as np_exc:
-            await engine.test_plugin("unprepped", {})
-        assert np_exc.value.code == "plugin_not_ready"
+            await engine.test_drill("unprepped", {})
+        assert np_exc.value.code == "drill_not_ready"
 
         with pytest.raises(HeraldError) as to_exc:
-            await engine.test_plugin("needs-var", {"required_var": "ok"}, timeout_seconds=0)
+            await engine.test_drill("needs-var", {"required_var": "ok"}, timeout_seconds=0)
         assert to_exc.value.code == "invalid_config"
 
-        # test_plugin with dry_run=False delivers once without failing on missing jobs row.
-        live_test = await engine.test_plugin(
+        # test_drill with dry_run=False delivers once without failing on missing jobs row.
+        live_test = await engine.test_drill(
             "needs-var",
             {"required_var": "present"},
             timeout_seconds=10,
@@ -967,12 +967,12 @@ async def test_unexpected_runner_and_mail_exceptions_finalize_run_and_alert(tmp_
 
     runner.on_run = _raise_oserror
     try:
-        await _register_script_plugin(registry, "broken-venv")
+        await _register_script_drill(registry, "broken-venv")
         job, _ = await store.create_job(
             JobCreate(
                 name="broken-venv-job",
                 target_role="cos",
-                plugin_id="broken-venv",
+                drill_id="broken-venv",
                 schedule=IntervalSchedule(type="interval", seconds=60),
             ),
             now_utc=clock.now,
@@ -1018,12 +1018,12 @@ async def test_cancelled_after_finish_run_does_not_overwrite_succeeded(
     t0 = datetime(2026, 12, 6, 10, 0, tzinfo=timezone.utc)
     engine, store, registry, _, _, mail, _ = await _make_env(tmp_path, initial_now=t0)
     try:
-        await _register_prompt_plugin(registry, "ping", "Hello")
+        await _register_prompt_drill(registry, "ping", "Hello")
         job, _ = await store.create_job(
             JobCreate(
                 name="post-finish-cancel",
                 target_role="cos",
-                plugin_id="ping",
+                drill_id="ping",
                 schedule=OnceSchedule(type="once", delay_seconds=0),
             ),
             now_utc=t0,
@@ -1050,12 +1050,12 @@ async def test_scheduled_background_task_catches_and_logs_unexpected_errors(
     t0 = datetime(2026, 12, 6, 10, 0, tzinfo=timezone.utc)
     engine, store, registry, _, _, _, clock = await _make_env(tmp_path, initial_now=t0)
     try:
-        await _register_prompt_plugin(registry, "ping", "Hello")
+        await _register_prompt_drill(registry, "ping", "Hello")
         await store.create_job(
             JobCreate(
                 name="bg-err-job",
                 target_role="cos",
-                plugin_id="ping",
+                drill_id="ping",
                 schedule=OnceSchedule(type="once", delay_seconds=0),
             ),
             now_utc=t0,
@@ -1081,14 +1081,14 @@ async def test_tick_once_honors_skip_next_and_paused_until(tmp_path: Path) -> No
 
     engine, store, registry, _, _, mail, clock = await _make_env(tmp_path)
     try:
-        await _register_prompt_plugin(registry, "nudge", "Ping {{ msg }}")
+        await _register_prompt_drill(registry, "nudge", "Ping {{ msg }}")
 
         # 1) skip_next=2 skips 2 due triggers without running or incrementing run_count, then fires on 3rd.
         j1, _ = await store.create_job(
             JobCreate(
                 name="skip-job",
                 target_role="cos",
-                plugin_id="nudge",
+                drill_id="nudge",
                 params={"msg": "hello"},
                 schedule=IntervalSchedule(type="interval", seconds=60),
             ),
