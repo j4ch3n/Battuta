@@ -77,29 +77,6 @@ def _format_script_content(result: InvokeResult) -> str:
     return "Drill requested notification."
 
 
-def _format_decision_content(decision: DecisionResult, result: InvokeResult) -> str:
-    parts: list[str] = []
-    if decision.urgency == "urgent":
-        parts.append("[URGENT]")
-    if decision.summary.strip():
-        parts.append(decision.summary.strip())
-    if decision.reason.strip():
-        parts.append(f"Reason: {decision.reason.strip()}")
-    if result.message is not None and result.message.strip():
-        parts.append(result.message.strip())
-    return "\n".join(parts)
-
-
-def _build_decision_data(result: InvokeResult) -> Any:
-    if result.message is not None and result.data is not None:
-        return {"message": result.message, "data": result.data}
-    if result.data is not None:
-        return result.data
-    if result.message is not None:
-        return {"message": result.message}
-    return {}
-
-
 class HeraldEngine:
     """Orchestrates Herald scheduling, unified drill execution, and delivery."""
 
@@ -740,39 +717,6 @@ class HeraldEngine:
             objective = invoke_result.objective or f"Herald: {job.name} ({drill.drill_id})"
             content = _format_script_content(invoke_result) if invoke_result.notify else ""
             return (invoke_result.notify, None, objective, content, invoke_result.message)
-
-        # script_prompt
-        if invoke_result.notify is False:
-            return (False, None, "", "", invoke_result.message)
-
-        render_ctx: dict[str, Any] = {
-            **job.params,
-            "params": job.params,
-            "message": invoke_result.message,
-            "data": invoke_result.data,
-        }
-        try:
-            rendered = self.drills.render_prompt(drill.drill_id, render_ctx)
-            decision_result = await self.decision.decide(
-                rendered,
-                _build_decision_data(invoke_result),
-            )
-        except HeraldError as exc:
-            return ("error", exc.code, exc.message)
-        except Exception as exc:
-            return ("error", "decision_failed", f"Decision evaluation failed: {exc}")
-
-        objective = (
-            invoke_result.objective
-            or decision_result.summary.strip()
-            or f"Herald: {job.name} ({drill.drill_id})"
-        )
-        content = (
-            _format_decision_content(decision_result, invoke_result)
-            if decision_result.notify
-            else ""
-        )
-        return (decision_result.notify, decision_result, objective, content, invoke_result.message)
 
     async def _record_and_alert_failure(
         self,

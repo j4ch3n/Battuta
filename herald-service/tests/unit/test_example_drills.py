@@ -5,13 +5,12 @@ import json
 import shutil
 import tomllib
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from battuta_herald.config import JOB_NAME_PATTERN, HeraldError
+from battuta_herald.config import HeraldError
 from battuta_herald.drills import DrillRegistry, validate_invoke_ast
 from battuta_herald.schemas import InvokeResult
 from battuta_herald.sdk import CmdResult, DecisionResult
@@ -45,7 +44,7 @@ class FakeContext:
     run_id: str = "run-test"
     state: FakeState = field(default_factory=FakeState)
     cmd_calls: list[list[str]] = field(default_factory=list)
-    decide_calls: list[tuple[str, Any, str | None]] = field(default_factory=list)
+    decide_calls: list[dict[str, Any]] = field(default_factory=list)
     schedule_calls: list[dict[str, Any]] = field(default_factory=list)
 
     async def run_cmd(
@@ -62,15 +61,16 @@ class FakeContext:
 
     async def decide(
         self,
-        prompt: str,
-        data: Any = None,
+        question: str,
         *,
-        urgency_hint: str | None = None,
+        true_when: str,
+        false_when: str,
+        data: Any = None,
     ) -> DecisionResult:
-        self.decide_calls.append((prompt, data, urgency_hint))
+        self.decide_calls.append({"question": question, "true_when": true_when, "false_when": false_when, "data": data})
         if self.decide_handler is None:
-            return DecisionResult(notify=True, summary="Notify", reason="Default")
-        return await self.decide_handler(prompt, data, urgency_hint)
+            return DecisionResult(notify=True, notify_probability=0.9)
+        return await self.decide_handler(question, data)
 
     async def schedule(self, job: dict[str, Any]) -> dict[str, Any]:
         self.schedule_calls.append(dict(job))
@@ -105,6 +105,8 @@ async def test_all_six_drills_register_ready_and_pass_ast_and_zero_deps(tmp_path
     ]
     assert [p.drill_id for p in synced] == expected_ids
     assert all(p.status == "ready" and p.errors == [] for p in synced)
+    assert reg.get_drill("email-watch").default_enabled is False
+    assert reg.get_drill("calendar-planner").default_enabled is True
 
     for script_id in ("pr-watch", "email-watch", "calendar-planner"):
         drill_info = reg.get_drill(script_id)
@@ -113,7 +115,8 @@ async def test_all_six_drills_register_ready_and_pass_ast_and_zero_deps(tmp_path
         assert drill_info.pyproject_file is not None
         assert validate_invoke_ast(drill_info.drill_file.read_text(encoding="utf-8")) == []
         pyproject = tomllib.loads(drill_info.pyproject_file.read_text(encoding="utf-8"))
-        assert pyproject["project"]["dependencies"] == []
+        expected_deps = [] if script_id == "pr-watch" else ["Jinja2>=3.1,<4"]
+        assert pyproject["project"]["dependencies"] == expected_deps
 
 
 async def test_prompt_drills_render_expected_parameters(tmp_path: Path) -> None:
@@ -220,99 +223,119 @@ async def test_pr_watch_pending_finished_and_error() -> None:
     assert missing_res.error_code is not None
 
 
-async def test_email_watch_multi_account_cursor_batch_and_prompt(tmp_path: Path) -> None:
-    invoke = _load_drill_invoke("email-watch")
-    copied = tmp_path / "drills"
-    shutil.copytree(DRILLS_ROOT, copied)
-    reg = DrillRegistry(copied, uv_bin="true")
-    await reg.sync_drills()
-
-    mailbox: dict[str, list[dict[str, Any]]] = {
-        "alice@example.com": [],
-        "bob@work.org": [],
-    }
-
+def _email_gog(mailbox: dict[str, list[dict[str, Any]]], queries: list[str]):
     async def gog_handler(cmd: list[str]) -> CmdResult:
         if cmd[:3] == ["gog", "auth", "list"]:
             return CmdResult(
                 returncode=0,
                 stdout=json.dumps(
                     [
-                        {"email": "alice@example.com", "services": ["gmail", "calendar"], "valid": True},
+                        {"email": "alice@example.com", "services": ["gmail"], "valid": True},
                         {"email": "bob@work.org", "services": ["gmail"], "valid": True},
                     ]
                 ),
                 stderr="",
             )
+        queries.append(cmd[cmd.index("gmail") + 2])
         account = cmd[cmd.index("--account") + 1]
-        assert "--readonly" in cmd
-        assert "--no-input" in cmd
-        assert "--wrap-untrusted" in cmd
         return CmdResult(returncode=0, stdout=json.dumps({"threads": mailbox[account]}), stderr="")
 
-    ctx = FakeContext("email-watch", DRILLS_ROOT / "email-watch", gog_handler)
+    return gog_handler
 
-    # 0 emails across all accounts -> notify=False
-    r0 = InvokeResult.model_validate(await invoke(ctx, {}))
-    assert r0.status == "ok"
-    assert r0.notify is False
 
-    # New emails arrive on both accounts -> batch returned, per-account cursors updated
-    mailbox["alice@example.com"] = [
-        {"id": "a-1", "subject": "Invoice", "from": "billing@vendor.test", "date": "2026-12-06T09:00:00Z"}
-    ]
-    mailbox["bob@work.org"] = [
-        {"id": "b-1", "subject": "Outage", "from": "ops@work.org", "date": "2026-12-06T09:05:00Z"}
-    ]
-    r1 = InvokeResult.model_validate(await invoke(ctx, {}))
-    assert r1.status == "ok"
-    assert r1.notify is True
-    assert r1.data is not None
-    assert r1.data["count"] == 2
-    assert {item["account"] for item in r1.data["emails"]} == {"alice@example.com", "bob@work.org"}
+async def _email_drill(tmp_path: Path) -> tuple[Any, Path]:
+    copied = tmp_path / "drills"
+    shutil.copytree(DRILLS_ROOT, copied)
+    reg = DrillRegistry(copied, uv_bin="true")
+    await reg.sync_drills()
+    return _load_drill_invoke("email-watch"), copied / "email-watch"
 
-    rendered = reg.render_prompt("email-watch", {"message": r1.message, "data": r1.data})
-    assert "alice@example.com" in rendered
-    assert "bob@work.org" in rendered
 
-    # Repeat run with no new emails -> notify=False
-    r2 = InvokeResult.model_validate(await invoke(ctx, {}))
-    assert r2.status == "ok"
-    assert r2.notify is False
+async def test_email_watch_searches_unread_and_decides_each_new_email(tmp_path: Path) -> None:
+    invoke, drill_dir = await _email_drill(tmp_path)
+    mailbox: dict[str, list[dict[str, Any]]] = {"alice@example.com": [], "bob@work.org": []}
+    queries: list[str] = []
 
-    # One new email on bob@work.org only -> batch has only b-2
-    mailbox["bob@work.org"].insert(
-        0,
-        {"id": "b-2", "subject": "Resolved", "from": "ops@work.org", "date": "2026-12-06T09:15:00Z"},
-    )
-    r3 = InvokeResult.model_validate(await invoke(ctx, {}))
-    assert r3.status == "ok"
-    assert r3.notify is True
-    assert r3.data is not None
-    assert [item["id"] for item in r3.data["emails"]] == ["b-2"]
-    assert r3.data["emails"][0]["account"] == "bob@work.org"
+    async def decide_handler(question: str, data: Any) -> DecisionResult:
+        return DecisionResult(notify=data["subject"] == "Invoice", notify_probability=0.8 if data["subject"] == "Invoice" else 0.1)
 
-    # Dry-run with item containing null account/id preserves normalized values and leaves state untouched.
-    mailbox["alice@example.com"].insert(
-        0,
-        {"id": None, "threadId": "a-dry-1", "account": None, "subject": "Urgent", "from": "ceo@example.com"},
-    )
-    snapshot = json.loads(json.dumps(ctx.state.data))
-    dry_ctx = FakeContext("email-watch", DRILLS_ROOT / "email-watch", gog_handler, dry_run=True, state=FakeState(snapshot))
-    r_dry = InvokeResult.model_validate(await invoke(dry_ctx, {}))
-    assert r_dry.status == "ok"
-    assert r_dry.notify is True
-    assert r_dry.data is not None
-    assert r_dry.data["emails"][0]["id"] == "a-dry-1"
-    assert r_dry.data["emails"][0]["account"] == "alice@example.com"
-    assert dry_ctx.state.data == ctx.state.data
+    ctx = FakeContext("email-watch", drill_dir, _email_gog(mailbox, queries), decide_handler=decide_handler)
+    mailbox["alice@example.com"] = [{"id": "a-1", "subject": "Invoice", "from": "billing@vendor.test", "snippet": "Due today"}]
+    mailbox["bob@work.org"] = [{"id": "b-1", "subject": "Newsletter", "from": "news@work.org"}]
 
-    # Subsequent real run still processes a-dry-1 since dry-run did not advance cursors.
-    r4 = InvokeResult.model_validate(await invoke(ctx, {}))
-    assert r4.status == "ok"
-    assert r4.notify is True
-    assert r4.data is not None
-    assert [item["id"] for item in r4.data["emails"]] == ["a-dry-1"]
+    result = InvokeResult.model_validate(await invoke(ctx, {}))
+    assert queries and set(queries) == {"is:unread"}
+    assert len(ctx.decide_calls) == 2
+    assert result.notify is True
+    assert result.message is not None
+    assert "Invoice" in result.message and "Newsletter" not in result.message
+    assert result.data is not None and result.data["notified"] == ["a-1"]
+
+
+async def test_seen_emails_are_not_redecided(tmp_path: Path) -> None:
+    invoke, drill_dir = await _email_drill(tmp_path)
+    mailbox: dict[str, list[dict[str, Any]]] = {"alice@example.com": [{"id": "a-1", "subject": "Hi"}], "bob@work.org": []}
+    ctx = FakeContext("email-watch", drill_dir, _email_gog(mailbox, []))
+    await invoke(ctx, {})
+    assert len(ctx.decide_calls) == 1
+
+    second = InvokeResult.model_validate(await invoke(ctx, {}))
+    assert len(ctx.decide_calls) == 1
+    assert second.notify is False
+
+
+async def test_email_fields_are_sanitised_before_rendering(tmp_path: Path) -> None:
+    invoke, drill_dir = await _email_drill(tmp_path)
+    mailbox: dict[str, list[dict[str, Any]]] = {
+        "alice@example.com": [{"id": "a-1", "subject": "Hi\n\tthere\x07 now", "from": "x@y.test"}],
+        "bob@work.org": [],
+    }
+    ctx = FakeContext("email-watch", drill_dir, _email_gog(mailbox, []))
+    result = InvokeResult.model_validate(await invoke(ctx, {}))
+    assert result.message is not None
+    subject_line = next(line for line in result.message.splitlines() if "Hi" in line)
+    assert "there now" in subject_line
+    assert "\x07" not in result.message and "\t" not in result.message
+
+
+async def test_notification_caps_listed_emails(tmp_path: Path) -> None:
+    invoke, drill_dir = await _email_drill(tmp_path)
+    emails = [{"id": f"m-{n}", "subject": f"Action {n}", "from": "boss@work.test"} for n in range(12)]
+    mailbox: dict[str, list[dict[str, Any]]] = {"alice@example.com": emails, "bob@work.org": []}
+    ctx = FakeContext("email-watch", drill_dir, _email_gog(mailbox, []))
+    result = InvokeResult.model_validate(await invoke(ctx, {}))
+    assert result.message is not None
+    assert result.message.count("boss@work.test") == 10
+    assert "[+2 more]" in result.message
+
+
+async def test_decision_failure_does_not_advance_cursor(tmp_path: Path) -> None:
+    invoke, drill_dir = await _email_drill(tmp_path)
+    mailbox: dict[str, list[dict[str, Any]]] = {"alice@example.com": [{"id": "a-1", "subject": "Hi"}], "bob@work.org": []}
+
+    async def failing(question: str, data: Any) -> DecisionResult:
+        raise RuntimeError("decision unavailable")
+
+    ctx = FakeContext("email-watch", drill_dir, _email_gog(mailbox, []), decide_handler=failing)
+    with pytest.raises(RuntimeError):
+        await invoke(ctx, {})
+    assert "cursor:alice@example.com" not in ctx.state.data
+
+
+async def test_seen_record_rotates_to_newest_hundred(tmp_path: Path) -> None:
+    invoke, drill_dir = await _email_drill(tmp_path)
+    old_ids = [f"old-{n}" for n in range(100)]
+    mailbox: dict[str, list[dict[str, Any]]] = {
+        "alice@example.com": [{"id": "fresh-1", "subject": "Hi"}, {"id": "fresh-2", "subject": "Yo"}],
+        "bob@work.org": [],
+    }
+    state = FakeState({"cursor:alice@example.com": {"seen_ids": old_ids}})
+    ctx = FakeContext("email-watch", drill_dir, _email_gog(mailbox, []), state=state)
+    await invoke(ctx, {})
+    seen = ctx.state.data["cursor:alice@example.com"]["seen_ids"]
+    assert len(seen) == 100
+    assert seen[:2] == ["fresh-1", "fresh-2"]
+    assert "old-97" in seen and "old-98" not in seen
 
 
 @pytest.mark.parametrize("failure_mode", ["invalid_account_entry", "auth_check_exit", "gmail_auth_stderr"])
@@ -354,125 +377,59 @@ async def test_email_watch_surfaces_auth_expired_and_preserves_cursors(failure_m
     assert ctx.state.data == {}
 
 
-async def test_calendar_planner_multi_account_decide_schedule_and_idempotency() -> None:
+async def test_calendar_plans_pre_and_post_messages_from_today_events(tmp_path: Path) -> None:
+    copied = tmp_path / "drills"
+    shutil.copytree(DRILLS_ROOT, copied)
+    reg = DrillRegistry(copied, uv_bin="true")
+    await reg.sync_drills()
     invoke = _load_drill_invoke("calendar-planner")
-    now = datetime.now(timezone.utc).replace(microsecond=0)
-    keynote_start = now + timedelta(hours=2)
-    lunch_start = now + timedelta(hours=4)
 
     async def gog_handler(cmd: list[str]) -> CmdResult:
         if cmd[:3] == ["gog", "auth", "list"]:
             return CmdResult(
                 returncode=0,
-                stdout=json.dumps(
-                    [
-                        {"email": "alice@example.com", "services": ["calendar"], "valid": True},
-                        {"email": "bob@work.org", "services": ["calendar"], "valid": True},
-                    ]
-                ),
+                stdout=json.dumps([{"email": "alice@example.com", "services": ["calendar"], "valid": True}]),
                 stderr="",
             )
-        account = cmd[cmd.index("--account") + 1]
-        assert "--readonly" in cmd
-        assert "--no-input" in cmd
-        assert "--wrap-untrusted" in cmd
-        if account == "alice@example.com":
-            events = [
-                {
-                    "id": "evt-keynote",
-                    "summary": "Keynote Talk",
-                    "start": {"dateTime": keynote_start.isoformat()},
-                    "status": "confirmed",
-                },
-                {
-                    "id": "evt-allday",
-                    "summary": "Company Holiday",
-                    "start": {"date": keynote_start.date().isoformat()},
-                    "status": "confirmed",
-                },
-            ]
-        else:
-            events = [
-                {
-                    "id": "evt-lunch",
-                    "summary": "Casual Lunch",
-                    "start": {"dateTime": lunch_start.isoformat()},
-                    "status": "confirmed",
-                },
-                {
-                    "id": "evt-cancelled",
-                    "summary": "Cancelled Sync",
-                    "start": {"dateTime": lunch_start.isoformat()},
-                    "status": "cancelled",
-                },
-            ]
-        return CmdResult(returncode=0, stdout=json.dumps({"events": events}), stderr="")
+        assert "--today" in cmd
+        return CmdResult(
+            returncode=0,
+            stdout=json.dumps(
+                [
+                    {
+                        "id": "e1",
+                        "summary": "Design review\n",
+                        "start": {"dateTime": "2099-01-01T10:00:00+00:00"},
+                        "end": {"dateTime": "2099-01-01T11:00:00+00:00"},
+                        "location": "Room 4",
+                    }
+                ]
+            ),
+            stderr="",
+        )
 
-    async def decide_handler(_prompt: str, data: Any, _urgency: str | None) -> DecisionResult:
-        title = (data or {}).get("summary", "")
-        if title == "Keynote Talk":
-            return DecisionResult(notify=True, summary="Prepare slides for Keynote Talk", reason="Important talk")
-        return DecisionResult(notify=False, summary="No nudge needed", reason="Casual event")
+    async def decide_handler(question: str, data: Any) -> DecisionResult:
+        return DecisionResult(notify=True, notify_probability=0.9)
 
-    seen_keys: set[str] = set()
+    ctx = FakeContext("calendar-planner", DRILLS_ROOT / "calendar-planner", gog_handler, decide_handler=decide_handler)
+    result = InvokeResult.model_validate(await invoke(ctx, {}))
 
-    async def schedule_handler(job: dict[str, Any]) -> dict[str, Any]:
-        key = job["idempotency_key"]
-        action = "skipped" if key in seen_keys else "created"
-        seen_keys.add(key)
-        return {"action": action, "id": "job-nudge-1", **job}
-
-    # Seed a stale evaluated entry (>24h ago) to verify pruning on state update.
-    stale_iso = (now - timedelta(hours=48)).isoformat()
-    ctx = FakeContext(
-        "calendar-planner",
-        DRILLS_ROOT / "calendar-planner",
-        gog_handler,
-        decide_handler=decide_handler,
-        schedule_handler=schedule_handler,
-        state=FakeState({"evaluated_events": {"old@example.com:evt-old:" + stale_iso: stale_iso}}),
-    )
-
-    first = InvokeResult.model_validate(await invoke(ctx, {}))
-    assert first.status == "ok"
-    assert first.notify is True
+    questions = [call["question"] for call in ctx.decide_calls]
+    assert any("before" in q for q in questions) and any("follow-up" in q for q in questions)
     assert len(ctx.decide_calls) == 2
-    assert len(ctx.schedule_calls) == 1
-    assert "old@example.com:evt-old:" + stale_iso not in ctx.state.data["evaluated_events"]
-    assert len(ctx.state.data["evaluated_events"]) == 2
 
-    scheduled = ctx.schedule_calls[0]
-    assert scheduled["drill_id"] == "timed-nudge"
-    assert JOB_NAME_PATTERN.fullmatch(scheduled["name"])
-    assert scheduled["idempotency_key"]
-    assert scheduled["params"]["event"] == "Keynote Talk"
-    assert scheduled["schedule"]["type"] == "once"
-    scheduled_at = datetime.fromisoformat(scheduled["schedule"]["run_at"])
-    assert scheduled_at == keynote_start - timedelta(minutes=15)
+    run_times = {job["schedule"]["run_at"] for job in ctx.schedule_calls}
+    assert "2099-01-01T09:45:00+00:00" in run_times
+    assert "2099-01-01T11:10:00+00:00" in run_times
+    assert all(job["drill_id"] == "timed-nudge" for job in ctx.schedule_calls)
+    messages = [job["params"]["message"] for job in ctx.schedule_calls]
+    assert any("Owner is going to Design review at 10:00 (Room 4)" in m for m in messages)
+    assert any("Owner just finished Design review" in m for m in messages)
+    assert result.notify is True
 
-    # Second run with unchanged events makes 0 ctx.decide and 0 ctx.schedule calls -> notify=False
-    second = InvokeResult.model_validate(await invoke(ctx, {}))
-    assert second.status == "ok"
-    assert second.notify is False
+    # Second run on the same events makes no new decisions.
+    await invoke(ctx, {})
     assert len(ctx.decide_calls) == 2
-    assert len(ctx.schedule_calls) == 1
-
-    # dry_run=True evaluates without writing ctx.state or scheduling; lead_minutes=0 uses exact start time.
-    dry_ctx = FakeContext(
-        "calendar-planner",
-        DRILLS_ROOT / "calendar-planner",
-        gog_handler,
-        decide_handler=decide_handler,
-        schedule_handler=schedule_handler,
-        dry_run=True,
-    )
-    dry_res = InvokeResult.model_validate(await invoke(dry_ctx, {"lead_minutes": 0}))
-    assert dry_res.status == "ok"
-    assert dry_res.notify is True
-    assert dry_ctx.state.data == {}
-    assert len(dry_ctx.schedule_calls) == 0
-    assert dry_res.data is not None
-    assert datetime.fromisoformat(dry_res.data["newly_planned"][0]["run_at"]) == keynote_start
 
 
 async def test_calendar_planner_surfaces_auth_expired_and_zero_events_and_missing_gog() -> None:

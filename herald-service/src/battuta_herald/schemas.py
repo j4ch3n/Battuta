@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from battuta_herald.config import JOB_NAME_PATTERN, DRILL_ID_PATTERN
 
-DrillKind = Literal["prompt", "script", "script_prompt"]
+DrillKind = Literal["prompt", "script"]
 TargetRole = Literal["cos", "manager"]
 DeliveryMode = Literal["queue", "steer"]
 CatchupPolicy = Literal["none", "latest"]
@@ -35,17 +35,16 @@ class DrillManifest(BaseModel):
     kind: DrillKind
     description: str
     params_schema: dict[str, Any] = Field(default_factory=dict)
+    default_enabled: bool = True
 
 
 class DecisionResult(BaseModel):
-    """Structured JSON output returned by the Gemini Decision API."""
+    """Closed-set answer from the Gemini Decision API for one notify question."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     notify: bool
-    summary: str
-    reason: str
-    urgency: Literal["normal", "urgent"] = "normal"
+    notify_probability: float = Field(ge=0, le=1)
 
 
 class InvokeResult(BaseModel):

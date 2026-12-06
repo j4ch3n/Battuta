@@ -34,7 +34,6 @@ def test_settings_defaults_and_env_overrides(tmp_path: Path) -> None:
     assert defaults.host == "127.0.0.1"
     assert defaults.port == 8905
     assert defaults.gemini_api_key is None
-    assert defaults.decision_model == "gemini-2.5-flash"
     assert defaults.supabase_url is None
     assert defaults.supabase_secret_key is None
     assert defaults.failure_cooldown_seconds == 21600
@@ -49,7 +48,6 @@ def test_settings_defaults_and_env_overrides(tmp_path: Path) -> None:
             "HERALD_HOST": "localhost",
             "HERALD_PORT": "8999",
             "GEMINI_API_KEY": "secret-gemini-key",
-            "HERALD_DECISION_MODEL": "gemini-2.5-pro",
             "SUPABASE_URL": "https://example.supabase.co",
             "SUPABASE_SECRET_KEY": "secret-supabase-key",
             "HERALD_FAILURE_COOLDOWN_SECONDS": "3600",
@@ -63,7 +61,6 @@ def test_settings_defaults_and_env_overrides(tmp_path: Path) -> None:
     assert overridden.host == "localhost"
     assert overridden.port == 8999
     assert overridden.gemini_api_key == "secret-gemini-key"
-    assert overridden.decision_model == "gemini-2.5-pro"
     assert overridden.supabase_url == "https://example.supabase.co"
     assert overridden.supabase_secret_key == "secret-supabase-key"
     assert overridden.failure_cooldown_seconds == 3600
@@ -95,16 +92,15 @@ def test_invoke_result_forbids_extra_fields() -> None:
 
 
 def test_decision_result_is_frozen_and_forbids_extra() -> None:
-    res = DecisionResult(notify=True, summary="Urgent PR", reason="CI failed")
-    assert res.urgency == "normal"
+    res = DecisionResult(notify=True, notify_probability=0.9)
     with pytest.raises(ValidationError):
         res.notify = False  # type: ignore[misc]
     with pytest.raises(ValidationError):
-        DecisionResult(notify=False, summary="s", reason="r", extra=1)  # type: ignore[call-arg]
+        DecisionResult(notify=False, notify_probability=0.1, extra=1)  # type: ignore[call-arg]
 
 
 def test_drill_manifest_validates_kind_and_forbids_extra() -> None:
-    m = DrillManifest(kind="script_prompt", description="Watch inbox")
+    m = DrillManifest(kind="script", description="Watch inbox")
     assert m.params_schema == {}
     with pytest.raises(ValidationError):
         DrillManifest(kind="agent", description="Unsupported")  # type: ignore[arg-type]

@@ -171,16 +171,17 @@ def create_app(engine: HeraldEngine) -> Starlette:
             return err
         try:
             payload = await _parse_json_dict(request)
-            prompt = payload.get("prompt")
-            if not isinstance(prompt, str) or not prompt.strip():
-                raise HeraldError("invalid_input", "prompt must be a non-empty string")
-            urgency_hint = payload.get("urgency_hint")
-            if urgency_hint is not None and not isinstance(urgency_hint, str):
-                raise HeraldError("invalid_input", "urgency_hint must be a string when provided")
+            fields: dict[str, str] = {}
+            for name in ("question", "true_when", "false_when"):
+                value = payload.get(name)
+                if not isinstance(value, str) or not value.strip():
+                    raise HeraldError("invalid_input", f"{name} must be a non-empty string")
+                fields[name] = value
             decision = await engine.decision.decide(
-                prompt,
-                payload.get("data"),
-                urgency_hint=urgency_hint,
+                fields["question"],
+                true_when=fields["true_when"],
+                false_when=fields["false_when"],
+                data=payload.get("data"),
             )
             return JSONResponse(decision.model_dump(mode="json"))
         except HeraldError as exc:
@@ -302,7 +303,7 @@ def build_app(settings: Settings) -> Starlette:
     store = HeraldStore(settings.db_path)
     drills = DrillRegistry(settings.drills_dir, uv_bin=settings.uv_bin)
     runner = SubprocessRunner(ProcessLockManager(settings.locks_dir), settings.drills_dir)
-    decision = DecisionClient(settings.gemini_api_key, settings.decision_model)
+    decision = DecisionClient(settings.gemini_api_key)
     mail = AgentMailClient(settings.supabase_url, settings.supabase_secret_key)
     engine = HeraldEngine(settings, store, drills, runner, decision, mail)
     return create_app(engine)

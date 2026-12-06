@@ -25,7 +25,7 @@ from battuta_herald.schemas import DrillKind, DrillManifest
 Drillstatus = Literal["unprepared", "ready", "invalid"]
 
 _BARE_TOML_KEY_RE = re.compile(r"^[A-Za-z0-9_-]+$")
-_VALID_KINDS: tuple[DrillKind, ...] = ("prompt", "script", "script_prompt")
+_VALID_KINDS: tuple[DrillKind, ...] = ("prompt", "script")
 
 
 class DrillInfo(BaseModel):
@@ -38,6 +38,7 @@ class DrillInfo(BaseModel):
     status: Drillstatus
     description: str = ""
     params_schema: dict[str, Any] = Field(default_factory=dict)
+    default_enabled: bool = True
     drill_dir: Path
     manifest_file: Path
     prompt_file: Path | None = None
@@ -128,6 +129,7 @@ def _render_manifest_toml(manifest: DrillManifest) -> str:
         f"kind = {_format_toml_value(manifest.kind)}",
         f"description = {_format_toml_value(manifest.description)}",
         f"params_schema = {_format_toml_value(manifest.params_schema)}",
+        f"default_enabled = {_format_toml_value(manifest.default_enabled)}",
         "",
     ]
     return "\n".join(lines)
@@ -261,8 +263,6 @@ def _kind_paths(drill_dir: Path, kind: DrillKind | None) -> tuple[Path | None, P
         return prompt_file, None, None
     if kind == "script":
         return None, drill_file, pyproject_file
-    if kind == "script_prompt":
-        return prompt_file, drill_file, pyproject_file
     return (
         prompt_file if prompt_file.exists() else None,
         drill_file if drill_file.exists() else None,
@@ -315,10 +315,11 @@ class DrillRegistry:
             try:
                 _atomic_write_text(manifest_file, _render_manifest_toml(manifest))
 
-                if validated_kind in ("prompt", "script_prompt"):
+                if validated_kind == "prompt":
                     _atomic_write_text(drill_dir / "prompt.md", _starter_prompt(drill_id))
 
-                if validated_kind in ("script", "script_prompt"):
+                if validated_kind == "script":
+                    (drill_dir / "templates").mkdir(exist_ok=True)
                     pyproject_text = _render_pyproject_toml(
                         drill_id,
                         {"project": {"dependencies": list(dependencies or [])}},
@@ -338,6 +339,7 @@ class DrillRegistry:
                 status="unprepared",
                 description=manifest.description,
                 params_schema=manifest.params_schema,
+                default_enabled=manifest.default_enabled,
                 drill_dir=drill_dir,
                 manifest_file=manifest_file,
                 prompt_file=prompt_file,
@@ -379,6 +381,7 @@ class DrillRegistry:
                     kind=manifest.kind,
                     description=manifest.description if description is None else description,
                     params_schema=manifest.params_schema if params_schema is None else params_schema,
+                    default_enabled=manifest.default_enabled,
                 )
                 _atomic_write_text(manifest_file, _render_manifest_toml(updated_manifest))
                 manifest = updated_manifest
@@ -409,6 +412,7 @@ class DrillRegistry:
                 status="unprepared",
                 description=manifest.description,
                 params_schema=manifest.params_schema,
+                default_enabled=manifest.default_enabled,
                 drill_dir=drill_dir,
                 manifest_file=manifest_file,
                 prompt_file=prompt_file,
@@ -446,8 +450,9 @@ class DrillRegistry:
         kind = manifest.kind if manifest is not None else None
         description = manifest.description if manifest is not None else ""
         params_schema = manifest.params_schema if manifest is not None else {}
+        default_enabled = manifest.default_enabled if manifest is not None else True
 
-        if kind in ("prompt", "script_prompt"):
+        if kind == "prompt":
             prompt_path = drill_dir / "prompt.md"
             if not prompt_path.is_file():
                 errors.append("Missing prompt.md")
@@ -460,7 +465,15 @@ class DrillRegistry:
                 except TemplateError as exc:
                     errors.append(f"Invalid Jinja2 syntax in prompt.md: {exc}")
 
-        if kind in ("script", "script_prompt"):
+        if kind == "script":
+            for template_path in sorted((drill_dir / "templates").glob("*.j2")):
+                try:
+                    self._jinja_env.parse(template_path.read_text(encoding="utf-8"))
+                except (OSError, UnicodeDecodeError) as exc:
+                    errors.append(f"Failed to read templates/{template_path.name}: {exc}")
+                except TemplateError as exc:
+                    errors.append(f"Invalid Jinja2 syntax in templates/{template_path.name}: {exc}")
+
             pyproject_path = drill_dir / "pyproject.toml"
             pyproject_valid = False
             if not pyproject_path.is_file():
@@ -495,6 +508,7 @@ class DrillRegistry:
             status="ready" if not errors else "invalid",
             description=description,
             params_schema=params_schema,
+            default_enabled=default_enabled,
             drill_dir=drill_dir,
             manifest_file=manifest_file,
             prompt_file=prompt_file,

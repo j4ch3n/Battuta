@@ -189,7 +189,7 @@ TOOLS: list[types.Tool] = [
         inputSchema=_schema(
             {
                 "drill_id": {"type": "string", "minLength": 1},
-                "kind": {"type": "string", "enum": ["prompt", "script", "script_prompt"]},
+                "kind": {"type": "string", "enum": ["prompt", "script"]},
                 "description": {"type": "string"},
                 "dependencies": {"type": ["array", "null"], "items": {"type": "string"}},
                 "params_schema": {"type": ["object", "null"]},
@@ -406,6 +406,8 @@ async def _create_job(arguments: dict[str, Any], engine: HeraldEngine) -> dict[s
             "invalid_config",
             f"timeout_seconds must be in 5..{engine.settings.max_timeout_seconds}",
         )
+    if "enabled" not in arguments:
+        req = req.model_copy(update={"enabled": drill.default_enabled})
     job, action = await engine.store.create_job(req, now_utc=engine._now())
     return {"action": action, "job": job.model_dump(mode="json")}
 

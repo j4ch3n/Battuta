@@ -321,9 +321,7 @@ async def test_runner_sdk_callbacks_and_zero_external_deps(
                 200,
                 {
                     "notify": True,
-                    "summary": "Important",
-                    "reason": "Matched rule",
-                    "urgency": "urgent",
+                    "notify_probability": 0.92,
                 },
             )
         if url == "http://127.0.0.1:8905/internal/runs/r-sdk/schedule" and method == "POST":
@@ -359,8 +357,8 @@ async def test_runner_sdk_callbacks_and_zero_external_deps(
     assert await ctx.state.delete("cursor") is True
     assert await ctx.state.delete("cursor") is False
 
-    dec = await ctx.decide("Should notify?", {"count": 3}, urgency_hint="urgent")
-    assert dec.notify is True and dec.urgency == "urgent" and dec.summary == "Important"
+    dec = await ctx.decide("Should notify?", true_when="a deadline", false_when="noise", data={"count": 3})
+    assert dec.notify is True and dec.notify_probability == 0.92
 
     scheduled = await ctx.schedule({"name": "nudge-1", "drill_id": "timed-nudge"})
     assert scheduled["id"] == "job-child-1"
@@ -379,7 +377,7 @@ async def test_runner_sdk_callbacks_and_zero_external_deps(
         run_token="bad-tok",
     )
     with pytest.raises(HeraldCallbackError) as exc:
-        await bad_ctx.decide("fail?", {})
+        await bad_ctx.decide("fail?", true_when="t", false_when="f", data={})
     assert exc.value.status_code == 401
     assert exc.value.code == "unauthorized"
 

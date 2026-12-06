@@ -27,8 +27,7 @@ Default paths live under `~/.battuta/` with `0700`/`0600` private permissions (`
 
 Additional environment variables:
 
-- `GEMINI_API_KEY`: required for `script_prompt` decision triage (`decision_unavailable` when absent).
-- `HERALD_DECISION_MODEL`: Gemini model override for decision calls (default `gemini-2.5-flash`).
+- `GEMINI_API_KEY`: required for Decision API calls from drills (`decision_unavailable` when absent). Herald always uses `gemini-decision-1` through `POST /v1beta/decisions`.
 - `SUPABASE_URL`, `SUPABASE_SECRET_KEY`: required for delivering notifications via `agent-mail`.
 - `HERALD_FAILURE_COOLDOWN_SECONDS` (default `21600`), `HERALD_MAX_TIMEOUT_SECONDS` (default `900`), `HERALD_UV_BIN` (default `uv`).
 
@@ -36,11 +35,11 @@ Logs rotate daily in UTC with 30-day retention.
 
 ## Drills and execution pipeline
 
-Each drill lives under `HERALD_DRILLS_DIR/<drill_id>/` with a `manifest.toml` declaring `kind` (`prompt`, `script`, or `script_prompt`), `description`, and `params_schema`:
+Each drill lives under `HERALD_DRILLS_DIR/<drill_id>/` with a `manifest.toml` declaring `kind` (`prompt` or `script`), `description`, `params_schema`, and optional `default_enabled` (default `true`; `false` makes new jobs for the drill start paused):
 
 - `prompt`: renders Jinja2 `prompt.md` (`StrictUndefined`) with job `params` and delivers to `target_role`.
 - `script`: executes `drill.py` (`async def invoke(ctx, params)`) in `<drill_id>/.venv/bin/python` (or the daemon Python) inside its own process group (`start_new_session=True`), returning `InvokeResult`.
-- `script_prompt`: runs `drill.py`; when `notify` is not `false`, renders `prompt.md` and evaluates it with `DecisionClient` (`Gemini`) before deciding whether to mail.
+  Herald has no model step of its own. A `script` drill that needs a yes/no judgement calls `ctx.decide(question, true_when=..., false_when=..., data=...)`, which returns `DecisionResult(notify, notify_probability)` (threshold 0.6). The drill builds its own message text from Jinja2 templates in `templates/*.j2`, which are checked at prepare time.
 
 Script subprocesses receive `HeraldContext` (`ctx.job_id`, `ctx.run_id`, `ctx.drill_id`, `ctx.drill_dir`, `ctx.dry_run`, `ctx.state`, `ctx.decide`, `ctx.schedule`, `ctx.cancel_job`, `ctx.run_cmd`). On daemon startup, Herald inspects existing lockfiles, terminates expired process groups, adopts live subprocesses, and marks orphaned `running` rows `interrupted`.
 
@@ -49,14 +48,14 @@ Built-in drills shipped in `herald-drills.zip` (`herald-service/drills/`):
 - `nightly-memory-dream` (`prompt`)
 - `weekly-cos-stance` (`prompt`)
 - `timed-nudge` (`prompt`)
-- `email-watch` (`script_prompt`, uses `gog` + Gemini decision)
-- `calendar-planner` (`script`, uses `gog` + `ctx.schedule` for `timed-nudge`)
+- `email-watch` (`script`, polls unread Gmail with `gog`, decides per new email, and renders its notification from `templates/notify.j2`; checks the last 100 message ids so repeat polls don't re-decide)
+- `calendar-planner` (`script`, runs daily at 05:00, reviews today's events with `gog`, decides pre- and post-event messages, and schedules `timed-nudge` jobs rendered from `templates/`)
 - `pr-watch` (`script`, uses `gh` CLI)
 
 ## CLI and system-owned jobs
 
 - `battuta-herald serve [--host HOST] [--port PORT]`: start the Streamable HTTP MCP server and scheduler loop.
-- `battuta-herald sync-drill [--zip PATH ...] [--drill-id ID]`: safely unpack drill zip archives (rejecting symlinks and path traversal), validate manifests, Jinja2 templates, and `invoke` ASTs, run `uv sync` for `script`/`script_prompt` drills, and hot-register into a running daemon.
+- `battuta-herald sync-drill [--zip PATH ...] [--drill-id ID]`: safely unpack drill zip archives (rejecting symlinks and path traversal), validate manifests, Jinja2 templates, and `invoke` ASTs, run `uv sync` for `script` drills, and hot-register into a running daemon.
 - `battuta-herald reconcile-system-jobs`: idempotently create system-owned jobs in `herald.db`, raising `ownership_conflict` if an existing record conflicts:
   - `battuta-memory-dream` (`30 5 * * *`, `cos`, `nightly-memory-dream`)
   - `battuta-cos-stance-weekly` (`15 6 * * 1`, `cos`, `weekly-cos-stance`)

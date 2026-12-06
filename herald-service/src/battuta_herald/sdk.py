@@ -25,12 +25,10 @@ class HeraldCallbackError(RuntimeError):
 
 @dataclass(frozen=True)
 class DecisionResult:
-    """Structured decision returned by `await ctx.decide(...)`."""
+    """Decision returned by `await ctx.decide(...)`."""
 
     notify: bool
-    summary: str
-    reason: str
-    urgency: str = "normal"
+    notify_probability: float
 
 
 @dataclass(frozen=True)
@@ -190,22 +188,19 @@ class HeraldContext:
 
     async def decide(
         self,
-        prompt: str,
-        data: Any = None,
+        question: str,
         *,
-        urgency_hint: str | None = None,
+        true_when: str,
+        false_when: str,
+        data: Any = None,
     ) -> DecisionResult:
-        """Call Herald's Gemini Decision API for a structured boolean triage decision."""
+        """Ask Herald's Gemini Decision API one yes/no question about `data`."""
         encoded_run = urllib.parse.quote(self._run_id, safe="")
-        payload: dict[str, Any] = {"prompt": prompt, "data": data}
-        if urgency_hint is not None:
-            payload["urgency_hint"] = urgency_hint
+        payload = {"question": question, "true_when": true_when, "false_when": false_when, "data": data}
         _, resp = await self._client.request("POST", f"/internal/runs/{encoded_run}/decide", payload)
         return DecisionResult(
             notify=bool(resp["notify"]),
-            summary=str(resp["summary"]),
-            reason=str(resp["reason"]),
-            urgency=str(resp.get("urgency", "normal")),
+            notify_probability=float(resp["notify_probability"]),
         )
 
     async def schedule(self, job: dict[str, Any]) -> dict[str, Any]:
