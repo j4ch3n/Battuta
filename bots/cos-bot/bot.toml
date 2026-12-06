@@ -1,7 +1,7 @@
 [bot]
 role = "cos"
 env_prefix = "COS"
-mcp = ["linear", "memory", "assignments", "assignment-files", "speech", "luma", "battuta-doc", "battuta-location", "battuta-herald"]
+mcp = ["linear", "memory", "assignments", "assignment-files", "speech", "luma", "battuta-doc", "battuta-location", "battuta-herald", "notebooklm"]
 
 [runtime]
 pi_coding_agent_dir = "cos-bot/.pi"
@@ -102,4 +102,5 @@ include = [
   "impeccable",
   "geo-service",
   "herald",
+  "notebooklm",
 ]

@@ -39,12 +39,7 @@ def deployment(tmp_path, monkeypatch):
     herald.chmod(0o755)
     monkeypatch.setenv("PATH", f"{gh.parent}:{os.environ['PATH']}")
     monkeypatch.setattr(release, "run", lambda *args, **kwargs: None)
-    registrations.clear()
-    monkeypatch.setattr(release, "register_harness_mcp", lambda home, names: registrations.append(names) or [])
     return root, home, env_file
-
-
-registrations = []
 
 
 def test_release_reconciles_herald_system_jobs(deployment, tmp_path, monkeypatch):
@@ -116,12 +111,6 @@ def test_release_shares_research_skill_with_harnesses_once(deployment):
     release.configure_release(root, env_file=env_file, home=home)
     for skill in skills:
         assert skill.read_text() == "customized"
-
-
-def test_main_release_registers_declared_harness_servers_once_per_run(deployment):
-    root, home, env_file = deployment
-    release.configure_release(root, env_file=env_file, home=home)
-    assert len(registrations) == 1 and registrations[0]
 
 
 def test_harness_config_is_written_for_workers_only(deployment):

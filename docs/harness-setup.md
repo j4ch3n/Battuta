@@ -51,9 +51,9 @@ Research runs use the `research` template, which names the `research` skill.
 `[harness] mcp` selects servers for delegated runs. Coder and researcher workers
 declare `battuta-doc`, `battuta-location` and `speech`; review runs use the same servers.
 
-- **Claude Code:** setup registers servers in the user configuration with
-  `claude mcp add-json`. Existing entries are preserved. The timeout is
-  1020000 ms, above the document service's 15-minute blocking cap.
+- **Claude Code:** delegated sessions use only their worker's `.pi/harness-mcp.json`
+  selections, ignoring user and project MCP settings. The document server's timeout is
+  1020000 ms, above its 15-minute blocking cap.
 - **Antigravity:** setup writes each worker's `.pi/harness-mcp.json`, rather than
   using global MCP configuration. Check the file in each configured instance.
 

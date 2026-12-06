@@ -1,4 +1,7 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   createSessionInput,
   parseClaudeArgs,
@@ -238,6 +241,42 @@ describe("runProxy", () => {
       includePartialMessages: true,
       pathToClaudeCodeExecutable: "claude",
     });
+  });
+
+  test("only the researcher session receives its selected NotebookLM server", async () => {
+    const { query, calls } = fakeQuery(answerOnce);
+    const researcher = await mkdtemp(join(tmpdir(), "researcher-mcp-"));
+    const coder = await mkdtemp(join(tmpdir(), "coder-mcp-"));
+    try {
+      await writeFile(
+        join(researcher, "harness-mcp.json"),
+        JSON.stringify({
+          servers: [
+            { name: "battuta-doc", url: "http://127.0.0.1:8903/mcp", timeout: 1020000 },
+            { name: "notebooklm", url: "http://127.0.0.1:8999/mcp" },
+          ],
+        }),
+      );
+      await writeFile(
+        join(coder, "harness-mcp.json"),
+        JSON.stringify({
+          servers: [{ name: "battuta-doc", url: "http://127.0.0.1:8903/mcp", timeout: 1020000 }],
+        }),
+      );
+      await run(query, { PI_CODING_AGENT_DIR: researcher });
+      await run(query, { PI_CODING_AGENT_DIR: coder });
+      expect(calls[0].mcpServers).toEqual({
+        "battuta-doc": { type: "http", url: "http://127.0.0.1:8903/mcp", timeout: 1020000 },
+        notebooklm: { type: "http", url: "http://127.0.0.1:8999/mcp" },
+      });
+      expect(calls[1].mcpServers).toEqual({
+        "battuta-doc": { type: "http", url: "http://127.0.0.1:8903/mcp", timeout: 1020000 },
+      });
+      expect(calls.map((call) => call.strictMcpConfig)).toEqual([true, true]);
+    } finally {
+      await rm(researcher, { recursive: true, force: true });
+      await rm(coder, { recursive: true, force: true });
+    }
   });
 
   test("the run's effort reaches the SDK", async () => {

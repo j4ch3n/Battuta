@@ -251,7 +251,7 @@ const DOC_SERVER = {
 
 test("the worker's declared servers replace the runner's empty list on session/new and session/load", async () => {
   const dir = await agentDir(
-    JSON.stringify({ servers: [{ name: "battuta-doc", url: DOC_SERVER.url }] }),
+    JSON.stringify({ servers: [{ name: "battuta-doc", url: DOC_SERVER.url, timeout: 1020000 }] }),
   );
   const proxy = await start({ env: { PI_CODING_AGENT_DIR: dir } });
   const sessionId = await proxy.handshake();

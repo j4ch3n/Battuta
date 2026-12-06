@@ -51,7 +51,7 @@ def test_verified_artifacts_install_without_source_or_constraints(tmp_path):
     stubs.mkdir()
     claude_log = tmp_path / "claude-calls.log"
     claude = stubs / "claude"
-    claude.write_text(f'#!/bin/sh\necho "$@" >> "{claude_log}"\n[ "$1 $2" = "mcp get" ] && exit 1\nexit 0\n')
+    claude.write_text(f'#!/bin/sh\necho "$@" >> "{claude_log}"\nexit 0\n')
     claude.chmod(0o755)
     gh = stubs / "gh"
     gh.write_text("#!/bin/sh\nexit 0\n")
@@ -127,7 +127,7 @@ for value in data['requires']:
         agent.mkdir(parents=True)
         (agent / "settings.json").write_text("{}")
         configure()
-        assert "mcp add-json --scope user" in claude_log.read_text()
+        assert not claude_log.exists() or "mcp" not in claude_log.read_text()
         assert (Path(env["HOME"]) / ".battuta/pi-bots/worker-2/.pi/mcp.json").is_file()
         assert not (root / "skills-hub").exists()
         # Only disposable schedule/config files: no scheduler or model is running.
