@@ -7,6 +7,7 @@
     "**/build",
     "**/dist",
     "artifact-service",
+    "herald-service",
     "memory-service",
     "project-context-cli",
     "scripts/bot_setup",

@@ -49,9 +49,9 @@ A confirmation counts only when an observation's latest day is later than the it
 
 ### Weekly job
 
-`cos-stance-schedule.ts` defines a native Pi scheduler task: id `battuta-cos-stance-weekly`, name `weekly-cos-stance`, a global cron prompt, Mondays 06:15 local time (after the 05:30 dream window). `reconcileStanceSchedule` follows the dream reconciler's ownership rules: it creates the task if missing, leaves an owned task alone, and throws on any task with the same id or name that differs. It shares no id, name, prompt or state path with the dream job.
+[Herald](herald-service.md) owns the system job `battuta-cos-stance-weekly` (`weekly-cos-stance` plugin, Mondays 06:15 local time, after the 05:30 dream window). `battuta-herald reconcile-system-jobs` creates the job if missing, leaves a matching system-owned job alone (including paused state), and raises an `ownership_conflict` if an existing record conflicts. It shares no id, name, prompt or state path with the dream job.
 
-`memory-client/configure-dream.mjs` (the CoS scheduler setup) calls it after the dream reconciler, in both the development path (read, reconcile, write only when changed) and the release path (initial store). Setup is idempotent, and an ownership conflict stops it before anything is written.
+Source configuration (`battuta-bot-setup configure`) and release configuration (`battuta-bot-setup configure-release --deployment main`) both invoke `battuta-herald reconcile-system-jobs` idempotently.
 
 ### Update tool
 

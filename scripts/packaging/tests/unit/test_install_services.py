@@ -47,6 +47,9 @@ def test_selected_units_are_private_and_never_activated(deployment, count, capsy
     location = before["battuta-location.service"].decode()
     assert "run-component --component location" in location and "UMask=0077" in location
     assert f"ReadWritePaths={Path.home()}/.battuta/location-service" in location and "ProtectHome=read-only" in location
+    herald = before["battuta-herald.service"].decode()
+    assert "run-component --component herald" in herald and "UMask=0077" in herald
+    assert "ProtectHome=read-only" not in herald
     assert not (units / "default.target.wants").exists()
     assert ("battuta-worker@3.service" in capsys.readouterr().out) == (count == 3)
 
@@ -88,7 +91,8 @@ def test_influencer_installs_only_worker_service(deployment, capsys):
     assert "battuta-cos.service" not in output and "battuta-manager.service" not in output
 
 
-def test_influencer_bundle_has_no_location_service(deployment):
+def test_influencer_bundle_has_no_location_or_herald_services(deployment):
     root, env, node, units = deployment
     services.install_services(root, env_file=env, node=node, deployment="influencer")
     assert not (units / "battuta-location.service").exists()
+    assert not (units / "battuta-herald.service").exists()

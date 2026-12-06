@@ -9,15 +9,26 @@ from jinja2 import Environment, FileSystemLoader, StrictUndefined
 from .wheel_metadata import REPO_URL
 
 BUNDLES = {
-    "oracle-ampere": ("main", ("battuta-project", "battuta-artifacts", "battuta-memory", "battuta-speech", "battuta-doc", "battuta-location", "battuta-bot-setup", "battuta-packaging")),
+    "oracle-ampere": ("main", ("battuta-project", "battuta-artifacts", "battuta-memory", "battuta-speech", "battuta-doc", "battuta-location", "battuta-herald", "battuta-bot-setup", "battuta-packaging")),
     "raspberry-pi": ("influencer", ("battuta-project", "battuta-bot-setup", "battuta-packaging")),
 }
+
+
+def _herald_plugins_digest(wheels_dir: Path) -> str:
+    checksum_file = wheels_dir / "herald-plugins.zip.sha256"
+    if not checksum_file.is_file():
+        raise click.ClickException(f"Missing Herald plugins checksum: {checksum_file.name}")
+    parts = checksum_file.read_text().strip().split()
+    if len(parts) != 2 or parts[1] != "herald-plugins.zip":
+        raise click.ClickException(f"Invalid Herald plugins checksum: {checksum_file.name}")
+    return parts[0]
 
 
 def render_instructions(source: Path, platform: str, *, tag: str, tool_version: str, archive: Path, wheels_dir: Path) -> str:
     deployment, packages = BUNDLES[platform]
     digests = {name: digest for digest, name in (line.split() for line in (wheels_dir / "python-tools-SHA256SUMS").read_text().splitlines())}
     release_url = f"{REPO_URL}/releases/download/{tag}"
+    herald_plugins_sha256 = _herald_plugins_digest(wheels_dir) if deployment == "main" else None
     wheels = []
     for package in packages:
         filename = f"{package.replace('-', '_')}-{tool_version}-py3-none-any.whl"
@@ -36,5 +47,6 @@ def render_instructions(source: Path, platform: str, *, tag: str, tool_version: 
         release_url=release_url,
         archive_name=archive.name,
         archive_sha256=hashlib.sha256(archive.read_bytes()).hexdigest(),
+        herald_plugins_sha256=herald_plugins_sha256,
         wheels=wheels,
     )

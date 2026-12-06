@@ -10,7 +10,7 @@ import pytest
 pytestmark = pytest.mark.integration
 
 
-@pytest.mark.parametrize("component,command", [("memory", "battuta-memory"), ("artifacts", "battuta-artifact")], ids=["memory", "artifacts"])
+@pytest.mark.parametrize("component,command", [("memory", "battuta-memory"), ("artifacts", "battuta-artifact"), ("herald", "battuta-herald")], ids=["memory", "artifacts", "herald"])
 def test_component_environment_is_loaded_and_scrubbed(tmp_path, component, command):
     tool = tmp_path / command
     tool.write_text(f"#!{sys.executable}\nimport json,os,sys\nprint(json.dumps({{'args':sys.argv[1:],'data':os.environ.get('BATTUTA_MEMORY_DATA_DIR'),'telegram':any('TELEGRAM' in key for key in os.environ)}}))\n")

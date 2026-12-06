@@ -11,3 +11,5 @@ git clone --no-hardlinks /source "$work/source"
 cd "$work/source"
 uv run --project scripts/packaging --locked --python 3.12 battuta-packaging build-wheels \
   --source . --output /assets --tag "$tag" --tool-version "$tool_version"
+uv run --project scripts/packaging --locked --python 3.12 battuta-packaging build-herald-plugins \
+  --source . --output /assets

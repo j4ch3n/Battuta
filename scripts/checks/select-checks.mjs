@@ -52,6 +52,7 @@ const python = [
   "project-context-cli",
   "doc-service",
   "location-service",
+  "herald-service",
 ];
 const functions = readdirSync(resolve(root, "supabase/functions"), { withFileTypes: true })
   .filter((entry) => entry.isDirectory() && !entry.name.startsWith("_"))

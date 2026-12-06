@@ -49,7 +49,7 @@ def install_services(root: Path, *, env_file: Path, node: Path, replace: bool = 
         bots = [("cos", "cos-bot", "cos-bot"), ("manager", "manager-bot", "manager-bot"), *bots]
     for name, bot, profile in bots:
         command = shlex.join([str(executable), "run-bot", "--root", str(root), "--bot", bot, "--env-file", str(env_file), "--node", str(node), "--mode", "service"])
-        dependencies = "network-online.target battuta-memory.service" if deployment == "main" else "network-online.target"
+        dependencies = "network-online.target battuta-memory.service battuta-herald.service" if deployment == "main" else "network-online.target"
         units[f"battuta-{name}.service"] = f'''[Unit]
 Description=Battuta {name} bot
 After={dependencies}
@@ -67,10 +67,10 @@ RestartSec=5
 [Install]
 WantedBy=default.target
 '''
-    components = ("memory", "artifacts", "speech", "doc", "location") if deployment == "main" else ()
+    components = ("memory", "artifacts", "speech", "doc", "location", "herald") if deployment == "main" else ()
     for component in components:
-        # The memory dream runs Claude Code, which needs its own state under HOME.
-        extra = "" if component == "memory" else "NoNewPrivileges=true\nProtectSystem=strict\nProtectHome=read-only\n"
+        # Memory runs Claude Code and Herald runs uv/CLI plugin subprocesses, which need their own state under HOME.
+        extra = "" if component in ("memory", "herald") else "NoNewPrivileges=true\nProtectSystem=strict\nProtectHome=read-only\n"
         preflight = f"ExecStartPre={executable} verify-speech\n" if component == "speech" else ""
         if component in ("doc", "location"):
             data = Path.home() / ".battuta" / f"{component}-service"

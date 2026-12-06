@@ -12,7 +12,8 @@ ROOT = Path(__file__).resolve().parents[4]
 TAG = "v0.3.4"
 TOOL_VERSION = "0.3.4+g189e492"
 RELEASE_URL = f"https://github.com/j4ch3n/Battuta/releases/download/{TAG}"
-PACKAGES = ["battuta_project", "battuta_artifacts", "battuta_memory", "battuta_speech", "battuta_doc", "battuta_location", "battuta_bot_setup", "battuta_packaging"]
+PACKAGES = ["battuta_project", "battuta_artifacts", "battuta_memory", "battuta_speech", "battuta_doc", "battuta_location", "battuta_herald", "battuta_bot_setup", "battuta_packaging"]
+HERALD_PLUGINS_DIGEST = hashlib.sha256(b"herald-plugins").hexdigest()
 
 
 @pytest.fixture
@@ -25,6 +26,7 @@ def release(tmp_path):
         digest = hashlib.sha256(name.encode()).hexdigest()
         lines.append(f"{digest}  {name}")
     (wheels / "python-tools-SHA256SUMS").write_text("\n".join(lines) + "\n")
+    (wheels / "herald-plugins.zip.sha256").write_text(f"{HERALD_PLUGINS_DIGEST}  herald-plugins.zip\n")
     archive = tmp_path / f"battuta-{TAG}-oracle-ampere-arm64.tar.gz"
     archive.write_bytes(b"archive bytes")
     return wheels, archive
@@ -39,7 +41,7 @@ def render(release, platform):
     "platform,expected,absent",
     [
         ("oracle-ampere", PACKAGES, []),
-        ("raspberry-pi", ["battuta_project", "battuta_bot_setup", "battuta_packaging"], ["battuta_artifacts", "battuta_memory", "battuta_speech", "battuta_doc", "battuta_location"]),
+        ("raspberry-pi", ["battuta_project", "battuta_bot_setup", "battuta_packaging"], ["battuta_artifacts", "battuta_memory", "battuta_speech", "battuta_doc", "battuta_location", "battuta_herald"]),
     ],
     ids=["oracle-ampere", "raspberry-pi"],
 )
@@ -51,6 +53,11 @@ def test_each_bundle_lists_only_its_wheels_with_release_links_and_digests(releas
         assert hashlib.sha256(name.encode()).hexdigest() in text
     for package in absent:
         assert f"{package}-{TOOL_VERSION}" not in text
+    if platform == "oracle-ampere":
+        assert f"{RELEASE_URL}/herald-plugins.zip" in text
+        assert HERALD_PLUGINS_DIGEST in text
+    else:
+        assert f"{RELEASE_URL}/herald-plugins.zip" not in text
 
 
 @pytest.mark.parametrize("platform", ["oracle-ampere", "raspberry-pi"])
@@ -66,4 +73,11 @@ def test_missing_wheel_digest_stops_rendering(release):
     sums = wheels / "python-tools-SHA256SUMS"
     sums.write_text("\n".join(line for line in sums.read_text().splitlines() if "battuta_memory" not in line) + "\n")
     with pytest.raises(click.ClickException, match="Missing wheel digest"):
+        render(release, "oracle-ampere")
+
+
+def test_missing_herald_plugins_digest_stops_rendering(release):
+    wheels, _ = release
+    (wheels / "herald-plugins.zip.sha256").unlink()
+    with pytest.raises(click.ClickException, match="Missing Herald plugins checksum"):
         render(release, "oracle-ampere")

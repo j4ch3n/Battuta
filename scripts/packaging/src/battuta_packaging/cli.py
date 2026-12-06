@@ -11,7 +11,7 @@ from .bundle import stage_bots, validate_bundle, extract_bundle
 from .runtime import install_runtime
 from .launch import run_bot
 from bot_setup.env import read_env
-from .wheel_metadata import build_wheels
+from .wheel_metadata import build_herald_plugins, build_wheels
 from .instructions import BUNDLES, render_instructions
 
 
@@ -28,6 +28,14 @@ def main():
 def wheels(source, output, tag, tool_version):
     """Build self-describing release wheels from checked-in runtime locks."""
     build_wheels(source, output, tag=tag, tool_version=tool_version)
+
+
+@main.command("build-herald-plugins")
+@click.option("--source", required=True, type=click.Path(exists=True, file_okay=False, path_type=Path, resolve_path=True))
+@click.option("--output", required=True, type=click.Path(file_okay=False, path_type=Path))
+def herald_plugins(source, output):
+    """Pack built-in Herald plugins into standalone herald-plugins.zip."""
+    build_herald_plugins(source, output)
 
 
 @main.command("render-instructions")
@@ -123,12 +131,12 @@ def services(root, env_file, node, replace, deployment):
 
 
 @main.command("run-component")
-@click.option("--component", required=True, type=click.Choice(["memory", "artifacts", "speech", "doc", "location"]))
+@click.option("--component", required=True, type=click.Choice(["memory", "artifacts", "speech", "doc", "location", "herald"]))
 @click.option("--env-file", required=True, type=click.Path(exists=True, dir_okay=False, path_type=Path))
 def component(component, env_file):
     """Run an installed application server with its private environment."""
     command = {"memory": "battuta-memory", "artifacts": "battuta-artifact", "speech": "battuta-speech", "doc": "battuta-doc",
-               "location": "battuta-location"}[component]
+               "location": "battuta-location", "herald": "battuta-herald"}[component]
     executable = shutil.which(command)
     if not executable:
         raise click.ClickException(f"Install {command} from the matching release wheel first")

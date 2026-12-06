@@ -25,6 +25,7 @@ COMMANDS = {
     "battuta-speech": "battuta-speech",
     "battuta-doc": "battuta-doc",
     "battuta-location": "battuta-location",
+    "battuta-herald": "battuta-herald",
     "battuta-bot-setup": "battuta-bot-setup",
     "battuta-packaging": "battuta-packaging",
 }
@@ -62,7 +63,7 @@ def test_verified_artifacts_install_without_source_or_constraints(tmp_path):
     env["PATH"] = f"{stubs}{os.pathsep}{env['PATH']}"
     def run(*args, **kwargs):
         return subprocess.run(args, env=kwargs.pop("env", env), cwd=tmp_path, check=True, text=True, **kwargs)
-    for manifest in (assets / "python-tools-SHA256SUMS", assets / f"{archive}.sha256"):
+    for manifest in (assets / "python-tools-SHA256SUMS", assets / f"{archive}.sha256", assets / "herald-plugins.zip.sha256"):
         for line in manifest.read_text().splitlines():
             digest, name = line.split()
             assert Path(name).name == name
@@ -112,8 +113,9 @@ for value in data['requires']:
     deployment = "influencer" if influencer else "main"
     services_env = tool_environment(env, tmp_path, "battuta-packaging")
     units = Path(env["XDG_CONFIG_HOME"]) / "systemd/user"
+    configure_env = env if influencer else {**env, "PATH": f"{installed['battuta-herald'][0]}{os.pathsep}{env['PATH']}"}
     def configure():
-        run(str(installed["battuta-bot-setup"][0] / "battuta-bot-setup"), "configure-release", "--root", str(root), "--env-file", str(env_file), "--deployment", deployment)
+        run(str(installed["battuta-bot-setup"][0] / "battuta-bot-setup"), "configure-release", "--root", str(root), "--env-file", str(env_file), "--deployment", deployment, env=configure_env)
         run(packaging, "install-services", "--root", str(root), "--env-file", str(env_file), "--node", node, "--deployment", deployment, env=services_env)
     if influencer:
         env_file.write_text(template + "\nBATTUTA_WORKER_1_TYPE=influencer\nSUPABASE_URL=https://example.com\nSUPABASE_SECRET_KEY=fixture\nLINEAR_API_TOKEN=fixture\nCOS_TELEGRAM_TOKEN=101:fixture\nTELEGRAM_ALLOWED_USER_ID=123\n")
@@ -132,6 +134,10 @@ for value in data['requires']:
         settings = json.loads((root / "bots/cos-bot/.pi/settings.json").read_text())
         assert "extensions" not in settings
         assert (root / "bots/cos-bot/.pi/extensions/dream/dist/index.js").is_file()
+        run(str(installed["battuta-herald"][0] / "battuta-herald"), "sync-plugin", "--zip", str(assets / "herald-plugins.zip"), env=configure_env)
+        run(str(installed["battuta-herald"][0] / "battuta-herald"), "reconcile-system-jobs", env=configure_env)
+        assert (Path(env["HOME"]) / ".battuta/herald.db").is_file()
+        assert (Path(env["HOME"]) / ".battuta/herald-plugins/nightly-memory-dream/manifest.toml").is_file()
         run(str(installed["battuta-memory"][1] / "bin/python"), "-c", "import sqlite3, onnxruntime, tokenizers, jieba; c=sqlite3.connect(':memory:'); c.execute('create virtual table t using fts5(x)'); c.close(); assert 'CPUExecutionProvider' in onnxruntime.get_available_providers()")
     assert f"WorkingDirectory={root}/bots\n" in (units / "battuta-worker@.service").read_text()
     # Upgrade: rename latest to its tag and reinstall at the same path, so units and private state carry over.

@@ -6,11 +6,7 @@ import { createRequire } from "node:module";
 
 const [source, destination] = process.argv.slice(2).map((path) => resolve(path));
 if (!source || !destination) throw new Error("Usage: build-bots.mjs SOURCE DESTINATION");
-const entries = {
-  "memory-client/configure-scheduler.mjs": "bots/_shared/memory-client/dist/configure-scheduler.js",
-  "memory-client/configure-dream.mjs": "bots/_shared/memory-client/dist/configure-dream.js",
-};
-const builds = Object.entries(entries).map(([entry, output]) => ({ entry, output }));
+const builds = [];
 // Every staged profile records its extensions; other folders under bots/ (such as _shared) have none.
 const profiles = (await readdir(join(destination, "bots"), { withFileTypes: true }))
   .filter(
