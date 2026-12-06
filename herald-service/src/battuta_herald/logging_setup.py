@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import logging
+import time
 from logging.handlers import TimedRotatingFileHandler
 from pathlib import Path
 
 from battuta_herald.config import PLUGIN_ID_PATTERN, HeraldError
 
 LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s %(message)s"
+LOG_DATE_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
 RETENTION_DAYS = 30
 
 
@@ -37,7 +39,9 @@ def _configure_rotating_file_logger(logger_name: str, log_path: Path) -> logging
         encoding="utf-8",
         utc=True,
     )
-    handler.setFormatter(logging.Formatter(LOG_FORMAT))
+    formatter = logging.Formatter(LOG_FORMAT, datefmt=LOG_DATE_FORMAT)
+    formatter.converter = time.gmtime
+    handler.setFormatter(formatter)
     logger.addHandler(handler)
     return logger
 

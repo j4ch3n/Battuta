@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from datetime import datetime, timezone
 from logging.handlers import TimedRotatingFileHandler
 from pathlib import Path
@@ -200,7 +201,19 @@ def test_job_update_job_record_and_run_record_forbid_extra() -> None:
     assert run.dry_run is False
 
 
-def test_loggers_use_timed_rotating_handler_under_plugins_dir(tmp_path: Path) -> None:
+@pytest.fixture
+def cleanup_herald_loggers():
+    yield
+    for name, logger in list(logging.Logger.manager.loggerDict.items()):
+        if isinstance(logger, logging.Logger) and name.startswith("battuta_herald."):
+            for handler in list(logger.handlers):
+                logger.removeHandler(handler)
+                handler.close()
+
+
+def test_loggers_use_timed_rotating_handler_under_plugins_dir(
+    tmp_path: Path, cleanup_herald_loggers: None
+) -> None:
     daemon_log = configure_daemon_logger(tmp_path)
     plugin_log = get_plugin_logger(tmp_path, "pr-watch")
 
@@ -209,6 +222,8 @@ def test_loggers_use_timed_rotating_handler_under_plugins_dir(tmp_path: Path) ->
     assert handlers[0].backupCount == 30
     assert handlers[0].when == "MIDNIGHT"
     assert handlers[0].utc is True
+    assert handlers[0].formatter is not None
+    assert handlers[0].formatter.converter is time.gmtime
     assert Path(handlers[0].baseFilename) == (tmp_path / "_logs" / "herald.log").resolve()
 
     plugin_handlers = [h for h in plugin_log.handlers if isinstance(h, TimedRotatingFileHandler)]
@@ -216,6 +231,8 @@ def test_loggers_use_timed_rotating_handler_under_plugins_dir(tmp_path: Path) ->
     assert plugin_handlers[0].backupCount == 30
     assert plugin_handlers[0].when == "MIDNIGHT"
     assert plugin_handlers[0].utc is True
+    assert plugin_handlers[0].formatter is not None
+    assert plugin_handlers[0].formatter.converter is time.gmtime
     assert Path(plugin_handlers[0].baseFilename) == (tmp_path / "pr-watch" / "logs" / "plugin.log").resolve()
 
     assert (tmp_path / "_logs").is_dir()
@@ -225,8 +242,10 @@ def test_loggers_use_timed_rotating_handler_under_plugins_dir(tmp_path: Path) ->
     plugin_log.info("plugin invoked")
     for h in [*daemon_log.handlers, *plugin_log.handlers]:
         h.flush()
-    assert "daemon booted" in (tmp_path / "_logs" / "herald.log").read_text(encoding="utf-8")
-    assert "plugin invoked" in (tmp_path / "pr-watch" / "logs" / "plugin.log").read_text(encoding="utf-8")
+    daemon_text = (tmp_path / "_logs" / "herald.log").read_text(encoding="utf-8")
+    plugin_text = (tmp_path / "pr-watch" / "logs" / "plugin.log").read_text(encoding="utf-8")
+    assert "Z INFO battuta_herald.daemon daemon booted" in daemon_text
+    assert "Z INFO battuta_herald.plugin.pr-watch plugin invoked" in plugin_text
 
     # Reconfiguring with a new directory replaces rather than duplicates handlers.
     second_dir = tmp_path / "second"
