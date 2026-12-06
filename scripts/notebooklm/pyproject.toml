@@ -1,0 +1,11 @@
+[project]
+name = "battuta-notebooklm"
+version = "0.0.0"
+description = "Pinned upstream notebooklm-py runtime for the host NotebookLM MCP service"
+requires-python = ">=3.12"
+# Pinned exactly: upstream calls undocumented Google endpoints and may change without notice.
+dependencies = ["notebooklm-py[mcp,headless]==0.8.7"]
+
+[tool.uv]
+# Virtual project: installs the upstream executables only; no Battuta wheel is built.
+package = false
