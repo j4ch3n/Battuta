@@ -25,16 +25,19 @@ The `battuta-herald` MCP server manages scheduled jobs, host-local drills, and a
 - `herald_run_job_now`: trigger an existing non-cancelled job immediately (`dry_run: true` skips mail delivery and cursor writes).
 - `herald_cancel_job`: cancel a job by `job_id`. System-owned jobs (`battuta-memory-dream`, `battuta-cos-stance-weekly`) cannot be cancelled, but can be paused, resumed, skipped (`skip_next`), or snoozed (`paused_until`).
 
-## Drill authoring workflow
+## Drill registration & lifecycle
 
-Follow this sequence strictly when creating or modifying a drill:
+CoS and Manager own drill registration, preparation, testing, and scheduling via Herald MCP. Workers have no Herald MCP access.
 
-1. `herald_drill_init`: scaffold `drill_id` (`kind`: `"prompt"`, `"script"`, or `"script_prompt"`, plus `description`, optional `dependencies`, `params_schema`).
-2. Edit: use `herald_drill_update` (`prompt`, `code`, `dependencies`, `description`, `params_schema`) or edit the drill files on disk.
-   - `script` and `script_prompt` drills must define top-level `async def invoke(ctx, params)`.
-3. `herald_drill_prepare`: validate the manifest, Jinja2 template syntax, and `invoke` AST, sync `uv` dependencies, and hot-register the drill as `ready` (use `herald_drill_sync` to unpack a zip or rescan disk).
-4. `herald_drill_test`: run the ready drill on a synthetic test job (`dry_run: true` by default so no mail is sent and cursors are not advanced).
-5. `herald_create_job` / `herald_update_job`: schedule the job once `herald_drill_prepare` and `herald_drill_test` succeed.
+- **Simple `prompt` drills** (or small prompt tweaks): edit directly with `herald_drill_init` and `herald_drill_update`.
+- **New or non-trivial `script` / `script_prompt` drills:** delegate implementation and unit tests to `worker-coder` (which has the `herald-drill-authoring` skill), then register and schedule the result here.
+
+Follow this sequence to activate any new or updated drill:
+
+1. `herald_drill_init` / `herald_drill_update`: create or update drill files (or skip if a worker already wrote them on disk / packaged a zip).
+2. `herald_drill_prepare` (or `herald_drill_sync` for a zip or on-disk rescan): validate `manifest.toml`, Jinja2 template syntax, and `invoke` AST, sync `uv` dependencies, and hot-register the drill as `ready`.
+3. `herald_drill_test`: run the ready drill on a synthetic test job (`dry_run: true` by default so no mail is sent and cursors are not advanced).
+4. `herald_create_job` / `herald_update_job`: schedule the job once `herald_drill_prepare` and `herald_drill_test` succeed.
 
 Use `herald_drill_remove` to delete an obsolete drill (refuses while active jobs reference it unless `force: true`).
 
