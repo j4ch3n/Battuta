@@ -141,9 +141,22 @@ class DecisionClient:
 
         contents = self._build_contents(prompt, data, urgency_hint)
         timeout_ms = max(1, int(round(self._timeout_seconds * 1000)))
+        decision_schema = types.Schema(
+            type=types.Type.OBJECT,
+            properties={
+                "notify": types.Schema(type=types.Type.BOOLEAN),
+                "summary": types.Schema(type=types.Type.STRING),
+                "reason": types.Schema(type=types.Type.STRING),
+                "urgency": types.Schema(
+                    type=types.Type.STRING,
+                    enum=["normal", "urgent"],
+                ),
+            },
+            required=["notify", "summary", "reason", "urgency"],
+        )
         config = types.GenerateContentConfig(
             response_mime_type="application/json",
-            response_schema=DecisionResult,
+            response_schema=decision_schema,
             temperature=0.0,
         )
 

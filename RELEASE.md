@@ -161,7 +161,7 @@ sha256sum -c python-tools-SHA256SUMS
 tool_version="$(cat python-tools-version.txt)"
 ```
 
-Both checksum checks must report `OK` for every asset. If the rendered instructions
+All checksum checks must report `OK` for every asset. If the rendered instructions
 already verified these unchanged assets and installed the selected Python tools,
 retain their variables and continue at step 3 after checking host prerequisites.
 Never extract or install an unverified download.

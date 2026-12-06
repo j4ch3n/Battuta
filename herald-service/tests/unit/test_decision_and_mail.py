@@ -238,7 +238,10 @@ async def test_decision_client_structured_output_via_genai_client(
     assert seen["api_key"] == "gemini-secret-123"
     assert seen["model"] == "gemini-2.5-flash"
     assert seen["config"].response_mime_type == "application/json"
-    assert seen["config"].response_schema is DecisionResult
+    schema = seen["config"].response_schema
+    assert set(schema.properties.keys()) == {"notify", "summary", "reason", "urgency"}
+    assert set(schema.required) == {"notify", "summary", "reason", "urgency"}
+    assert "additionalProperties" not in schema.model_dump(exclude_none=True)
     assert seen["http_options"].timeout == 12000
     assert "high" in seen["contents"]
     assert "Should we notify the owner?" in seen["contents"]
