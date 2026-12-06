@@ -27,6 +27,8 @@ The `battuta-herald` MCP server manages scheduled jobs, host-local drills, and a
 
 ## Drill authoring workflow
 
+See [drill authoring reference](references/drill-authoring.md) for the `ctx` SDK (`ctx.decide`, `ctx.state`, `ctx.schedule`, `ctx.cancel_job`, `ctx.run_cmd`), `InvokeResult` return contract, Jinja2 variables, and few-shot examples for `prompt`, `script`, and `script_prompt` drills.
+
 Follow this sequence strictly when creating or modifying a drill:
 
 1. `herald_drill_init`: scaffold `drill_id` (`kind`: `"prompt"`, `"script"`, or `"script_prompt"`, plus `description`, optional `dependencies`, `params_schema`).
