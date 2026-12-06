@@ -141,7 +141,7 @@ keep using that download directory and its verified assets:
 - Wheels for your bundle (filenames use underscores): `battuta-project`, `battuta-bot-setup`,
   and `battuta-packaging`; main also needs `battuta-artifacts`, `battuta-memory`, `battuta-speech`, `battuta-doc`, `battuta-location`, `battuta-herald`, and `battuta-colab`.
 - Main also needs the pinned upstream NotebookLM tool, which is not a Battuta wheel; see [NotebookLM setup](docs/notebooklm-setup.md).
-- Main also needs the Google Colab CLI `0.8.1`, which is not a Battuta wheel, and the owner's Colab sign-in and keys; see [Colab machine tools setup](docs/colab-service-setup.md).
+- Main also needs the Google Colab CLI `0.8.1` (installed with `keyrings.cryptfile==1.3.9` as an extra), which is not a Battuta wheel, and the owner's Colab sign-in and keys; see [Colab machine tools setup](docs/colab-service-setup.md).
 - `herald-drills.zip` and `herald-drills.zip.sha256` (main bundle only).
 - `python-tools-version.txt` and `python-tools-SHA256SUMS`.
 
