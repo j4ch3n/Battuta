@@ -30,7 +30,7 @@ The `battuta-herald` MCP server manages scheduled jobs, host-local drills, and a
 CoS and Manager own drill registration, preparation, testing, and scheduling via Herald MCP. Workers have no Herald MCP access.
 
 - **Simple `prompt` drills** (or small prompt tweaks): edit directly with `herald_drill_init` and `herald_drill_update`.
-- **New or non-trivial `script` / `script_prompt` drills:** delegate implementation and unit tests to `worker-coder` (which has the `herald-drill-authoring` skill), then register and schedule the result here.
+- **New or non-trivial `script` drills:** delegate implementation and unit tests to `worker-coder` (which has the `herald-drill-authoring` skill), then register and schedule the result here.
 
 Follow this sequence to activate any new or updated drill:
 
