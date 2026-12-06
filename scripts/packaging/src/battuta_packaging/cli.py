@@ -10,6 +10,7 @@ from .services import install_services
 from .bundle import stage_bots, validate_bundle, extract_bundle
 from .runtime import install_runtime
 from .launch import run_bot
+from .notebooklm import check_login, check_port_free, find_executable
 from bot_setup.env import read_env
 from .wheel_metadata import build_herald_drills, build_wheels
 from .instructions import BUNDLES, render_instructions
@@ -128,6 +129,14 @@ def launch(root, bot, env_file, node, mode):
 def services(root, env_file, node, replace, deployment):
     """Install user service units, never start or restart them."""
     install_services(root, env_file=env_file, node=node, replace=replace, deployment=deployment)
+
+
+@main.command("notebooklm-check")
+def notebooklm_check():
+    """Check the NotebookLM port is free and the operator's login works. Reports only; never logs in or repairs."""
+    executable = find_executable()
+    check_port_free()
+    check_login(executable)
 
 
 @main.command("run-component")
