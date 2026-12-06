@@ -22,11 +22,10 @@ grep -q '"battuta-location"' ~/.battuta/pi-bots/cos-bot/.pi/mcp.json
 `/health` answers `{"status":"ok"}` with HTTP 200. For each configured coder or researcher worker (replace `worker-1` with the configured instance):
 
 ```sh
-test -s ~/.battuta/pi-bots/worker-1/.pi/harness-mcp.json
-claude mcp get battuta-location
+grep -q '"battuta-location"' ~/.battuta/pi-bots/worker-1/.pi/harness-mcp.json
 ```
 
-`claude mcp get battuta-location` must list `http://127.0.0.1:8904/mcp`. The worker's `harness-mcp.json` must name `battuta-location`.
+The worker's `harness-mcp.json` must name `battuta-location` with the URL `http://127.0.0.1:8904/mcp`.
 
 Live product checks (a real place search, a map page on the artifact domain) are the owner's to run; setup does not make Google requests.
 

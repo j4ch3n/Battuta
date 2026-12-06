@@ -26,12 +26,11 @@ templates are preserved. Research templates name the `research` skill.
 
 `[harness] mcp` selects delegated servers independently of the bot's `[bot] mcp`.
 Coder and researcher harnesses receive `battuta-doc`, `battuta-location` and `speech`, including in
-review mode. Release setup keeps the shared Claude Code user registrations for
-existing servers, with a 1020000 ms document timeout above the 15-minute
-blocking cap. Delegated Claude sessions use only the worker's private
+review mode. Setup writes each worker's private `.pi/harness-mcp.json`, which both
+Claude Code and Antigravity runs read; setup does not register these servers in any
+shared Claude Code configuration. The document server's 1020000 ms timeout sits above
+its 15-minute blocking cap. Delegated Claude sessions use only the worker's
 `.pi/harness-mcp.json` selections, ignoring user and project MCP settings.
-Servers marked `shared = false` in `setup_mcp.toml` (NotebookLM) stay out of the
-shared user configuration; only the worker that selects them receives them.
 
 The Antigravity proxy sends each worker's private `.pi/harness-mcp.json` servers
 on every ACP session, scoped to that worker's runs, not global configuration.

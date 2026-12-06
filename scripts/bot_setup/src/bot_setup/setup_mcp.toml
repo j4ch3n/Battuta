@@ -6,9 +6,9 @@
 #                shared fields for that role. `requires_speech = true` omits the server when the deployment does
 #                not provision speech.
 # [harness.<id>] A server delegated harness runs (Claude Code and the Antigravity CLI) can call. It is declared
-#                under `[harness] mcp` in a worker manifest. `timeout_ms` is Claude Code's per-tool-call limit; the
-#                Antigravity ACP session has no timeout field. `shared = false` keeps the server out of the shared
-#                Claude Code user configuration, so only the worker's own delegated sessions receive it.
+#                under `[harness] mcp` in a worker manifest and written to that worker's `harness-mcp.json`, which
+#                both Claude Code and Antigravity runs read. `timeout_ms` is Claude Code's per-tool-call limit; the
+#                Antigravity ACP session has no timeout field.
 #
 # Placeholders in url and header values: {supabase} is SUPABASE_URL without a trailing slash, {memory} is
 # BATTUTA_MEMORY_URL, {memory_read} is its read-only endpoint, and {speech}, {doc}, {location}, {herald}
@@ -116,5 +116,4 @@ description = "Study sources and manage NotebookLM notebooks"
 
 [harness.notebooklm]
 url = "{notebooklm}"
-shared = false
 timeout_ms = 1020000 # NotebookLM generation can run for minutes; same bound as the document service.

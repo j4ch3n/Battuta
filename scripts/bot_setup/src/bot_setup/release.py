@@ -12,7 +12,7 @@ from .env import read_env, required
 from .instances import deployment_workers, instance_paths, worker_environment
 from .install import run
 from .json_config import read_config
-from .setup_mcp import configure_bot_mcp, register_harness_mcp, shared_harness_mcp, validate_memory_url, write_harness_config
+from .setup_mcp import configure_bot_mcp, validate_memory_url, write_harness_config
 from .telegram import telegram_payload
 from .manifest import has_step, load_profile
 from .files import merged_json, prepare_files, write_file
@@ -87,9 +87,6 @@ def configure_release(root: Path, *, env_file: Path, home: Path, deployment: str
     # Provision only after every instance has passed preflight; never start a bot.
     results = []
     skipped = []
-    declared = shared_harness_mcp(sorted({name for _, _, manifest in instances if manifest.harness for name in manifest.harness.mcp}))
-    if declared:
-        results.extend(register_harness_mcp(home, declared))
     # Generated MCP is written before private templates so release servers win over template copies.
     for role, private, manifest in mcp_bots:
         (private / ".pi").mkdir(parents=True, mode=0o700, exist_ok=True)
