@@ -1,0 +1,243 @@
+from __future__ import annotations
+
+import logging
+from datetime import datetime, timezone
+from logging.handlers import TimedRotatingFileHandler
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from battuta_herald.config import HeraldError, Settings
+from battuta_herald.logging_setup import configure_daemon_logger, get_plugin_logger
+from battuta_herald.schemas import (
+    CronSchedule,
+    DecisionResult,
+    IntervalSchedule,
+    InvokeResult,
+    JobCreate,
+    JobRecord,
+    JobUpdate,
+    OnceSchedule,
+    PluginManifest,
+    RunRecord,
+)
+
+
+def test_settings_defaults_and_env_overrides(tmp_path: Path) -> None:
+    defaults = Settings.from_env({})
+    home = Path.home()
+    assert defaults.plugins_dir == home / ".battuta" / "herald-plugins"
+    assert defaults.db_path == home / ".battuta" / "herald.db"
+    assert defaults.locks_dir == home / ".battuta" / "herald-locks"
+    assert defaults.host == "127.0.0.1"
+    assert defaults.port == 8905
+    assert defaults.gemini_api_key is None
+    assert defaults.decision_model == "gemini-2.5-flash"
+    assert defaults.supabase_url is None
+    assert defaults.supabase_secret_key is None
+    assert defaults.failure_cooldown_seconds == 21600
+    assert defaults.max_timeout_seconds == 900
+    assert defaults.uv_bin == "uv"
+
+    overridden = Settings.from_env(
+        {
+            "HERALD_PLUGINS_DIR": str(tmp_path / "plugins"),
+            "HERALD_DB_PATH": str(tmp_path / "custom.db"),
+            "HERALD_LOCKS_DIR": str(tmp_path / "locks"),
+            "HERALD_HOST": "localhost",
+            "HERALD_PORT": "8999",
+            "GEMINI_API_KEY": "secret-gemini-key",
+            "HERALD_DECISION_MODEL": "gemini-2.5-pro",
+            "SUPABASE_URL": "https://example.supabase.co",
+            "SUPABASE_SECRET_KEY": "secret-supabase-key",
+            "HERALD_FAILURE_COOLDOWN_SECONDS": "3600",
+            "HERALD_MAX_TIMEOUT_SECONDS": "600",
+            "HERALD_UV_BIN": "/opt/bin/uv",
+        }
+    )
+    assert overridden.plugins_dir == tmp_path / "plugins"
+    assert overridden.db_path == tmp_path / "custom.db"
+    assert overridden.locks_dir == tmp_path / "locks"
+    assert overridden.host == "localhost"
+    assert overridden.port == 8999
+    assert overridden.gemini_api_key == "secret-gemini-key"
+    assert overridden.decision_model == "gemini-2.5-pro"
+    assert overridden.supabase_url == "https://example.supabase.co"
+    assert overridden.supabase_secret_key == "secret-supabase-key"
+    assert overridden.failure_cooldown_seconds == 3600
+    assert overridden.max_timeout_seconds == 600
+    assert overridden.uv_bin == "/opt/bin/uv"
+    assert "secret-gemini-key" not in repr(overridden)
+    assert "secret-supabase-key" not in repr(overridden)
+
+
+@pytest.mark.parametrize(
+    ("env_key", "env_val"),
+    [
+        ("HERALD_PORT", "not-an-int"),
+        ("HERALD_PORT", "0"),
+        ("HERALD_PORT", "70000"),
+        ("HERALD_FAILURE_COOLDOWN_SECONDS", "-1"),
+        ("HERALD_MAX_TIMEOUT_SECONDS", "4"),
+    ],
+)
+def test_settings_rejects_invalid_numeric_env(env_key: str, env_val: str) -> None:
+    with pytest.raises(HeraldError) as exc:
+        Settings.from_env({env_key: env_val})
+    assert exc.value.code == "invalid_config"
+
+
+def test_invoke_result_forbids_extra_fields() -> None:
+    with pytest.raises(ValidationError):
+        InvokeResult(status="ok", notify=True, unknown_field=1)  # type: ignore[call-arg]
+
+
+def test_decision_result_is_frozen_and_forbids_extra() -> None:
+    res = DecisionResult(notify=True, summary="Urgent PR", reason="CI failed")
+    assert res.urgency == "normal"
+    with pytest.raises(ValidationError):
+        res.notify = False  # type: ignore[misc]
+    with pytest.raises(ValidationError):
+        DecisionResult(notify=False, summary="s", reason="r", extra=1)  # type: ignore[call-arg]
+
+
+def test_plugin_manifest_validates_kind_and_forbids_extra() -> None:
+    m = PluginManifest(kind="script_prompt", description="Watch inbox")
+    assert m.params_schema == {}
+    with pytest.raises(ValidationError):
+        PluginManifest(kind="agent", description="Unsupported")  # type: ignore[arg-type]
+    with pytest.raises(ValidationError):
+        PluginManifest(kind="prompt", description="Ok", unexpected=True)  # type: ignore[call-arg]
+
+
+def test_schedule_spec_discriminates_cron_interval_once() -> None:
+    c = JobCreate(
+        name="dream",
+        target_role="cos",
+        plugin_id="nightly-memory-dream",
+        schedule={"type": "cron", "expr": "30 5 * * *", "timezone": "Europe/London"},  # type: ignore[arg-type]
+    )
+    assert isinstance(c.schedule, CronSchedule)
+    assert c.schedule.type == "cron"
+    assert c.project == "battuta"
+    assert c.delivery == "queue"
+    assert c.timeout_seconds == 120
+    assert c.catchup_policy == "none"
+
+    interval_job = JobCreate(
+        name="pr-poll",
+        target_role="manager",
+        plugin_id="pr-watch",
+        schedule={"type": "interval", "seconds": 60},  # type: ignore[arg-type]
+    )
+    assert isinstance(interval_job.schedule, IntervalSchedule)
+
+    with pytest.raises(ValidationError):
+        JobCreate(
+            name="bad",
+            target_role="worker-1",  # type: ignore[arg-type]
+            plugin_id="x",
+            schedule={"type": "interval", "seconds": 60},  # type: ignore[arg-type]
+        )
+
+
+def test_once_schedule_requires_exactly_one_of_run_at_or_delay() -> None:
+    with pytest.raises(ValidationError):
+        OnceSchedule()
+    with pytest.raises(ValidationError):
+        OnceSchedule(run_at="2026-12-06T12:00:00Z", delay_seconds=60)  # type: ignore[arg-type]
+    with pytest.raises(ValidationError):
+        OnceSchedule(run_at="2026-12-06T12:00:00")  # type: ignore[arg-type]
+
+    by_run_at = OnceSchedule(run_at="2026-12-06T12:00:00Z")  # type: ignore[arg-type]
+    assert by_run_at.run_at == datetime(2026, 12, 6, 12, 0, tzinfo=timezone.utc)
+    by_delay = OnceSchedule(delay_seconds=300)
+    assert by_delay.delay_seconds == 300
+
+
+def test_cron_schedule_validates_expr_and_timezone() -> None:
+    with pytest.raises(ValidationError):
+        CronSchedule(expr="not a cron")
+    with pytest.raises(ValidationError):
+        CronSchedule(expr="30 5 * * *", timezone="Mars/Olympus_Mons")
+
+
+def test_job_update_job_record_and_run_record_forbid_extra() -> None:
+    patch = JobUpdate(enabled=False, delivery="steer")
+    assert patch.enabled is False
+    with pytest.raises(ValidationError):
+        JobUpdate(unknown=1)  # type: ignore[call-arg]
+
+    now = datetime(2026, 12, 6, 10, 0, tzinfo=timezone.utc)
+    job = JobRecord(
+        id="job-1",
+        name="dream",
+        target_role="cos",
+        project="battuta",
+        plugin_id="nightly-memory-dream",
+        params={},
+        schedule=CronSchedule(expr="30 5 * * *"),
+        delivery="queue",
+        timeout_seconds=120,
+        catchup_policy="none",
+        status="active",
+        created_at=now,
+        updated_at=now,
+        next_run_at=now,
+    )
+    assert job.run_count == 0
+    assert job.system_owned is False
+
+    run = RunRecord(
+        id="run-1",
+        job_id="job-1",
+        plugin_id="nightly-memory-dream",
+        target_role="cos",
+        status="running",
+        started_at=now,
+    )
+    assert run.dry_run is False
+
+
+def test_loggers_use_timed_rotating_handler_under_plugins_dir(tmp_path: Path) -> None:
+    daemon_log = configure_daemon_logger(tmp_path)
+    plugin_log = get_plugin_logger(tmp_path, "pr-watch")
+
+    handlers = [h for h in daemon_log.handlers if isinstance(h, TimedRotatingFileHandler)]
+    assert len(handlers) == 1
+    assert handlers[0].backupCount == 30
+    assert handlers[0].when == "MIDNIGHT"
+    assert handlers[0].utc is True
+    assert Path(handlers[0].baseFilename) == (tmp_path / "_logs" / "herald.log").resolve()
+
+    plugin_handlers = [h for h in plugin_log.handlers if isinstance(h, TimedRotatingFileHandler)]
+    assert len(plugin_handlers) == 1
+    assert plugin_handlers[0].backupCount == 30
+    assert plugin_handlers[0].when == "MIDNIGHT"
+    assert plugin_handlers[0].utc is True
+    assert Path(plugin_handlers[0].baseFilename) == (tmp_path / "pr-watch" / "logs" / "plugin.log").resolve()
+
+    assert (tmp_path / "_logs").is_dir()
+    assert (tmp_path / "pr-watch" / "logs").is_dir()
+
+    daemon_log.info("daemon booted")
+    plugin_log.info("plugin invoked")
+    for h in [*daemon_log.handlers, *plugin_log.handlers]:
+        h.flush()
+    assert "daemon booted" in (tmp_path / "_logs" / "herald.log").read_text(encoding="utf-8")
+    assert "plugin invoked" in (tmp_path / "pr-watch" / "logs" / "plugin.log").read_text(encoding="utf-8")
+
+    # Reconfiguring with a new directory replaces rather than duplicates handlers.
+    second_dir = tmp_path / "second"
+    daemon_log_2 = configure_daemon_logger(second_dir)
+    assert isinstance(daemon_log_2, logging.Logger)
+    handlers_2 = [h for h in daemon_log_2.handlers if isinstance(h, TimedRotatingFileHandler)]
+    assert len(handlers_2) == 1
+    assert Path(handlers_2[0].baseFilename) == (second_dir / "_logs" / "herald.log").resolve()
+
+
+def test_get_plugin_logger_rejects_traversal(tmp_path: Path) -> None:
+    with pytest.raises(HeraldError) as exc:
+        get_plugin_logger(tmp_path, "../escape")
+    assert exc.value.code == "invalid_plugin_id"
