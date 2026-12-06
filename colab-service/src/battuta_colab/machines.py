@@ -57,13 +57,14 @@ def list_sessions(root: Path | None = None) -> list[dict[str, Any]]:
 
 
 def stop_session(
-    name: str, confirmed: bool = False, root: Path | None = None
+    name: str, confirmed: bool = False, force: bool = False, root: Path | None = None
 ) -> dict[str, Any]:
+    """Stop a session. Anything not IDLE needs the owner's confirmation, unless force is set."""
     jobs.validate_session(name)
     session = next((s for s in list_sessions(root) if s["name"] == name), None)
     if session is None:
         return {"stopped": False, "reason": "no such session"}
-    if session["state"] == "BUSY" and not confirmed:
+    if session["state"] != "IDLE" and not (confirmed or force):
         log_tail: list[str] = []
         if session["job_id"]:
             log_tail = jobs.job_status(session["job_id"], root)["log_tail"]

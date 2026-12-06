@@ -9,7 +9,9 @@ from mcp.server.fastmcp import FastMCP
 from battuta_colab import jobs, machines
 
 HOST = "127.0.0.1"
-PORT = 8906  # long-running host-local service; see the port allocation rule in AGENTS.md
+PORT = (
+    8906  # long-running host-local service; see the port allocation rule in AGENTS.md
+)
 
 mcp = FastMCP("colab-machines", host=HOST, port=PORT)
 
@@ -39,9 +41,11 @@ def list_sessions() -> list[dict[str, Any]]:
 
 
 @mcp.tool()
-def stop_session(name: str, confirmed: bool = False) -> dict[str, Any]:
-    """Stop a session. A BUSY session needs confirmed=True after the owner agrees."""
-    return machines.stop_session(name, confirmed=confirmed)
+def stop_session(
+    name: str, confirmed: bool = False, force: bool = False
+) -> dict[str, Any]:
+    """Stop a session. A busy session returns requires_confirmation; repeat with confirmed=True after the owner agrees, or force=True to stop it at once."""
+    return machines.stop_session(name, confirmed=confirmed, force=force)
 
 
 def main() -> None:

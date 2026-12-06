@@ -17,8 +17,10 @@ tool's schema for its parameters.
   `reason` and the last log lines. It reads local files only and does not wait.
 - `list_sessions()`: lists the sessions on the account with `state` (IDLE or BUSY) and the
   `job_id` that started each one, if any.
-- `stop_session(name, confirmed?)`: stops a session. Stop an IDLE session directly. A BUSY session
-  returns `requires_confirmation` with its `job_id` and log tail; stop it only after the owner
+- `stop_session(name, confirmed?, force?)`: stops a session. Only an IDLE session stops directly.
+  Any other state returns `requires_confirmation` with its `job_id` and log tail. `force=true`
+  stops it at once, without asking; use it only when the owner has told you to.
+  Otherwise, stop it only after the owner
   agrees, and then call again with `confirmed=true`.
 
 ## Accelerators

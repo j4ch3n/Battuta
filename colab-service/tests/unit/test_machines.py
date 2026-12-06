@@ -50,6 +50,20 @@ def test_unknown_session_is_reported_not_stopped(fake_colab) -> None:
     assert not any(call[:1] == ["stop"] for call in fake_colab.calls())
 
 
+def test_unknown_state_session_needs_confirmation_before_stop(fake_colab) -> None:
+    fake_colab.set_sessions([("ml-u1", "CPU", "UNKNOWN")])
+    result = machines.stop_session("ml-u1", root=fake_colab.root)
+    assert result["requires_confirmation"] is True
+    assert not any(call[:1] == ["stop"] for call in fake_colab.calls())
+
+
+def test_force_stops_a_busy_session_without_confirmation(fake_colab) -> None:
+    fake_colab.set_sessions([("ml-a1", "T4", "BUSY (run)")])
+    result = machines.stop_session("ml-a1", force=True, root=fake_colab.root)
+    assert result["stopped"] is True
+    assert ["stop", "-s", "ml-a1"] in fake_colab.calls()
+
+
 @pytest.mark.parametrize("name", ["bad name", "a;b", ""])
 def test_invalid_session_name_is_refused(fake_colab, name) -> None:
     with pytest.raises(JobError):
