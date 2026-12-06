@@ -10,14 +10,66 @@ the Google Cloud writer key, and the Hugging Face token.
 ## Prerequisites
 
 - Main bundle installed, with `battuta-colab` on `PATH`.
-- Google Colab CLI version `0.8.1` installed with `uv tool install --managed-python --python 3.12 --no-build "google-colab-cli==0.8.1"`.
-  The tools call it as `colab`, from `~/.local/bin`.
+- Google Colab CLI version `0.8.1` installed with `uv tool install --managed-python --python 3.12 --no-build --with "keyrings.cryptfile==1.3.9" "google-colab-cli==0.8.1"`.
+  The `keyrings.cryptfile` extra is required for the CLI's sign-in storage on headless hosts. The tools call it as `colab`, from `~/.local/bin`.
 - A Google account with Colab access. GPU and TPU runtimes depend on the account's entitlement.
 - A Google Cloud project, `battuta-ml`, with the bucket `battuta-ml-colab`.
 
+## Keyring unlock for the Colab CLI (owner)
+
+The Colab CLI keeps its sign-in in an encrypted file keyring (`keyrings.cryptfile`), which has no
+system keyring on a headless host. The keyring password must reach only the `colab` process, so
+store it in an owner-only file and load it through a wrapper:
+
+1. Create `~/.config/colab-cli/cryptfile/unlock.env` with mode `600`. It holds one line, with no
+   `export`, because systemd reads it as an `EnvironmentFile`:
+
+   ```bash
+   umask 077
+   printf 'KEYRING_CRYPTFILE_PASSWORD=%s\n' '<keyring password>' > ~/.config/colab-cli/cryptfile/unlock.env
+   chmod 600 ~/.config/colab-cli/cryptfile/unlock.env
+   ```
+
+2. Create `~/.config/colab-cli/cryptfile/colab.sh`. The wrapper runs `colab` in a subshell, so the
+   password is exported only to that process:
+
+   ```bash
+   colab() (
+       set +x
+       set -a
+       . "$HOME/.config/colab-cli/cryptfile/unlock.env" || return
+       set +a
+       command colab "$@"
+   )
+   ```
+
+3. Load the wrapper in interactive shells that run Colab commands, for example by adding
+   `. "$HOME/.config/colab-cli/cryptfile/colab.sh"` to `~/.bashrc`. Use `colab` only through the
+   wrapper; a plain `colab` call without it cannot unlock the keyring.
+
+The `battuta-colab` service runs `colab` as a child process, so it needs the same variable in its
+own environment. Add a user-service drop-in, then restart the service:
+
+```bash
+systemctl --user edit battuta-colab.service
+```
+
+```ini
+[Service]
+EnvironmentFile=/home/<user>/.config/colab-cli/cryptfile/unlock.env
+```
+
+```bash
+systemctl --user restart battuta-colab.service
+```
+
+Do not put the password in the release environment file, in service unit files, or in chat. The
+packaged service unit does not load this file by default; the drop-in is the owner's step until
+the unit generator provides it.
+
 ## Colab sign-in (owner)
 
-Sign in once on the host, from a terminal that can show the sign-in link:
+Sign in once on the host, from a terminal that can show the sign-in link, through the wrapper:
 
 ```bash
 colab whoami

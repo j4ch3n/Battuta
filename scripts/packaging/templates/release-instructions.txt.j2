@@ -82,7 +82,7 @@ The main bundle's Colab machine tools also need the Colab CLI, which is not a Ba
 the owner's Colab sign-in, writer key and Hugging Face token (see RELEASE.md step 2 and
 docs/colab-service-setup.md):
 
-  uv tool install --managed-python --python 3.12 --no-build --force "google-colab-cli==0.8.1"
+  uv tool install --managed-python --python 3.12 --no-build --force --with "keyrings.cryptfile==1.3.9" "google-colab-cli==0.8.1"
 {%- endif %}
   export PATH="$(uv tool dir --bin):$PATH"
 {%- for wheel in wheels %}
