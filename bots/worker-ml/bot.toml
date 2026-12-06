@@ -28,5 +28,5 @@ policy = "create-only"
 
 # Skills shared with delegated harness sessions on the host, copied from the catalog independently of the selection below.
 [harness]
-skills = ["colab-runtime"]
-mcp = ["colab-machines"]
+skills = ["colab-runtime", "research", "read-documents", "artifacts", "ponytail", "ponytail-audit", "ponytail-debt"]
+mcp = ["colab-machines", "battuta-doc"]
