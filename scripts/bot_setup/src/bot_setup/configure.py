@@ -87,8 +87,14 @@ def configure_source(root: Path, *, role: str, bot_dir: Path | None = None, env_
         write_config(path, settings, ".settings-")
 
     def dream():
-        dream_env = {**os.environ, **values, "PI_CODING_AGENT_DIR": str(private / ".pi"), **agy_home_environment(manifest.packages.pi, private / ".pi")}
-        run("node", str(root / "memory-client/configure-dream.mjs"), str(bot_dir), env=dream_env)
+        herald_env = {**os.environ, **values}
+        venv_cli = root / "herald-service/.venv/bin/battuta-herald"
+        if venv_cli.is_file():
+            run(str(venv_cli), "reconcile-system-jobs", env=herald_env)
+        elif (root / "herald-service/pyproject.toml").is_file():
+            run("uv", "run", "--project", str(root / "herald-service"), "--locked", "battuta-herald", "reconcile-system-jobs", env=herald_env)
+        else:
+            run("battuta-herald", "reconcile-system-jobs", env=herald_env)
 
     def telegram_config():
         path, data, changed = prepare_telegram_config(private, env_file, prefix, values)

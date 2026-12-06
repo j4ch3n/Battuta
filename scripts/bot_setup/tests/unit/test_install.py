@@ -15,7 +15,7 @@ def pi_install(source):
 
 @pytest.mark.parametrize("packages", [
     ["npm:telegram"],
-    ["npm:telegram", "npm:@jl1990/pi-scheduler@0.5.1"],
+    ["npm:telegram", "npm:pi-web-access@0.48.0"],
     ["npm:telegram", "npm:pi-agy-acp@0.2.4"],
 ], ids=["telegram-only", "additional-packages", "antigravity"])
 def test_installs_each_package_with_bot_local_state_before_listing(tmp_path, packages):

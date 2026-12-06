@@ -1,7 +1,7 @@
 [bot]
 role = "cos"
 env_prefix = "COS"
-mcp = ["linear", "memory", "assignments", "assignment-files", "speech", "luma", "battuta-doc", "battuta-location"]
+mcp = ["linear", "memory", "assignments", "assignment-files", "speech", "luma", "battuta-doc", "battuta-location", "battuta-herald"]
 
 [runtime]
 pi_coding_agent_dir = "cos-bot/.pi"
@@ -17,7 +17,6 @@ pi = [
   # usage-report pins the same pi-telegram version so its command and delivery registries match the bridge.
   "npm:@llblab/pi-telegram@0.60.1",
   "npm:pi-web-access@0.48.0",
-  "npm:@jl1990/pi-scheduler@0.6.0",
   "npm:@amaster.ai/pi-browser-use@0.1.41",
 ]
 node_projects = ["agent-mail", "project-spec", "memory-client", "usage-report", "location-client"]
@@ -102,4 +101,5 @@ include = [
   "design-principles",
   "impeccable",
   "geo-service",
+  "herald",
 ]

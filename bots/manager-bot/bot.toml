@@ -1,7 +1,7 @@
 [bot]
 role = "manager"
 env_prefix = "MANAGER"
-mcp = ["linear", "memory", "assignments", "assignment-files"]
+mcp = ["linear", "memory", "assignments", "assignment-files", "battuta-herald"]
 
 [runtime]
 pi_coding_agent_dir = "manager-bot/.pi"
@@ -73,4 +73,5 @@ include = [
   "impeccable",
   "problem-framing",
   "prd",
+  "herald",
 ]

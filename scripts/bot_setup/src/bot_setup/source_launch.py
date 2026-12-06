@@ -2,7 +2,6 @@
 
 import os
 from pathlib import Path
-import subprocess
 
 import click
 
@@ -31,7 +30,7 @@ def run_source_worker(root: Path, *, bot_dir: Path, env_file: Path, node: Path) 
     bot = matches[0]
     _, profile, _ = instance_paths(root, Path.home(), bot, values)
     worker_type = worker_environment(root, values, env_file, bot)
-    env = {key: value for key, value in {**os.environ, **values}.items() if "TELEGRAM" not in key and not key.startswith("PI_SCHEDULER")}
+    env = {key: value for key, value in {**os.environ, **values}.items() if "TELEGRAM" not in key}
     manifest = load_profile(profile / "bot.toml", "worker")
     if has_step(manifest, "android"):
         validate_mobile_device(env)
@@ -67,12 +66,8 @@ def run_source_bot(root: Path, *, bot: str, env_file: Path) -> None:
     env.setdefault("BATTUTA_MEMORY_URL", "http://127.0.0.1:8901/mcp")
     if role == "cos":
         env.update(validate_browser(profile, private, home=Path.home(), bot=bot, path=env.get("PATH")))
-        scheduler = root / "memory-client/configure-scheduler.mjs"
-        for option, key in (("--print-path", "PI_SCHEDULER_STATE_FILE"), ("--print-catchup", "PI_SCHEDULER_CATCHUP_MAX")):
-            env[key] = subprocess.check_output(["node", str(scheduler), option], env=env, text=True).strip()
-        subprocess.run(["node", str(scheduler), "--check"], env=env, check=True)
     else:
-        env = {key: value for key, value in env.items() if "TELEGRAM" not in key and not key.startswith("PI_SCHEDULER")}
+        env = {key: value for key, value in env.items() if "TELEGRAM" not in key}
     cli = profile / "node_modules/.bin/pi"
     args = [str(cli), "--approve", "--continue", "--session-dir", str(private / ".pi/mail-sessions"), *model_args(manifest.defaults)]
     os.umask(0o077)

@@ -75,11 +75,6 @@ done
 if [[ -f "$repo_dir/artifact-service/pyproject.toml" ]]; then
   export PATH="$repo_dir/artifact-service/.venv/bin:$PATH"
 fi
-export PI_SCHEDULER_STATE_FILE
-PI_SCHEDULER_STATE_FILE="$(node "$repo_dir/memory-client/configure-scheduler.mjs" --print-path)"
-export PI_SCHEDULER_CATCHUP_MAX
-PI_SCHEDULER_CATCHUP_MAX="$(node "$repo_dir/memory-client/configure-scheduler.mjs" --print-catchup)"
-node "$repo_dir/memory-client/configure-scheduler.mjs" --check
 
 printf -v pi_command 'export PATH=%q; AGENT_ROLE=cos exec uv run --project %q --locked battuta-bot-setup run-source --root %q --bot cos-bot --env-file %q' "$PATH" "$repo_dir/scripts/bot_setup" "$repo_dir" "$env_file"
 printf -v manager_command 'export PATH=%q; AGENT_ROLE=manager exec uv run --project %q --locked battuta-bot-setup run-source --root %q --bot manager-bot --env-file %q' "$PATH" "$repo_dir/scripts/bot_setup" "$repo_dir" "$env_file"

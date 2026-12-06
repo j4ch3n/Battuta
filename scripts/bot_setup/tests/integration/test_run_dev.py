@@ -161,27 +161,13 @@ def test_manager_pane_scrubs_credentials_under_non_bash_tmux_shell(launcher_env)
     assert not json.loads(pane.stdout)["telegram"]
 
 
-@pytest.mark.parametrize("text", [None, "broken"], ids=["missing", "corrupt"])
-def test_missing_or_corrupt_store_blocks_new_session_without_replacing_it(launcher_env, text):
-    env = launcher_env
-    if text is None:
-        env.scheduler.unlink()
-    else:
-        env.scheduler.write_text(text)
-    result = env.run_launcher("prod", existing=False)
-    assert result.returncode != 0
-    assert not any(c[0] == "new-session" for c in env.commands())
-    assert (env.scheduler.read_text() if env.scheduler.exists() else None) == text
-
-
 def test_production_pane_commands_pass_runtime_environment_to_bots(launcher_env):
     env = launcher_env
     for role in ("cos", "manager"):
         write_pi(env, role, '''import json, os
 print(json.dumps({"role": os.environ["AGENT_ROLE"], "token": os.environ.get("LINEAR_API_TOKEN"),
     "telegram": any("TELEGRAM" in key for key in os.environ),
-    "memory": os.environ.get("BATTUTA_MEMORY_URL"), "scheduler": os.environ.get("PI_SCHEDULER_STATE_FILE"),
-    "catchup": os.environ.get("PI_SCHEDULER_CATCHUP_MAX"), "browser": os.environ.get("CHROME_PATH"),
+    "memory": os.environ.get("BATTUTA_MEMORY_URL"), "browser": os.environ.get("CHROME_PATH"),
     "agentDir": os.environ.get("PI_CODING_AGENT_DIR"), "umask": os.umask(0)}))
 ''')
     result = env.run_launcher("prod", existing=False)
@@ -197,13 +183,10 @@ print(json.dumps({"role": os.environ["AGENT_ROLE"], "token": os.environ.get("LIN
     for item in outputs:
         assert item["token"] == "linear-test"
         assert item["umask"] == 0o77
-    assert cos["scheduler"] == str(env.scheduler)
-    assert cos["catchup"] == "0"
     assert cos["browser"] == str(env.bin / "chromium-browser")
     assert cos["agentDir"] == str(env.home / ".battuta/pi-bots/cos-bot/.pi")
     assert cos["telegram"]
     assert not manager["telegram"]
-    assert manager["scheduler"] is None
     assert manager["agentDir"] == str(env.home / ".battuta/pi-bots/manager-bot/.pi")
 
 
