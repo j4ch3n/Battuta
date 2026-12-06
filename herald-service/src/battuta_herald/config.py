@@ -10,7 +10,6 @@ from pathlib import Path
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8905
-DEFAULT_DECISION_MODEL = "gemini-2.5-flash"
 DEFAULT_FAILURE_COOLDOWN_SECONDS = 21600
 DEFAULT_MAX_TIMEOUT_SECONDS = 900
 DEFAULT_UV_BIN = "uv"
@@ -60,7 +59,6 @@ class Settings:
     port: int = DEFAULT_PORT
     # repr=False keeps credentials out of logs and tracebacks.
     gemini_api_key: str | None = field(default=None, repr=False)
-    decision_model: str = DEFAULT_DECISION_MODEL
     supabase_url: str | None = None
     supabase_secret_key: str | None = field(default=None, repr=False)
     failure_cooldown_seconds: int = DEFAULT_FAILURE_COOLDOWN_SECONDS
@@ -84,7 +82,6 @@ class Settings:
             host=source.get("HERALD_HOST") or DEFAULT_HOST,
             port=_parse_int(source, "HERALD_PORT", DEFAULT_PORT, min_value=1, max_value=65535),
             gemini_api_key=source.get("GEMINI_API_KEY") or None,
-            decision_model=source.get("HERALD_DECISION_MODEL") or DEFAULT_DECISION_MODEL,
             supabase_url=source.get("SUPABASE_URL") or None,
             supabase_secret_key=source.get("SUPABASE_SECRET_KEY") or None,
             failure_cooldown_seconds=_parse_int(

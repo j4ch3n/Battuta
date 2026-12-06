@@ -86,21 +86,17 @@ class FakeMail:
 class FakeDecision:
     def __init__(self, result: DecisionResult | None = None) -> None:
         self.calls: list[dict[str, Any]] = []
-        self.result = result or DecisionResult(
-            notify=True,
-            summary="Action needed",
-            reason="Matched criteria",
-            urgency="urgent",
-        )
+        self.result = result or DecisionResult(notify=True, notify_probability=0.9)
 
     async def decide(
         self,
-        prompt: str,
-        data: Any = None,
+        question: str,
         *,
-        urgency_hint: str | None = None,
+        true_when: str,
+        false_when: str,
+        data: Any = None,
     ) -> DecisionResult:
-        self.calls.append({"prompt": prompt, "data": data, "urgency_hint": urgency_hint})
+        self.calls.append({"question": question, "true_when": true_when, "false_when": false_when, "data": data})
         return self.result
 
 
@@ -479,12 +475,24 @@ async def test_internal_callback_rejects_bad_token_and_handles_callbacks(
     dec_res = await client.post(
         "/internal/runs/run-cb-1/decide",
         headers=auth_headers,
-        json={"prompt": "Urgent email?", "data": {"from": "ceo"}, "urgency_hint": "urgent"},
+        json={
+            "question": "Needs the owner now?",
+            "true_when": "a CEO request",
+            "false_when": "newsletters",
+            "data": {"from": "ceo"},
+        },
     )
     assert dec_res.status_code == 200
     assert dec_res.json()["notify"] is True
-    assert dec_res.json()["urgency"] == "urgent"
+    assert dec_res.json()["notify_probability"] == 0.9
     assert len(decision.calls) == 1
+
+    missing = await client.post(
+        "/internal/runs/run-cb-1/decide",
+        headers=auth_headers,
+        json={"question": "  ", "true_when": "t", "false_when": "f"},
+    )
+    assert missing.status_code == 400
 
     # Schedule callback defaults target_role to parent run's target_role ("manager").
     sched_res = await client.post(
@@ -832,8 +840,8 @@ async def test_sdk_herald_context_roundtrip_and_callback_protections(
     assert await ctx.state.get("seen") == ["a", "b"]
     assert await ctx.state.delete("seen") is True
 
-    decision = await ctx.decide("Notify?", {"items": 2}, urgency_hint="urgent")
-    assert decision.notify is True and decision.summary == "Action needed"
+    decision = await ctx.decide("Notify?", true_when="a deadline", false_when="noise", data={"items": 2})
+    assert decision.notify is True and decision.notify_probability == 0.9
 
     scheduled = await ctx.schedule(
         {

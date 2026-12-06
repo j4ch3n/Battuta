@@ -189,7 +189,7 @@ TOOLS: list[types.Tool] = [
         inputSchema=_schema(
             {
                 "drill_id": {"type": "string", "minLength": 1},
-                "kind": {"type": "string", "enum": ["prompt", "script", "script_prompt"]},
+                "kind": {"type": "string", "enum": ["prompt", "script"]},
                 "description": {"type": "string"},
                 "dependencies": {"type": ["array", "null"], "items": {"type": "string"}},
                 "params_schema": {"type": ["object", "null"]},

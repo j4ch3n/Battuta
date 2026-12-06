@@ -348,7 +348,7 @@ async def test_runs_and_job_state_crud(tmp_path: Path) -> None:
         assert run1.status == "running"
         assert (await store.get_run(run1.id)) == run1
 
-        decision = DecisionResult(notify=True, summary="Urgent invoice", reason="Due today", urgency="urgent")
+        decision = DecisionResult(notify=True, notify_probability=0.95)
         finished = await store.finish_run(
             run1.id,
             status="succeeded",

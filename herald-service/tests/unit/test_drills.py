@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import os
 import shutil
 import stat
 import sys
@@ -135,7 +134,7 @@ async def test_atomic_update_preserves_existing_file_on_replace_failure(tmp_path
     assert [p.name for p in info.drill_dir.iterdir() if p.name.endswith(".tmp")] == []
 
 
-async def test_script_and_script_prompt_lifecycle_with_uv_stub(tmp_path: Path) -> None:
+async def test_script_lifecycle_with_uv_stub(tmp_path: Path) -> None:
     uv_log = tmp_path / "uv_calls.txt"
     fake_uv = tmp_path / "fake_uv.py"
     fake_uv.write_text(
@@ -151,40 +150,58 @@ async def test_script_and_script_prompt_lifecycle_with_uv_stub(tmp_path: Path) -
     reg = DrillRegistry(tmp_path / "drills", uv_bin=str(uv_wrapper))
     info = await reg.init_drill(
         "email-watch",
-        "script_prompt",
+        "script",
         "Watch emails",
-        dependencies=["httpx>=0.27,<1"],
+        dependencies=["Jinja2>=3.1,<4"],
         params_schema={"account": "all"},
     )
     assert info.drill_file is not None and info.drill_file.exists()
-    assert info.prompt_file is not None and info.prompt_file.exists()
-    assert info.pyproject_file is not None and info.pyproject_file.exists()
+    assert info.prompt_file is None
+    assert (info.drill_dir / "templates").is_dir()
 
     pyproject_data = tomllib.loads(info.pyproject_file.read_text(encoding="utf-8"))
-    assert pyproject_data["project"]["dependencies"] == ["httpx>=0.27,<1"]
+    assert pyproject_data["project"]["dependencies"] == ["Jinja2>=3.1,<4"]
 
-    # Bad AST marks drill invalid with diagnostics on prepare_drill.
     await reg.update_drill("email-watch", code="def invoke(ctx, params):\n    return {}\n")
     invalid = await reg.prepare_drill("email-watch")
     assert invalid.status == "invalid"
     assert any("async def invoke" in err for err in invalid.errors)
 
-    # Fixing code + updating prompt & dependencies marks ready.
     await reg.update_drill(
         "email-watch",
-        code="async def invoke(ctx, params):\n    return {'status': 'ok', 'data': {'count': 2}}\n",
-        prompt="Emails: {{ data.count }}",
-        dependencies=["httpx>=0.27,<1", "pydantic>=2,<3"],
+        code="async def invoke(ctx, params):\n    return {'status': 'ok', 'notify': False}\n",
         description="Watch all email accounts",
     )
     ready = await reg.prepare_drill("email-watch")
     assert ready.status == "ready"
     assert ready.description == "Watch all email accounts"
-    assert reg.render_prompt("email-watch", {"data": {"count": 2}}) == "Emails: 2"
 
     uv_calls = uv_log.read_text(encoding="utf-8").strip().splitlines()
     assert len(uv_calls) >= 3
     assert all(line.startswith("sync --project ") for line in uv_calls)
+
+
+async def test_script_prompt_kind_is_rejected(tmp_path: Path) -> None:
+    reg = DrillRegistry(tmp_path / "drills")
+    with pytest.raises(HeraldError) as exc:
+        await reg.init_drill("legacy", "script_prompt", "Old kind")
+    assert exc.value.code == "invalid_drill_kind"
+
+
+async def test_bad_template_fails_prepare(tmp_path: Path) -> None:
+    fake_uv = tmp_path / "uv-ok"
+    fake_uv.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    fake_uv.chmod(0o755)
+    reg = DrillRegistry(tmp_path / "drills", uv_bin=str(fake_uv))
+    info = await reg.init_drill("notify-me", "script", "Notify")
+    await reg.update_drill(
+        "notify-me",
+        code="async def invoke(ctx, params):\n    return {'status': 'ok', 'notify': False}\n",
+    )
+    (info.drill_dir / "templates" / "bad.j2").write_text("{% if %}", encoding="utf-8")
+    prepared = await reg.prepare_drill("notify-me")
+    assert prepared.status == "invalid"
+    assert any("templates/bad.j2" in err for err in prepared.errors)
 
 
 async def test_sync_drills_unpacks_zip_hot_registers_ignores_logs_and_prunes(tmp_path: Path) -> None:

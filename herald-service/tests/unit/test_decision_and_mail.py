@@ -1,9 +1,7 @@
 from __future__ import annotations
 
-import asyncio
 import json
 import uuid
-from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -182,152 +180,108 @@ async def test_agent_mail_client_uses_fresh_conversation_uuid_per_send() -> None
     assert conv_ids[0] != conv_ids[1]
 
 
-async def test_decision_client_raises_without_api_key() -> None:
-    client = DecisionClient(api_key=None, model="gemini-2.5-flash")
+
+def _decision_transport(
+    status: int = 200,
+    body: dict[str, Any] | None = None,
+    *,
+    seen: list[httpx.Request] | None = None,
+    exc: Exception | None = None,
+) -> httpx.MockTransport:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if seen is not None:
+            seen.append(request)
+        if exc is not None:
+            raise exc
+        return httpx.Response(status, json=body if body is not None else {})
+
+    return httpx.MockTransport(handler)
+
+
+def _noul_body(probability: float) -> dict[str, Any]:
+    return {"answers": {"notify": {"type": "noul", "noul": probability, "confidence": probability}}}
+
+
+async def _decide(client: DecisionClient) -> DecisionResult:
+    return await client.decide(
+        "Does this need attention?",
+        true_when="a deadline",
+        false_when="a newsletter",
+        data={"subject": "Invoice due"},
+    )
+
+
+async def test_request_is_single_noul_question() -> None:
+    seen: list[httpx.Request] = []
+    client = DecisionClient("key-123", transport=_decision_transport(body=_noul_body(0.9), seen=seen))
+    await _decide(client)
+    body = json.loads(seen[0].content)
+    assert body["model"] == "gemini-decision-1"
+    assert body["questions"] == {
+        "notify": {
+            "type": "noul",
+            "instructions": "Does this need attention?",
+            "criteria": {"true_description": "a deadline", "false_description": "a newsletter"},
+        }
+    }
+    assert seen[0].headers["x-goog-api-key"] == "key-123"
+
+
+@pytest.mark.parametrize(("probability", "expected"), [(0.6, True), (0.59, False)])
+async def test_threshold_is_0_6(probability: float, expected: bool) -> None:
+    client = DecisionClient("key", transport=_decision_transport(body=_noul_body(probability)))
+    result = await _decide(client)
+    assert result.notify is expected
+    assert result.notify_probability == probability
+
+
+async def test_missing_key_is_unavailable() -> None:
     with pytest.raises(HeraldError) as exc:
-        await client.decide("is this urgent?", {"subject": "hi"})
+        await _decide(DecisionClient(None))
     assert exc.value.code == "decision_unavailable"
 
-    blank_client = DecisionClient(api_key="   ", model="gemini-2.5-flash")
-    with pytest.raises(HeraldError) as exc_blank:
-        await blank_client.decide("is this urgent?", {"subject": "hi"})
-    assert exc_blank.value.code == "decision_unavailable"
+
+@pytest.mark.parametrize(("status", "code"), [(402, "decision_unavailable"), (404, "decision_unavailable"), (500, "decision_failed")])
+async def test_http_errors_map_to_herald_codes(status: int, code: str) -> None:
+    client = DecisionClient("key", transport=_decision_transport(status=status, body={"error": {"message": "boom"}}))
+    with pytest.raises(HeraldError) as exc:
+        await _decide(client)
+    assert exc.value.code == code
 
 
-async def test_decision_client_structured_output_via_genai_client(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    seen: dict[str, Any] = {}
-    expected = DecisionResult(
-        notify=True,
-        summary="Build failed on main",
-        reason="CI workflow failed",
-        urgency="urgent",
+async def test_error_message_redacts_key() -> None:
+    client = DecisionClient(
+        "secret-key-xyz",
+        transport=_decision_transport(exc=httpx.ConnectError("failed with secret-key-xyz")),
     )
+    with pytest.raises(HeraldError) as exc:
+        await _decide(client)
+    assert exc.value.code == "decision_failed"
+    assert "secret-key-xyz" not in exc.value.message
 
-    class FakeAsyncModels:
-        async def generate_content(self, *, model: str, contents: Any, config: Any) -> Any:
-            seen["model"] = model
-            seen["contents"] = contents
-            seen["config"] = config
-            return SimpleNamespace(parsed=expected, text=expected.model_dump_json())
 
-    class FakeGenAIClient:
-        def __init__(self, *, api_key: str, http_options: Any = None) -> None:
-            seen["api_key"] = api_key
-            seen["http_options"] = http_options
-            self.aio = SimpleNamespace(models=FakeAsyncModels(), aclose=self._aclose)
+async def test_timeout_is_decision_failed() -> None:
+    client = DecisionClient("key", transport=_decision_transport(exc=httpx.ReadTimeout("slow")))
+    with pytest.raises(HeraldError) as exc:
+        await _decide(client)
+    assert exc.value.code == "decision_failed"
 
-        async def _aclose(self) -> None:
-            seen["aclosed"] = True
 
-        def close(self) -> None:
-            seen["closed"] = True
-
-    monkeypatch.setattr("battuta_herald.decision.genai.Client", FakeGenAIClient)
-
-    client = DecisionClient(api_key="gemini-secret-123", model="gemini-2.5-flash", timeout_seconds=12.0)
-    assert "gemini-secret-123" not in repr(client)
-    res = await client.decide(
-        "Should we notify the owner?",
-        {"repo": "battuta", "status": "failed"},
-        urgency_hint="high",
+async def test_oversized_data_is_truncated_within_limit() -> None:
+    seen: list[httpx.Request] = []
+    client = DecisionClient(
+        "key",
+        max_input_bytes=200,
+        transport=_decision_transport(body=_noul_body(0.1), seen=seen),
     )
-
-    assert res == expected
-    assert seen["api_key"] == "gemini-secret-123"
-    assert seen["model"] == "gemini-2.5-flash"
-    assert seen["config"].response_mime_type == "application/json"
-    schema = seen["config"].response_schema
-    assert set(schema.properties.keys()) == {"notify", "summary", "reason", "urgency"}
-    assert set(schema.required) == {"notify", "summary", "reason", "urgency"}
-    assert "additionalProperties" not in schema.model_dump(exclude_none=True)
-    assert seen["http_options"].timeout == 12000
-    assert "high" in seen["contents"]
-    assert "Should we notify the owner?" in seen["contents"]
-    assert seen.get("aclosed") is True
-    assert seen.get("closed") is True
+    await client.decide("q?", true_when="t", false_when="f", data={"text": "x" * 5000})
+    text = json.loads(seen[0].content)["input"][0]["text"]
+    assert len(text.encode("utf-8")) <= 200
+    assert text.endswith("...[truncated]")
 
 
-async def test_decision_client_parses_json_text_when_parsed_missing(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    payload = {
-        "notify": False,
-        "summary": "No action needed",
-        "reason": "Routine heartbeat",
-        "urgency": "normal",
-    }
-
-    class FakeAsyncModels:
-        async def generate_content(self, *, model: str, contents: Any, config: Any) -> Any:
-            return SimpleNamespace(parsed=None, text=json.dumps(payload))
-
-    class FakeGenAIClient:
-        def __init__(self, *, api_key: str, http_options: Any = None) -> None:
-            self.aio = SimpleNamespace(models=FakeAsyncModels())
-
-    monkeypatch.setattr("battuta_herald.decision.genai.Client", FakeGenAIClient)
-
-    client = DecisionClient(api_key="gemini-secret", model="gemini-2.5-flash")
-    res = await client.decide("Notify?", {"ok": True})
-    assert res == DecisionResult(**payload)
-
-
-async def test_decision_client_bounds_input_size(monkeypatch: pytest.MonkeyPatch) -> None:
-    captured_contents: list[str] = []
-
-    class FakeAsyncModels:
-        async def generate_content(self, *, model: str, contents: Any, config: Any) -> Any:
-            captured_contents.append(contents)
-            return SimpleNamespace(
-                parsed=DecisionResult(notify=False, summary="ok", reason="bounded", urgency="normal")
-            )
-
-    class FakeGenAIClient:
-        def __init__(self, *, api_key: str, http_options: Any = None) -> None:
-            self.aio = SimpleNamespace(models=FakeAsyncModels())
-
-    monkeypatch.setattr("battuta_herald.decision.genai.Client", FakeGenAIClient)
-
-    client = DecisionClient(api_key="k", model="gemini-2.5-flash", max_input_bytes=1024)
-    await client.decide("Evaluate this", {"blob": "🚀" * 10000})
-
-    assert len(captured_contents) == 1
-    assert len(captured_contents[0].encode("utf-8")) <= 1024
-
-
-async def test_decision_client_handles_timeout_and_api_errors_without_leaking_key(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    secret = "AIzaSuperSecretKeyValue"
-
-    class TimeoutAsyncModels:
-        async def generate_content(self, *, model: str, contents: Any, config: Any) -> Any:
-            await asyncio.sleep(1.0)
-
-    class TimeoutClient:
-        def __init__(self, *, api_key: str, http_options: Any = None) -> None:
-            self.aio = SimpleNamespace(models=TimeoutAsyncModels())
-
-    monkeypatch.setattr("battuta_herald.decision.genai.Client", TimeoutClient)
-    client = DecisionClient(api_key=secret, model="gemini-2.5-flash", timeout_seconds=0.05)
-    with pytest.raises(HeraldError) as timeout_exc:
-        await client.decide("Evaluate", {"x": 1})
-    assert timeout_exc.value.code == "decision_failed"
-    assert secret not in timeout_exc.value.message
-
-    class FailingAsyncModels:
-        async def generate_content(self, *, model: str, contents: Any, config: Any) -> Any:
-            raise RuntimeError(f"Upstream rejected key {secret}")
-
-    class FailingClient:
-        def __init__(self, *, api_key: str, http_options: Any = None) -> None:
-            self.aio = SimpleNamespace(models=FailingAsyncModels())
-
-    monkeypatch.setattr("battuta_herald.decision.genai.Client", FailingClient)
-    client2 = DecisionClient(api_key=secret, model="gemini-2.5-flash")
-    with pytest.raises(HeraldError) as fail_exc:
-        await client2.decide("Evaluate", {"x": 1})
-    assert fail_exc.value.code == "decision_failed"
-    assert secret not in fail_exc.value.message
+async def test_blank_question_rejected() -> None:
+    client = DecisionClient("key", transport=_decision_transport(body=_noul_body(0.9)))
+    with pytest.raises(HeraldError) as exc:
+        await client.decide("   ", true_when="t", false_when="f")
+    assert exc.value.code == "decision_failed"

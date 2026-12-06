@@ -14,12 +14,10 @@ from battuta_herald.locks import ProcessLockManager
 from battuta_herald.drills import DrillInfo, DrillRegistry
 from battuta_herald.runner import SubprocessOutcome, SubprocessRunner
 from battuta_herald.schemas import (
-    CronSchedule,
     DecisionResult,
     IntervalSchedule,
     InvokeResult,
     JobCreate,
-    JobRecord,
     OnceSchedule,
 )
 from battuta_herald.store import HeraldStore
@@ -70,22 +68,18 @@ class FakeDecision:
         error: Exception | None = None,
     ) -> None:
         self.calls: list[dict[str, Any]] = []
-        self.result = result or DecisionResult(
-            notify=True,
-            summary="Important update",
-            reason="Matched criteria",
-            urgency="normal",
-        )
+        self.result = result or DecisionResult(notify=True, notify_probability=0.9)
         self.error = error
 
     async def decide(
         self,
-        prompt: str,
-        data: Any = None,
+        question: str,
         *,
-        urgency_hint: str | None = None,
+        true_when: str,
+        false_when: str,
+        data: Any = None,
     ) -> DecisionResult:
-        self.calls.append({"prompt": prompt, "data": data, "urgency_hint": urgency_hint})
+        self.calls.append({"question": question, "true_when": true_when, "false_when": false_when, "data": data})
         if self.error is not None:
             raise self.error
         return self.result
@@ -214,24 +208,6 @@ async def _register_script_drill(registry: DrillRegistry, drill_id: str) -> Dril
             "async def invoke(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:\n"
             "    return {'status': 'ok', 'notify': False}\n"
         ),
-    )
-    info = await registry.prepare_drill(drill_id)
-    assert info.status == "ready"
-    return info
-
-
-async def _register_script_prompt_drill(
-    registry: DrillRegistry, drill_id: str, prompt_text: str
-) -> DrillInfo:
-    await registry.init_drill(drill_id, "script_prompt", f"Script+Prompt {drill_id}")
-    await registry.update_drill(
-        drill_id,
-        code=(
-            "from typing import Any\n"
-            "async def invoke(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:\n"
-            "    return {'status': 'ok', 'notify': None}\n"
-        ),
-        prompt=prompt_text,
     )
     info = await registry.prepare_drill(drill_id)
     assert info.status == "ready"
@@ -369,93 +345,6 @@ async def test_script_drill_rejects_none_notify_as_contract_error(tmp_path: Path
         await store.close()
 
 
-async def test_script_prompt_short_circuits_on_notify_false_and_filters_with_decision(
-    tmp_path: Path,
-) -> None:
-    outcomes = [
-        SubprocessOutcome(
-            exit_status="succeeded",
-            result=InvokeResult(status="ok", notify=False, data={"emails": []}),
-        ),
-        SubprocessOutcome(
-            exit_status="succeeded",
-            result=InvokeResult(
-                status="ok",
-                notify=None,
-                message="2 new emails",
-                data={"emails": [{"subject": "Newsletter"}]},
-            ),
-        ),
-        SubprocessOutcome(
-            exit_status="succeeded",
-            result=InvokeResult(
-                status="ok",
-                notify=None,
-                message="1 urgent email",
-                data={"emails": [{"subject": "Invoice due"}]},
-            ),
-        ),
-    ]
-    engine, store, registry, _, decision, mail, clock = await _make_env(tmp_path, outcomes=outcomes)
-    try:
-        await _register_script_prompt_drill(
-            registry,
-            "email-watch",
-            "Filter for account {{ account }}: {{ message }} ({{ data['emails']|length }} items)",
-        )
-        job, _ = await store.create_job(
-            JobCreate(
-                name="inbox-watch",
-                target_role="cos",
-                drill_id="email-watch",
-                params={"account": "work"},
-                schedule=IntervalSchedule(type="interval", seconds=300),
-            ),
-            now_utc=clock.now,
-        )
-
-        # 1. notify=False -> short-circuits with zero Decision calls and zero mails.
-        r1 = await engine.execute_job(job)
-        assert r1.status == "succeeded"
-        assert r1.notify is False
-        assert len(decision.calls) == 0
-        assert len(mail.sent) == 0
-
-        # 2. notify=None + Decision(notify=False) -> Decision called once, zero mails.
-        decision.result = DecisionResult(
-            notify=False,
-            summary="Routine newsletter",
-            reason="Not actionable",
-            urgency="normal",
-        )
-        r2 = await engine.execute_job(job)
-        assert r2.status == "succeeded"
-        assert r2.notify is False
-        assert r2.decision == decision.result
-        assert len(decision.calls) == 1
-        assert "Filter for account work: 2 new emails (1 items)" in decision.calls[0]["prompt"]
-        assert len(mail.sent) == 0
-
-        # 3. notify=None + Decision(notify=True) -> Decision called, 1 mail sent.
-        decision.result = DecisionResult(
-            notify=True,
-            summary="Invoice due today",
-            reason="Requires payment approval",
-            urgency="urgent",
-        )
-        r3 = await engine.execute_job(job)
-        assert r3.status == "succeeded"
-        assert r3.notify is True
-        assert r3.decision == decision.result
-        assert len(decision.calls) == 2
-        assert len(mail.sent) == 1
-        assert "Invoice due today" in mail.sent[0]["body"]
-        assert "Requires payment approval" in mail.sent[0]["body"]
-        assert "kind=script_prompt" in mail.sent[0]["body"]
-    finally:
-        await store.close()
-
-
 async def test_drill_error_surfaces_throttled_alert_to_target_role(tmp_path: Path) -> None:
     outcomes = [
         SubprocessOutcome(
@@ -529,47 +418,6 @@ async def test_drill_error_surfaces_throttled_alert_to_target_role(tmp_path: Pat
         await store.close()
 
 
-async def test_decision_error_and_skipped_locked_handling(tmp_path: Path) -> None:
-    outcomes = [
-        SubprocessOutcome(
-            exit_status="succeeded",
-            result=InvokeResult(status="ok", notify=None, data={"items": [1]}),
-        ),
-        SubprocessOutcome(
-            exit_status="skipped_locked",
-            error_code="job_locked",
-            error_message="Job already running",
-        ),
-    ]
-    engine, store, registry, _, _, mail, clock = await _make_env(
-        tmp_path,
-        outcomes=outcomes,
-        decision_error=HeraldError("decision_unavailable", "GEMINI_API_KEY is not configured"),
-    )
-    try:
-        await _register_script_prompt_drill(registry, "triage", "Check {{ data }}")
-        job, _ = await store.create_job(
-            JobCreate(
-                name="triage-job",
-                target_role="manager",
-                drill_id="triage",
-                schedule=IntervalSchedule(type="interval", seconds=60),
-            ),
-            now_utc=clock.now,
-        )
-
-        r1 = await engine.execute_job(job)
-        assert r1.status == "failed"
-        assert r1.error_code == "decision_unavailable"
-        assert len(mail.sent) == 1
-
-        r2 = await engine.execute_job(job)
-        assert r2.status == "skipped_locked"
-        assert len(mail.sent) == 1
-    finally:
-        await store.close()
-
-
 async def test_dry_run_and_test_drill_do_not_send_mail_or_mutate_jobs(tmp_path: Path) -> None:
     outcomes = [
         SubprocessOutcome(
@@ -580,7 +428,7 @@ async def test_dry_run_and_test_drill_do_not_send_mail_or_mutate_jobs(tmp_path: 
         ),
         SubprocessOutcome(
             exit_status="succeeded",
-            result=InvokeResult(status="ok", notify=None, message="Raw data", data={"count": 3}),
+            result=InvokeResult(status="ok", notify=True, message="Raw data", data={"count": 3}),
             stdout="drill stdout",
             stderr="drill stderr",
         ),
@@ -588,7 +436,7 @@ async def test_dry_run_and_test_drill_do_not_send_mail_or_mutate_jobs(tmp_path: 
     engine, store, registry, _, decision, mail, clock = await _make_env(tmp_path, outcomes=outcomes)
     try:
         await _register_script_drill(registry, "pr-watch")
-        await _register_script_prompt_drill(registry, "email-watch", "Evaluate {{ message }}")
+        await _register_script_drill(registry, "email-watch")
 
         job, _ = await store.create_job(
             JobCreate(
@@ -615,16 +463,15 @@ async def test_dry_run_and_test_drill_do_not_send_mail_or_mutate_jobs(tmp_path: 
             dry_run=True,
         )
         assert test_out["drill_id"] == "email-watch"
-        assert test_out["kind"] == "script_prompt"
+        assert test_out["kind"] == "script"
         assert test_out["status"] == "succeeded"
         assert test_out["dry_run"] is True
         assert test_out["notify"] is True
         assert test_out["stdout"] == "drill stdout"
         assert test_out["stderr"] == "drill stderr"
         assert test_out["result"]["message"] == "Raw data"
-        assert test_out["decision"]["summary"] == decision.result.summary
         assert test_out["would_send"] is not None
-        assert "Important update" in test_out["would_send"]["body"]
+        assert "Raw data" in test_out["would_send"]["body"]
         assert len(mail.sent) == 0
         # Only the explicitly created job exists in scheduled jobs.
         assert [j.id for j in await store.list_jobs()] == [job.id]
