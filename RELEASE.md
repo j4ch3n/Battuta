@@ -16,7 +16,7 @@ human acceptance, not agent-run setup checks.
 Ask the owner which bundle to set up if not specified. Each bundle has its own
 platform archive and install instructions: main uses `oracle-ampere`, influencer uses
 `raspberry-pi`. Each bundle installs only its wheels: main needs all nine, and
-influencer omits `battuta-artifacts`, `battuta-memory`, `battuta-speech`, `battuta-doc`, `battuta-location`, `battuta-herald`, and `herald-drills.zip`. The bundle controls private
+influencer omits `battuta-artifacts`, `battuta-memory`, `battuta-speech`, `battuta-doc`, `battuta-location`, `battuta-herald`, `herald-drills.zip`, and the NotebookLM service. The bundle controls private
 configuration and generated services, not the files included in the archive.
 
 | Bundle             | `deployment` | Configured bots                                     | Services to activate after approval                                                    | Setup validation                                                                           |
@@ -140,6 +140,7 @@ keep using that download directory and its verified assets:
 - `battuta-vX.Y.Z-<platform>-arm64.tar.gz` and its `.sha256`, for your platform.
 - Wheels for your bundle (filenames use underscores): `battuta-project`, `battuta-bot-setup`,
   and `battuta-packaging`; main also needs `battuta-artifacts`, `battuta-memory`, `battuta-speech`, `battuta-doc`, `battuta-location`, and `battuta-herald`.
+- Main also needs the pinned upstream NotebookLM tool, which is not a Battuta wheel; see [NotebookLM setup](docs/notebooklm-setup.md).
 - `herald-drills.zip` and `herald-drills.zip.sha256` (main bundle only).
 - `python-tools-version.txt` and `python-tools-SHA256SUMS`.
 
@@ -388,10 +389,20 @@ battuta-packaging install-services --root "$install_path" \
   --deployment "${deployment:?Choose main or influencer}"
 ```
 
-The main bundle writes CoS, Manager, memory, artifact, speech, document, location, herald, and
+The main bundle writes CoS, Manager, memory, artifact, speech, document, location, herald, NotebookLM, and
 `battuta-worker@.service` definitions. The influencer bundle writes only the
 `battuta-worker@.service` definition. Confirm the printed activation
 list matches the table above before proceeding.
+
+For the main bundle, run the NotebookLM pre-start checks before activation. They fail if port
+8999 is in use or the operator's login file does not pass; stop and report, do not repair:
+
+```bash
+battuta-packaging notebooklm-check
+```
+
+Setup of the login file and the post-activation health check are in
+[NotebookLM setup](docs/notebooklm-setup.md).
 It prints the exact reload/activation commands for the configured count, but does
 not execute them. Conflicting units, symlinks, and excess running workers stop setup.
 `--replace` requires explicit approval and stopped affected services; review custom
@@ -472,6 +483,7 @@ the owner confirms it.
 | Shared speech MCP                                                      | [Speech setup](docs/speech-service-setup.md)                                    |
 | Document parsing MCP (main only)                                       | [Document service setup](docs/doc-service-setup.md)                             |
 | Location MCP and map exports (main only)                               | [Location service setup](docs/location-service-setup.md)                        |
+| NotebookLM MCP for CoS and researcher harness (main only)              | [NotebookLM setup](docs/notebooklm-setup.md)                                    |
 | Artifact service and CLI                                               | [Artifact setup](docs/artifact-service-setup.md)                                |
 | Project-management CLI                                                 | Installed with the Python wheels above                                          |
 | Assignment MCP                                                         | [Assignment setup](docs/assignments-setup.md)                                   |
