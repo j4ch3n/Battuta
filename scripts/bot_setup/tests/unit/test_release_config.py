@@ -124,6 +124,15 @@ def test_main_release_registers_declared_harness_servers_once_per_run(deployment
     assert len(registrations) == 1 and registrations[0]
 
 
+def test_release_does_not_register_researcher_only_notebooklm_in_shared_claude_home(deployment):
+    root, home, env_file = deployment
+    release.configure_release(root, env_file=env_file, home=home)
+    assert "notebooklm" not in {name for batch in registrations for name in batch}
+    assert "battuta-doc" in {name for batch in registrations for name in batch}
+    researcher = json.loads((home / ".battuta/pi-bots/worker-1/.pi/harness-mcp.json").read_text())
+    assert "notebooklm" in {server["name"] for server in researcher["servers"]}
+
+
 def test_harness_config_is_written_for_workers_only(deployment):
     root, home, env_file = deployment
     release.configure_release(root, env_file=env_file, home=home)

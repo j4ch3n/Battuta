@@ -87,7 +87,7 @@ def configure_release(root: Path, *, env_file: Path, home: Path, deployment: str
     # Provision only after every instance has passed preflight; never start a bot.
     results = []
     skipped = []
-    declared = sorted({name for _, _, manifest in instances if manifest.harness for name in manifest.harness.mcp})
+    declared = sorted({name for _, _, manifest in instances if manifest.harness for name in manifest.harness.mcp if name != "notebooklm"})
     if declared:
         results.extend(register_harness_mcp(home, declared))
     # Generated MCP is written before private templates so release servers win over template copies.

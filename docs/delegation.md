@@ -29,6 +29,9 @@ Coder and researcher harnesses receive `battuta-doc`, `battuta-location` and `sp
 review mode. Claude Code uses host-user configuration registered with
 `claude mcp add-json`; existing entries are preserved. Its 1020000 ms timeout
 exceeds document conversion's 15-minute blocking cap.
+NotebookLM is the exception: release setup does not register it in the shared
+Claude Code user configuration. The Claude proxy reads the researcher's private
+`.pi/harness-mcp.json` and passes it only to that worker's sessions.
 
 The Antigravity proxy sends each worker's private `.pi/harness-mcp.json` servers
 on every ACP session, scoped to that worker's runs, not global configuration.

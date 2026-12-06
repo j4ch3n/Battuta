@@ -53,7 +53,9 @@ declare `battuta-doc`, `battuta-location` and `speech`; review runs use the same
 
 - **Claude Code:** setup registers servers in the user configuration with
   `claude mcp add-json`. Existing entries are preserved. The timeout is
-  1020000 ms, above the document service's 15-minute blocking cap.
+  1020000 ms, above the document service's 15-minute blocking cap. NotebookLM
+  is selected per researcher session from its private `.pi/harness-mcp.json`,
+  not registered in the shared user configuration.
 - **Antigravity:** setup writes each worker's `.pi/harness-mcp.json`, rather than
   using global MCP configuration. Check the file in each configured instance.
 

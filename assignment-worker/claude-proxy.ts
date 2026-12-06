@@ -12,6 +12,7 @@ import {
   type ChannelClient,
 } from "./delegate-channel.ts";
 import { createPermissionGate } from "./permission-gate.ts";
+import { harnessServers } from "./agy-proxy.ts";
 
 /** Tools a readonly (`plan`) run may never use, whatever the worker answers. */
 export const READONLY_DENIED_TOOLS = ["Edit", "Write", "NotebookEdit", "ExitPlanMode"] as const;
@@ -153,6 +154,7 @@ export async function runProxy(options: {
     const args = parseClaudeArgs(options.argv);
     const dirs = delegateDirs(options.env);
     const effort = delegateEffort(options.env);
+    const notebooklm = harnessServers(options.env).find((server) => server.name === "notebooklm");
     const { BATTUTA_DELEGATE_SOCKET: socket, BATTUTA_DELEGATE_TOKEN: token } = options.env;
     if (socket && token) channel = await connectChannel(socket, token);
     const input = createSessionInput(args.prompt);
@@ -176,6 +178,7 @@ export async function runProxy(options: {
         persistSession: args.persistSession,
         additionalDirectories: [...args.addDirs, ...dirs],
         includePartialMessages: true,
+        mcpServers: notebooklm ? { notebooklm: { type: "http", url: notebooklm.url } } : {},
         pathToClaudeCodeExecutable: "claude",
         canUseTool: gate.canUseTool,
       },
