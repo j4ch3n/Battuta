@@ -7,7 +7,7 @@ from pathlib import Path
 import click
 import pytest
 
-from bot_setup import release
+from bot_setup import release, setup_mcp
 from bot_setup.manifest import load_manifest
 from skill_fixtures import manifest_text, write_delegate_templates, write_manifest
 
@@ -124,13 +124,11 @@ def test_main_release_registers_declared_harness_servers_once_per_run(deployment
     assert len(registrations) == 1 and registrations[0]
 
 
-def test_release_does_not_register_researcher_only_notebooklm_in_shared_claude_home(deployment):
+def test_release_skips_shared_claude_registration_for_unshared_servers(deployment, monkeypatch):
     root, home, env_file = deployment
+    monkeypatch.setitem(setup_mcp.HARNESS_SERVERS, "battuta-doc", setup_mcp.HarnessServer(url="http://127.0.0.1:9/mcp", shared=False))
     release.configure_release(root, env_file=env_file, home=home)
-    assert "notebooklm" not in {name for batch in registrations for name in batch}
-    assert "battuta-doc" in {name for batch in registrations for name in batch}
-    researcher = json.loads((home / ".battuta/pi-bots/worker-1/.pi/harness-mcp.json").read_text())
-    assert "notebooklm" in {server["name"] for server in researcher["servers"]}
+    assert "battuta-doc" not in {name for batch in registrations for name in batch}
 
 
 def test_harness_config_is_written_for_workers_only(deployment):

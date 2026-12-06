@@ -118,12 +118,17 @@ def render_bot_server(name: str, context: Context) -> dict | None:
 @dataclass(frozen=True)
 class HarnessServer:
     url: str
-    # Claude Code's per-server timeout. The Antigravity ACP session has no timeout field, so it is not set there.
+    # Claude Code's per-server tool-call timeout. The Antigravity ACP session has no timeout field, so it is not set there.
     timeout_ms: int | None = None
+    # False keeps the server out of the shared Claude Code user configuration; delegated runs still get it from harness-mcp.json.
+    shared: bool = True
+
+    def timeout_field(self) -> dict:
+        return {} if self.timeout_ms is None else {"timeout": self.timeout_ms}
 
 
 HARNESS_SERVERS: dict[str, HarnessServer] = {
-    name: HarnessServer(url=_fill(entry["url"], CONFIG["endpoints"]), timeout_ms=entry.get("timeout_ms"))
+    name: HarnessServer(url=_fill(entry["url"], CONFIG["endpoints"]), timeout_ms=entry.get("timeout_ms"), shared=entry.get("shared", True))
     for name, entry in CONFIG["harness"].items()
 }
 
@@ -178,10 +183,8 @@ def configure_bot_mcp(bot_dir: Path, names: list[str], *, role: str, supabase_ur
 def write_harness_config(pi_dir: Path, names: list[str]) -> bool:
     """Write the worker's `harness-mcp.json`, which the Antigravity proxy sends on each ACP session."""
     _check_ids(names, HARNESS_SERVERS, "harness")
-    return _write_if_changed(pi_dir / "harness-mcp.json", {"servers": [
-        {"name": name, "url": HARNESS_SERVERS[name].url, **({"timeout": HARNESS_SERVERS[name].timeout_ms} if HARNESS_SERVERS[name].timeout_ms is not None else {})}
-        for name in names
-    ]}, ".harness-mcp-")
+    servers = [{"name": name, "url": HARNESS_SERVERS[name].url, **HARNESS_SERVERS[name].timeout_field()} for name in names]
+    return _write_if_changed(pi_dir / "harness-mcp.json", {"servers": servers}, ".harness-mcp-")
 
 
 def _register_claude(home: Path, name: str, server: HarnessServer) -> bool:
@@ -192,7 +195,7 @@ def _register_claude(home: Path, name: str, server: HarnessServer) -> bool:
     env = {**os.environ, "HOME": str(home)}
     if subprocess.run([claude, "mcp", "get", name], env=env, capture_output=True).returncode == 0:
         return False
-    config = {"type": "http", "url": server.url, **({"timeout": server.timeout_ms} if server.timeout_ms is not None else {})}
+    config = {"type": "http", "url": server.url, **server.timeout_field()}
     result = subprocess.run([claude, "mcp", "add-json", "--scope", "user", name, json.dumps(config)], env=env, capture_output=True, text=True)
     if result.returncode != 0:
         raise click.ClickException(f"Could not register {name} with Claude Code: {result.stderr.strip() or result.stdout.strip()}")
@@ -203,3 +206,8 @@ def register_harness_mcp(home: Path, names: list[str]) -> list[tuple[str, bool]]
     """Register each declared harness server with Claude Code. Returns `(label, added)` for each server."""
     _check_ids(names, HARNESS_SERVERS, "harness")
     return [(f"Claude Code mcp: {name}", _register_claude(home, name, HARNESS_SERVERS[name])) for name in sorted(set(names))]
+
+
+def shared_harness_mcp(names: list[str]) -> list[str]:
+    """Drop servers marked `shared = false`; unknown ids pass through so `register_harness_mcp` rejects them."""
+    return [name for name in names if name not in HARNESS_SERVERS or HARNESS_SERVERS[name].shared]

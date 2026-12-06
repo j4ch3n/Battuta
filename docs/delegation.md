@@ -30,8 +30,8 @@ review mode. Release setup keeps the shared Claude Code user registrations for
 existing servers, with a 1020000 ms document timeout above the 15-minute
 blocking cap. Delegated Claude sessions use only the worker's private
 `.pi/harness-mcp.json` selections, ignoring user and project MCP settings.
-NotebookLM is never registered in the shared user configuration; only the
-researcher's selected sessions receive it.
+Servers marked `shared = false` in `setup_mcp.toml` (NotebookLM) stay out of the
+shared user configuration; only the worker that selects them receives them.
 
 The Antigravity proxy sends each worker's private `.pi/harness-mcp.json` servers
 on every ACP session, scoped to that worker's runs, not global configuration.

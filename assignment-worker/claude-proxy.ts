@@ -12,7 +12,7 @@ import {
   type ChannelClient,
 } from "./delegate-channel.ts";
 import { createPermissionGate } from "./permission-gate.ts";
-import { readHarnessConfig } from "./agy-proxy.ts";
+import { readHarnessConfig } from "./harness-config.ts";
 
 /** Tools a readonly (`plan`) run may never use, whatever the worker answers. */
 export const READONLY_DENIED_TOOLS = ["Edit", "Write", "NotebookEdit", "ExitPlanMode"] as const;

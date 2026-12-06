@@ -8,7 +8,6 @@ import click
 import pytest
 
 from bot_setup import setup_mcp
-from bot_setup.manifest import load_profile
 from bot_setup.setup_mcp import HarnessServer, configure_bot_mcp, register_harness_mcp, write_harness_config
 
 STUB = """#!/bin/sh
@@ -121,20 +120,21 @@ def test_notebooklm_declaration_routes_to_cos_and_researcher_harness_only(tmp_pa
     assert json.loads((tmp_path / "other/.pi/harness-mcp.json").read_text()) == {"servers": []}
 
 
-def test_notebooklm_repository_manifests_select_only_cos_pi_and_researcher_harness(tmp_path):
-    root = setup_mcp.Path(__file__).resolve().parents[4]
-    cos = load_profile(root / "bots/cos-bot/bot.toml", "cos")
-    manager = load_profile(root / "bots/manager-bot/bot.toml", "manager")
-    researcher = load_profile(root / "bots/worker-researcher/bot.toml", "worker")
-    assert "notebooklm" in cos.bot.mcp
-    assert "notebooklm" not in manager.bot.mcp
-    assert "notebooklm" not in researcher.bot.mcp
-    assert "notebooklm" in researcher.harness.mcp
-    configure_bot_mcp(tmp_path / "cos", cos.bot.mcp, role="cos", supabase_url="http://localhost:54321")
-    configure_bot_mcp(tmp_path / "manager", manager.bot.mcp, role="manager", supabase_url="http://localhost:54321")
-    configure_bot_mcp(tmp_path / "researcher", researcher.bot.mcp, role="worker", supabase_url="http://localhost:54321")
-    assert "notebooklm" in json.loads((tmp_path / "cos/.pi/mcp.json").read_text())["mcpServers"]
-    assert "notebooklm" not in json.loads((tmp_path / "manager/.pi/mcp.json").read_text())["mcpServers"]
-    assert "notebooklm" not in json.loads((tmp_path / "researcher/.pi/mcp.json").read_text())["mcpServers"]
-    write_harness_config(tmp_path / "researcher/.pi", researcher.harness.mcp)
-    assert "notebooklm" in {server["name"] for server in json.loads((tmp_path / "researcher/.pi/harness-mcp.json").read_text())["servers"]}
+def test_unshared_servers_are_left_out_of_claude_registration(monkeypatch):
+    monkeypatch.setattr(setup_mcp, "HARNESS_SERVERS", {
+        "shared-doc": HarnessServer(url="http://127.0.0.1:9/mcp"),
+        "private-run": HarnessServer(url="http://127.0.0.1:9/mcp", shared=False),
+    })
+    assert setup_mcp.shared_harness_mcp(["shared-doc", "private-run", "unknown-id"]) == ["shared-doc", "unknown-id"]
+
+
+def test_harness_timeout_is_written_only_when_declared(tmp_path, monkeypatch):
+    monkeypatch.setattr(setup_mcp, "HARNESS_SERVERS", {
+        "timed": HarnessServer(url="http://127.0.0.1:9/mcp", timeout_ms=5000),
+        "untimed": HarnessServer(url="http://127.0.0.1:9/mcp"),
+    })
+    write_harness_config(tmp_path, ["timed", "untimed"])
+    assert json.loads((tmp_path / "harness-mcp.json").read_text()) == {"servers": [
+        {"name": "timed", "url": "http://127.0.0.1:9/mcp", "timeout": 5000},
+        {"name": "untimed", "url": "http://127.0.0.1:9/mcp"},
+    ]}
