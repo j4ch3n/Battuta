@@ -78,10 +78,12 @@ def test_unknown_harness_server_is_rejected_before_registration(claude, names):
     assert not (claude / "claude-mcp.json").exists()
 
 
-def test_harness_file_lists_declared_servers_without_timeout(tmp_path):
+def test_harness_file_lists_declared_servers_with_claude_timeout(tmp_path):
     pi = tmp_path / ".pi"
     assert write_harness_config(pi, [SERVER]) is True
-    assert json.loads((pi / "harness-mcp.json").read_text()) == {"servers": [{"name": SERVER, "url": "http://127.0.0.1:9/mcp"}]}
+    assert json.loads((pi / "harness-mcp.json").read_text()) == {
+        "servers": [{"name": SERVER, "url": "http://127.0.0.1:9/mcp", "timeout": 1000}]
+    }
     assert (pi / "harness-mcp.json").stat().st_mode & 0o777 == 0o600
 
 

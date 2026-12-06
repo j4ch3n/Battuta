@@ -178,7 +178,10 @@ def configure_bot_mcp(bot_dir: Path, names: list[str], *, role: str, supabase_ur
 def write_harness_config(pi_dir: Path, names: list[str]) -> bool:
     """Write the worker's `harness-mcp.json`, which the Antigravity proxy sends on each ACP session."""
     _check_ids(names, HARNESS_SERVERS, "harness")
-    return _write_if_changed(pi_dir / "harness-mcp.json", {"servers": [{"name": name, "url": HARNESS_SERVERS[name].url} for name in names]}, ".harness-mcp-")
+    return _write_if_changed(pi_dir / "harness-mcp.json", {"servers": [
+        {"name": name, "url": HARNESS_SERVERS[name].url, **({"timeout": HARNESS_SERVERS[name].timeout_ms} if HARNESS_SERVERS[name].timeout_ms is not None else {})}
+        for name in names
+    ]}, ".harness-mcp-")
 
 
 def _register_claude(home: Path, name: str, server: HarnessServer) -> bool:

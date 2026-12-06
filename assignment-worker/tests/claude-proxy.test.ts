@@ -252,7 +252,7 @@ describe("runProxy", () => {
         join(researcher, "harness-mcp.json"),
         JSON.stringify({
           servers: [
-            { name: "battuta-doc", url: "http://127.0.0.1:8903/mcp" },
+            { name: "battuta-doc", url: "http://127.0.0.1:8903/mcp", timeout: 1020000 },
             { name: "notebooklm", url: "http://127.0.0.1:8999/mcp" },
           ],
         }),
@@ -260,15 +260,19 @@ describe("runProxy", () => {
       await writeFile(
         join(coder, "harness-mcp.json"),
         JSON.stringify({
-          servers: [{ name: "battuta-doc", url: "http://127.0.0.1:8903/mcp" }],
+          servers: [{ name: "battuta-doc", url: "http://127.0.0.1:8903/mcp", timeout: 1020000 }],
         }),
       );
       await run(query, { PI_CODING_AGENT_DIR: researcher });
       await run(query, { PI_CODING_AGENT_DIR: coder });
       expect(calls[0].mcpServers).toEqual({
+        "battuta-doc": { type: "http", url: "http://127.0.0.1:8903/mcp", timeout: 1020000 },
         notebooklm: { type: "http", url: "http://127.0.0.1:8999/mcp" },
       });
-      expect(calls[1].mcpServers).toEqual({});
+      expect(calls[1].mcpServers).toEqual({
+        "battuta-doc": { type: "http", url: "http://127.0.0.1:8903/mcp", timeout: 1020000 },
+      });
+      expect(calls.map((call) => call.strictMcpConfig)).toEqual([true, true]);
     } finally {
       await rm(researcher, { recursive: true, force: true });
       await rm(coder, { recursive: true, force: true });

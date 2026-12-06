@@ -40,7 +40,9 @@ export type AcpMcpServer = { type: "http"; name: string; url: string; headers: [
  * The worker's delegated-run servers, from `harness-mcp.json` that setup writes into its `PI_CODING_AGENT_DIR`.
  * No file means no servers; a file that does not match the shape throws, so the run does not start without it.
  */
-export function harnessServers(env: NodeJS.ProcessEnv): AcpMcpServer[] {
+export function readHarnessConfig(
+  env: NodeJS.ProcessEnv,
+): { name: string; url: string; timeout?: number }[] {
   if (!env.PI_CODING_AGENT_DIR) return [];
   let text: string;
   try {
@@ -55,11 +57,19 @@ export function harnessServers(env: NodeJS.ProcessEnv): AcpMcpServer[] {
     !servers ||
     !servers.every(
       (server) =>
-        isRecord(server) && typeof server.name === "string" && typeof server.url === "string",
+        isRecord(server) &&
+        typeof server.name === "string" &&
+        typeof server.url === "string" &&
+        (server.timeout === undefined ||
+          (Number.isSafeInteger(server.timeout) && (server.timeout as number) > 0)),
     )
   )
     throw new Error('harness-mcp.json must be {"servers": [{"name": string, "url": string}]}');
-  return (servers as { name: string; url: string }[]).map(({ name, url }) => ({
+  return servers as { name: string; url: string; timeout?: number }[];
+}
+
+export function harnessServers(env: NodeJS.ProcessEnv): AcpMcpServer[] {
+  return readHarnessConfig(env).map(({ name, url }) => ({
     type: "http",
     name,
     url,
