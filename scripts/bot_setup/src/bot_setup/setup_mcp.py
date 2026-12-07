@@ -85,7 +85,7 @@ class Context:
     role: str
     supabase_url: str
     memory_url: str | None
-    speech: bool
+    studio: bool
 
 
 def _fill(value: Any, placeholders: dict[str, str]) -> Any:
@@ -103,9 +103,9 @@ def render_bot_server(name: str, context: Context) -> dict | None:
     entry = BOT_SERVERS[name]
     if context.role not in entry["roles"]:
         raise click.ClickException(f"MCP server {name} is not available to {context.role} bots")
-    if entry.get("requires_speech") and not context.speech:
+    if entry.get("requires_studio") and not context.studio:
         return None
-    shared = {key: value for key, value in entry.items() if key not in {"roles", "requires_speech", *ROLES}}
+    shared = {key: value for key, value in entry.items() if key not in {"roles", "requires_studio", *ROLES}}
     placeholders = {**CONFIG["endpoints"], "supabase": context.supabase_url}
     if context.memory_url is not None:
         placeholders.update(memory=context.memory_url, memory_read=read_endpoint(context.memory_url))
@@ -128,10 +128,10 @@ HARNESS_SERVERS: dict[str, HarnessServer] = {
 }
 
 
-def _context(role: str, supabase_url: str, memory_url: str | None, speech: bool) -> Context:
+def _context(role: str, supabase_url: str, memory_url: str | None, studio: bool) -> Context:
     if role not in ROLES:
         raise click.ClickException("Bot role must be cos, manager or worker")
-    return Context(role=role, supabase_url=supabase_origin(supabase_url), memory_url=validate_memory_url(memory_url) if role != "worker" else None, speech=speech)
+    return Context(role=role, supabase_url=supabase_origin(supabase_url), memory_url=validate_memory_url(memory_url) if role != "worker" else None, studio=studio)
 
 
 def _check_ids(names: list[str], catalog: dict, label: str) -> None:
@@ -149,13 +149,13 @@ def _write_if_changed(path: Path, data: dict, prefix: str) -> bool:
     return True
 
 
-def configure_bot_mcp(bot_dir: Path, names: list[str], *, role: str, supabase_url: str, memory_url: str | None = None, speech: bool = True) -> bool:
+def configure_bot_mcp(bot_dir: Path, names: list[str], *, role: str, supabase_url: str, memory_url: str | None = None, studio: bool = True) -> bool:
     """Write the Pi bot's `.pi/mcp.json`: owned ids are replaced by the declared ones, other entries are kept.
 
     Owned ids that are no longer declared are removed. Returns whether the file changed.
     """
     _check_ids(names, BOT_SERVERS, "bot")
-    context = _context(role, supabase_url, memory_url, speech)
+    context = _context(role, supabase_url, memory_url, studio)
     path = bot_dir / ".pi/mcp.json"
     config = read_config(path)
     servers = config.get("mcpServers", {})

@@ -10,6 +10,8 @@ import click
 import pytest
 
 from bot_setup.configure import configure_source, configure_worker
+from bot_setup.manifest import load_manifest
+from bot_setup.setup_mcp import configure_bot_mcp, write_harness_config
 from skill_fixtures import write_delegate_templates, write_manifest
 
 
@@ -211,3 +213,30 @@ def test_reconfiguration_replaces_only_previous_installation_owned_resources(wor
     assert "/private/custom.ts" in configured["extensions"]
     configure_worker(second, bot_dir=worker.bot, profile=second / "bots/worker-researcher", env_file=worker.env)
     assert json.loads(settings_path.read_text()) == configured
+
+
+REPOSITORY = Path(__file__).parents[4]
+
+
+@pytest.mark.parametrize("profile,role,pi_studio,harness_studio", [
+    ("cos-bot", "cos", True, False),
+    ("manager-bot", "manager", False, False),
+    ("worker-coder", "worker", False, True),
+    ("worker-researcher", "worker", False, True),
+    ("worker-ml", "worker", False, True),
+    ("worker-influencer", "worker", False, False),
+])
+def test_source_studio_access_matrix(tmp_path, profile, role, pi_studio, harness_studio):
+    manifest = load_manifest(REPOSITORY / "bots" / profile / "bot.toml")
+    configure_bot_mcp(tmp_path, manifest.bot.mcp, role=role, memory_url="http://127.0.0.1:8901/mcp", supabase_url="http://127.0.0.1:54321")
+    servers = json.loads((tmp_path / ".pi/mcp.json").read_text())["mcpServers"]
+    # Only CoS has studio in its own Pi session; speech is disabled for every bot.
+    assert ("studio" in servers) == pi_studio
+    assert servers["speech"] == {"enabled": False}
+    # Workers reach studio only through their delegated harnesses, with its skill.
+    harness = manifest.harness
+    assert ("studio" in (harness.mcp if harness else [])) == harness_studio
+    assert ("studio" in (harness.skills if harness else [])) == harness_studio
+    write_harness_config(tmp_path / ".pi", harness.mcp if harness else [])
+    written = {server["name"] for server in json.loads((tmp_path / ".pi/harness-mcp.json").read_text())["servers"]}
+    assert ("studio" in written) == harness_studio

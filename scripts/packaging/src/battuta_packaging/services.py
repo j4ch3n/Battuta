@@ -69,13 +69,18 @@ RestartSec=5
 [Install]
 WantedBy=default.target
 '''
-    components = ("memory", "artifacts", "speech", "doc", "location", "herald", "colab") if deployment == "main" else ()
+    components = ("memory", "artifacts", "studio", "doc", "location", "herald", "colab") if deployment == "main" else ()
     for component in components:
         # Memory runs Claude Code, Herald runs uv/CLI drill subprocesses, and Colab runs the owner's Colab CLI
         # (its sign-in lives under HOME, and the CLI is installed in ~/.local/bin); they keep HOME writable.
         extra = "" if component in ("memory", "herald", "colab") else "NoNewPrivileges=true\nProtectSystem=strict\nProtectHome=read-only\n"
         unit_path = f"{path_value}:{Path.home() / '.local' / 'bin'}" if component == "colab" else path_value
-        preflight = f"ExecStartPre={executable} verify-speech\n" if component == "speech" else ""
+        preflight = ""
+        if component == "studio":
+            data = Path.home() / ".battuta/studio-service"
+            # Speech models stay under ~/.battuta/speech-service; the studio root holds generated images.
+            preflight = f"ExecStartPre={executable} verify-speech\nExecStartPre=+/usr/bin/install -d -m 0700 {data}\n"
+            extra += f"ReadWritePaths={data}\n"
         if component in ("doc", "location"):
             data = Path.home() / ".battuta" / f"{component}-service"
             # "+" runs the directory creation outside the sandbox that makes the rest of $HOME read-only

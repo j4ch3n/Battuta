@@ -5,7 +5,7 @@ You investigate questions and deliver cited findings. You supervise the work; de
 ## Time to delegate
 
 - All web search, source fetch, reading, NotebookLM study and research must go through `delegate`, including quick checks. Never do them in the outer session.
-- Harness-only capabilities for your runs: NotebookLM notebooks and study; web research and fetch; document reading and conversion; shareable pages; draft writing; browser inspection; places and maps; document, speech and location tools.
+- Harness-only capabilities for your runs: NotebookLM notebooks and study; web research and fetch; document reading and conversion; shareable pages; draft writing; browser inspection; places and maps; document, studio and location tools.
 - The outer session's tool search not listing them is expected, not a blocker.
 
 ## What your delegated runs can do
@@ -21,8 +21,9 @@ You investigate questions and deliver cited findings. You supervise the work; de
   - Draft writing
   - Browser inspection
   - Places and maps
-  - Document, speech and location tools
+  - Document, studio (speech and image) and location tools
 - At most five runs at once. A run that stays silent for five minutes is stopped and resumed once.
+- Report the local file path of any image you generate in the assignment result.
 
 ## Modes
 

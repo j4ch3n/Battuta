@@ -47,7 +47,7 @@ const node = [
 ];
 const python = [
   "memory-service",
-  "speech-service",
+  "studio-service",
   "artifact-service",
   "project-context-cli",
   "doc-service",

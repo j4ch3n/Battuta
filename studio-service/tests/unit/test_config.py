@@ -1,0 +1,46 @@
+import pytest
+
+from battuta_studio.config import DEFAULT_IMAGE_MODEL, IMAGE_MODELS, StudioError, from_env
+
+KEY = "AIza-test-secret-value"
+
+
+def test_empty_env_leaves_image_unconfigured_with_default_model():
+    config = from_env({})
+    assert config.gemini_api_key is None
+    assert config.image_model == DEFAULT_IMAGE_MODEL
+
+
+@pytest.mark.parametrize("model", IMAGE_MODELS)
+def test_model_override_accepts_allowlisted_models(model):
+    assert from_env({"GEMINI_API_KEY": KEY, "BATTUTA_STUDIO_IMAGE_MODEL": model}).image_model == model
+
+
+@pytest.mark.parametrize("env", [
+    {"BATTUTA_STUDIO_IMAGE_MODEL": "gemini-9-unknown"},
+    {"GEMINI_API_KEY": "has space"},
+    {"GEMINI_API_KEY": "line\nbreak"},
+], ids=["model-not-allowlisted", "key-with-space", "key-with-newline"])
+def test_invalid_values_raise_invalid_config(env):
+    with pytest.raises(StudioError) as caught:
+        from_env(env)
+    assert caught.value.code == "invalid_config"
+    assert "has space" not in caught.value.message
+
+
+@pytest.mark.parametrize("blank", ["", "   "])
+def test_blank_values_count_as_unset(blank):
+    config = from_env({"GEMINI_API_KEY": blank, "BATTUTA_STUDIO_IMAGE_MODEL": blank})
+    assert config.gemini_api_key is None and config.image_model == DEFAULT_IMAGE_MODEL
+
+
+def test_other_google_names_are_never_read():
+    assert from_env({"GOOGLE_API_KEY": KEY, "GOOGLE_MAP_SERVER_API_KEY": KEY}).gemini_api_key is None
+
+
+def test_key_never_appears_in_repr_or_error_text():
+    config = from_env({"GEMINI_API_KEY": KEY})
+    assert KEY not in repr(config) and KEY not in str(config)
+    with pytest.raises(StudioError) as caught:
+        from_env({"GEMINI_API_KEY": KEY, "BATTUTA_STUDIO_IMAGE_MODEL": "bad"})
+    assert KEY not in caught.value.message

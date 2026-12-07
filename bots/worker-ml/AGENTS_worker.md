@@ -18,8 +18,9 @@ You write machine-learning code and notebooks, start runs on Colab accelerators,
   - Shareable pages and artifacts
   - Research
   - Code simplicity review, repo audit and debt ledger
-  - Document tools
+  - Document and studio (speech and image) tools
 - At most five runs at once. A run that stays silent for five minutes is stopped and resumed once.
+- Report the local file path of any image you generate in the assignment result.
 
 ## Modes
 

@@ -3,7 +3,7 @@ import struct
 
 import pytest
 
-from battuta_speech.audio import decode_audio, encode_audio
+from battuta_studio.speech.audio import decode_audio, encode_audio
 
 pytestmark = pytest.mark.integration
 

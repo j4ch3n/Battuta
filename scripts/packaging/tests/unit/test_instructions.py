@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[4]
 TAG = "v0.3.4"
 TOOL_VERSION = "0.3.4+g189e492"
 RELEASE_URL = f"https://github.com/j4ch3n/Battuta/releases/download/{TAG}"
-PACKAGES = ["battuta_project", "battuta_artifacts", "battuta_memory", "battuta_speech", "battuta_doc", "battuta_location", "battuta_herald", "battuta_colab", "battuta_bot_setup", "battuta_packaging"]
+PACKAGES = ["battuta_project", "battuta_artifacts", "battuta_memory", "battuta_studio", "battuta_doc", "battuta_location", "battuta_herald", "battuta_colab", "battuta_bot_setup", "battuta_packaging"]
 HERALD_DRILLS_DIGEST = hashlib.sha256(b"herald-drills").hexdigest()
 
 
@@ -41,7 +41,7 @@ def render(release, platform):
     "platform,expected,absent",
     [
         ("oracle-ampere", PACKAGES, []),
-        ("raspberry-pi", ["battuta_project", "battuta_bot_setup", "battuta_packaging"], ["battuta_artifacts", "battuta_memory", "battuta_speech", "battuta_doc", "battuta_location", "battuta_herald", "battuta_colab"]),
+        ("raspberry-pi", ["battuta_project", "battuta_bot_setup", "battuta_packaging"], ["battuta_artifacts", "battuta_memory", "battuta_studio", "battuta_doc", "battuta_location", "battuta_herald", "battuta_colab"]),
     ],
     ids=["oracle-ampere", "raspberry-pi"],
 )
@@ -74,6 +74,12 @@ def test_missing_wheel_digest_stops_rendering(release):
     sums.write_text("\n".join(line for line in sums.read_text().splitlines() if "battuta_memory" not in line) + "\n")
     with pytest.raises(click.ClickException, match="Missing wheel digest"):
         render(release, "oracle-ampere")
+
+
+def test_main_bundle_names_studio_not_speech(release):
+    text = render(release, "oracle-ampere")
+    assert "battuta_studio-" in text and "battuta_speech" not in text
+    assert "studio" in text.split("services and review")[1]
 
 
 def test_missing_herald_drills_digest_stops_rendering(release):

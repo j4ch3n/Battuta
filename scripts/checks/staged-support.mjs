@@ -6,7 +6,7 @@ const root = resolve(import.meta.dirname, "../..");
 const prefixes = {
   scripts: "scripts/",
   "memory-service": "memory-service/",
-  "speech-service": "speech-service/",
+  "studio-service": "studio-service/",
   "artifact-service": "artifact-service/",
   "project-context-cli": "project-context-cli/",
   "doc-service": "doc-service/",

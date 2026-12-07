@@ -3,8 +3,8 @@ import logging
 import numpy as np
 import pytest
 
-from battuta_speech import phonemes
-from battuta_speech.phonemes import ARPABET, Guesser, Phonemizer, inflections, kokoro_phonemes, load_lexicon
+from battuta_studio.speech import phonemes
+from battuta_studio.speech.phonemes import ARPABET, Guesser, Phonemizer, inflections, kokoro_phonemes, load_lexicon
 
 ENGLISH = {"hello": "h ə l ˈ O", "cat": "k ˈ æ t", "g": "ʤ ˈ i", "p": "p ˈ i", "u": "j ˈ u", "s": "ˈ ɛ s", "nasa": "n ˈ æ s ə"}
 CHINESE = {"你": "ㄋ ㄧ 3", "你好": "ㄋ ㄧ 2 ㄏ ㄠ 3", "好": "ㄏ ㄠ 3"}

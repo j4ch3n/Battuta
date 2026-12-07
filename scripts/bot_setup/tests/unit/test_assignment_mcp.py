@@ -9,9 +9,9 @@ import pytest
 from bot_setup import setup_mcp
 
 DECLARED = {
-    "cos": ["linear", "memory", "assignments", "speech", "luma"],
-    "manager": ["linear", "memory", "assignments"],
-    "worker": ["assignments", "assignment-files"],
+    "cos": ["linear", "memory", "assignments", "speech", "studio", "luma"],
+    "manager": ["linear", "memory", "assignments", "speech"],
+    "worker": ["assignments", "assignment-files", "speech"],
 }
 
 
@@ -44,7 +44,21 @@ def test_assignment_mcp_preserves_custom_auth_and_role_appropriate_access(tmp_pa
     assert data["mcpServers"]["other"] == {"command": "custom"}
     assert (pi / "mcp-auth.json").read_bytes() == b'private-auth'
     assert (pi / "mcp.json").stat().st_mode & 0o777 == 0o600
+    if role == "worker":
+        assert "claim_assignment" not in server["toolExposure"]
+        assert "get_assignment" in server["toolExposure"]
+        assert "memory" not in data["mcpServers"]
+        assert set(data["mcpServers"]) == {"other", "assignments", "assignment-files", "speech"}
+        remote = data["mcpServers"]["assignment-files"]
+        assert remote["url"] == url.rstrip("/") + "/functions/v1/assignment-files"
+        assert remote["headers"] == {"apikey": "${SUPABASE_SECRET_KEY}"}
+        assert remote["exposure"] == "hidden"
+        assert remote["toolExposure"] == {"list_assignment_files": "codemode", "download_assignment_file": "codemode"}
+    else:
+        assert "assignment-files" not in data["mcpServers"]
     assert not (pi / "settings.json").exists()
+    assert data["mcpServers"]["speech"] == {"enabled": False}
+    assert ("studio" in data["mcpServers"]) == (role == "cos")
 
 
 @pytest.mark.parametrize("url", ["", "invalid", "http://example.com", "https://user:private-password@example.com", "https://example.com?secret=private-password", "https://example.com/#fragment", "https://example.com/path", "https://exa mple.com", "https://example.com\\path", "https://example.com/\n", "https://bad_host.example", "https://-bad.example"],

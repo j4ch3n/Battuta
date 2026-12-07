@@ -77,7 +77,7 @@ def configure_release(root: Path, *, env_file: Path, home: Path, deployment: str
             if not (private / ".pi/settings.json").exists():
                 browser_settings(profile, private, home=home, bot=bot)
             browsers[private] = (bot, profile)
-        mcp_bots.append((role, private, manifest))
+        mcp_bots.append((role, private, manifest, deployment == "main" and profile.name != "worker-influencer"))
         read_config(profile / ".pi/web-search.json")
         if role == "cos":
             telegram_files.append((private / ".pi/telegram.json", merged_json(private / ".pi/telegram.json", profile / ".pi/telegram.json", telegram)))
@@ -88,9 +88,9 @@ def configure_release(root: Path, *, env_file: Path, home: Path, deployment: str
     results = []
     skipped = []
     # Generated MCP is written before private templates so release servers win over template copies.
-    for role, private, manifest in mcp_bots:
+    for role, private, manifest, studio in mcp_bots:
         (private / ".pi").mkdir(parents=True, mode=0o700, exist_ok=True)
-        results.append((private / ".pi/mcp.json", configure_bot_mcp(private, manifest.bot.mcp, role=role, supabase_url=values["SUPABASE_URL"], memory_url=url, speech=deployment == "main")))
+        results.append((private / ".pi/mcp.json", configure_bot_mcp(private, manifest.bot.mcp, role=role, supabase_url=values["SUPABASE_URL"], memory_url=url, studio=studio)))
         if role == "worker":
             results.append((private / ".pi/harness-mcp.json", write_harness_config(private / ".pi", manifest.harness.mcp if manifest.harness else [])))
     for profile, private, manifest in instances:

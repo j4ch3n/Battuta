@@ -87,7 +87,7 @@ def select_for(runners, changed):
     return json.loads(result.stdout)
 
 
-@pytest.mark.parametrize("project", ["memory-service", "speech-service", "artifact-service", "project-context-cli", "doc-service", "location-service", "herald-service"])
+@pytest.mark.parametrize("project", ["memory-service", "studio-service", "artifact-service", "project-context-cli", "doc-service", "location-service", "herald-service"])
 def test_changed_python_project_selects_its_suite(runners, project):
     assert project in select_for(runners, f"{project}/src/module.py")["python"]
 

@@ -1,4 +1,4 @@
-"""Host-local Streamable HTTP MCP server."""
+"""Host-local Streamable HTTP MCP server for speech and image tools."""
 
 import asyncio
 import base64
@@ -18,7 +18,9 @@ from starlette.responses import JSONResponse, PlainTextResponse, Response
 from starlette.routing import Route
 import uvicorn
 
-from .service import SpeechService
+from .config import StudioError
+from .image.service import INPUT_SCHEMA as IMAGE_INPUT_SCHEMA, ImageService
+from .speech.service import SpeechService
 
 
 async def dispatch(service, name, arguments):
@@ -30,9 +32,10 @@ async def dispatch(service, name, arguments):
     raise ValueError("Invalid speech request")
 
 
-def create_mcp_app(engine_factory):
+def create_mcp_app(engine_factory, image=None):
     holder = {}
-    protocol = Server("battuta-speech")
+    image = image or ImageService(None, Path.home() / ".battuta/studio-service/images")
+    protocol = Server("battuta-studio")
 
     @protocol.list_tools()
     async def list_tools():
@@ -41,10 +44,17 @@ def create_mcp_app(engine_factory):
                 "type": "object", "properties": {"audio": {"type": "string", "description": "Base64-encoded audio"}}, "required": ["audio"], "additionalProperties": False}),
             types.Tool(name="synthesize_speech", description="Synthesize Chinese or English text as base64 OGG/Opus.", inputSchema={
                 "type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"], "additionalProperties": False}),
+            types.Tool(name="generate_image", description="Generate an image with Gemini and save it as a local image file (PNG, JPEG or WebP, per mime_type); returns the file path, not image data.", inputSchema=IMAGE_INPUT_SCHEMA),
         ]
 
     @protocol.call_tool(validate_input=False)
     async def call_tool(name, arguments):
+        if name == "generate_image":
+            try:
+                data = await image.generate_async(arguments or {})
+            except StudioError as error:
+                return types.CallToolResult(isError=True, content=[types.TextContent(type="text", text=json.dumps({"code": error.code, "message": error.message}))])
+            return types.CallToolResult(content=[types.TextContent(type="text", text=json.dumps(data, ensure_ascii=False))], structuredContent=data)
         try:
             data = await dispatch(holder["service"], name, arguments or {})
             return types.CallToolResult(content=[types.TextContent(type="text", text=json.dumps(data, ensure_ascii=False))], structuredContent=data)
@@ -69,7 +79,9 @@ def create_mcp_app(engine_factory):
             holder.clear()
 
     async def health(request):
-        return JSONResponse({"ready": "service" in holder}, status_code=200 if "service" in holder else 503)
+        ready = "service" in holder
+        body = {"ready": ready, "speech": ready, "image": "configured" if image.configured else "not_configured"}
+        return JSONResponse(body, status_code=200 if ready else 503)
 
     async def tts(request):
         service = holder.get("service")
@@ -93,8 +105,9 @@ def create_mcp_app(engine_factory):
 
 @click.command()
 def main():
-    """Run the local speech MCP service."""
-    from .engines import SpeechEngine
+    """Run the local studio (speech and image) MCP service."""
+    from .speech.engines import SpeechEngine
 
     root = Path.home() / ".battuta/speech-service"
-    uvicorn.run(create_mcp_app(lambda: SpeechEngine(root, os.environ.get("BATTUTA_SPEECH_TTS_SPEAKER"))), host="127.0.0.1", port=8902, access_log=False)
+    image = ImageService.from_env(os.environ, Path.home() / ".battuta/studio-service/images")
+    uvicorn.run(create_mcp_app(lambda: SpeechEngine(root, os.environ.get("BATTUTA_SPEECH_TTS_SPEAKER")), image), host="127.0.0.1", port=8902, access_log=False)

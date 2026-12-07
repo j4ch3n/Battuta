@@ -4,7 +4,7 @@
 role = "worker"
 env_prefix = "WORKER"
 # Generated into the worker's .pi/mcp.json by setup; a worker's delegated runs use `[harness] mcp` instead.
-mcp = ["assignments", "assignment-files"]
+mcp = ["assignments", "assignment-files", "speech"]
 
 [runtime]
 pi_coding_agent_dir = "{instance}/.pi"
