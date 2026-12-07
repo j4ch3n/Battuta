@@ -2,7 +2,7 @@ import subprocess
 
 import pytest
 
-from battuta_speech.audio import decode_audio
+from battuta_studio.speech.audio import decode_audio
 
 
 @pytest.mark.parametrize("outcome", [

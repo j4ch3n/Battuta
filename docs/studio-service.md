@@ -1,9 +1,11 @@
-# Shared speech operations
+# Shared studio operations
 
 One local server at `http://127.0.0.1:8902` serves CoS through MCP at `/mcp`, and the delegated
-runs of researcher and coder workers through their harness configuration
-([harness MCP contract](delegation.md#harness-mcp-servers)). It also serves a plain REST route at
-`POST /tts` for text-to-OGG callers. Manager and the worker bots' own Pi sessions do not get it. `transcribe_audio` accepts a base64
+runs of coder, researcher and ML workers through their harness configuration
+([harness MCP contract](delegation.md#harness-mcp-servers)). It offers speech (`transcribe_audio`,
+`synthesize_speech`) and image generation (`generate_image`), and also serves a plain REST route at
+`POST /tts` for text-to-OGG callers. Manager, the influencer worker and the worker bots' own Pi
+sessions do not get it. `transcribe_audio` accepts a base64
 audio file and returns a transcript. `synthesize_speech` accepts Chinese, English
 or mixed text and returns base64 OGG/Opus audio. The tools do not send Telegram messages.
 The service loads SenseVoice Small INT8 (through sherpa-onnx) and Kokoro
@@ -16,6 +18,11 @@ parallel; the transcripts are joined in index order with spaces and returned in
 one response. Transcription requests are not capped. Synthesis runs one request
 at a time, and excess requests fail. Two inference threads per recognizer are
 provisional.
+
+The distribution is `battuta-studio` and the unit is `battuta-studio.service`.
+Models are provisioned with `battuta-packaging install-studio-models` under
+`~/.battuta/studio-service/models/`; existing assets elsewhere are left intact
+but not automatically reused.
 
 Speech inference stays local, but transcripts passed to cloud-backed agents may
 leave the host. Audio conversion uses pipes, not persistent recordings. Access
@@ -74,3 +81,49 @@ hosted speech provider or silently substitute a model.
 used by `synthesize_speech`. Errors are plain text: `400` for empty, invalid, or
 too-long text; `413` for oversized bodies; `503` when the service is busy or not
 ready.
+
+## Image generation
+
+`generate_image` calls Google Gemini and saves each result as a local file, so it
+needs the `GEMINI_API_KEY` secret in the service environment. Without the key,
+speech works and `generate_image` returns `not_configured`; `/health` stays 200.
+Image generation sends the prompt to Google; the key and the raw request never
+appear in results or logs. Only `GEMINI_API_KEY` is read, never `GOOGLE_API_KEY`.
+
+Input (no other fields are accepted):
+
+| Field          | Values                                    | Default                                                       |
+| -------------- | ----------------------------------------- | ------------------------------------------------------------- |
+| `prompt`       | text, 1 to 8,000 characters               | required                                                      |
+| `aspect_ratio` | `1:1`, `3:4`, `4:3`, `9:16`, `16:9`       | `1:1`                                                         |
+| `image_size`   | `1K`, `2K` (`1K` only for the lite model) | `1K`                                                          |
+| `count`        | 1 or 2                                    | 1                                                             |
+| `model`        | one of the service's allowed image models | `BATTUTA_STUDIO_IMAGE_MODEL_OVERRIDE` or the built-in default |
+
+`BATTUTA_STUDIO_IMAGE_MODEL_OVERRIDE` is optional; without it the model is
+`gemini-nano-banana-2.1`. The allowed models are `gemini-nano-banana-2.1`,
+`gemini-3-pro-image`, and `gemini-3.1-flash-lite-image`. An unlisted setting
+stops the service at startup with `invalid_config`; selecting `2K` with the
+lite model is `invalid_request`.
+Check the provider for model availability and price before relying on them.
+
+Output is JSON: `images` (each with `path`, `mime_type`, `bytes`, `sha256`), `model`,
+and an optional `text` caption. Files are written under
+`~/.battuta/studio-service/images/YYYY-MM-DD/<uuid>.<ext>`; the extension follows
+`mime_type` (`.png`, `.jpg` or `.webp`), which is the type Gemini returned and is
+not converted. Any other type is a `safety_blocked` error and nothing is written.
+Directories are mode 0700 and files 0600. No image data is returned, so callers on the same host attach the
+file by path. After a successful write, Studio removes date-named image folders
+older than 60 days; folders at the 60-day boundary, unrelated folders, and
+symlinks are left alone. A cleanup failure is logged without failing the new image.
+
+Tool errors have `isError` set and a JSON `{code, message}` body: `not_configured`,
+`invalid_request`, `safety_blocked`, `permission_denied`,
+`model_not_found`, `rate_limited`, `quota_exceeded`, `unavailable`,
+`deadline_exceeded`, `storage_failed`. Messages never include the key or the
+request. Speech tool errors keep their earlier plain-text form. One request makes
+one provider call per image, in sequence, with no extra retry loop of its own.
+
+`GET /health` returns `{"ready": bool, "speech": bool, "image": "configured" | "not_configured"}`.
+It is 200 when speech is ready, and a missing key does not change that. It makes no
+provider call.

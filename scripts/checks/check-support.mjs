@@ -20,7 +20,7 @@ function pythonTests(directory, project) {
 const groups = {
   scripts: ["scripts/bot_setup", "scripts/packaging"],
   "memory-service": ["memory-service"],
-  "speech-service": ["speech-service"],
+  "studio-service": ["studio-service"],
   "doc-service": ["doc-service"],
   "location-service": ["location-service"],
   "herald-service": ["herald-service"],

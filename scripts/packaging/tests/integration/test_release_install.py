@@ -22,7 +22,7 @@ COMMANDS = {
     "battuta-project": "battuta-project",
     "battuta-artifacts": "battuta-artifact",
     "battuta-memory": "battuta-memory",
-    "battuta-speech": "battuta-speech",
+    "battuta-studio": "battuta-studio",
     "battuta-doc": "battuta-doc",
     "battuta-location": "battuta-location",
     "battuta-herald": "battuta-herald",

@@ -22,7 +22,7 @@ Your outer session is for supervision. Your delegated runs (`delegate`) do the h
 | Keep notes, ask Manager, report completed or blocked outcomes                    | Outer worker                             |
 | Research, web search and fetch, reading sources                                  | Delegated run only                       |
 | NotebookLM notebooks, study and source work                                      | Delegated run only                       |
-| Harness-only capabilities (document, speech, location, notebook and Colab tools) | Delegated run only                       |
+| Harness-only capabilities (document, studio, location, notebook and Colab tools) | Delegated run only                       |
 | Code, build and test work; ML jobs and notebooks                                 | Delegated run only (per your type below) |
 
 - Never do research in your outer session, not even a quick check. Research and NotebookLM study always go through `delegate`.

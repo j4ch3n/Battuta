@@ -3,20 +3,19 @@
 # [bot.<id>]     A server the Pi bot itself uses. Setup writes `<id>` into the bot's `.pi/mcp.json` when the
 #                bot's manifest lists it under `[bot] mcp`, and replaces it on each run. Other entries are kept.
 #                `roles` lists the bot roles that may use the server. A `[bot.<id>.<role>]` table overrides the
-#                shared fields for that role. `requires_speech = true` omits the server when the deployment does
-#                not provision speech.
+#                shared fields for that role.
 # [harness.<id>] A server delegated harness runs (Claude Code and the Antigravity CLI) can call. It is declared
 #                under `[harness] mcp` in a worker manifest and written to that worker's `harness-mcp.json`, which
 #                both Claude Code and Antigravity runs read. `timeout_ms` is Claude Code's per-tool-call limit; the
 #                Antigravity ACP session has no timeout field.
 #
 # Placeholders in url and header values: {supabase} is SUPABASE_URL without a trailing slash, {memory} is
-# BATTUTA_MEMORY_URL, {memory_read} is its read-only endpoint, and {speech}, {doc}, {location}, {herald}
+# BATTUTA_MEMORY_URL, {memory_read} is its read-only endpoint, and {studio}, {doc}, {location}, {herald}
 # and {notebooklm} are the endpoints below.
 # ${VAR} values are environment placeholders that Pi or the harness expands at launch; setup never reads them.
 
 [endpoints]
-speech = "http://127.0.0.1:8902/mcp"
+studio = "http://127.0.0.1:8902/mcp"
 doc = "http://127.0.0.1:8903/mcp"
 location = "http://127.0.0.1:8904/mcp"
 herald = "http://127.0.0.1:8905/mcp"
@@ -67,10 +66,9 @@ enabled = true
 exposure = "codemode"
 description = "Read-only project memory: recall and project overviews"
 
-[bot.speech]
+[bot.studio]
 roles = ["cos"]
-requires_speech = true
-url = "{speech}"
+url = "{studio}"
 exposure = "codemode"
 
 [bot.luma]
@@ -100,8 +98,8 @@ description = "Find places, trails and routines near the owner, and export them 
 [harness.battuta-location]
 url = "{location}"
 
-[harness.speech]
-url = "{speech}"
+[harness.studio]
+url = "{studio}"
 
 [bot.battuta-herald]
 roles = ["cos", "manager"]

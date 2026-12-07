@@ -78,8 +78,8 @@ def read_manifest(root: Path) -> dict:
 
 
 def verify_models(home: Path) -> None:
-    root = home / ".battuta/speech-service"
-    if root.parent.is_symlink() or root.is_symlink():
+    root = home / ".battuta/studio-service/models"
+    if root.parent.parent.is_symlink() or root.parent.is_symlink() or root.is_symlink():
         raise ValueError("Speech directory must not use symlinks")
     try:
         metadata = read_manifest(root)
@@ -158,8 +158,8 @@ def upgrade_models(root: Path) -> None:
 
 
 def install_models(home: Path) -> None:
-    root = home / ".battuta/speech-service"
-    if root.parent.is_symlink():
+    root = home / ".battuta/studio-service/models"
+    if root.parent.parent.is_symlink() or root.parent.is_symlink():
         raise ValueError("Speech directory must not use symlinks")
     if root.exists() or root.is_symlink():
         if root.is_symlink():

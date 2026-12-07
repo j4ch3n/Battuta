@@ -31,7 +31,7 @@ PROJECTS = {
     "battuta-bot-setup": "scripts/bot_setup",
     "battuta-artifacts": "artifact-service",
     "battuta-memory": "memory-service",
-    "battuta-speech": "speech-service",
+    "battuta-studio": "studio-service",
     "battuta-doc": "doc-service",
     "battuta-location": "location-service",
     "battuta-herald": "herald-service",

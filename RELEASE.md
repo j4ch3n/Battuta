@@ -16,12 +16,12 @@ human acceptance, not agent-run setup checks.
 Ask the owner which bundle to set up if not specified. Each bundle has its own
 platform archive and install instructions: main uses `oracle-ampere`, influencer uses
 `raspberry-pi`. Each bundle installs only its wheels: main needs all ten, and
-influencer omits `battuta-artifacts`, `battuta-memory`, `battuta-speech`, `battuta-doc`, `battuta-location`, `battuta-herald`, `battuta-colab`, `herald-drills.zip`, and the NotebookLM service. The bundle controls private
+influencer omits `battuta-artifacts`, `battuta-memory`, `battuta-studio`, `battuta-doc`, `battuta-location`, `battuta-herald`, `battuta-colab`, `herald-drills.zip`, and the NotebookLM service. The bundle controls private
 configuration and generated services, not the files included in the archive.
 
 | Bundle             | `deployment` | Configured bots                                         | Services to activate after approval                                                                         | Setup validation                                                                           |
 | ------------------ | ------------ | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| Main machine       | `main`       | CoS, Manager, selected coder, researcher and ML workers | memory, artifacts, speech, documents, location, herald, Colab machine tools, CoS, Manager, selected workers | Bundle validation, private configuration and named service status                          |
+| Main machine       | `main`       | CoS, Manager, selected coder, researcher and ML workers | memory, artifacts, studio, documents, location, herald, Colab machine tools, CoS, Manager, selected workers | Bundle validation, private configuration and named service status                          |
 | Influencer machine | `influencer` | Exactly one influencer worker                           | selected worker                                                                                             | Bundle validation, worker private configuration, ADB availability and named service status |
 
 Set both `deployment` and `platform` in the trusted shell before continuing:
@@ -139,7 +139,7 @@ keep using that download directory and its verified assets:
 
 - `battuta-vX.Y.Z-<platform>-arm64.tar.gz` and its `.sha256`, for your platform.
 - Wheels for your bundle (filenames use underscores): `battuta-project`, `battuta-bot-setup`,
-  and `battuta-packaging`; main also needs `battuta-artifacts`, `battuta-memory`, `battuta-speech`, `battuta-doc`, `battuta-location`, `battuta-herald`, and `battuta-colab`.
+  and `battuta-packaging`; main also needs `battuta-artifacts`, `battuta-memory`, `battuta-studio`, `battuta-doc`, `battuta-location`, `battuta-herald`, and `battuta-colab`.
 - Main also needs the pinned upstream NotebookLM tool, which is not a Battuta wheel; see [NotebookLM setup](docs/notebooklm-setup.md).
 - Main also needs the Google Colab CLI `0.8.1` (installed with `keyrings.cryptfile==1.3.9` as an extra), which is not a Battuta wheel, and the owner's Colab sign-in and keys; see [Colab machine tools setup](docs/colab-service-setup.md).
 - `herald-drills.zip` and `herald-drills.zip.sha256` (main bundle only).
@@ -180,7 +180,7 @@ source installations, or `--with` arguments.
 
 ```bash
 case "$deployment" in
-  main) packages="battuta-project battuta-artifacts battuta-memory battuta-speech battuta-doc battuta-location battuta-herald battuta-colab battuta-bot-setup battuta-packaging" ;;
+  main) packages="battuta-project battuta-artifacts battuta-memory battuta-studio battuta-doc battuta-location battuta-herald battuta-colab battuta-bot-setup battuta-packaging" ;;
   influencer) packages="battuta-project battuta-bot-setup battuta-packaging" ;;
 esac
 for package in $packages; do
@@ -349,7 +349,7 @@ activation, not before those services exist.
 
 In the same trusted private shell (from the download directory holding
 `herald-drills.zip`), load the same environment used by services.
-For the main bundle provision memory, speech, artifacts, and Herald; the influencer bundle
+For the main bundle provision memory, Studio models, artifacts, and Herald; the influencer bundle
 uses none of them. Before `battuta-artifact setup`, the env file must contain both
 `BATTUTA_ARTIFACT_BASE_URL` and `BATTUTA_PUBLIC_ARTIFACT_BASE_URL` (`https://<domain>`);
 setup stops before any schema change otherwise:
@@ -364,17 +364,17 @@ if [[ "${deployment:?Choose main or influencer}" == main ]]; then
   battuta-memory model install
   battuta-memory model verify --json
   battuta-memory doctor --json
-  battuta-packaging install-speech
-  battuta-packaging verify-speech
+  battuta-packaging install-studio-models
+  battuta-packaging verify-studio-models
   battuta-artifact setup
   battuta-herald sync-drill --zip herald-drills.zip
   battuta-herald reconcile-system-jobs
 fi
 ```
 
-These provision the selected memory model/data, artifact schema, and (main only) speech assets and Herald built-in drills/system jobs without starting bots.
+These provision the selected memory model/data, artifact schema, and (main only) Studio models and Herald built-in drills/system jobs without starting bots.
 If verification reports a mismatch, stop and report it; do not repair installed
-data as a setup check.
+data as a setup check. Studio setup details: [studio setup](docs/studio-service-setup.md).
 Every command must succeed. Optional offline model input and detailed native
 prerequisites belong to the component guides below. Do not invoke a model provider,
 authenticate Pi, or message bots as a setup check.
@@ -389,7 +389,7 @@ battuta-packaging install-services --root "$install_path" \
   --deployment "${deployment:?Choose main or influencer}"
 ```
 
-The main bundle writes CoS, Manager, memory, artifact, speech, document, location, herald, NotebookLM, Colab machine tools
+The main bundle writes CoS, Manager, memory, artifact, studio, document, location, herald, NotebookLM, Colab machine tools
 (`battuta-colab.service`), and `battuta-worker@.service` definitions. The influencer bundle writes only the
 `battuta-worker@.service` definition. Confirm the printed activation
 list matches the table above before proceeding.
@@ -413,6 +413,36 @@ unit edits and drop-ins rather than silently discarding them.
 named service with `systemctl --user status`; failures require sanitized reporting,
 not model calls or automatic recovery. An administrator may enable lingering for
 this user if operation after logout/at boot is required.
+
+### Studio port cutover (operator steps; not executed by setup)
+
+`battuta-studio.service` binds `127.0.0.1:8902`. If another process already
+occupies port 8902, stop that process first, then start `battuta-studio.service`
+following the stop/start and owner-confirmation procedure above. Then check:
+
+```bash
+battuta-packaging verify-studio-models
+curl -fsS http://127.0.0.1:8902/health
+```
+
+Every command must succeed. `/health` must report `"ready":true`; its `image`
+field is `configured` only when `GEMINI_API_KEY` is set. Models are installed under
+`~/.battuta/studio-service/models/`. Existing assets in a previous installation
+are left intact but are not automatically reused; allow time and disk space to
+download the models once for the new location.
+
+`battuta-bot-setup configure-release` updates setup-owned MCP entries in existing
+private `.pi/mcp.json` files, preserves unrelated entries, and removes the retired
+`speech` entry. Do not delete or replace the whole private file. Only CoS's Pi
+session gets `studio` (`http://127.0.0.1:8902/mcp`). Eligible coder, researcher,
+and ML delegated harnesses get Studio through their separate
+`.pi/harness-mcp.json`. Manager, worker Pi sessions, and the influencer worker
+get no Studio tools.
+
+For rollback, follow the owner-approved stop/start procedure above and use the
+matching prior release and its configuration. Do not assume a disabled legacy
+entry or remove private state. Installed models and generated images under
+`~/.battuta/studio-service/` remain untouched.
 
 ## Logs and explicitly requested Pi UI
 
@@ -480,7 +510,7 @@ the owner confirms it.
 | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
 | Pi, Telegram, agent mail, project-spec, usage report, assignment watch | Compiled bundle plus install-runtime; remote Supabase is provisioned separately |
 | Shared memory and nightly CoS dream                                    | [Memory setup](docs/memory-service-setup.md)                                    |
-| Shared speech MCP                                                      | [Speech setup](docs/speech-service-setup.md)                                    |
+| Shared studio MCP (speech and images)                                  | [Studio setup](docs/studio-service-setup.md)                                    |
 | Document parsing MCP (main only)                                       | [Document service setup](docs/doc-service-setup.md)                             |
 | Location MCP and map exports (main only)                               | [Location service setup](docs/location-service-setup.md)                        |
 | NotebookLM MCP for CoS and researcher harness (main only)              | [NotebookLM setup](docs/notebooklm-setup.md)                                    |

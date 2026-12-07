@@ -90,7 +90,7 @@ def configure_release(root: Path, *, env_file: Path, home: Path, deployment: str
     # Generated MCP is written before private templates so release servers win over template copies.
     for role, private, manifest in mcp_bots:
         (private / ".pi").mkdir(parents=True, mode=0o700, exist_ok=True)
-        results.append((private / ".pi/mcp.json", configure_bot_mcp(private, manifest.bot.mcp, role=role, supabase_url=values["SUPABASE_URL"], memory_url=url, speech=deployment == "main")))
+        results.append((private / ".pi/mcp.json", configure_bot_mcp(private, manifest.bot.mcp, role=role, supabase_url=values["SUPABASE_URL"], memory_url=url)))
         if role == "worker":
             results.append((private / ".pi/harness-mcp.json", write_harness_config(private / ".pi", manifest.harness.mcp if manifest.harness else [])))
     for profile, private, manifest in instances:

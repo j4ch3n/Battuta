@@ -110,6 +110,19 @@ def test_influencer_installs_only_worker_service(deployment, capsys):
     assert "battuta-cos.service" not in output and "battuta-manager.service" not in output
 
 
+def test_studio_unit_has_model_preflight_and_writable_root(deployment, capsys):
+    root, env, node, units = deployment
+    services.install_services(root, env_file=env, node=node)
+    studio = (units / "battuta-studio.service").read_text()
+    data = f"{Path.home()}/.battuta/studio-service"
+    assert "verify-studio-models" in studio
+    assert f"ExecStartPre=+/usr/bin/install -d -m 0700 {data}" in studio
+    assert f"ReadWritePaths={data}" in studio
+    assert "run-component --component studio" in studio and "ProtectHome=read-only" in studio
+    output = capsys.readouterr().out
+    assert "battuta-studio.service" in output
+
+
 def test_influencer_bundle_has_no_location_or_herald_services(deployment):
     root, env, node, units = deployment
     services.install_services(root, env_file=env, node=node, deployment="influencer")

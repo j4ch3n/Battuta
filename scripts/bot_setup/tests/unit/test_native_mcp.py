@@ -8,7 +8,7 @@ import pytest
 from bot_setup.setup_mcp import CONFIG, configure_bot_mcp, write_harness_config
 
 DECLARED = {
-    "cos": ["linear", "memory", "assignments", "speech", "luma", "battuta-doc", "battuta-location", "battuta-herald"],
+    "cos": ["linear", "memory", "assignments", "studio", "luma", "battuta-doc", "battuta-location", "battuta-herald"],
     "manager": ["linear", "memory", "assignments", "battuta-herald"],
     "worker": ["assignments", "assignment-files"],
 }
@@ -19,7 +19,7 @@ SUPABASE = "http://localhost:54321"
 def test_owned_servers_are_generated_and_custom_and_private_state_preserved(tmp_path, role):
     pi = tmp_path / ".pi"
     pi.mkdir()
-    (pi / "mcp.json").write_text('{"custom":true,"mcpServers":{"other":{"command":"custom"},"stale":{"url":"https://old.example"},"memory":{"url":"http://localhost:8901/mcp","exposure":"codemode"},"luma":{"url":"https://old.example/luma"}}}')
+    (pi / "mcp.json").write_text('{"custom":true,"mcpServers":{"other":{"command":"custom"},"stale":{"url":"https://old.example"},"memory":{"url":"http://localhost:8901/mcp","exposure":"codemode"},"luma":{"url":"https://old.example/luma"},"speech":{"url":"http://127.0.0.1:8902/mcp"},"studio":{"url":"http://stale.invalid/mcp"}}}')
     (pi / "settings.json").write_text('{"theme":"dark","packages":["npm:custom@1"]}')
     auth = pi / "mcp-auth.json"
     auth.write_bytes(b'{"private":"oauth"}\n')
@@ -32,6 +32,8 @@ def test_owned_servers_are_generated_and_custom_and_private_state_preserved(tmp_
     assert config["custom"] is True
     assert servers["other"] == {"command": "custom"}
     assert servers["stale"] == {"url": "https://old.example"}
+    assert "speech" not in servers
+    assert servers.get("studio") == ({"url": CONFIG["endpoints"]["studio"], "exposure": "codemode"} if role == "cos" else None)
     assert set(servers) == {"other", "stale", *DECLARED[role]}
     assert json.loads((pi / "settings.json").read_text()) == {"theme": "dark", "packages": ["npm:custom@1"]}
     assert auth.read_bytes() == b'{"private":"oauth"}\n'

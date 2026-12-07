@@ -2,7 +2,7 @@
 Battuta {{ tag }} install instructions: Oracle Ampere (main machine)
 ==================================================================
 
-Bundle:        main (CoS, Manager, coder, researcher and ML workers, memory, artifacts, speech, documents, locations, herald, NotebookLM, Colab machine tools)
+Bundle:        main (CoS, Manager, coder, researcher and ML workers, memory, artifacts, studio, documents, locations, herald, NotebookLM, Colab machine tools)
 Platform:      Oracle Linux 9 on AArch64 (OCI Ampere A1)
 {%- else -%}
 Battuta {{ tag }} install instructions: Raspberry Pi (influencer machine)
@@ -41,7 +41,7 @@ Download into a new, empty directory outside the installation path.
 {% endfor %}
 {%- if deployment != "main" %}
 The influencer bundle does not use `battuta-artifacts`, `battuta-memory`,
-`battuta-speech`, `battuta-doc`, `battuta-location`, `battuta-herald`,
+`battuta-studio`, `battuta-doc`, `battuta-location`, `battuta-herald`,
 `battuta-colab`, `herald-drills.zip`, or the NotebookLM service.
 {% endif %}
 
@@ -111,7 +111,7 @@ follow section 5 first. Never clear ~/.battuta or service data.
 
 For the main bundle, `claude`, `agy` (signed in with `agy acp --login`), and `gh`
 must be on PATH and signed in for the service user; see RELEASE.md step 4 and
-docs/harness-setup.md for details. RELEASE.md step 5 provisions memory, speech,
+docs/harness-setup.md for details. RELEASE.md step 5 provisions memory, Studio models,
 artifacts, and Herald (`battuta-herald sync-drill --zip herald-drills.zip` and
 `battuta-herald reconcile-system-jobs`).
 {%- else %}
@@ -140,7 +140,7 @@ sessions are kept. To roll back, rename the releases back the same way.
 Launch is an owner decision. After setup validation passes, generate the
 services and review the printed activation command, which covers
 {%- if deployment == "main" %} memory,
-artifacts, speech, documents, location, herald, NotebookLM, Colab machine tools, CoS, Manager, and the selected workers.
+artifacts, studio, documents, location, herald, NotebookLM, Colab machine tools, CoS, Manager, and the selected workers.
 {%- else %} only the
 influencer worker.
 {%- endif %} Activate it only with owner approval.

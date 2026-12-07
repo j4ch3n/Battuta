@@ -29,7 +29,7 @@ def test_install_reuses_verified_assets(tmp_path, monkeypatch, mode):
     monkeypatch.setattr(models, "ASSETS", assets)
     monkeypatch.setattr(models, "download", lambda url, target: target.write_bytes(data))
     models.install_models(tmp_path)
-    assert (tmp_path / ".battuta/speech-service/model/model.onnx").read_bytes() == b"weights"
+    assert (tmp_path / ".battuta/studio-service/models/model/model.onnx").read_bytes() == b"weights"
     monkeypatch.setattr(models, "download", lambda *args: pytest.fail("downloaded twice"))
     models.install_models(tmp_path)
 
@@ -88,7 +88,7 @@ def install_previous_release(tmp_path, monkeypatch):
     serve(monkeypatch, {"https://example.test/asr": asr, "https://example.test/pocket": pocket})
     models.install_models(tmp_path)
     # The voice asset was a raw download stored as-is, which this release can no longer install.
-    root = tmp_path / ".battuta/speech-service"
+    root = tmp_path / ".battuta/studio-service/models"
     wav = POCKET["voice.wav"]
     (root / "voice.wav").write_bytes(wav)
     metadata = json.loads((root / "manifest.json").read_text())
@@ -106,7 +106,7 @@ def offer_kokoro(monkeypatch, sensevoice):
 
 def test_upgrades_in_place_and_keeps_leftover_pocket_files(tmp_path, monkeypatch):
     sensevoice = install_previous_release(tmp_path, monkeypatch)
-    root = tmp_path / ".battuta/speech-service"
+    root = tmp_path / ".battuta/studio-service/models"
     data = offer_kokoro(monkeypatch, sensevoice)
     with pytest.raises(ValueError):
         models.verify_models(tmp_path)
@@ -126,19 +126,19 @@ def test_upgrades_in_place_and_keeps_leftover_pocket_files(tmp_path, monkeypatch
 
 def test_failed_upgrade_download_leaves_previous_install_intact(tmp_path, monkeypatch):
     sensevoice = install_previous_release(tmp_path, monkeypatch)
-    root = tmp_path / ".battuta/speech-service"
+    root = tmp_path / ".battuta/studio-service/models"
     before = snapshot(root)
     monkeypatch.setattr(models, "ASSETS", [sensevoice, models.Asset("kokoro", "https://example.test/kokoro", "0" * 64, ("tts/model.onnx",))])
     serve(monkeypatch, {"https://example.test/kokoro": bundle(KOKORO)})
     with pytest.raises(ValueError, match="Checksum"):
         models.install_models(tmp_path)
     assert snapshot(root) == before
-    assert list((tmp_path / ".battuta").iterdir()) == [root]
+    assert list((tmp_path / ".battuta/studio-service").iterdir()) == [root]
 
 
 def upgrade_with_changed_leftover(tmp_path, monkeypatch, leftover, change):
     sensevoice = install_previous_release(tmp_path, monkeypatch)
-    root = tmp_path / ".battuta/speech-service"
+    root = tmp_path / ".battuta/studio-service/models"
     change(root / leftover)
     offer_kokoro(monkeypatch, sensevoice)
     models.install_models(tmp_path)
@@ -164,7 +164,7 @@ def test_upgrade_tolerates_edited_leftover(tmp_path, monkeypatch, leftover):
 
 def test_upgrade_refuses_damaged_kept_file(tmp_path, monkeypatch):
     sensevoice = install_previous_release(tmp_path, monkeypatch)
-    root = tmp_path / ".battuta/speech-service"
+    root = tmp_path / ".battuta/studio-service/models"
     (root / "asr/model.onnx").write_bytes(b"damaged")
     before = snapshot(root)
     offer_kokoro(monkeypatch, sensevoice)
@@ -176,7 +176,7 @@ def test_upgrade_refuses_damaged_kept_file(tmp_path, monkeypatch):
 @pytest.mark.parametrize("damage", ["manifest", "conflict"])
 def test_upgrade_refuses_unknown_data(tmp_path, monkeypatch, damage):
     sensevoice = install_previous_release(tmp_path, monkeypatch)
-    root = tmp_path / ".battuta/speech-service"
+    root = tmp_path / ".battuta/studio-service/models"
     if damage == "manifest":
         (root / "manifest.json").write_text("{")
     else:
@@ -194,7 +194,7 @@ def test_rejects_bad_download_without_installing(tmp_path, monkeypatch):
     monkeypatch.setattr(models, "download", lambda url, target: target.write_bytes(b"bad"))
     with pytest.raises(ValueError, match="Checksum"):
         models.install_models(tmp_path)
-    assert not (tmp_path / ".battuta/speech-service").exists()
+    assert not (tmp_path / ".battuta/studio-service/models").exists()
 
 
 def test_interrupted_download_leaves_no_installation(tmp_path, monkeypatch):
@@ -207,12 +207,12 @@ def test_interrupted_download_leaves_no_installation(tmp_path, monkeypatch):
     monkeypatch.setattr(models, "download", interrupted)
     with pytest.raises(OSError, match="connection lost"):
         models.install_models(tmp_path)
-    assert not (tmp_path / ".battuta/speech-service").exists()
-    assert list((tmp_path / ".battuta").iterdir()) == []
+    assert not (tmp_path / ".battuta/studio-service/models").exists()
+    assert list((tmp_path / ".battuta/studio-service").iterdir()) == []
 
 
 def private_directory(root):
-    target = root / ".battuta/speech-service"
+    target = root / ".battuta/studio-service/models"
     target.mkdir(parents=True)
     (target / "private").write_text("keep")
 
@@ -223,7 +223,14 @@ def symlinked_battuta(root):
     (root / ".battuta").symlink_to(outside, target_is_directory=True)
 
 
-@pytest.mark.parametrize("prepare", [private_directory, symlinked_battuta], ids=["unknown-existing-directory", "symlinked-battuta"])
+def symlinked_studio(root):
+    outside = root / "outside"
+    outside.mkdir()
+    (root / ".battuta").mkdir()
+    (root / ".battuta/studio-service").symlink_to(outside, target_is_directory=True)
+
+
+@pytest.mark.parametrize("prepare", [private_directory, symlinked_battuta, symlinked_studio], ids=["unknown-existing-directory", "symlinked-battuta", "symlinked-studio"])
 def test_rejects_unsafe_install_root_without_touching_it(tmp_path, monkeypatch, prepare):
     prepare(tmp_path)
     monkeypatch.setattr(models, "ASSETS", [])
@@ -231,6 +238,12 @@ def test_rejects_unsafe_install_root_without_touching_it(tmp_path, monkeypatch, 
     with pytest.raises(ValueError):
         models.install_models(tmp_path)
     assert {path: path.read_bytes() if path.is_file() else None for path in tmp_path.rglob("*")} == before
+
+
+def test_verify_requires_provisioned_studio_models(tmp_path):
+    (tmp_path / ".battuta/studio-service").mkdir(parents=True)
+    with pytest.raises(ValueError, match="missing or invalid"):
+        models.verify_models(tmp_path)
 
 
 def test_rejects_installed_model_from_different_release(tmp_path, monkeypatch):

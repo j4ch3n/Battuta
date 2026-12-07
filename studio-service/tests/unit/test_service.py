@@ -2,7 +2,7 @@ import base64
 
 import pytest
 
-from battuta_speech.service import SpeechService
+from battuta_studio.speech.service import SpeechService
 
 
 class Engine:

@@ -204,10 +204,10 @@ policy = "replace"
 
 ### CoS voice replies
 
-Setup gives CoS a Telegram voice reply handler backed by the local speech service
-([speech service](speech-service.md)). Explicit voice requests and
+Setup gives CoS a Telegram voice reply handler backed by the local studio service
+([studio service](studio-service.md)). Explicit voice requests and
 `voice.replyMode` produce spoken replies; the default reply mode stays `manual`.
-The service accepts English text only. If synthesis fails, the reply falls back to
+The service speaks Chinese, English or mixed text. If synthesis fails, the reply falls back to
 text. Hosts that already define their own Telegram voice handler keep it, so later
 setup changes do not replace it.
 

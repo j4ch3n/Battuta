@@ -85,8 +85,8 @@ def runtime(root, node):
     install_runtime(root, node=node)
 
 
-@main.command("install-speech")
-def install_speech():
+@main.command("install-studio-models")
+def install_studio_models():
     """Download and verify release speech assets."""
     from .speech_models import install_models
 
@@ -97,8 +97,8 @@ def install_speech():
     click.echo("Speech assets installed")
 
 
-@main.command("verify-speech")
-def verify_speech():
+@main.command("verify-studio-models")
+def verify_studio_models():
     """Verify provisioned speech assets."""
     from .speech_models import verify_models
 
@@ -140,11 +140,11 @@ def notebooklm_check():
 
 
 @main.command("run-component")
-@click.option("--component", required=True, type=click.Choice(["memory", "artifacts", "speech", "doc", "location", "herald", "colab"]))
+@click.option("--component", required=True, type=click.Choice(["memory", "artifacts", "studio", "doc", "location", "herald", "colab"]))
 @click.option("--env-file", required=True, type=click.Path(exists=True, dir_okay=False, path_type=Path))
 def component(component, env_file):
     """Run an installed application server with its private environment."""
-    command = {"memory": "battuta-memory", "artifacts": "battuta-artifact", "speech": "battuta-speech", "doc": "battuta-doc",
+    command = {"memory": "battuta-memory", "artifacts": "battuta-artifact", "studio": "battuta-studio", "doc": "battuta-doc",
                "location": "battuta-location", "herald": "battuta-herald", "colab": "battuta-colab"}[component]
     executable = shutil.which(command)
     if not executable:
@@ -152,7 +152,7 @@ def component(component, env_file):
     env = {**os.environ, **read_env(env_file)}
     env = {key: value for key, value in env.items() if "TELEGRAM" not in key}
     os.umask(0o077)
-    os.execve(executable, [executable] if component in ("speech", "doc", "location", "colab") else [executable, "serve"], env)
+    os.execve(executable, [executable] if component in ("studio", "doc", "location", "colab") else [executable, "serve"], env)
 
 
 if __name__ == "__main__":

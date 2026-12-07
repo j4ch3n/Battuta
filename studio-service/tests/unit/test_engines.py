@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 import pytest
 
-from battuta_speech import engines, phonemes
+from battuta_studio.speech import engines, phonemes
 
 
 @pytest.mark.parametrize(
