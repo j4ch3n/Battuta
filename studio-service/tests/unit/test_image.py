@@ -1,7 +1,9 @@
 import hashlib
 import json
 import re
+import shutil
 import stat
+from datetime import date, timedelta
 
 import pytest
 from google.genai import errors, types
@@ -48,6 +50,19 @@ def generate(service, **arguments):
     return service.generate({"prompt": "a lighthouse", **arguments})
 
 
+@pytest.fixture
+def today(monkeypatch):
+    fixed = date(2026, 12, 7)
+
+    class FixedDate(date):
+        @classmethod
+        def today(cls):
+            return fixed
+
+    monkeypatch.setattr(image_service, "date", FixedDate)
+    return fixed
+
+
 def test_success_writes_private_files_and_returns_metadata(tmp_path):
     service, models = make(tmp_path, response(image_part(b"first-png"), types.Part(text="caption")), response(image_part(b"second-png")))
     result = generate(service, count=2, aspect_ratio="16:9", image_size="2K")
@@ -64,6 +79,59 @@ def test_success_writes_private_files_and_returns_metadata(tmp_path):
     assert config.response_modalities == ["IMAGE"]
     assert (config.image_config.aspect_ratio, config.image_config.image_size) == ("16:9", "2K")
     assert json.dumps(result)  # JSON-serialisable, no raw bytes
+
+
+def test_writing_image_removes_only_date_folders_older_than_60_days(tmp_path, today):
+    service, _ = make(tmp_path, response(image_part()))
+    cutoff = today - timedelta(days=60)
+    old = service.root / (cutoff - timedelta(days=1)).isoformat()
+    boundary = service.root / cutoff.isoformat()
+    newer = service.root / (cutoff + timedelta(days=1)).isoformat()
+    unrelated = service.root / "keep-me"
+    for folder in (old, boundary, newer, unrelated):
+        folder.mkdir(parents=True)
+        (folder / "image.png").write_bytes(PNG)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "image.png").write_bytes(PNG)
+    (service.root / (cutoff - timedelta(days=2)).isoformat()).symlink_to(outside, target_is_directory=True)
+
+    result = generate(service)
+
+    assert not old.exists()
+    assert all((folder / "image.png").read_bytes() == PNG for folder in (boundary, newer, unrelated, outside))
+    assert result["images"][0]["path"] and (service.root / (cutoff - timedelta(days=2)).isoformat()).is_symlink()
+
+
+def test_cleanup_failure_does_not_lose_successfully_written_image(tmp_path, monkeypatch, caplog, today):
+    service, _ = make(tmp_path, response(image_part()))
+    old = service.root / (today - timedelta(days=61)).isoformat()
+    old.mkdir(parents=True)
+    (old / "image.png").write_bytes(PNG)
+
+    def cannot_remove(path):
+        raise PermissionError("folder is locked")
+
+    monkeypatch.setattr(shutil, "rmtree", cannot_remove)
+    result = generate(service)
+
+    assert (service.root / today.isoformat() / result["images"][0]["path"].split("/")[-1]).exists()
+    assert old.exists()
+    assert "old Studio image" in caplog.text
+
+
+def test_symlinked_image_root_never_prunes_target(tmp_path, today):
+    service, _ = make(tmp_path, response(image_part()))
+    target = tmp_path / "outside"
+    old = target / (today - timedelta(days=61)).isoformat()
+    old.mkdir(parents=True)
+    (old / "image.png").write_bytes(PNG)
+    service.root.parent.mkdir(parents=True)
+    service.root.symlink_to(target, target_is_directory=True)
+
+    generate(service)
+
+    assert (old / "image.png").read_bytes() == PNG
 
 
 @pytest.mark.parametrize("data,mime,extension,magic", [
@@ -107,9 +175,29 @@ def test_image_request_model_drives_tool_schema():
 
 def test_configured_default_model_applies_when_request_omits_model(tmp_path):
     service, models = make(tmp_path, response(image_part()))
-    service.config = StudioConfig(gemini_api_key=KEY, image_model="gemini-3.1-flash-image")
+    service.config = StudioConfig(gemini_api_key=KEY, image_model="gemini-3-pro-image")
     generate(service)
-    assert models.calls[0]["model"] == "gemini-3.1-flash-image"
+    assert models.calls[0]["model"] == "gemini-3-pro-image"
+
+
+@pytest.mark.parametrize("configured,overrides", [
+    ("gemini-3.1-flash-lite-image", {}),
+    ("gemini-nano-banana-2.1", {"model": "gemini-3.1-flash-lite-image"}),
+])
+def test_lite_model_rejects_2k_before_call(tmp_path, configured, overrides):
+    service, models = make(tmp_path, response(image_part()))
+    service.config = StudioConfig(gemini_api_key=KEY, image_model=configured)
+    with pytest.raises(StudioError) as caught:
+        service.generate({"prompt": "a lighthouse", "image_size": "2K", **overrides})
+    assert caught.value.code == "invalid_request"
+    assert models.calls == []
+
+
+def test_pro_model_allows_2k(tmp_path):
+    service, models = make(tmp_path, response(image_part()))
+    service.generate({"prompt": "a lighthouse", "model": "gemini-3-pro-image", "image_size": "2K"})
+    assert models.calls[0]["model"] == "gemini-3-pro-image"
+    assert models.calls[0]["config"].image_config.image_size == "2K"
 
 
 def test_thought_parts_are_ignored(tmp_path):
@@ -189,11 +277,9 @@ def test_missing_key_is_not_configured_without_calling_gemini(tmp_path):
     assert caught.value.code == "not_configured" and models.calls == []
 
 
-def test_invalid_config_surfaces_at_call_time_without_breaking_startup(tmp_path):
-    service = ImageService.from_env({"GEMINI_API_KEY": KEY, "BATTUTA_STUDIO_IMAGE_MODEL": "nope"}, tmp_path)
-    assert not service.configured
+def test_invalid_config_fails_before_image_service_starts(tmp_path):
     with pytest.raises(StudioError) as caught:
-        generate(service)
+        ImageService.from_env({"GEMINI_API_KEY": KEY, "BATTUTA_STUDIO_IMAGE_MODEL_OVERRIDE": "nope"}, tmp_path)
     assert caught.value.code == "invalid_config" and KEY not in caught.value.message
 
 

@@ -24,9 +24,10 @@ never downloads weights. The directory is persistent and must not be removed.
 ## Image generation key
 
 Image generation is optional. Set `GEMINI_API_KEY` in the private environment file
-the services load (and optionally `BATTUTA_STUDIO_IMAGE_MODEL`); see `.env.example`
+the services load (and optionally `BATTUTA_STUDIO_IMAGE_MODEL_OVERRIDE`); see `.env.example`
 for the names. Never print the value. Without it, speech works and
-`generate_image` reports `not_configured`. Generated images are written under
+`generate_image` reports `not_configured`. An invalid model override stops Studio
+at startup. Generated images are written under
 `~/.battuta/studio-service/images/YYYY-MM-DD/`. `battuta-studio.service` creates
 `~/.battuta/studio-service` (mode 0700) before start via `ExecStartPre` and grants
 `ReadWritePaths` for it; Studio creates the `images/` directories on first

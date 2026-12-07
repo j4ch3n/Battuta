@@ -92,17 +92,20 @@ appear in results or logs. Only `GEMINI_API_KEY` is read, never `GOOGLE_API_KEY`
 
 Input (no other fields are accepted):
 
-| Field          | Values                                    | Default                                              |
-| -------------- | ----------------------------------------- | ---------------------------------------------------- |
-| `prompt`       | text, 1 to 8,000 characters               | required                                             |
-| `aspect_ratio` | `1:1`, `3:4`, `4:3`, `9:16`, `16:9`       | `1:1`                                                |
-| `image_size`   | `1K`, `2K`                                | `1K`                                                 |
-| `count`        | 1 or 2                                    | 1                                                    |
-| `model`        | one of the service's allowed image models | `BATTUTA_STUDIO_IMAGE_MODEL` or the built-in default |
+| Field          | Values                                    | Default                                                       |
+| -------------- | ----------------------------------------- | ------------------------------------------------------------- |
+| `prompt`       | text, 1 to 8,000 characters               | required                                                      |
+| `aspect_ratio` | `1:1`, `3:4`, `4:3`, `9:16`, `16:9`       | `1:1`                                                         |
+| `image_size`   | `1K`, `2K` (`1K` only for the lite model) | `1K`                                                          |
+| `count`        | 1 or 2                                    | 1                                                             |
+| `model`        | one of the service's allowed image models | `BATTUTA_STUDIO_IMAGE_MODEL_OVERRIDE` or the built-in default |
 
-`BATTUTA_STUDIO_IMAGE_MODEL` is optional; an unlisted model is an `invalid_config`
-error. The allowed model names and their availability and price are not
-confirmed by this document; check the provider before relying on them.
+`BATTUTA_STUDIO_IMAGE_MODEL_OVERRIDE` is optional; without it the model is
+`gemini-nano-banana-2.1`. The allowed models are `gemini-nano-banana-2.1`,
+`gemini-3-pro-image`, and `gemini-3.1-flash-lite-image`. An unlisted setting
+stops the service at startup with `invalid_config`; selecting `2K` with the
+lite model is `invalid_request`.
+Check the provider for model availability and price before relying on them.
 
 Output is JSON: `images` (each with `path`, `mime_type`, `bytes`, `sha256`), `model`,
 and an optional `text` caption. Files are written under
@@ -110,10 +113,12 @@ and an optional `text` caption. Files are written under
 `mime_type` (`.png`, `.jpg` or `.webp`), which is the type Gemini returned and is
 not converted. Any other type is a `safety_blocked` error and nothing is written.
 Directories are mode 0700 and files 0600. No image data is returned, so callers on the same host attach the
-file by path. Nothing deletes old images; retention is open.
+file by path. After a successful write, Studio removes date-named image folders
+older than 60 days; folders at the 60-day boundary, unrelated folders, and
+symlinks are left alone. A cleanup failure is logged without failing the new image.
 
-Errors have `isError` set and a JSON `{code, message}` body: `not_configured`,
-`invalid_config`, `invalid_request`, `safety_blocked`, `permission_denied`,
+Tool errors have `isError` set and a JSON `{code, message}` body: `not_configured`,
+`invalid_request`, `safety_blocked`, `permission_denied`,
 `model_not_found`, `rate_limited`, `quota_exceeded`, `unavailable`,
 `deadline_exceeded`, `storage_failed`. Messages never include the key or the
 request. Speech tool errors keep their earlier plain-text form. One request makes

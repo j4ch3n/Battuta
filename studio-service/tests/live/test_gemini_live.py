@@ -52,7 +52,7 @@ def test_generates_one_image(tmp_path, caplog):
         handler.addFilter(redact)
     try:
         service = ImageService.from_env(os.environ, tmp_path / "studio-service/images")
-        model = os.environ.get("BATTUTA_STUDIO_IMAGE_MODEL", "").strip() or DEFAULT_IMAGE_MODEL
+        model = os.environ.get("BATTUTA_STUDIO_IMAGE_MODEL_OVERRIDE", "").strip() or DEFAULT_IMAGE_MODEL
         try:
             result = service.generate(
                 {"prompt": "A plain blue circle on a white background", "aspect_ratio": "1:1", "image_size": "1K", "count": 1, "model": model}

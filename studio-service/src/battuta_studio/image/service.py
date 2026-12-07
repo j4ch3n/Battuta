@@ -1,16 +1,18 @@
 """Gemini image generation saved as local files; never returns image bytes or the API key."""
 
 import asyncio
-from datetime import date
+from datetime import date, timedelta
 import hashlib
+import logging
 import os
 from pathlib import Path
+import shutil
 from typing import Literal
 import uuid
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
-from ..config import IMAGE_MODELS, StudioConfig, StudioError, from_env
+from ..config import IMAGE_MODELS, ImageModel, StudioConfig, StudioError, from_env
 
 ASPECT_RATIOS = ("1:1", "3:4", "4:3", "9:16", "16:9")
 IMAGE_SIZES = ("1K", "2K")
@@ -20,7 +22,6 @@ TIMEOUT_MS = 120_000
 EXTENSIONS = {"image/png": "png", "image/jpeg": "jpg", "image/webp": "webp"}
 MESSAGES = {
     "not_configured": "Image generation is not configured on this host",
-    "invalid_config": "Image generation configuration is invalid",
     "invalid_request": "The image request was rejected as invalid",
     "safety_blocked": "The prompt or result was blocked by safety filters; rephrase the prompt",
     "permission_denied": "The image provider denied access; the key or billing needs attention",
@@ -47,6 +48,12 @@ class ImageRequest(BaseModel):
         if not value.strip():
             raise ValueError("prompt must not be blank")
         return value
+
+    @model_validator(mode="after")
+    def validate_model_size(self):
+        if self.model == ImageModel.FLASH_LITE and self.image_size != "1K":
+            raise ValueError("gemini-3.1-flash-lite-image only supports 1K images")
+        return self
 
 
 INPUT_SCHEMA = ImageRequest.model_json_schema()
@@ -109,9 +116,25 @@ def private_dir(path: Path) -> None:
     path.chmod(0o700)
 
 
+def prune_old_images(root: Path, today: date) -> None:
+    if root.is_symlink() or root.parent.is_symlink():
+        return
+    cutoff = today - timedelta(days=60)
+    for folder in root.iterdir():
+        if folder.is_symlink() or not folder.is_dir():
+            continue
+        try:
+            day = date.fromisoformat(folder.name)
+        except ValueError:
+            continue
+        if folder.name == day.isoformat() and day < cutoff:
+            shutil.rmtree(folder)
+
+
 def save(root: Path, data: bytes, mime_type: str) -> Path:
     try:
-        day = root / date.today().isoformat()
+        today = date.today()
+        day = root / today.isoformat()
         for directory in (root.parent, root, day):
             private_dir(directory)
         path = day / f"{uuid.uuid4()}.{EXTENSIONS[mime_type]}"
@@ -122,23 +145,24 @@ def save(root: Path, data: bytes, mime_type: str) -> Path:
         except BaseException:
             path.unlink(missing_ok=True)
             raise
+        try:
+            prune_old_images(root, today)
+        except OSError:
+            logging.warning("Could not remove old Studio image folders", exc_info=True)
         return path
     except OSError:
         raise error("storage_failed") from None
 
 
 class ImageService:
-    def __init__(self, config: StudioConfig | None, root: Path, config_error: StudioError | None = None, client_factory=None):
-        self.config, self.root, self.config_error = config, root, config_error
+    def __init__(self, config: StudioConfig | None, root: Path, client_factory=None):
+        self.config, self.root = config, root
         self.client_factory = client_factory or self.default_client
         self.client = None
 
     @classmethod
     def from_env(cls, env, root: Path) -> "ImageService":
-        try:
-            return cls(from_env(env), root)
-        except StudioError as exc:
-            return cls(None, root, exc)
+        return cls(from_env(env), root)
 
     @property
     def configured(self) -> bool:
@@ -170,11 +194,9 @@ class ImageService:
         return extract(response)
 
     def generate(self, arguments: dict) -> dict:
-        if self.config_error is not None:
-            raise self.config_error
         if not self.configured:
             raise error("not_configured")
-        request = parse_request(arguments, self.config.image_model)
+        request = parse_request(arguments, self.config.image_model.value)
         images, texts = [], []
         for _ in range(request["count"]):
             (data, mime_type), text = self.generate_one(request)
