@@ -5,7 +5,10 @@ from datetime import date
 import hashlib
 import os
 from pathlib import Path
+from typing import Literal
 import uuid
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from ..config import IMAGE_MODELS, StudioConfig, StudioError, from_env
 
@@ -28,18 +31,25 @@ MESSAGES = {
     "deadline_exceeded": "The image provider timed out; retry once later",
     "storage_failed": "The image could not be saved on this host",
 }
-INPUT_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "prompt": {"type": "string", "minLength": 1, "maxLength": MAX_PROMPT},
-        "aspect_ratio": {"type": "string", "enum": list(ASPECT_RATIOS), "default": "1:1"},
-        "image_size": {"type": "string", "enum": list(IMAGE_SIZES), "default": "1K"},
-        "count": {"type": "integer", "minimum": 1, "maximum": MAX_COUNT, "default": 1},
-        "model": {"type": "string", "enum": list(IMAGE_MODELS)},
-    },
-    "required": ["prompt"],
-    "additionalProperties": False,
-}
+
+class ImageRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    prompt: str = Field(min_length=1, max_length=MAX_PROMPT)
+    aspect_ratio: Literal[*ASPECT_RATIOS] = "1:1"
+    image_size: Literal[*IMAGE_SIZES] = "1K"
+    count: int = Field(default=1, ge=1, le=MAX_COUNT)
+    model: Literal[*IMAGE_MODELS] = IMAGE_MODELS[0]
+
+    @field_validator("prompt")
+    @classmethod
+    def validate_prompt(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("prompt must not be blank")
+        return value
+
+
+INPUT_SCHEMA = ImageRequest.model_json_schema()
 
 
 def error(code: str) -> StudioError:
@@ -47,20 +57,13 @@ def error(code: str) -> StudioError:
 
 
 def parse_request(arguments: dict, default_model: str) -> dict:
-    """Validate tool arguments by hand; the server does not rely on client-side schema checks."""
-    if not isinstance(arguments, dict) or not set(arguments) <= set(INPUT_SCHEMA["properties"]):
+    """Validate tool arguments independently of client-side schema checks."""
+    if not isinstance(arguments, dict):
         raise error("invalid_request")
-    request = {"aspect_ratio": "1:1", "image_size": "1K", "count": 1, "model": default_model} | arguments
-    prompt, count = request.get("prompt"), request["count"]
-    if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > MAX_PROMPT:
-        raise error("invalid_request")
-    if request["aspect_ratio"] not in ASPECT_RATIOS or request["image_size"] not in IMAGE_SIZES:
-        raise error("invalid_request")
-    if request["model"] not in IMAGE_MODELS:
-        raise error("invalid_request")
-    if isinstance(count, bool) or not isinstance(count, int) or not 1 <= count <= MAX_COUNT:
-        raise error("invalid_request")
-    return request
+    try:
+        return ImageRequest.model_validate({"model": default_model, **arguments}).model_dump()
+    except ValidationError:
+        raise error("invalid_request") from None
 
 
 def classify(exc: Exception) -> StudioError:

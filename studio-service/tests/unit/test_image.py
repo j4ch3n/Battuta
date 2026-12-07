@@ -5,6 +5,7 @@ import stat
 
 import pytest
 from google.genai import errors, types
+from pydantic import BaseModel
 
 from battuta_studio.config import DEFAULT_IMAGE_MODEL, StudioConfig, StudioError
 from battuta_studio.image import service as image_service
@@ -86,6 +87,28 @@ def test_defaults_and_model_override(tmp_path):
     call = models.calls[0]
     assert call["model"] == "gemini-3.1-flash-lite-image" and call["contents"] == ["a lighthouse"]
     assert (call["config"].image_config.aspect_ratio, call["config"].image_config.image_size) == ("1:1", "1K")
+
+
+def test_image_request_model_drives_tool_schema():
+    assert issubclass(image_service.ImageRequest, BaseModel)
+    schema = image_service.ImageRequest.model_json_schema()
+    assert image_service.INPUT_SCHEMA == schema
+    assert schema["required"] == ["prompt"]
+    assert schema["additionalProperties"] is False
+    assert schema["properties"]["prompt"]["minLength"] == 1
+    assert schema["properties"]["prompt"]["maxLength"] == 8000
+    assert schema["properties"]["aspect_ratio"]["enum"] == list(image_service.ASPECT_RATIOS)
+    assert schema["properties"]["image_size"]["enum"] == list(image_service.IMAGE_SIZES)
+    assert schema["properties"]["model"]["enum"] == list(image_service.IMAGE_MODELS)
+    assert schema["properties"]["count"]["minimum"] == 1
+    assert schema["properties"]["count"]["maximum"] == 2
+
+
+def test_configured_default_model_applies_when_request_omits_model(tmp_path):
+    service, models = make(tmp_path, response(image_part()))
+    service.config = StudioConfig(gemini_api_key=KEY, image_model="gemini-3.1-flash-image")
+    generate(service)
+    assert models.calls[0]["model"] == "gemini-3.1-flash-image"
 
 
 def test_thought_parts_are_ignored(tmp_path):

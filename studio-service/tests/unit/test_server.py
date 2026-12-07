@@ -9,6 +9,7 @@ import uvicorn
 
 from battuta_studio.server import create_mcp_app, dispatch, main
 from battuta_studio.config import StudioError
+from battuta_studio.image import service as image_service
 from battuta_studio.speech.service import SpeechService
 
 
@@ -77,7 +78,7 @@ def test_image_tool_listed_and_returns_structured_results_and_errors():
                     await session.initialize()
                     tools = {tool.name: tool for tool in (await session.list_tools()).tools}
                     assert set(tools) == {"transcribe_audio", "synthesize_speech", "generate_image"}
-                    assert tools["generate_image"].inputSchema["additionalProperties"] is False
+                    assert tools["generate_image"].inputSchema == image_service.ImageRequest.model_json_schema()
                     ok = await session.call_tool("generate_image", {"prompt": "a cat"})
                     assert not ok.isError and ok.structuredContent == result and image.calls == [{"prompt": "a cat"}]
                     image.outcome = StudioError("quota_exceeded", "stop for today")
