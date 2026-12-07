@@ -230,9 +230,9 @@ def test_source_studio_access_matrix(tmp_path, profile, role, pi_studio, harness
     manifest = load_manifest(REPOSITORY / "bots" / profile / "bot.toml")
     configure_bot_mcp(tmp_path, manifest.bot.mcp, role=role, memory_url="http://127.0.0.1:8901/mcp", supabase_url="http://127.0.0.1:54321")
     servers = json.loads((tmp_path / ".pi/mcp.json").read_text())["mcpServers"]
-    # Only CoS has studio in its own Pi session; speech is disabled for every bot.
+    # Only CoS has studio in its own Pi session.
     assert ("studio" in servers) == pi_studio
-    assert servers["speech"] == {"enabled": False}
+    assert "speech" not in servers
     # Workers reach studio only through their delegated harnesses, with its skill.
     harness = manifest.harness
     assert ("studio" in (harness.mcp if harness else [])) == harness_studio

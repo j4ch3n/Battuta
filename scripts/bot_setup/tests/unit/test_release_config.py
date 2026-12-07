@@ -215,7 +215,7 @@ def test_influencer_release_configures_only_worker(deployment):
     assert not (cos / "mcp.json").exists()
     servers = json.loads((home / ".battuta/pi-bots/worker-1/.pi/mcp.json").read_text())["mcpServers"]
     assert "studio" not in servers
-    assert servers["speech"] == {"enabled": False}
+    assert "speech" not in servers
 
 
 @pytest.mark.parametrize("deployment_kwargs,selection,signed_in,match", [
@@ -236,9 +236,6 @@ def test_rejected_release_fails_before_writes(deployment, tmp_path, deployment_k
 
 
 STUDIO = {"url": "http://127.0.0.1:8902/mcp", "exposure": "codemode"}
-OFF = {"enabled": False}
-
-
 def add_influencer(root):
     profile = root / "bots/worker-influencer"
     write_manifest(profile, "worker", [], "influencer")
@@ -260,18 +257,18 @@ def test_main_release_studio_access_excludes_manager_and_influencer(deployment, 
     release.configure_release(root, env_file=env_file, home=home)
     servers = bot_config(home, bot, "mcp.json")["mcpServers"]
     assert servers.get("studio") == pi_studio
-    assert servers["speech"] == OFF
+    assert "speech" not in servers
     if bot.startswith("worker"):
         harness = {server["name"] for server in bot_config(home, bot, "harness-mcp.json")["servers"]}
         assert ("studio" in harness) == harness_studio
 
 
-def test_influencer_release_writes_explicit_disabled_speech_and_nothing_for_other_bots(deployment):
+def test_influencer_release_omits_studio_and_speech_and_does_not_configure_other_bots(deployment):
     root, home, env_file = deployment
     add_influencer(root)
     env_file.write_text("BATTUTA_WORKER_1_TYPE=influencer\nSUPABASE_URL=https://backend.example\nSUPABASE_SECRET_KEY=private\n")
     release.configure_release(root, env_file=env_file, home=home, deployment="influencer")
     servers = bot_config(home, "worker-1", "mcp.json")["mcpServers"]
-    assert "studio" not in servers and servers["speech"] == OFF
+    assert "studio" not in servers and "speech" not in servers
     for bot in ("cos-bot", "manager-bot"):
         assert not (home / ".battuta/pi-bots" / bot / ".pi/mcp.json").exists()

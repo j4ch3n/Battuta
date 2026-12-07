@@ -9,9 +9,9 @@ import pytest
 from bot_setup import setup_mcp
 
 DECLARED = {
-    "cos": ["linear", "memory", "assignments", "speech", "studio", "luma"],
-    "manager": ["linear", "memory", "assignments", "speech"],
-    "worker": ["assignments", "assignment-files", "speech"],
+    "cos": ["linear", "memory", "assignments", "studio", "luma"],
+    "manager": ["linear", "memory", "assignments"],
+    "worker": ["assignments", "assignment-files"],
 }
 
 
@@ -48,7 +48,7 @@ def test_assignment_mcp_preserves_custom_auth_and_role_appropriate_access(tmp_pa
         assert "claim_assignment" not in server["toolExposure"]
         assert "get_assignment" in server["toolExposure"]
         assert "memory" not in data["mcpServers"]
-        assert set(data["mcpServers"]) == {"other", "assignments", "assignment-files", "speech"}
+        assert set(data["mcpServers"]) == {"other", "assignments", "assignment-files"}
         remote = data["mcpServers"]["assignment-files"]
         assert remote["url"] == url.rstrip("/") + "/functions/v1/assignment-files"
         assert remote["headers"] == {"apikey": "${SUPABASE_SECRET_KEY}"}
@@ -57,7 +57,7 @@ def test_assignment_mcp_preserves_custom_auth_and_role_appropriate_access(tmp_pa
     else:
         assert "assignment-files" not in data["mcpServers"]
     assert not (pi / "settings.json").exists()
-    assert data["mcpServers"]["speech"] == {"enabled": False}
+    assert "speech" not in data["mcpServers"]
     assert ("studio" in data["mcpServers"]) == (role == "cos")
 
 

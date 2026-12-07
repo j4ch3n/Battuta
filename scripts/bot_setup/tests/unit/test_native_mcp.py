@@ -8,9 +8,9 @@ import pytest
 from bot_setup.setup_mcp import CONFIG, configure_bot_mcp, write_harness_config
 
 DECLARED = {
-    "cos": ["linear", "memory", "assignments", "speech", "studio", "luma", "battuta-doc", "battuta-location", "battuta-herald"],
-    "manager": ["linear", "memory", "assignments", "speech", "battuta-herald"],
-    "worker": ["assignments", "assignment-files", "speech"],
+    "cos": ["linear", "memory", "assignments", "studio", "luma", "battuta-doc", "battuta-location", "battuta-herald"],
+    "manager": ["linear", "memory", "assignments", "battuta-herald"],
+    "worker": ["assignments", "assignment-files"],
 }
 SUPABASE = "http://localhost:54321"
 
@@ -32,7 +32,7 @@ def test_owned_servers_are_generated_and_custom_and_private_state_preserved(tmp_
     assert config["custom"] is True
     assert servers["other"] == {"command": "custom"}
     assert servers["stale"] == {"url": "https://old.example"}
-    assert servers["speech"] == {"enabled": False}
+    assert "speech" not in servers
     assert servers.get("studio") == ({"url": CONFIG["endpoints"]["studio"], "exposure": "codemode"} if role == "cos" else None)
     assert set(servers) == {"other", "stale", *DECLARED[role]}
     assert json.loads((pi / "settings.json").read_text()) == {"theme": "dark", "packages": ["npm:custom@1"]}

@@ -78,6 +78,7 @@ def _load_config() -> dict:
 CONFIG = _load_config()
 # Bot-scope ids (the keys of each bot's `.pi/mcp.json`) and harness-scope ids, as the manifest validators check them.
 BOT_SERVERS: dict[str, dict] = CONFIG["bot"]
+RETIRED_BOT_SERVERS = {"speech"}
 
 
 @dataclass(frozen=True)
@@ -85,7 +86,6 @@ class Context:
     role: str
     supabase_url: str
     memory_url: str | None
-    studio: bool
 
 
 def _fill(value: Any, placeholders: dict[str, str]) -> Any:
@@ -98,14 +98,12 @@ def _fill(value: Any, placeholders: dict[str, str]) -> Any:
     return value
 
 
-def render_bot_server(name: str, context: Context) -> dict | None:
-    """The `.pi/mcp.json` entry for one bot-scope id, or None when the deployment does not provide it."""
+def render_bot_server(name: str, context: Context) -> dict:
+    """The `.pi/mcp.json` entry for one bot-scope id."""
     entry = BOT_SERVERS[name]
     if context.role not in entry["roles"]:
         raise click.ClickException(f"MCP server {name} is not available to {context.role} bots")
-    if entry.get("requires_studio") and not context.studio:
-        return None
-    shared = {key: value for key, value in entry.items() if key not in {"roles", "requires_studio", *ROLES}}
+    shared = {key: value for key, value in entry.items() if key not in {"roles", *ROLES}}
     placeholders = {**CONFIG["endpoints"], "supabase": context.supabase_url}
     if context.memory_url is not None:
         placeholders.update(memory=context.memory_url, memory_read=read_endpoint(context.memory_url))
@@ -128,10 +126,10 @@ HARNESS_SERVERS: dict[str, HarnessServer] = {
 }
 
 
-def _context(role: str, supabase_url: str, memory_url: str | None, studio: bool) -> Context:
+def _context(role: str, supabase_url: str, memory_url: str | None) -> Context:
     if role not in ROLES:
         raise click.ClickException("Bot role must be cos, manager or worker")
-    return Context(role=role, supabase_url=supabase_origin(supabase_url), memory_url=validate_memory_url(memory_url) if role != "worker" else None, studio=studio)
+    return Context(role=role, supabase_url=supabase_origin(supabase_url), memory_url=validate_memory_url(memory_url) if role != "worker" else None)
 
 
 def _check_ids(names: list[str], catalog: dict, label: str) -> None:
@@ -149,13 +147,13 @@ def _write_if_changed(path: Path, data: dict, prefix: str) -> bool:
     return True
 
 
-def configure_bot_mcp(bot_dir: Path, names: list[str], *, role: str, supabase_url: str, memory_url: str | None = None, studio: bool = True) -> bool:
+def configure_bot_mcp(bot_dir: Path, names: list[str], *, role: str, supabase_url: str, memory_url: str | None = None) -> bool:
     """Write the Pi bot's `.pi/mcp.json`: owned ids are replaced by the declared ones, other entries are kept.
 
     Owned ids that are no longer declared are removed. Returns whether the file changed.
     """
     _check_ids(names, BOT_SERVERS, "bot")
-    context = _context(role, supabase_url, memory_url, studio)
+    context = _context(role, supabase_url, memory_url)
     path = bot_dir / ".pi/mcp.json"
     config = read_config(path)
     servers = config.get("mcpServers", {})
@@ -165,12 +163,10 @@ def configure_bot_mcp(bot_dir: Path, names: list[str], *, role: str, supabase_ur
     packages = read_config(bot_dir / ".pi/settings.json").get("packages", [])
     if not isinstance(packages, list):
         raise click.ClickException("packages must be a JSON array")
-    kept = {name: value for name, value in servers.items() if name not in BOT_SERVERS}
+    kept = {name: value for name, value in servers.items() if name not in BOT_SERVERS and name not in RETIRED_BOT_SERVERS}
     declared = {}
     for name in names:
-        definition = render_bot_server(name, context)
-        if definition is not None:
-            declared[name] = definition
+        declared[name] = render_bot_server(name, context)
     config["mcpServers"] = {**kept, **declared}
     return _write_if_changed(path, config, ".mcp-")
 
@@ -180,5 +176,4 @@ def write_harness_config(pi_dir: Path, names: list[str]) -> bool:
     _check_ids(names, HARNESS_SERVERS, "harness")
     servers = [{"name": name, "url": HARNESS_SERVERS[name].url, **HARNESS_SERVERS[name].timeout_field()} for name in names]
     return _write_if_changed(pi_dir / "harness-mcp.json", {"servers": servers}, ".harness-mcp-")
-
 

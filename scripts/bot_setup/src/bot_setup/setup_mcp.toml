@@ -3,8 +3,7 @@
 # [bot.<id>]     A server the Pi bot itself uses. Setup writes `<id>` into the bot's `.pi/mcp.json` when the
 #                bot's manifest lists it under `[bot] mcp`, and replaces it on each run. Other entries are kept.
 #                `roles` lists the bot roles that may use the server. A `[bot.<id>.<role>]` table overrides the
-#                shared fields for that role. `requires_studio = true` omits the server when the deployment does
-#                not provision studio.
+#                shared fields for that role.
 # [harness.<id>] A server delegated harness runs (Claude Code and the Antigravity CLI) can call. It is declared
 #                under `[harness] mcp` in a worker manifest and written to that worker's `harness-mcp.json`, which
 #                both Claude Code and Antigravity runs read. `timeout_ms` is Claude Code's per-tool-call limit; the
@@ -69,15 +68,8 @@ description = "Read-only project memory: recall and project overviews"
 
 [bot.studio]
 roles = ["cos"]
-requires_studio = true
 url = "{studio}"
 exposure = "codemode"
-
-# Studio replaces the speech server, so the retired id is declared disabled for every bot: setup replaces it
-# on each run and a stale private `speech` entry cannot register the tools twice.
-[bot.speech]
-roles = ["cos", "manager", "worker"]
-enabled = false
 
 [bot.luma]
 roles = ["cos"]
