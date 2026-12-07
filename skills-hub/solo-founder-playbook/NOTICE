@@ -1,0 +1,20 @@
+Third-party notices for the solo-founder-playbook skill
+
+Adapted from yayashuxue/solo-founder-playbook
+(https://github.com/yayashuxue/solo-founder-playbook)
+at commit 7781cc40d246888eaca5734f8d878619397fef32.
+Declared under the MIT License in upstream README.md and
+.claude-plugin/plugin.json (no upstream LICENSE file was present;
+standard MIT text included in LICENSE).
+
+Copyright (c) 2026 Jingyu Shi (yayashuxue)
+
+Retains the three raw upstream data files byte-for-byte (patterns.json,
+insights.md, failure-modes.md; duplicate copies in the upstream skill folders
+are omitted) and adds a Battuta-written entry skill and reference index. The
+starterstory-pipeline and any scraping scripts are omitted, as are upstream
+Claude/Codex plugin manifests and installers.
+
+Data provenance note: Upstream dataset summaries were synthesized from
+public Starter Story YouTube videos via yayashuxue/starterstory-pipeline.
+Not affiliated with or endorsed by Starter Story.

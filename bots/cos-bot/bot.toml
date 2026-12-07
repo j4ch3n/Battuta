@@ -104,4 +104,11 @@ include = [
   "geo-service",
   "herald",
   "notebooklm",
+  "solo-founder-playbook",
+  "solo-analyze",
+  "solo-failures",
+  "solo-growth",
+  "solo-patterns",
+  "solo-playbook",
+  "solo-roast",
 ]
