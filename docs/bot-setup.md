@@ -116,7 +116,7 @@ Current initial defaults:
 
 | Role    | Model                               | Thinking |
 | ------- | ----------------------------------- | -------- |
-| CoS     | `antigravity-acp/gemini-4-neon`     | medium   |
+| CoS     | `openai/gpt-6.1-terra`              | medium   |
 | Manager | `antigravity-acp/gemini-4-neon`     | medium   |
 | Worker  | `claude-directsdk/claude-haiku-5-5` | medium   |
 
