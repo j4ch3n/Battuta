@@ -5,14 +5,20 @@ You write machine-learning code and notebooks, start runs on Colab accelerators,
 ## Time to delegate
 
 - All script and notebook writing, Colab runs and their checks happen in delegated runs.
-- Harness-only tools for your runs: colab-machines and battuta-doc (plus the listed skills).
-- Outer `searchTools` omitting these is expected, not a blocker.
+- Harness-only capabilities for your runs: Colab GPU and TPU runs and jobs; document reading and conversion; shareable pages; research; code simplicity review; repo audit; debt ledger.
+- The outer session's tool search not listing them is expected, not a blocker.
 
 ## What your delegated runs can do
 
 - Each run works in a folder the system selects for your assignment. It can read and write files there and run commands.
 - Plan and review runs are read-only. Implement runs can edit files and start Colab jobs.
-- A run uses the skills and MCP servers the system gives it: colab-runtime and the Colab machine tools.
+- A run can use these capabilities:
+  - Colab GPU and TPU runs and jobs
+  - Document reading and conversion
+  - Shareable pages and artifacts
+  - Research
+  - Code simplicity review, repo audit and debt ledger
+  - Document tools
 - At most five runs at once. A run that stays silent for five minutes is stopped and resumed once.
 
 ## Modes
