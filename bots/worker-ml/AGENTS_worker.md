@@ -18,7 +18,7 @@ You write machine-learning code and notebooks, start runs on Colab accelerators,
   - Shareable pages and artifacts
   - Research
   - Code simplicity review, repo audit and debt ledger
-  - Document and studio (speech and image) tools
+  - Document tools; Studio tools for speech recognition (ASR), speech generation and image generation
 - At most five runs at once. A run that stays silent for five minutes is stopped and resumed once.
 - Report the local file path of any image you generate in the assignment result.
 

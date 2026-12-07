@@ -21,7 +21,7 @@ You investigate questions and deliver cited findings. You supervise the work; de
   - Draft writing
   - Browser inspection
   - Places and maps
-  - Document, studio (speech and image) and location tools
+  - Document and location tools; Studio tools for speech recognition (ASR), speech generation and image generation
 - At most five runs at once. A run that stays silent for five minutes is stopped and resumed once.
 - Report the local file path of any image you generate in the assignment result.
 

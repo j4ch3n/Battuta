@@ -49,8 +49,8 @@ Research runs use the `research` template, which names the `research` skill.
 ## MCP servers
 
 `[harness] mcp` selects servers for delegated runs. Coder and researcher workers
-declare `battuta-doc`, `battuta-location` and `speech`; review runs use the same servers. ML worker
-runs declare `colab-machines`.
+declare `battuta-doc`, `battuta-location` and `studio`; review runs use the same servers. ML worker
+runs declare `colab-machines` and `studio`.
 
 - **Claude Code:** delegated sessions use only their worker's `.pi/harness-mcp.json`
   selections, ignoring user and project MCP settings. The document server's timeout is
@@ -60,6 +60,7 @@ runs declare `colab-machines`.
 
 The bot's own `[bot] mcp` declaration is separate. CoS, Manager, coder, and
 researcher declare `battuta-doc` and `battuta-location` there, producing their own `.pi/mcp.json`.
+Only CoS also declares `studio`; Manager and worker Pi sessions do not.
 See the [harness MCP contract](delegation.md#harness-mcp-servers) for session
 scope and timeout semantics.
 

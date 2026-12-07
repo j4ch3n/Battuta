@@ -25,8 +25,8 @@ templates are preserved. Research templates name the `research` skill.
 ## Harness MCP servers
 
 `[harness] mcp` selects delegated servers independently of the bot's `[bot] mcp`.
-Coder and researcher harnesses receive `battuta-doc`, `battuta-location` and `speech`, including in
-review mode. ML worker harnesses receive `colab-machines`. Setup writes each worker's private `.pi/harness-mcp.json`, which both
+Coder and researcher harnesses receive `battuta-doc`, `battuta-location` and `studio`, including in
+review mode. ML worker harnesses receive `colab-machines` and `studio`. Setup writes each worker's private `.pi/harness-mcp.json`, which both
 Claude Code and Antigravity runs read; setup does not register these servers in any
 shared Claude Code configuration. The document server's 1020000 ms timeout sits above
 its 15-minute blocking cap. Delegated Claude sessions use only the worker's

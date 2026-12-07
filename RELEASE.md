@@ -349,7 +349,7 @@ activation, not before those services exist.
 
 In the same trusted private shell (from the download directory holding
 `herald-drills.zip`), load the same environment used by services.
-For the main bundle provision memory, speech, artifacts, and Herald; the influencer bundle
+For the main bundle provision memory, Studio models, artifacts, and Herald; the influencer bundle
 uses none of them. Before `battuta-artifact setup`, the env file must contain both
 `BATTUTA_ARTIFACT_BASE_URL` and `BATTUTA_PUBLIC_ARTIFACT_BASE_URL` (`https://<domain>`);
 setup stops before any schema change otherwise:
@@ -364,15 +364,15 @@ if [[ "${deployment:?Choose main or influencer}" == main ]]; then
   battuta-memory model install
   battuta-memory model verify --json
   battuta-memory doctor --json
-  battuta-packaging install-speech
-  battuta-packaging verify-speech
+  battuta-packaging install-studio-models
+  battuta-packaging verify-studio-models
   battuta-artifact setup
   battuta-herald sync-drill --zip herald-drills.zip
   battuta-herald reconcile-system-jobs
 fi
 ```
 
-These provision the selected memory model/data, artifact schema, and (main only) speech assets and Herald built-in drills/system jobs without starting bots.
+These provision the selected memory model/data, artifact schema, and (main only) Studio models and Herald built-in drills/system jobs without starting bots.
 If verification reports a mismatch, stop and report it; do not repair installed
 data as a setup check. Studio setup details: [studio setup](docs/studio-service-setup.md).
 Every command must succeed. Optional offline model input and detailed native
@@ -421,26 +421,28 @@ occupies port 8902, stop that process first, then start `battuta-studio.service`
 following the stop/start and owner-confirmation procedure above. Then check:
 
 ```bash
-battuta-packaging verify-speech
+battuta-packaging verify-studio-models
 curl -fsS http://127.0.0.1:8902/health
 ```
 
 Every command must succeed. `/health` must report `"ready":true`; its `image`
-field is `configured` only when `GEMINI_API_KEY` is set. Speech model files stay in
-`~/.battuta/speech-service/` and are not downloaded again.
+field is `configured` only when `GEMINI_API_KEY` is set. Models are installed under
+`~/.battuta/studio-service/models/`. Existing assets in a previous installation
+are left intact but are not automatically reused; allow time and disk space to
+download the models once for the new location.
 
-`battuta-bot-setup configure-release` creates each bot's `.pi/mcp.json` only when it
-is missing; existing private files are left untouched (see
-[bot setup](docs/bot-setup.md)). On an existing host, update each
-`~/.battuta/pi-bots/<bot>/.pi/mcp.json`, either by editing `mcpServers` in place or
-by backing up and removing unmodified files before re-running `configure-release`.
-Target state: cos-bot and non-Influencer workers enable `studio`
-(`http://127.0.0.1:8902/mcp`); manager-bot and worker-influencer keep `studio`
-disabled (`{"enabled": false}`); every bot sets `"speech": {"enabled": false}`.
+`battuta-bot-setup configure-release` updates setup-owned MCP entries in existing
+private `.pi/mcp.json` files, preserves unrelated entries, and removes the retired
+`speech` entry. Do not delete or replace the whole private file. Only CoS's Pi
+session gets `studio` (`http://127.0.0.1:8902/mcp`). Eligible coder, researcher,
+and ML delegated harnesses get Studio through their separate
+`.pi/harness-mcp.json`. Manager, worker Pi sessions, and the influencer worker
+get no Studio tools.
 
-Rollback follows the general rollback above; also restore each private
-`.pi/mcp.json` so `speech` is enabled again. Model files are shared and unchanged;
-generated images under `~/.battuta/studio-service/images/` stay.
+For rollback, follow the owner-approved stop/start procedure above and use the
+matching prior release and its configuration. Do not assume a disabled legacy
+entry or remove private state. Installed models and generated images under
+`~/.battuta/studio-service/` remain untouched.
 
 ## Logs and explicitly requested Pi UI
 

@@ -8,14 +8,16 @@ support before setup; do not modify system packages during setup.
 ```sh
 command -v ffmpeg
 ffmpeg -hide_banner -encoders 2>/dev/null | grep -q libopus
-battuta-packaging install-speech
-battuta-packaging verify-speech
+battuta-packaging install-studio-models
+battuta-packaging verify-studio-models
 ```
 
 Every command must succeed. Packaging downloads pinned model archives (no
 reference voice), validates SHA-256, and installs the required files under
-`~/.battuta/speech-service/`, the speech model root, which keeps that name. It reuses a verified installation and refuses to
-overwrite unknown or damaged data. Stop and report any failure; do not delete
+`~/.battuta/studio-service/models/`. It reuses a verified installation at that
+location and refuses to overwrite unknown or damaged data. Assets from an older
+installation are left intact but are not automatically reused, so allow time
+and disk space for one download. Stop and report any failure; do not delete
 data or rerun provisioning as a repair check. Runtime
 never downloads weights. The directory is persistent and must not be removed.
 
@@ -45,7 +47,7 @@ File and HTTP checks only; do not start bots or invoke models. Each must succeed
 units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 test -f "$units/battuta-studio.service"
 grep -q '^ReadWritePaths=' "$units/battuta-studio.service"
-battuta-packaging verify-speech
+battuta-packaging verify-studio-models
 curl -fsS http://127.0.0.1:8902/health
 ```
 

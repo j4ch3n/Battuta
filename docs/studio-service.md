@@ -20,9 +20,9 @@ at a time, and excess requests fail. Two inference threads per recognizer are
 provisional.
 
 The distribution is `battuta-studio` and the unit is `battuta-studio.service`.
-The `battuta-speech` console script and `run-component --component speech` remain
-as aliases of the studio server for one release. Speech model files stay in
-`~/.battuta/speech-service/`; that path is the model root, not the service name.
+Models are provisioned with `battuta-packaging install-studio-models` under
+`~/.battuta/studio-service/models/`; existing assets elsewhere are left intact
+but not automatically reused.
 
 Speech inference stays local, but transcripts passed to cloud-backed agents may
 leave the host. Audio conversion uses pipes, not persistent recordings. Access

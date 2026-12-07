@@ -13,7 +13,7 @@ Default endpoint: `http://127.0.0.1:8905/mcp`. `HERALD_HOST` and `HERALD_PORT` o
 
 Requests to `/mcp`, `/health`, and `/internal/*` refuse `Host` headers outside `127.0.0.1`, `localhost`, and `[::1]` to block DNS-rebinding attacks.
 
-**Local port allocation rule:** long-running host-local services run on fixed `8xxx` ports (`battuta-artifacts` `8000`, `battuta-memory` `8901`, `battuta-speech` `8902`, `battuta-doc` `8903`, `battuta-location` `8904`, `battuta-herald` `8905`). Temporary, demo, or test servers (such as artifact demos or temporary end-to-end verification servers) must detect and claim a free port in the `9xxx` range so they never collide with long-running `8xxx` services.
+**Local port allocation rule:** long-running host-local services run on fixed `8xxx` ports (`battuta-artifacts` `8000`, `battuta-memory` `8901`, `battuta-studio` `8902`, `battuta-doc` `8903`, `battuta-location` `8904`, `battuta-herald` `8905`). Temporary, demo, or test servers (such as artifact demos or temporary end-to-end verification servers) must detect and claim a free port in the `9xxx` range so they never collide with long-running `8xxx` services.
 
 ## Storage and configuration
 
