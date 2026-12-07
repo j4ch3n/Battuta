@@ -19,7 +19,6 @@ dev = ["pytest>=8,<10"]
 
 [project.scripts]
 battuta-studio = "battuta_studio.server:main"
-battuta-speech = "battuta_studio.server:main"
 
 [build-system]
 requires = ["hatchling>=1.27,<2"]

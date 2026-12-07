@@ -78,8 +78,7 @@ WantedBy=default.target
         preflight = ""
         if component == "studio":
             data = Path.home() / ".battuta/studio-service"
-            # Speech models stay under ~/.battuta/speech-service; the studio root holds generated images.
-            preflight = f"ExecStartPre={executable} verify-speech\nExecStartPre=+/usr/bin/install -d -m 0700 {data}\n"
+            preflight = f"ExecStartPre={executable} verify-studio-models\nExecStartPre=+/usr/bin/install -d -m 0700 {data}\n"
             extra += f"ReadWritePaths={data}\n"
         if component in ("doc", "location"):
             data = Path.home() / ".battuta" / f"{component}-service"

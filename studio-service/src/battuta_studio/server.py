@@ -108,6 +108,6 @@ def main():
     """Run the local studio (speech and image) MCP service."""
     from .speech.engines import SpeechEngine
 
-    root = Path.home() / ".battuta/speech-service"
+    root = Path.home() / ".battuta/studio-service/models"
     image = ImageService.from_env(os.environ, Path.home() / ".battuta/studio-service/images")
     uvicorn.run(create_mcp_app(lambda: SpeechEngine(root, os.environ.get("BATTUTA_SPEECH_TTS_SPEAKER")), image), host="127.0.0.1", port=8902, access_log=False)

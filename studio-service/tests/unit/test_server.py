@@ -7,7 +7,7 @@ from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 import uvicorn
 
-from battuta_studio.server import create_mcp_app, dispatch
+from battuta_studio.server import create_mcp_app, dispatch, main
 from battuta_studio.config import StudioError
 from battuta_studio.speech.service import SpeechService
 
@@ -18,6 +18,18 @@ class Engine:
 
     def synthesize(self, text):
         return b"ogg"
+
+
+def test_main_reads_studio_models_without_starting_server(tmp_path, monkeypatch):
+    from battuta_studio.speech import engines
+
+    monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+    model_roots = []
+    monkeypatch.setattr(engines, "SpeechEngine", lambda root, speaker: model_roots.append(root))
+    monkeypatch.setattr("battuta_studio.server.create_mcp_app", lambda factory, image: factory())
+    monkeypatch.setattr("battuta_studio.server.uvicorn.run", lambda *args, **kwargs: None)
+    main.main(args=[], standalone_mode=False)
+    assert model_roots == [tmp_path / ".battuta/studio-service/models"]
 
 
 def test_dispatch_returns_transcript_and_ogg():
