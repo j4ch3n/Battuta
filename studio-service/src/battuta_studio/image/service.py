@@ -39,7 +39,7 @@ class ImageRequest(BaseModel):
     aspect_ratio: Literal[*ASPECT_RATIOS] = "1:1"
     image_size: Literal[*IMAGE_SIZES] = "1K"
     count: int = Field(default=1, ge=1, le=MAX_COUNT)
-    model: Literal[*IMAGE_MODELS] = IMAGE_MODELS[0]
+    model: Literal[*IMAGE_MODELS] = Field(default_factory=lambda: IMAGE_MODELS[0])
 
     @field_validator("prompt")
     @classmethod

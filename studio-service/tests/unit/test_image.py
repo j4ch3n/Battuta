@@ -100,6 +100,7 @@ def test_image_request_model_drives_tool_schema():
     assert schema["properties"]["aspect_ratio"]["enum"] == list(image_service.ASPECT_RATIOS)
     assert schema["properties"]["image_size"]["enum"] == list(image_service.IMAGE_SIZES)
     assert schema["properties"]["model"]["enum"] == list(image_service.IMAGE_MODELS)
+    assert "default" not in schema["properties"]["model"]
     assert schema["properties"]["count"]["minimum"] == 1
     assert schema["properties"]["count"]["maximum"] == 2
 
