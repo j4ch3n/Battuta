@@ -1,0 +1,20 @@
+Third-party notices for the solo-failures skill
+
+Adapted from yayashuxue/solo-founder-playbook
+(https://github.com/yayashuxue/solo-founder-playbook)
+at commit 7781cc40d246888eaca5734f8d878619397fef32.
+Declared under the MIT License in upstream README.md and
+.claude-plugin/plugin.json (no upstream LICENSE file was present;
+standard MIT text included in LICENSE).
+
+Copyright (c) 2026 Jingyu Shi (yayashuxue)
+
+Rewritten for Battuta CoS from upstream skills/solo-failures/SKILL.md as a
+conversational failure-mode check. Raw data is read from the
+solo-founder-playbook skill rather than bundled. The starterstory-pipeline and
+scraping scripts are omitted, as are upstream Claude/Codex plugin manifests
+and installers.
+
+Data provenance note: Upstream dataset summaries were synthesized from
+public Starter Story YouTube videos via yayashuxue/starterstory-pipeline.
+Not affiliated with or endorsed by Starter Story.
