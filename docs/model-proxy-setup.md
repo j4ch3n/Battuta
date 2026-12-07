@@ -4,7 +4,7 @@ Pi bots use two model-provider plugins:
 
 | Plugin                      | Provider           | Default roles                 |
 | --------------------------- | ------------------ | ----------------------------- |
-| `pi-agy-acp@0.2.4`          | `antigravity-acp`  | CoS and Manager               |
+| `pi-agy-acp@0.2.4`          | `antigravity-acp`  | Manager                       |
 | `pi-claude-directsdk@1.0.2` | `claude-directsdk` | Workers, including Influencer |
 
 Normal bot setup installs the plugins declared in `[packages] pi`. Each bot's
@@ -17,7 +17,7 @@ Keep all login state private and out of releases.
 ## Antigravity proxy
 
 `pi-agy-acp` uses the official Antigravity CLI and a Google login, not a Gemini
-API key. CoS and Manager default to `antigravity-acp/gemini-4-neon`.
+API key. Manager defaults to `antigravity-acp/gemini-4-neon`.
 
 ### Prerequisites
 
