@@ -1,6 +1,6 @@
 # Solo founder playbook index
 
-Check success patterns and failure modes together. The success files show what founders did; the failure file shows how ventures stalled, ran out of money, or burned out. Reading only one gives a skewed picture.
+This index is the single source for which raw data files exist and how to use them. For any business topic, check both success patterns (`patterns.json`, `insights.md`) and failure modes (`failure-modes.md`). The success files show what founders did; the failure file shows how ventures stalled, ran out of money, or burned out. An answer from only one side is skewed. Never invent counts or patterns; if the data does not cover the question, say so.
 
 ## Raw files (in this skill's `references/`)
 
@@ -10,7 +10,12 @@ Check success patterns and failure modes together. The success files show what f
 | `references/insights.md` | 29,573 bytes | Readable descriptions of the same patterns, grouped by category, with keywords and tools. | You want the wording and context behind a pattern. |
 | `references/failure-modes.md` | 9,081 bytes | Failure taxonomy: 7 primary failure modes ranked by frequency, 7 cross-cutting anti-patterns, with kill mechanisms and countermeasures. | The topic touches risk, runway, burnout, building without validation, pivots, or any "why might this fail" question. |
 
-For any business topic, open at least one success file and `references/failure-modes.md`.
+## Which file for which question
+
+- Exact counts, pattern names, category browsing, or keyword/tool lookup: `patterns.json`.
+- Wording and context behind a success pattern, or how founders did something: `insights.md`.
+- Risk, runway, burnout, building without validation, pivots, post-mortems, "why might this fail": `failure-modes.md`, plus the Challenges/Failures, Validation, and Cost/Expenses categories in `patterns.json`.
+- Any other business question (idea, growth, pricing, launch, plan): one success file and `failure-modes.md`, matching the relevant categories.
 
 ## Detailed skills
 

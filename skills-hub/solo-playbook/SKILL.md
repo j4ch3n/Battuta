@@ -11,12 +11,12 @@ Turn a stated goal into a short, grounded sequence of steps in conversation. A f
 
 ## Approach
 
-1. Read `references/index.md` in the `solo-founder-playbook` skill, then the categories that match the goal in `references/patterns.json` and `references/insights.md`, plus `references/failure-modes.md`, from that skill.
+1. Load the `solo-founder-playbook` skill and follow its `references/index.md` (in that skill's directory, next to its SKILL.md) for which data files exist and how to use them. Focus on the stages that match the goal.
 2. Map the goal to the relevant stages: idea generation, validation, building, launch, distribution, growth, monetization, hiring, or cost control.
 3. Give a few ordered steps. For each, name the pattern behind it and how common it was, and the tools or platforms founders used, such as Reddit, Twitter, Stripe, or AppSumo, when that helps.
 4. Include the common mistakes for those stages from the failure side, so the owner sees what tends to go wrong at each step.
-5. Offer realistic timing from the data as rough ranges: building takes days to weeks, launch should not wait for perfect, validation about two to four weeks, and product-market fit often three to six months. Mark these as typical, not promises.
-6. Ask which step the owner wants to start with, or hand off if they want a formal plan.
+5. Offer realistic timing from the data as rough ranges: building takes days to weeks, launch should not wait for perfect, validation about two to four weeks, and product-market fit often three to six months.
+6. Recommend which step to start with and why, or hand off if they want a formal plan.
 
 ## Style
 
