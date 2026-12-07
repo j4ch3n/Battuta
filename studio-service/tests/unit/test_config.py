@@ -1,12 +1,15 @@
 import pytest
+from pydantic import SecretStr
+from pydantic_settings import BaseSettings
 
-from battuta_studio.config import DEFAULT_IMAGE_MODEL, IMAGE_MODELS, StudioError, from_env
+from battuta_studio.config import DEFAULT_IMAGE_MODEL, IMAGE_MODELS, StudioConfig, StudioError, from_env
 
 KEY = "AIza-test-secret-value"
 
 
 def test_empty_env_leaves_image_unconfigured_with_default_model():
     config = from_env({})
+    assert isinstance(config, BaseSettings)
     assert config.gemini_api_key is None
     assert config.image_model == DEFAULT_IMAGE_MODEL
 
@@ -40,7 +43,18 @@ def test_other_google_names_are_never_read():
 
 def test_key_never_appears_in_repr_or_error_text():
     config = from_env({"GEMINI_API_KEY": KEY})
+    assert isinstance(config.gemini_api_key, SecretStr)
+    assert config.gemini_api_key.get_secret_value() == KEY
     assert KEY not in repr(config) and KEY not in str(config)
+    assert KEY not in repr(config.model_dump())
     with pytest.raises(StudioError) as caught:
         from_env({"GEMINI_API_KEY": KEY, "BATTUTA_STUDIO_IMAGE_MODEL": "bad"})
     assert KEY not in caught.value.message
+
+
+def test_explicit_env_mapping_ignores_ambient_values(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", KEY)
+    monkeypatch.setenv("BATTUTA_STUDIO_IMAGE_MODEL", "gemini-3.1-flash-lite-image")
+    assert from_env({}).gemini_api_key is None
+    assert from_env({}).image_model == DEFAULT_IMAGE_MODEL
+    assert StudioConfig().gemini_api_key is not None

@@ -144,7 +144,7 @@ class ImageService:
     def default_client(self):
         from google import genai  # lazy: a missing or broken SDK must not affect speech
 
-        return genai.Client(api_key=self.config.gemini_api_key, http_options=genai.types.HttpOptions(timeout=TIMEOUT_MS))
+        return genai.Client(api_key=self.config.gemini_api_key.get_secret_value(), http_options=genai.types.HttpOptions(timeout=TIMEOUT_MS))
 
     def generate_one(self, request: dict) -> tuple[tuple[bytes, str], str]:
         try:
