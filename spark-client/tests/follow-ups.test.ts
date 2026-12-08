@@ -76,6 +76,21 @@ describe("Spark Herald follow-ups", () => {
     );
     expect(jobs).toHaveLength(1);
   });
+  it("recovers the saved job when the create response is lost", async () => {
+    const handle = call.getMockImplementation()!;
+    call.mockImplementation(async (request) => {
+      const result = await handle(request);
+      if (request.name === "herald_create_job") throw new Error("response lost");
+      return result;
+    });
+
+    await expect(createFollowUp(input)).rejects.toThrow("response lost");
+    expect(jobs).toHaveLength(1);
+    expect(await createFollowUp(input)).toEqual(jobs[0]);
+    expect(
+      call.mock.calls.filter(([request]) => request.name === "herald_create_job"),
+    ).toHaveLength(1);
+  });
   it.each(["bad", "2026-02-30T10:00:00Z", "2026-12-10T10:00:00"])(
     "rejects invalid timestamps %s",
     async (runAt) => {
