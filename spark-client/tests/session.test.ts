@@ -14,6 +14,15 @@ const entry = (id: string, role: string, content: unknown, timestamp = "2026-12-
   message: { role, content },
 });
 
+it("exposes only owner turns after the acknowledged entry in branch order", () => {
+  const entries = [
+    entry("old", "user", "old", "2026-12-08T12:00:00Z"),
+    entry("reply", "assistant", "reply"),
+    entry("fresh", "user", "fresh", "2026-12-08T09:00:00Z"),
+  ];
+  expect(collectSparkSnapshot(entries, "old", 0).unprocessedOwnerCursors).toEqual(["fresh"]);
+});
+
 it("filters non-visible messages and restores a cursor by native identity", () => {
   const entries = [
     entry("a", "user", "hello"),

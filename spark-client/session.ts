@@ -9,6 +9,7 @@ export interface SparkTurn {
 
 export interface SparkSnapshot {
   turns: SparkTurn[];
+  unprocessedOwnerCursors: string[];
   lastOwnerCursor: string | null;
   lastOwnerTime: string | null;
   idleMinutes: number | null;
@@ -48,8 +49,11 @@ export function collectSparkSnapshot(
   now: number,
 ): SparkSnapshot {
   const turns: SparkTurn[] = [];
+  const ackIndex =
+    ackCursor === null ? -1 : entries.findIndex((item) => object(item).id === ackCursor);
+  const fresh: SparkTurn[] = [];
   let last: { cursor: string; timestamp: string | null } | undefined;
-  for (const item of entries) {
+  for (const [index, item] of entries.entries()) {
     const entry = object(item);
     const message = object(entry.message);
     if (
@@ -101,15 +105,19 @@ export function collectSparkSnapshot(
       timestamp = new Date(message.timestamp).toISOString();
     if (message.role === "user") last = { cursor: entry.id, timestamp };
     if (!text) continue;
-    turns.push({
+    const turn: SparkTurn = {
       cursor: entry.id,
       role: message.role === "user" ? "owner" : "assistant",
       text: text.slice(0, 4000),
       timestamp,
-    });
+    };
+    turns.push(turn);
+    if ((ackCursor === null || ackIndex >= 0) && index > ackIndex && turn.role === "owner")
+      fresh.push(turn);
   }
   return {
     turns: turns.slice(-30),
+    unprocessedOwnerCursors: fresh.slice(-30).map((turn) => turn.cursor),
     lastOwnerCursor: last?.cursor ?? null,
     lastOwnerTime: last?.timestamp ?? null,
     idleMinutes: last?.timestamp ? Math.max(0, (now - Date.parse(last.timestamp)) / 60_000) : null,
