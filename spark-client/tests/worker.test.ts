@@ -335,3 +335,43 @@ it("times out during stalled shutdown and retains the slot", async () => {
     vi.useRealTimers();
   }
 });
+
+it("retains the slot until an abort started during shutdown finishes", async () => {
+  vi.useFakeTimers();
+  try {
+    let finishShutdown!: () => void;
+    let finishAbort!: () => void;
+    sdk.session.extensionRunner.emit.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishShutdown = resolve;
+        }),
+    );
+    sdk.session.abort.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishAbort = resolve;
+        }),
+    );
+    const input = {
+      mode: "triage" as const,
+      prompt: "",
+      tools: [],
+      signal: new AbortController().signal,
+    };
+    const run = runSparkWorker(input);
+    const result = expect(run).rejects.toThrow("limit");
+    await vi.advanceTimersByTimeAsync(120_000);
+    await result;
+    finishShutdown();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sdk.session.dispose).not.toHaveBeenCalled();
+    await expect(runSparkWorker(input)).rejects.toThrow("running");
+    finishAbort();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sdk.session.dispose).toHaveBeenCalledOnce();
+    await expect(runSparkWorker(input)).resolves.toBeUndefined();
+  } finally {
+    vi.useRealTimers();
+  }
+});

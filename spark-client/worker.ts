@@ -113,6 +113,7 @@ export async function runSparkWorker(input: {
             try {
               await session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
             } finally {
+              if (aborting) await aborting;
               session.dispose();
             }
           }
