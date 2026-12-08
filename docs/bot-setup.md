@@ -117,11 +117,10 @@ Current initial defaults:
 | Role    | Model                               | Thinking |
 | ------- | ----------------------------------- | -------- |
 | CoS     | `openai/gpt-6.1-terra`              | medium   |
-| Manager | `antigravity-acp/gemini-4-neon`     | medium   |
+| Manager | `openai/gpt-6.1-sol`                | medium   |
 | Worker  | `claude-directsdk/claude-haiku-5-5` | medium   |
 
-The `antigravity-acp` and `claude-directsdk` providers come from the pinned
-`pi-agy-acp` and `pi-claude-directsdk` plugins.
+The `claude-directsdk` provider comes from the pinned `pi-claude-directsdk` plugin.
 
 Setup does not authenticate, check provider model availability or invoke a model;
 confirm each manifest model matches the operator's account.
@@ -231,8 +230,8 @@ configuration/launch and contributor checks, and
 ## Model acceptance
 
 After owner authentication/catalog preparation, separately confirm that CoS and
-Manager each answer a short message and complete a harmless tool call with the
-Antigravity provider. For DirectSDK, confirm the selected bot answers using its
+Manager each answer a short message and complete a harmless tool call with their
+manifest models. For DirectSDK, confirm the selected bot answers using its
 manifest model. These are owner-approved live functional checks, not installation
 validation. Models requiring usage credits can incur separate charges; review
 the plugin's usage-credit guard.

@@ -339,7 +339,7 @@ existing private files.
 
 Before activation, the owner must prepare provider authentication and each bot's
 private model catalog using the model-proxy entry in the setup index. For main,
-CoS and Manager need distinct Antigravity homes; selected workers use DirectSDK.
+selected workers use DirectSDK; CoS and Manager use OpenAI models.
 The influencer bundle needs only its worker provider. Use provider-only
 preparation sessions, never a second process beside an active bot, and exit
 without sending a message. Authentication/catalog preparation is not an
@@ -525,7 +525,7 @@ the owner confirms it.
 | Assignment remote files                                                | [Remote files setup](docs/assignment-remote-files-setup.md)                     |
 | Workers and numbered instances                                         | [Worker setup](docs/workers-setup.md)                                           |
 | Delegated harnesses (Claude Code and Antigravity)                      | [Harness setup](docs/harness-setup.md)                                          |
-| Pi model proxies (Antigravity and Claude DirectSDK)                    | [Model proxy setup](docs/model-proxy-setup.md)                                  |
+| Pi model proxy (Claude DirectSDK)                                      | [Model proxy setup](docs/model-proxy-setup.md)                                  |
 | CoS and worker browsers                                                | [Browser setup](docs/browser-setup.md)                                          |
 | Google CLI                                                             | [Google setup](docs/gogcli-setup.md)                                            |
 | Luma                                                                   | [Luma setup](docs/luma-setup.md)                                                |
