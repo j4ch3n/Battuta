@@ -5,6 +5,7 @@ packages:
   - location-client
   - memory-client
   - project-spec
+  - spark-client
   - usage-report
   - bots/cos-bot
   - bots/manager-bot
