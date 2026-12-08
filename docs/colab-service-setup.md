@@ -10,8 +10,11 @@ the Google Cloud writer key, and the Hugging Face token.
 ## Prerequisites
 
 - Main bundle installed, with `battuta-colab` on `PATH`.
-- Google Colab CLI version `0.8.1` installed with `uv tool install --managed-python --python 3.12 --no-build --with "keyrings.cryptfile==1.3.9" "google-colab-cli==0.8.1"`.
-  The `keyrings.cryptfile` extra is required for the CLI's sign-in storage on headless hosts. The tools call it as `colab`, from `~/.local/bin`.
+- Google Colab CLI version `0.8.1` with `keyrings.cryptfile==1.3.9` in its uv tool environment.
+  Follow the main-bundle release instructions: reuse a compatible installation, stop if an
+  existing environment is incompatible, or install on a fresh host with source builds allowed
+  for the source-only keyring dependency. The keyring is required for sign-in storage on
+  headless hosts. The tools call the CLI as `colab`, from `~/.local/bin`.
 - A Google account with Colab access. GPU and TPU runtimes depend on the account's entitlement.
 - A Google Cloud project, `battuta-ml`, with the bucket `battuta-ml-colab`.
 
