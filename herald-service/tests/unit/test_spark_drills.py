@@ -41,7 +41,6 @@ def api(monkeypatch):
         "lastOwnerCursor": "old",
         "idleMinutes": 360,
         "hasUnprocessed": True,
-        "unprocessedTruncated": False,
         "workerRunning": False,
     }
     calls = []
@@ -73,7 +72,7 @@ def api(monkeypatch):
 
 @pytest.mark.parametrize("change", [
     {"idleMinutes": 14}, {"idleMinutes": None}, {"hasUnprocessed": False},
-    {"workerRunning": True}, {"unprocessedTruncated": True},
+    {"workerRunning": True},
 ])
 async def test_triage_gates_before_decisions(api, change):
     state, calls = api

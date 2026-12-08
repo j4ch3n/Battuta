@@ -33,6 +33,8 @@ export async function startSparkLocalApi(options: {
     if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return send(401);
     if (req.method === "GET" && req.url === "/state") {
       const snapshot = options.snapshot();
+      if (snapshot.droppedTurns)
+        sparkLog("snapshot_trimmed", { dropped: snapshot.droppedTurns, mode: "state" });
       if (snapshot.lastOwnerCursor) observed.add(snapshot.lastOwnerCursor);
       return send(200, { ...snapshot, workerRunning: busy });
     }

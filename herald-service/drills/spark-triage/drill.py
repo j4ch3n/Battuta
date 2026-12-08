@@ -22,7 +22,7 @@ async def invoke(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         state = request("/state")
         idle = state["idleMinutes"]
         cursor = state["lastOwnerCursor"]
-        if state["workerRunning"] or not state["hasUnprocessed"] or state["unprocessedTruncated"] or idle is None or idle < 15 or not cursor:
+        if state["workerRunning"] or not state["hasUnprocessed"] or idle is None or idle < 15 or not cursor:
             return {"status": "ok", "notify": False}
         try:
             seed = await ctx.decide(

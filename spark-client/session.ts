@@ -7,10 +7,13 @@ export interface SparkTurn {
   timestamp: string | null;
 }
 
+// Rough budget for the conversation sent to the Decision API and triage (about 3k tokens at 4 characters per token).
+export const SNAPSHOT_CHAR_BUDGET = 12_000;
+
 export interface SparkSnapshot {
   turns: SparkTurn[];
   unprocessedOwnerCursors: string[];
-  unprocessedTruncated: boolean;
+  droppedTurns: number;
   lastOwnerCursor: string | null;
   lastOwnerTime: string | null;
   idleMinutes: number | null;
@@ -116,11 +119,19 @@ export function collectSparkSnapshot(
     if ((ackCursor === null || ackIndex >= 0) && index > ackIndex && turn.role === "owner")
       fresh.push(turn);
   }
-  const boundedTurns = turns.slice(-30);
+  // Keep the newest contiguous turns that fit the budget; older turns, including unprocessed ones, are cut.
+  const kept = new Set<SparkTurn>();
+  let used = 0;
+  for (let i = turns.length - 1; i >= 0; i--) {
+    if (used + turns[i].text.length > SNAPSHOT_CHAR_BUDGET) break;
+    used += turns[i].text.length;
+    kept.add(turns[i]);
+  }
+  const boundedTurns = turns.filter((turn) => kept.has(turn));
   return {
     turns: boundedTurns,
-    unprocessedOwnerCursors: fresh.slice(-30).map((turn) => turn.cursor),
-    unprocessedTruncated: fresh.some((turn) => !boundedTurns.includes(turn)),
+    unprocessedOwnerCursors: fresh.filter((turn) => kept.has(turn)).map((turn) => turn.cursor),
+    droppedTurns: turns.length - boundedTurns.length,
     lastOwnerCursor: last?.cursor ?? null,
     lastOwnerTime: last?.timestamp ?? null,
     idleMinutes: last?.timestamp ? Math.max(0, (now - Date.parse(last.timestamp)) / 60_000) : null,

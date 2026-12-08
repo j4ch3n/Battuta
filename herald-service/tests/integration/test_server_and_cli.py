@@ -827,7 +827,7 @@ async def test_spark_failure_does_not_alert_herald(herald_env, monkeypatch, dril
         calls.append(args)
         if failure == "transport":
             raise urllib.error.URLError("unavailable")
-        return {"idleMinutes": 20, "lastOwnerCursor": "old", "workerRunning": False, "hasUnprocessed": True, "unprocessedTruncated": False}
+        return {"idleMinutes": 20, "lastOwnerCursor": "old", "workerRunning": False, "hasUnprocessed": True}
     monkeypatch.setattr(module, "request", failing_request)
 
     class FailedDecision:

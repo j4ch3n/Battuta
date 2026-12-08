@@ -24,7 +24,8 @@ export async function triggerSpark(
   if (cursor !== null && !bounded.some((entry) => (entry as { id?: unknown })?.id === cursor))
     throw new Error("Acknowledged cursor is no longer in the branch");
   const snapshot = collectSparkSnapshot(bounded, cursor, Date.now());
-  if (snapshot.unprocessedTruncated) throw new Error("Unprocessed owner turns exceed snapshot");
+  if (snapshot.droppedTurns)
+    sparkLog("snapshot_trimmed", { dropped: snapshot.droppedTurns, mode: "triage" });
   await runSparkTriage(snapshot, request.categories, signal);
 }
 

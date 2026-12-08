@@ -14,12 +14,23 @@ const entry = (id: string, role: string, content: unknown, timestamp = "2026-12-
   message: { role, content },
 });
 
-it("marks fresh owner turns omitted by the bounded conversation window", () => {
+it("cuts the oldest turns over the character budget and reports how many", () => {
+  const long = "x".repeat(4000);
   const entries = [
-    entry("fresh", "user", "a fresh message"),
-    ...Array.from({ length: 30 }, (_, i) => entry(`assistant-${i}`, "assistant", "reply")),
+    entry("a", "user", long),
+    entry("b", "assistant", long),
+    entry("c", "user", long),
+    entry("d", "user", long),
   ];
-  expect(collectSparkSnapshot(entries, null, 0).unprocessedTruncated).toBe(true);
+  const snapshot = collectSparkSnapshot(entries, null, 0);
+  expect(snapshot.turns.map((turn) => turn.cursor)).toEqual(["b", "c", "d"]);
+  expect(snapshot.unprocessedOwnerCursors).toEqual(["c", "d"]);
+  expect(snapshot.droppedTurns).toBe(1);
+});
+
+it("keeps every turn when the conversation fits the budget", () => {
+  const entries = [entry("a", "user", "hello"), entry("b", "assistant", "hi")];
+  expect(collectSparkSnapshot(entries, null, 0)).toMatchObject({ droppedTurns: 0 });
 });
 
 it("exposes only owner turns after the acknowledged entry in branch order", () => {
@@ -82,7 +93,8 @@ it("bounds the serialized snapshot even with oversized entry identities", () => 
   entries.push(entry("x".repeat(1_000_000), "user", "invalid identity"));
   const result = collectSparkSnapshot(entries, null, 0);
   expect(result.lastOwnerCursor).toBe("id-39");
-  expect(result.turns.length).toBeLessThanOrEqual(30);
+  expect(result.turns.map((turn) => turn.cursor)).toEqual(["id-37", "id-38", "id-39"]);
+  expect(result.droppedTurns).toBe(37);
   expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThan(1_000_000);
 });
 

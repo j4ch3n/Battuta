@@ -186,7 +186,7 @@ it("rejects a missing observed cursor", async () => {
   expect(pi.create).not.toHaveBeenCalled();
 });
 
-it("rejects a batch whose fresh owner turn falls outside the bounded conversation window", async () => {
+it("runs triage over fresh owner turns without a turn-count window", async () => {
   const entries = [
     entry("fresh", "fresh"),
     ...Array.from({ length: 30 }, (_, i) => ({
@@ -196,10 +196,9 @@ it("rejects a batch whose fresh owner turn falls outside the bounded conversatio
     })),
     entry("later", "later"),
   ];
-  await expect(
-    triggerSpark({ ...request, observedCursor: "later" }, entries, null, signal),
-  ).rejects.toThrow();
-  expect(pi.create).not.toHaveBeenCalled();
+  await triggerSpark({ ...request, observedCursor: "later" }, entries, null, signal);
+  expect(pi.create).toHaveBeenCalledOnce();
+  expect(pi.prompt.mock.calls[0][0]).toContain("fresh");
 });
 
 it("rejects a changed branch when its acknowledged cursor is absent", async () => {
