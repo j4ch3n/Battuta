@@ -1,0 +1,64 @@
+import { expect, it } from "vitest";
+import { collectSparkSnapshot } from "../session.ts";
+
+const entry = (id: string, role: string, content: unknown, timestamp = "2026-12-08T10:00:00Z") => ({
+  id,
+  type: "message",
+  timestamp,
+  message: { role, content },
+});
+
+it("filters non-visible messages and restores a cursor by native identity", () => {
+  const entries = [
+    entry("a", "user", "hello"),
+    entry("b", "assistant", "visible <!-- secret --> reply"),
+    entry("c", "toolResult", "tool"),
+    { id: "d", type: "custom", content: "internal" },
+    entry("e", "user", "new"),
+  ];
+  const snapshot = collectSparkSnapshot(entries, "a", Date.parse("2026-12-08T10:15:00Z"));
+  expect(snapshot.turns.map((turn) => turn.text)).toEqual(["hello", "visible  reply", "new"]);
+  expect(snapshot.lastOwnerCursor).toBe("e");
+  expect(snapshot.idleMinutes).toBe(15);
+  expect(snapshot.hasUnprocessed).toBe(true);
+  expect(collectSparkSnapshot(entries, "e", Date.now()).hasUnprocessed).toBe(false);
+});
+
+it("handles empty history and malformed timestamps", () => {
+  expect(collectSparkSnapshot([], null, 0)).toMatchObject({
+    turns: [],
+    lastOwnerCursor: null,
+    lastOwnerTime: null,
+    idleMinutes: null,
+    hasUnprocessed: false,
+  });
+  expect(collectSparkSnapshot([entry("a", "user", "hello", "bad")], null, 0)).toMatchObject({
+    lastOwnerCursor: "a",
+    lastOwnerTime: null,
+    idleMinutes: null,
+    hasUnprocessed: true,
+  });
+});
+
+it("removes private credentials and comment-only lines from visible chat", () => {
+  const result = collectSparkSnapshot(
+    [
+      entry("a", "user", "Bearer supersecret"),
+      entry("b", "assistant", "hello\n<!-- hidden -->\nworld"),
+    ],
+    null,
+    0,
+  );
+  expect(result.turns.map((turn) => turn.text)).toEqual(["Bearer [REDACTED]", "hello\nworld"]);
+});
+
+it("bounds the serialized snapshot even with oversized entry identities", () => {
+  const entries = Array.from({ length: 40 }, (_, i) =>
+    entry(`id-${i}`, "user", "\u0000".repeat(10000)),
+  );
+  entries.push(entry("x".repeat(1_000_000), "user", "invalid identity"));
+  const result = collectSparkSnapshot(entries, null, 0);
+  expect(result.lastOwnerCursor).toBe("id-39");
+  expect(result.turns.length).toBeLessThanOrEqual(30);
+  expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThan(1_000_000);
+});
