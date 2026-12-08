@@ -248,6 +248,9 @@ importers:
       '@earendil-works/pi-coding-agent':
         specifier: 1.6.1
         version: 1.6.1(@modelcontextprotocol/sdk@1.32.1(zod@4.3.6))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(ws@8.23.0)(zod@4.3.6)
+      '@modelcontextprotocol/sdk':
+        specifier: 1.32.1
+        version: 1.32.1(zod@4.3.6)
       '@visulima/redact':
         specifier: 5.0.0
         version: 5.0.0
