@@ -177,6 +177,10 @@ source-only packages) are built once at release time into pure-Python wheels on 
 same release and pinned by SHA-256 digest.
 uv reads that metadata automatically; there are no separate constraint files,
 source installations, or `--with` arguments.
+This wheel-only rule applies to Battuta tools. The main bundle's separate Colab
+CLI install reuses a compatible uv tool environment, or permits building its
+source-only keyring dependency on a fresh host. Follow the rendered instructions
+for that install; do not replace an incompatible existing environment blindly.
 
 ```bash
 case "$deployment" in

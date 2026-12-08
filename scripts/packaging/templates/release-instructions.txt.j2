@@ -82,7 +82,18 @@ The main bundle's Colab machine tools also need the Colab CLI, which is not a Ba
 the owner's Colab sign-in, writer key and Hugging Face token (see RELEASE.md step 2 and
 docs/colab-service-setup.md):
 
-  uv tool install --managed-python --python 3.12 --no-build --force --with "keyrings.cryptfile==1.3.9" "google-colab-cli==0.8.1"
+Reuse a compatible Colab tool environment on upgrades. If one exists but has
+different versions or lacks the command, stop rather than replace it or its sign-in.
+On a fresh host, uv must build the source-only keyrings.cryptfile dependency;
+the no-build rule still applies to the Battuta wheels above.
+
+  colab_tool="$(uv tool dir)/google-colab-cli"
+  if [ -d "$colab_tool" ]; then
+    "$colab_tool/bin/python" -c 'from importlib.metadata import version; import sys; sys.exit(version("google-colab-cli") != "0.8.1" or version("keyrings.cryptfile") != "1.3.9")' &&
+      test -x "$colab_tool/bin/colab" || { echo "Incompatible Colab uv tool environment; stop and inspect it." >&2; exit 1; }
+  else
+    uv tool install --managed-python --python 3.12 --with "keyrings.cryptfile==1.3.9" "google-colab-cli==0.8.1"
+  fi
 {%- endif %}
   export PATH="$(uv tool dir --bin):$PATH"
 {%- for wheel in wheels %}
