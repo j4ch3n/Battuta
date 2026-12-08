@@ -1,7 +1,8 @@
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
-import type { CuriositySeed } from "./seeds.ts";
+import { maintainCuriositySeeds, recordProbe, type CuriositySeed } from "./seeds.ts";
+import { pickSeed } from "./triage.ts";
 import { runSparkWorker } from "./worker.ts";
 
 const parameters = Type.Union([
@@ -24,6 +25,24 @@ const parameters = Type.Union([
 export type ExploreResult =
   | { kind: "discarded"; angle: string }
   | { kind: "passed"; angle: string; finding: string; whyOwnerCares: string; sourceUrl: string };
+
+export type PassedResult = Extract<ExploreResult, { kind: "passed" }>;
+
+export async function runSparkExploration(
+  signal: AbortSignal,
+  handoff: (result: PassedResult, seedId: string) => void,
+): Promise<void> {
+  const seed = pickSeed(await maintainCuriositySeeds(), new Date(), Math.random);
+  if (!seed) return;
+  const result = await exploreSeed(seed, signal);
+  const recorded = await recordProbe({
+    id: seed.id,
+    angle: result.angle,
+    result: result.kind,
+    expectedRevision: seed.revision,
+  });
+  if (recorded && result.kind === "passed") handoff(result, seed.id);
+}
 
 export async function exploreSeed(
   seed: CuriositySeed,

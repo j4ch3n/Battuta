@@ -171,11 +171,8 @@ it("does not expose seed tools in a follow-up-only run", async () => {
   ]);
 });
 
-it("rejects a missing observed cursor and leaves exploration unconfigured", async () => {
+it("rejects a missing observed cursor", async () => {
   await expect(triggerSpark(request, [entry("other", "other")], null, signal)).rejects.toThrow();
-  await expect(
-    triggerSpark({ mode: "explore", observedCursor: null }, [], null, signal),
-  ).rejects.toThrow();
   expect(pi.create).not.toHaveBeenCalled();
 });
 

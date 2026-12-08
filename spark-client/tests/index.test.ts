@@ -2,10 +2,69 @@ import { afterEach, expect, it, vi } from "vitest";
 import spark from "../index.ts";
 
 const api = vi.hoisted(() => ({ start: vi.fn(), close: vi.fn(async () => {}) }));
+const seeds = vi.hoisted(() => ({ clear: vi.fn(async () => {}) }));
+const explore = vi.hoisted(() => ({ run: vi.fn() }));
 vi.mock("../local-api.ts", () => ({ startSparkLocalApi: api.start }));
+vi.mock("../seeds.ts", () => ({ clearPendingAnnealing: seeds.clear }));
+vi.mock("../explore.ts", () => ({ runSparkExploration: explore.run }));
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.clearAllMocks();
+});
+
+it("hands a passed exploration to CoS as one private custom turn", async () => {
+  vi.stubEnv("AGENT_ROLE", "cos");
+  vi.stubEnv("SPARK_LOCAL_TOKEN", "test-token");
+  api.start.mockResolvedValue({ close: api.close });
+  const result = {
+    kind: "passed",
+    angle: "angle",
+    finding: "finding",
+    whyOwnerCares: "reason",
+    sourceUrl: "https://example.com",
+  };
+  explore.run.mockImplementation(async (_signal, handoff) => handoff(result, "seed-1"));
+  const handlers: Record<string, (...args: any[]) => any> = {};
+  const sendMessage = vi.fn();
+  spark({
+    on: (name: string, handler: (...args: any[]) => any) => {
+      handlers[name] = handler;
+    },
+    sendMessage,
+  } as any);
+  await handlers.session_start({}, { sessionManager: { getBranch: () => [] } });
+  await api.start.mock.calls.at(-1)?.[0].trigger({ mode: "explore", observedCursor: null });
+  expect(sendMessage).toHaveBeenCalledOnce();
+  const [message, options] = sendMessage.mock.calls[0];
+  expect(message.display).toBe(false);
+  expect(message.content).toContain(result.finding);
+  expect(message.content).toContain(result.sourceUrl);
+  expect(message.content).toContain("seed-1");
+  expect(message.details).toMatchObject({ seedId: "seed-1", ...result });
+  expect(options.triggerTurn).toBe(true);
+});
+
+it("clears pending annealing for new persisted owner messages, not custom messages", async () => {
+  vi.stubEnv("AGENT_ROLE", "cos");
+  vi.stubEnv("SPARK_LOCAL_TOKEN", "test-token");
+  api.start.mockResolvedValue({ close: api.close });
+  const handlers: Record<string, (...args: any[]) => any> = {};
+  const entries: any[] = [{ id: "old", type: "message", message: { role: "user" } }];
+  const ctx = { sessionManager: { getBranch: () => entries } };
+  spark({
+    on: (name: string, handler: (...args: any[]) => any) => {
+      handlers[name] = handler;
+    },
+  } as any);
+  await handlers.session_start({}, ctx);
+  entries.push({ id: "custom", type: "custom_message", customType: "spark-finding" });
+  await handlers.context({}, ctx);
+  expect(seeds.clear).not.toHaveBeenCalled();
+  entries.push({ id: "new", type: "message", message: { role: "user" } });
+  await handlers.context({}, ctx);
+  expect(seeds.clear).toHaveBeenCalledOnce();
+  await handlers.context({}, ctx);
+  expect(seeds.clear).toHaveBeenCalledOnce();
 });
 
 it("restores the cursor, persists acknowledgements and closes on shutdown", async () => {
