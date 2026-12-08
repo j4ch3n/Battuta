@@ -81,7 +81,7 @@ export function seedTriageTools(turns: readonly SparkTurn[], tools: SeedTools): 
       name: "mention_curiosity_seed",
       label: "Record owner mention",
       description:
-        "Record a fresh owner mention, quoting the owner's words and matching an existing seed when appropriate.",
+        "Record a fresh owner mention. Quote the topic exactly as mentioned; matched seeds must have the same topic.",
       parameters: mentionParameters,
       async execute(_id, params) {
         if (
@@ -97,6 +97,26 @@ export function seedTriageTools(turns: readonly SparkTurn[], tools: SeedTools): 
         )
           throw new Error("Invalid owner mention");
         const { topic, notes, matchedId } = params;
+        const normalizedTopic = topic.trim().toLowerCase();
+        const escapedTopic = normalizedTopic.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        if (
+          !new RegExp(`(?<![\\p{L}\\p{N}])${escapedTopic}(?![\\p{L}\\p{N}])`, "u").test(
+            params.quote.toLowerCase(),
+          )
+        )
+          throw new Error("Invalid owner mention");
+        if (matchedId !== undefined) {
+          const seeds = await tools.listCuriositySeeds();
+          if (
+            !seeds
+              .slice(0, 50)
+              .some(
+                (seed) =>
+                  seed.id === matchedId && seed.topic.trim().toLowerCase() === normalizedTopic,
+              )
+          )
+            throw new Error("Invalid matched seed");
+        }
         await tools.upsertOwnerMention({
           topic,
           notes,

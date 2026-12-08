@@ -48,7 +48,9 @@ it("provides bounded list and owner-evidenced mentions only", async () => {
   const list = vi
     .fn()
     .mockResolvedValue(
-      Array.from({ length: 60 }, (_, i) => seed(String(i), { notes: "n".repeat(3000) })),
+      Array.from({ length: 60 }, (_, i) =>
+        seed(String(i), { topic: i === 1 ? "astronomy" : String(i), notes: "n".repeat(3000) }),
+      ),
     );
   const mention = vi.fn().mockResolvedValue(seed("saved"));
   const tools = seedTriageTools(
@@ -96,4 +98,44 @@ it("provides bounded list and owner-evidenced mentions only", async () => {
     undefined,
   );
   expect(mention).toHaveBeenCalledWith({ topic: "astronomy", notes: "n", matchedId: "1" });
+});
+
+it("rejects an unrelated topic even when the owner quote is genuine", async () => {
+  const mention = vi.fn();
+  const [tool] = seedTriageTools([{ cursor: "1", role: "owner", text: "hello", timestamp: null }], {
+    listCuriositySeeds: vi.fn().mockResolvedValue([]),
+    upsertOwnerMention: mention,
+  }).filter((item) => item.name === "mention_curiosity_seed");
+  await expect(
+    tool.execute(
+      "call",
+      { topic: "astronomy", notes: "", ownerCursor: "1", quote: "hello" },
+      undefined,
+      undefined,
+    ),
+  ).rejects.toThrow();
+  expect(mention).not.toHaveBeenCalled();
+});
+
+it("rejects an unrelated or unknown matched seed but permits a matching retired seed", async () => {
+  const mention = vi.fn().mockResolvedValue(seed("saved"));
+  const list = vi
+    .fn()
+    .mockResolvedValue([
+      seed("retired", { topic: "gardening", status: "retired" }),
+      seed("matching", { topic: "Astronomy", status: "retired" }),
+    ]);
+  const [tool] = seedTriageTools(
+    [{ cursor: "1", role: "owner", text: "I like astronomy", timestamp: null }],
+    { listCuriositySeeds: list, upsertOwnerMention: mention },
+  ).filter((item) => item.name === "mention_curiosity_seed");
+  const params = { topic: "astronomy", notes: "", ownerCursor: "1", quote: "astronomy" };
+  for (const matchedId of ["retired", "unknown"]) {
+    await expect(
+      tool.execute("call", { ...params, matchedId }, undefined, undefined),
+    ).rejects.toThrow();
+  }
+  expect(mention).not.toHaveBeenCalled();
+  await tool.execute("call", { ...params, matchedId: "matching" }, undefined, undefined);
+  expect(mention).toHaveBeenCalledWith({ topic: "astronomy", notes: "", matchedId: "matching" });
 });
