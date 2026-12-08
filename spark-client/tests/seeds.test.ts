@@ -16,7 +16,7 @@ afterEach(() => {
 it("uses the trusted service credential and returns seed data", async () => {
   vi.stubEnv("SUPABASE_URL", "https://example.test");
   vi.stubEnv("SUPABASE_SECRET_KEY", "test-secret");
-  const seed = { id: "seed", topic: "topic" };
+  const seed = { id: "seed", topic: "topic", revision: 3 };
   const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify([seed])));
   vi.stubGlobal("fetch", fetcher);
   expect(await listCuriositySeeds()).toEqual([seed]);
@@ -41,7 +41,7 @@ it("sends lifecycle requests to their RPCs", async () => {
     id: "seed",
   });
   expect(
-    await recordProbe({ id: "seed", angle: "a", result: "discarded", expectedLastProbedAt: null }),
+    await recordProbe({ id: "seed", angle: "a", result: "discarded", expectedRevision: 3 }),
   ).toBe(false);
   await updateCuriositySeed("seed", "engaged");
   await clearPendingAnnealing();
@@ -58,7 +58,7 @@ it("sends lifecycle requests to their RPCs", async () => {
     p_id: "seed",
     p_angle: "a",
     p_result: "discarded",
-    p_expected_last_probed_at: null,
+    p_expected_revision: 3,
   });
 });
 

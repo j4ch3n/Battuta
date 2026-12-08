@@ -11,6 +11,7 @@ export interface CuriositySeed {
   last_mentioned_at: string;
   last_probed_at: string | null;
   last_delivered_at: string | null;
+  revision: number;
 }
 
 async function request<T>(path: string, body?: object, singular = false): Promise<T> {
@@ -69,13 +70,13 @@ export function recordProbe(input: {
   id: string;
   angle: string;
   result: "discarded" | "passed";
-  expectedLastProbedAt: string | null;
+  expectedRevision: number;
 }): Promise<boolean> {
   return request("rpc/record_curiosity_probe", {
     p_id: input.id,
     p_angle: input.angle,
     p_result: input.result,
-    p_expected_last_probed_at: input.expectedLastProbedAt,
+    p_expected_revision: input.expectedRevision,
   });
 }
 

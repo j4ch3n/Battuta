@@ -11,6 +11,7 @@ create table public.curiosity_seeds (
   last_mentioned_at timestamptz not null default now(),
   last_probed_at timestamptz,
   last_delivered_at timestamptz,
+  revision integer not null default 0,
   check (not pending_annealing or last_delivered_at is not null)
 );
 
@@ -26,7 +27,7 @@ begin
   update public.curiosity_seeds set
     interest_level = greatest(0.1, interest_level * 0.7),
     pending_annealing = false
-  where status = 'active' and pending_annealing and last_delivered_at <= now() - interval '24 hours';
+  where pending_annealing and last_delivered_at <= now() - interval '24 hours';
 
   update public.curiosity_seeds set status = 'retired'
   where status = 'active' and (last_mentioned_at <= now() - interval '45 days'
@@ -49,6 +50,7 @@ begin
       notes = concat_ws(E'\n', nullif(notes, ''), nullif(p_notes, '')),
       interest_level = interest_level + 0.5,
       last_mentioned_at = now(),
+      revision = revision + 1,
       ignore_count = case when status = 'retired' then 0 else ignore_count end,
       probe_result_discarded_count = case when status = 'retired' then 0 else probe_result_discarded_count end,
       pending_annealing = case when status = 'retired' then false else pending_annealing end,
@@ -60,7 +62,7 @@ begin
   return v_seed;
 end $$;
 
-create function public.record_curiosity_probe(p_id uuid, p_angle text, p_result text, p_expected_last_probed_at timestamptz)
+create function public.record_curiosity_probe(p_id uuid, p_angle text, p_result text, p_expected_revision integer)
 returns boolean language plpgsql security definer set search_path = '' as $$
 declare v_id uuid;
 begin
@@ -68,13 +70,14 @@ begin
     raise exception 'invalid curiosity probe';
   end if;
   update public.curiosity_seeds set
+    revision = revision + 1,
     last_probed_at = clock_timestamp(),
     last_delivered_at = case when p_result = 'passed' then clock_timestamp() else last_delivered_at end,
     pending_annealing = case when p_result = 'passed' then true else pending_annealing end,
     ignore_count = ignore_count + case when p_result = 'passed' then 1 else 0 end,
     probe_result_discarded_count = case when p_result = 'passed' then 0 else probe_result_discarded_count + 1 end,
     explored_angles = (explored_angles || p_angle)[greatest(1, cardinality(explored_angles) - 3):]
-  where id = p_id and status = 'active' and last_probed_at is not distinct from p_expected_last_probed_at
+  where id = p_id and status = 'active' and revision = p_expected_revision
   returning id into v_id;
   return v_id is not null;
 end $$;
@@ -101,8 +104,8 @@ returns void language sql security definer set search_path = '' as $$
 $$;
 
 revoke all on function public.maintain_curiosity_seeds(), public.upsert_owner_mention(text,text,uuid),
-  public.record_curiosity_probe(uuid,text,text,timestamptz), public.update_curiosity_seed(uuid,text),
+  public.record_curiosity_probe(uuid,text,text,integer), public.update_curiosity_seed(uuid,text),
   public.clear_pending_annealing() from public, anon, authenticated;
 grant execute on function public.maintain_curiosity_seeds(), public.upsert_owner_mention(text,text,uuid),
-  public.record_curiosity_probe(uuid,text,text,timestamptz), public.update_curiosity_seed(uuid,text),
+  public.record_curiosity_probe(uuid,text,text,integer), public.update_curiosity_seed(uuid,text),
   public.clear_pending_annealing() to service_role;
