@@ -77,6 +77,50 @@ test("extracts owner and cos text across conversations and stops at the window",
   expect(Date.parse(lines[0].timestamp)).toBe(Date.parse("2026-11-25T10:00:00Z"));
 });
 
+test("archives owner text and only Telegram-visible CoS text", async () => {
+  const dir = await sessions();
+  const at = "2026-11-26T08:00:00Z";
+  await conversation(
+    dir,
+    "visible.jsonl",
+    "conv-visible",
+    [
+      message("owner", at, "user", "Show me <!-- literal -->"),
+      message("silent", at, "assistant", " \n<!-- internal -->\n "),
+      message("comment", at, "assistant", "<!-- hidden status -->"),
+      message("mixed", at, "assistant", "Ready. <!-- telegram_button [{Yes|Approve}] -->"),
+      message("partial", at, "assistant", "Done. <!-- unfinished"),
+      message("list", at, "assistant", "- <!-- internal -->\nStill here."),
+      message("cut", at, "assistant", "Done. <!"),
+      {
+        ...message("error", at, "assistant", "This failed"),
+        message: { role: "assistant", content: "This failed", stopReason: "error" },
+      },
+      {
+        ...message("aborted", at, "assistant", "This was interrupted"),
+        message: { role: "assistant", content: "This was interrupted", stopReason: "aborted" },
+      },
+      message("ordinary", at, "assistant", "Hello."),
+      message("voice", at, "user", "[voice] delivery: automatic voice\nTranscribed request"),
+      message("attachment", at, "user", "[attachments] /private/photos\n- photo.jpg\nCaption"),
+    ],
+    new Date(at),
+  );
+  const lines = parseArchive(await extractConversation(dir, new Date("2026-11-26T00:00:00Z")));
+  expect(
+    lines.map(({ entry_id, text }) => [entry_id, text]).sort((a, b) => a[0].localeCompare(b[0])),
+  ).toEqual([
+    ["attachment", "Caption"],
+    ["cut", "Done."],
+    ["list", "Still here."],
+    ["mixed", "Ready."],
+    ["ordinary", "Hello."],
+    ["owner", "Show me <!-- literal -->"],
+    ["partial", "Done."],
+    ["voice", "Transcribed request"],
+  ]);
+});
+
 test("skips tool results and injected memory context, and dedupes entries", async () => {
   const dir = await sessions();
   await conversation(
