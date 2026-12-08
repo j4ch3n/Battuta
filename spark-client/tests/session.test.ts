@@ -1,5 +1,11 @@
-import { expect, it } from "vitest";
+import { credentialRules, redact } from "@visulima/redact";
+import { expect, it, vi } from "vitest";
 import { collectSparkSnapshot } from "../session.ts";
+
+vi.mock("@visulima/redact", () => ({
+  credentialRules: ["credential-rules"],
+  redact: vi.fn((text: string) => text),
+}));
 
 const entry = (id: string, role: string, content: unknown, timestamp = "2026-12-08T10:00:00Z") => ({
   id,
@@ -40,16 +46,16 @@ it("handles empty history and malformed timestamps", () => {
   });
 });
 
-it("removes private credentials and comment-only lines from visible chat", () => {
+it("redacts visible owner and assistant text before emitting turns", () => {
+  vi.mocked(redact).mockReturnValueOnce("redacted owner").mockReturnValueOnce("redacted assistant");
   const result = collectSparkSnapshot(
-    [
-      entry("a", "user", "Bearer supersecret"),
-      entry("b", "assistant", "hello\n<!-- hidden -->\nworld"),
-    ],
+    [entry("a", "user", "owner text"), entry("b", "assistant", "hello\n<!-- hidden -->\nworld")],
     null,
     0,
   );
-  expect(result.turns.map((turn) => turn.text)).toEqual(["Bearer [REDACTED]", "hello\nworld"]);
+  expect(vi.mocked(redact)).toHaveBeenCalledWith("owner text", credentialRules);
+  expect(vi.mocked(redact)).toHaveBeenCalledWith("hello\nworld", credentialRules);
+  expect(result.turns.map((turn) => turn.text)).toEqual(["redacted owner", "redacted assistant"]);
 });
 
 it("bounds the serialized snapshot even with oversized entry identities", () => {
