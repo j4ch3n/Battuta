@@ -239,6 +239,26 @@ async def invoke(ctx, params):
     assert "hello stderr" in log_text
 
 
+async def test_runner_supplies_configured_spark_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("SPARK_LOCAL_TOKEN", raising=False)
+    runner = SubprocessRunner(
+        ProcessLockManager(tmp_path / "locks"), tmp_path / "drills",
+        spark_local_token="private-test-token", owner_timezone="America/New_York",
+    )
+    drill = _make_script_drill(tmp_path, "env-check", """
+import os
+async def invoke(ctx, params):
+    assert os.environ["SPARK_LOCAL_TOKEN"] == "private-test-token"
+    assert os.environ["HERALD_OWNER_TIMEZONE"] == "America/New_York"
+    return {"status": "ok", "notify": False}
+""")
+    outcome = await runner.run_drill(
+        drill, job_id="env-job", run_id="env-run", params={}, timeout_seconds=10,
+        callback_url="http://127.0.0.1:8905", run_token="test", dry_run=True,
+    )
+    assert outcome.exit_status == "succeeded"
+    assert "private-test-token" not in outcome.stdout + outcome.stderr
+
 async def test_runner_sdk_callbacks_and_zero_external_deps(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

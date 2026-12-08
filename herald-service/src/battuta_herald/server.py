@@ -302,7 +302,10 @@ def build_app(settings: Settings) -> Starlette:
     """Construct a `HeraldEngine` from `settings` and return its ASGI `Starlette` app."""
     store = HeraldStore(settings.db_path)
     drills = DrillRegistry(settings.drills_dir, uv_bin=settings.uv_bin)
-    runner = SubprocessRunner(ProcessLockManager(settings.locks_dir), settings.drills_dir)
+    runner = SubprocessRunner(
+        ProcessLockManager(settings.locks_dir), settings.drills_dir,
+        spark_local_token=settings.spark_local_token, owner_timezone=settings.owner_timezone,
+    )
     decision = DecisionClient(settings.gemini_api_key)
     mail = AgentMailClient(settings.supabase_url, settings.supabase_secret_key)
     engine = HeraldEngine(settings, store, drills, runner, decision, mail)

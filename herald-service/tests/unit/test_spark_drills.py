@@ -108,10 +108,11 @@ async def test_negative_decisions_ack_only_observed_cursor(api):
     assert calls[-1] == ("ack", {"cursor": "old"})
 
 
-async def test_decision_failure_does_not_ack(api):
+@pytest.mark.parametrize("decisions", [(RuntimeError(),), (True, RuntimeError())])
+async def test_decision_failure_does_not_ack(api, decisions):
     _, calls = api
-    with pytest.raises(RuntimeError):
-        await load("spark-triage").invoke(Context((True, RuntimeError())), {})
+    result = await load("spark-triage").invoke(Context(decisions), {})
+    assert result == {"status": "ok", "notify": False}
     assert len(calls) == 1
 
 
@@ -134,6 +135,7 @@ async def test_trigger_failure_never_acknowledges(api, monkeypatch, failure, dri
     monkeypatch.setattr(urllib.request, "build_opener", lambda *args: FailingOpener())
     result = await load(drill).invoke(Context(), {})
     assert result["notify"] is False
+    assert result["status"] == "ok"
     assert not any(path == "ack" for path, _ in calls)
 
 

@@ -113,11 +113,15 @@ class SubprocessRunner:
         *,
         kill_grace_seconds: float = 5.0,
         adopt_poll_seconds: float = 0.2,
+        spark_local_token: str | None = None,
+        owner_timezone: str | None = None,
     ) -> None:
         self.locks = locks
         self.drills_dir = Path(drills_dir)
         self._kill_grace_seconds = kill_grace_seconds
         self._adopt_poll_seconds = adopt_poll_seconds
+        self._spark_local_token = spark_local_token
+        self._owner_timezone = owner_timezone
         self._job_locks: dict[str, asyncio.Lock] = {}
         self._active_runs: dict[str, _ActiveRun] = {}
         self._adopted_runs: dict[str, _AdoptedRun] = {}
@@ -192,6 +196,10 @@ class SubprocessRunner:
                 python_exe = self.resolve_python(drill)
 
                 env = os.environ.copy()
+                if self._spark_local_token is not None:
+                    env["SPARK_LOCAL_TOKEN"] = self._spark_local_token
+                if self._owner_timezone is not None:
+                    env["HERALD_OWNER_TIMEZONE"] = self._owner_timezone
                 env["HERALD_CALLBACK_URL"] = callback_url
                 env["HERALD_RUN_TOKEN"] = run_token
                 existing_pp = env.get("PYTHONPATH", "")

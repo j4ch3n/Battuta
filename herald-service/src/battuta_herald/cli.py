@@ -75,11 +75,12 @@ async def reconcile_system_jobs(
     store: HeraldStore,
     *,
     now_utc: datetime | None = None,
+    owner_timezone: str | None = None,
 ) -> list[tuple[str, str]]:
     """Idempotently create system-owned jobs and raise on ownership conflicts."""
     now = now_utc or datetime.now(timezone.utc)
     outcomes: list[tuple[str, str]] = []
-    owner_timezone = os.environ.get("HERALD_OWNER_TIMEZONE", "")
+    owner_timezone = owner_timezone or os.environ.get("HERALD_OWNER_TIMEZONE", "")
     try:
         ZoneInfo(owner_timezone)
     except (ZoneInfoNotFoundError, ValueError):
@@ -221,7 +222,7 @@ def reconcile_system_jobs_cmd() -> None:
         store = HeraldStore(settings.db_path)
         await store.init()
         try:
-            return await reconcile_system_jobs(store)
+            return await reconcile_system_jobs(store, owner_timezone=settings.owner_timezone)
         finally:
             await store.close()
 

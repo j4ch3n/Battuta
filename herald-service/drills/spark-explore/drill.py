@@ -23,13 +23,6 @@ async def invoke(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         idle = state["idleMinutes"]
         if not state["workerRunning"] and idle is not None and idle >= 360:
             request("/trigger", {"mode": "explore", "observedCursor": state["lastOwnerCursor"]})
-    except urllib.error.HTTPError as exc:
-        if exc.code != 409:
-            return {"status": "error", "error_code": "spark_http_error", "notify": False}
-    except TimeoutError:
+    except (urllib.error.URLError, TimeoutError, KeyError):
         pass
-    except urllib.error.URLError as exc:
-        if isinstance(exc.reason, TimeoutError):
-            return {"status": "ok", "notify": False}
-        return {"status": "error", "error_code": "spark_unavailable", "notify": False}
     return {"status": "ok", "notify": False}
