@@ -19,6 +19,7 @@ const sdk = vi.hoisted(() => {
   return {
     session,
     create: vi.fn(async () => ({ session })),
+    reload: vi.fn(async () => {}),
     loaders: [] as any[],
     emit: (event: { type: string }) => listener(event),
   };
@@ -30,7 +31,7 @@ vi.mock("@earendil-works/pi-coding-agent", () => ({
     constructor(public options: unknown) {
       sdk.loaders.push(this);
     }
-    reload = vi.fn(async () => {});
+    reload = sdk.reload;
     getExtensions = () => ({ errors: [] });
   },
   createAgentSession: sdk.create,
@@ -39,6 +40,10 @@ vi.mock("@earendil-works/pi-coding-agent", () => ({
 beforeEach(() => {
   vi.clearAllMocks();
   sdk.session.prompt.mockReset().mockResolvedValue(undefined);
+  sdk.reload.mockReset().mockResolvedValue(undefined);
+  sdk.create.mockReset().mockResolvedValue({ session: sdk.session });
+  sdk.session.extensionRunner.emit.mockReset().mockResolvedValue(undefined);
+  sdk.session.abort.mockReset().mockResolvedValue(undefined);
   sdk.loaders.length = 0;
 });
 
@@ -149,6 +154,7 @@ it("aborts and disposes on timeout", async () => {
       }),
     ).rejects.toThrow("limit");
     expect(sdk.session.abort).toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(0);
     expect(sdk.session.dispose).toHaveBeenCalledOnce();
   } finally {
     vi.useRealTimers();
@@ -158,7 +164,20 @@ it("aborts and disposes on timeout", async () => {
 it("finishes after timeout even if the prompt does not settle", async () => {
   vi.useFakeTimers();
   try {
-    sdk.session.prompt.mockImplementationOnce(() => new Promise(() => {}));
+    let finish!: () => void;
+    let finishAbort!: () => void;
+    sdk.session.prompt.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    sdk.session.abort.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishAbort = resolve;
+        }),
+    );
     const result = runSparkWorker({
       mode: "triage",
       prompt: "",
@@ -168,7 +187,150 @@ it("finishes after timeout even if the prompt does not settle", async () => {
     const assertion = expect(result).rejects.toThrow("limit");
     await vi.advanceTimersByTimeAsync(120_000);
     await assertion;
+    await expect(
+      runSparkWorker({
+        mode: "triage",
+        prompt: "",
+        tools: [],
+        signal: new AbortController().signal,
+      }),
+    ).rejects.toThrow("running");
+    expect(sdk.session.dispose).not.toHaveBeenCalled();
+    finish();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sdk.session.dispose).not.toHaveBeenCalled();
+    finishAbort();
+    await vi.advanceTimersByTimeAsync(0);
     expect(sdk.session.dispose).toHaveBeenCalledOnce();
+    await expect(
+      runSparkWorker({
+        mode: "triage",
+        prompt: "",
+        tools: [],
+        signal: new AbortController().signal,
+      }),
+    ).resolves.toBeUndefined();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it.each(["reload", "create"] as const)(
+  "cancels while %s is pending and retains the slot",
+  async (phase) => {
+    let finish!: () => void;
+    if (phase === "reload")
+      sdk.reload.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          }),
+      );
+    else
+      sdk.create.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = () => resolve({ session: sdk.session });
+          }),
+      );
+    const controller = new AbortController();
+    const run = runSparkWorker({
+      mode: "triage",
+      prompt: "",
+      tools: [],
+      signal: controller.signal,
+    });
+    await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
+    controller.abort();
+    await expect(run).rejects.toThrow();
+    await expect(
+      runSparkWorker({
+        mode: "triage",
+        prompt: "",
+        tools: [],
+        signal: new AbortController().signal,
+      }),
+    ).rejects.toThrow("running");
+    finish();
+    await new Promise(setImmediate);
+    if (phase === "reload") expect(sdk.create).not.toHaveBeenCalled();
+    else expect(sdk.session.dispose).toHaveBeenCalledOnce();
+    await expect(
+      runSparkWorker({
+        mode: "triage",
+        prompt: "",
+        tools: [],
+        signal: new AbortController().signal,
+      }),
+    ).resolves.toBeUndefined();
+  },
+);
+
+it("times out during stalled initialization", async () => {
+  vi.useFakeTimers();
+  try {
+    let finish!: () => void;
+    sdk.reload.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const run = runSparkWorker({
+      mode: "triage",
+      prompt: "",
+      tools: [],
+      signal: new AbortController().signal,
+    });
+    const assertion = expect(run).rejects.toThrow("limit");
+    await vi.advanceTimersByTimeAsync(120_000);
+    await assertion;
+    expect(sdk.create).not.toHaveBeenCalled();
+    finish();
+    await vi.advanceTimersByTimeAsync(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("times out during stalled shutdown and retains the slot", async () => {
+  vi.useFakeTimers();
+  try {
+    let finish!: () => void;
+    sdk.session.extensionRunner.emit.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const run = runSparkWorker({
+      mode: "triage",
+      prompt: "",
+      tools: [],
+      signal: new AbortController().signal,
+    });
+    const assertion = expect(run).rejects.toThrow("limit");
+    await vi.advanceTimersByTimeAsync(120_000);
+    await assertion;
+    await expect(
+      runSparkWorker({
+        mode: "triage",
+        prompt: "",
+        tools: [],
+        signal: new AbortController().signal,
+      }),
+    ).rejects.toThrow("running");
+    finish();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sdk.session.dispose).toHaveBeenCalledOnce();
+    await expect(
+      runSparkWorker({
+        mode: "triage",
+        prompt: "",
+        tools: [],
+        signal: new AbortController().signal,
+      }),
+    ).resolves.toBeUndefined();
   } finally {
     vi.useRealTimers();
   }
