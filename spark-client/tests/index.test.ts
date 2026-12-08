@@ -2,14 +2,128 @@ import { afterEach, expect, it, vi } from "vitest";
 import spark from "../index.ts";
 
 const api = vi.hoisted(() => ({ start: vi.fn(), close: vi.fn(async () => {}) }));
-const seeds = vi.hoisted(() => ({ clear: vi.fn(async () => {}) }));
+const seeds = vi.hoisted(() => ({ clear: vi.fn(async () => {}), record: vi.fn() }));
 const explore = vi.hoisted(() => ({ run: vi.fn() }));
 vi.mock("../local-api.ts", () => ({ startSparkLocalApi: api.start }));
-vi.mock("../seeds.ts", () => ({ clearPendingAnnealing: seeds.clear }));
+vi.mock("../seeds.ts", () => ({ clearPendingAnnealing: seeds.clear, recordProbe: seeds.record }));
 vi.mock("../explore.ts", () => ({ runSparkExploration: explore.run }));
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.clearAllMocks();
+  seeds.clear.mockReset().mockResolvedValue(undefined);
+  seeds.record.mockReset();
+  explore.run.mockReset();
+});
+
+it("retries a failed clear for the same owner input", async () => {
+  vi.stubEnv("AGENT_ROLE", "cos");
+  vi.stubEnv("SPARK_LOCAL_TOKEN", "test-token");
+  api.start.mockResolvedValue({ close: api.close });
+  seeds.clear.mockRejectedValueOnce(new Error("temporary failure"));
+  const handlers: Record<string, (...args: any[]) => any> = {};
+  const entries: any[] = [];
+  const ctx = { sessionManager: { getBranch: () => entries } };
+  spark({
+    on: (name: string, handler: (...args: any[]) => any) => {
+      handlers[name] = handler;
+    },
+  } as any);
+  await handlers.session_start({}, ctx);
+  entries.push({ id: "new", type: "message", message: { role: "user" } });
+  await handlers.context({}, ctx);
+  await vi.waitFor(() => expect(seeds.clear).toHaveBeenCalledOnce());
+  explore.run.mockImplementation(async (_signal, _handoff, record) =>
+    record({ id: "seed", angle: "a", result: "passed", expectedRevision: 1 }),
+  );
+  const trigger = api.start.mock.calls.at(-1)?.[0].trigger;
+  await expect(trigger({ mode: "explore", observedCursor: null })).rejects.toThrow(
+    "temporary failure",
+  );
+  expect(seeds.record).not.toHaveBeenCalled();
+  await handlers.context({}, ctx);
+  await vi.waitFor(() => expect(seeds.clear).toHaveBeenCalledTimes(2));
+});
+
+it("waits for an earlier probe record before clearing a later owner input", async () => {
+  vi.stubEnv("AGENT_ROLE", "cos");
+  vi.stubEnv("SPARK_LOCAL_TOKEN", "test-token");
+  api.start.mockResolvedValue({ close: api.close });
+  let finishRecord!: (value: boolean) => void;
+  seeds.record.mockImplementationOnce(
+    () =>
+      new Promise<boolean>((resolve) => {
+        finishRecord = resolve;
+      }),
+  );
+  explore.run.mockImplementation(async (_signal, _handoff, record) =>
+    record({ id: "seed", angle: "a", result: "passed", expectedRevision: 1 }),
+  );
+  const handlers: Record<string, (...args: any[]) => any> = {};
+  const entries: any[] = [];
+  const ctx = { sessionManager: { getBranch: () => entries } };
+  spark({
+    on: (name: string, handler: (...args: any[]) => any) => {
+      handlers[name] = handler;
+    },
+    sendMessage: vi.fn(),
+  } as any);
+  await handlers.session_start({}, ctx);
+  const run = api.start.mock.calls.at(-1)?.[0].trigger({ mode: "explore", observedCursor: null });
+  await vi.waitFor(() => expect(seeds.record).toHaveBeenCalledOnce());
+  entries.push({ id: "new", type: "message", message: { role: "user" } });
+  await handlers.context({}, ctx);
+  expect(seeds.clear).not.toHaveBeenCalled();
+  finishRecord(true);
+  await run;
+  await vi.waitFor(() => expect(seeds.clear).toHaveBeenCalledOnce());
+});
+
+it("orders owner clears and probe records by arrival", async () => {
+  vi.stubEnv("AGENT_ROLE", "cos");
+  vi.stubEnv("SPARK_LOCAL_TOKEN", "test-token");
+  api.start.mockResolvedValue({ close: api.close });
+  let finishClear!: () => void;
+  seeds.clear.mockImplementationOnce(
+    () =>
+      new Promise<void>((resolve) => {
+        finishClear = resolve;
+      }),
+  );
+  let pending = false;
+  seeds.record.mockImplementation(async () => {
+    pending = true;
+    return true;
+  });
+  explore.run.mockImplementation(async (_signal, _handoff, record) =>
+    record({ id: "seed", angle: "a", result: "passed", expectedRevision: 1 }),
+  );
+  const handlers: Record<string, (...args: any[]) => any> = {};
+  const entries: any[] = [];
+  const ctx = { sessionManager: { getBranch: () => entries } };
+  spark({
+    on: (name: string, handler: (...args: any[]) => any) => {
+      handlers[name] = handler;
+    },
+    sendMessage: vi.fn(),
+  } as any);
+  await handlers.session_start({}, ctx);
+  const trigger = api.start.mock.calls.at(-1)?.[0].trigger;
+  entries.push({ id: "first", type: "message", message: { role: "user" } });
+  await handlers.context({}, ctx);
+  await handlers.context({}, ctx);
+  const run = trigger({ mode: "explore", observedCursor: null });
+  await Promise.resolve();
+  expect(seeds.record).not.toHaveBeenCalled();
+  finishClear();
+  await run;
+  expect(seeds.clear).toHaveBeenCalledOnce();
+  expect(pending).toBe(true);
+  seeds.clear.mockImplementationOnce(async () => {
+    pending = false;
+  });
+  entries.push({ id: "second", type: "message", message: { role: "user" } });
+  await handlers.context({}, ctx);
+  await vi.waitFor(() => expect(pending).toBe(false));
 });
 
 it("hands a passed exploration to CoS as one private custom turn", async () => {
@@ -62,7 +176,7 @@ it("clears pending annealing for new persisted owner messages, not custom messag
   expect(seeds.clear).not.toHaveBeenCalled();
   entries.push({ id: "new", type: "message", message: { role: "user" } });
   await handlers.context({}, ctx);
-  expect(seeds.clear).toHaveBeenCalledOnce();
+  await vi.waitFor(() => expect(seeds.clear).toHaveBeenCalledOnce());
   await handlers.context({}, ctx);
   expect(seeds.clear).toHaveBeenCalledOnce();
 });

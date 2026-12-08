@@ -31,11 +31,12 @@ export type PassedResult = Extract<ExploreResult, { kind: "passed" }>;
 export async function runSparkExploration(
   signal: AbortSignal,
   handoff: (result: PassedResult, seedId: string) => void,
+  record: typeof recordProbe = recordProbe,
 ): Promise<void> {
   const seed = pickSeed(await maintainCuriositySeeds(), new Date(), Math.random);
   if (!seed) return;
   const result = await exploreSeed(seed, signal);
-  const recorded = await recordProbe({
+  const recorded = await record({
     id: seed.id,
     angle: result.angle,
     result: result.kind,

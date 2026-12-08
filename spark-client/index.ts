@@ -1,7 +1,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { runSparkExploration, type PassedResult } from "./explore.ts";
 import { startSparkLocalApi, type TriggerRequest } from "./local-api.ts";
-import { clearPendingAnnealing } from "./seeds.ts";
+import { clearPendingAnnealing, recordProbe } from "./seeds.ts";
 import { collectSparkSnapshot } from "./session.ts";
 import { runSparkTriage } from "./triage.ts";
 
@@ -11,8 +11,9 @@ export async function triggerSpark(
   cursor: string | null,
   signal: AbortSignal,
   handoff: (result: PassedResult, seedId: string) => void = () => {},
+  record: typeof recordProbe = recordProbe,
 ): Promise<void> {
-  if (request.mode === "explore") return runSparkExploration(signal, handoff);
+  if (request.mode === "explore") return runSparkExploration(signal, handoff, record);
   const index = entries.findIndex(
     (entry) => (entry as { id?: unknown })?.id === request.observedCursor,
   );
@@ -33,6 +34,21 @@ export default function spark(
   let close: (() => Promise<void>) | undefined;
   let deactivate: (() => void) | undefined;
   let seenOwnerIds = new Set<string>();
+  let pendingOwnerIds = new Set<string>();
+  // A failed clear blocks later probes until an owner-context retry succeeds.
+  let writes: Promise<void> = Promise.resolve();
+  const record: typeof recordProbe = (input) => {
+    const prior = writes;
+    const result = prior.then(() => recordProbe(input));
+    writes = prior.then(() =>
+      result.then(
+        () => {},
+        () => {},
+      ),
+    );
+    void writes.catch(() => {});
+    return result;
+  };
   pi.on("session_start", async (_event, ctx) => {
     deactivate?.();
     await close?.();
@@ -45,6 +61,7 @@ export default function spark(
         .filter((entry) => entry.type === "message" && entry.message.role === "user")
         .map((entry) => entry.id),
     );
+    pendingOwnerIds = new Set();
     const saved = [...branch()]
       .reverse()
       .find((entry) => entry.type === "custom" && entry.customType === "spark-cursor");
@@ -73,18 +90,25 @@ export default function spark(
       trigger:
         trigger ??
         ((request) =>
-          triggerSpark(request, branch(), cursor, controller.signal, (result, seedId) => {
-            if (!active) return;
-            pi.sendMessage(
-              {
-                customType: "spark-finding",
-                content: `Private Spark exploration: ${JSON.stringify({ ...result, seedId })}\nDecide whether this is worth sharing with the owner. Do not expose Spark's internal metadata.`,
-                display: false,
-                details: { ...result, seedId },
-              },
-              { triggerTurn: true, deliverAs: "followUp" },
-            );
-          })),
+          triggerSpark(
+            request,
+            branch(),
+            cursor,
+            controller.signal,
+            (result, seedId) => {
+              if (!active) return;
+              pi.sendMessage(
+                {
+                  customType: "spark-finding",
+                  content: `Private Spark exploration: ${JSON.stringify({ ...result, seedId })}\nDecide whether this is worth sharing with the owner. Do not expose Spark's internal metadata.`,
+                  display: false,
+                  details: { ...result, seedId },
+                },
+                { triggerTurn: true, deliverAs: "followUp" },
+              );
+            },
+            record,
+          )),
     });
     close = server.close;
   });
@@ -92,9 +116,21 @@ export default function spark(
     const owners = ctx.sessionManager
       .getBranch()
       .filter((entry) => entry.type === "message" && entry.message.role === "user");
-    if (owners.some((entry) => !seenOwnerIds.has(entry.id))) {
-      for (const entry of owners) seenOwnerIds.add(entry.id);
-      void clearPendingAnnealing().catch(() => {});
+    const seen = seenOwnerIds;
+    const pending = pendingOwnerIds;
+    const fresh = owners.filter((entry) => !seen.has(entry.id) && !pending.has(entry.id));
+    if (fresh.length) {
+      for (const entry of fresh) pending.add(entry.id);
+      writes = writes
+        .catch(() => {})
+        .then(clearPendingAnnealing)
+        .then(() => {
+          for (const entry of owners) seen.add(entry.id);
+        })
+        .finally(() => {
+          for (const entry of fresh) pending.delete(entry.id);
+        });
+      void writes.catch(() => {});
     }
   });
   pi.on("session_shutdown", async () => {

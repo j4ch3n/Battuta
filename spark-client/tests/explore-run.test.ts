@@ -48,6 +48,19 @@ it("does not invoke a worker for an empty pool", async () => {
   expect(mocks.worker).not.toHaveBeenCalled();
 });
 
+it("uses the supplied ordered probe writer before handoff", async () => {
+  mocks.worker.mockImplementation(async ({ tools, onFetchedUrl }) => {
+    onFetchedUrl(passed.sourceUrl);
+    await tools[0].execute("1", passed);
+  });
+  const record = vi.fn().mockResolvedValue(true);
+  const handoff = vi.fn();
+  await runSparkExploration(signal, handoff, record);
+  expect(record).toHaveBeenCalledOnce();
+  expect(mocks.record).not.toHaveBeenCalled();
+  expect(handoff).toHaveBeenCalledOnce();
+});
+
 it.each(["discarded", "passed"] as const)(
   "persists a %s result before any handoff",
   async (kind) => {
