@@ -76,3 +76,46 @@ it("requires a token for CoS and does nothing for another role", async () => {
   await expect(handlers.session_start({}, {})).rejects.toThrow("SPARK_LOCAL_TOKEN");
   expect(api.start).not.toHaveBeenCalled();
 });
+
+it("closes and deactivates the old API before starting a new session", async () => {
+  vi.stubEnv("AGENT_ROLE", "cos");
+  vi.stubEnv("SPARK_LOCAL_TOKEN", "test-token");
+  let finishClose!: () => void;
+  const oldClose = vi.fn(
+    () =>
+      new Promise<void>((resolve) => {
+        finishClose = resolve;
+      }),
+  );
+  api.start.mockResolvedValueOnce({ close: oldClose }).mockResolvedValueOnce({ close: api.close });
+  const handlers: Record<string, (...args: any[]) => any> = {};
+  const appendEntry = vi.fn();
+  spark({
+    on: (name: string, handler: (...args: any[]) => any) => {
+      handlers[name] = handler;
+    },
+    appendEntry,
+  } as any);
+  const first = {
+    sessionManager: {
+      getBranch: () => [{ id: "a", type: "message", message: { role: "user", content: "first" } }],
+    },
+  };
+  const second = {
+    sessionManager: {
+      getBranch: () => [{ id: "b", type: "message", message: { role: "user", content: "second" } }],
+    },
+  };
+  await handlers.session_start({}, first);
+  const oldOptions = api.start.mock.calls[0][0];
+  const switching = handlers.session_start({}, second);
+  expect(oldClose).toHaveBeenCalledOnce();
+  oldOptions.ack("a");
+  expect(appendEntry).not.toHaveBeenCalled();
+  expect(api.start).toHaveBeenCalledTimes(1);
+  finishClose();
+  await switching;
+  expect(api.start).toHaveBeenCalledTimes(2);
+  expect(api.start.mock.calls[1][0].snapshot().lastOwnerCursor).toBe("b");
+  await handlers.session_shutdown();
+});

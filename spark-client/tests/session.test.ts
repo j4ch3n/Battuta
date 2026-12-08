@@ -62,3 +62,23 @@ it("bounds the serialized snapshot even with oversized entry identities", () => 
   expect(result.turns.length).toBeLessThanOrEqual(30);
   expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThan(1_000_000);
 });
+
+it.each([
+  ["image-only", [{ type: "image", data: "image", mimeType: "image/png" }]],
+  ["attachment marker-only", "[attachments] /tmp\n- image.png"],
+  ["voice marker-only", "[voice] delivery: automatic voice"],
+])("tracks %s owner input without exposing an empty turn", (_name, content) => {
+  const entries = [
+    entry("a", "user", "previous", "2026-12-08T09:00:00Z"),
+    entry("b", "user", content, "2026-12-08T10:00:00Z"),
+  ];
+  const snapshot = collectSparkSnapshot(entries, "a", Date.parse("2026-12-08T10:15:00Z"));
+  expect(snapshot).toMatchObject({
+    lastOwnerCursor: "b",
+    lastOwnerTime: "2026-12-08T10:00:00Z",
+    idleMinutes: 15,
+    hasUnprocessed: true,
+  });
+  expect(snapshot.turns.map((turn) => turn.cursor)).toEqual(["a"]);
+  expect(collectSparkSnapshot(entries, "b", Date.now()).hasUnprocessed).toBe(false);
+});

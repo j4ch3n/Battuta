@@ -46,6 +46,7 @@ export function collectSparkSnapshot(
   now: number,
 ): SparkSnapshot {
   const turns: SparkTurn[] = [];
+  let last: { cursor: string; timestamp: string | null } | undefined;
   for (const item of entries) {
     const entry = object(item);
     const message = object(entry.message);
@@ -96,7 +97,6 @@ export function collectSparkSnapshot(
         /\b(?:[A-Za-z][A-Za-z0-9_]*_)?(?:password|passwd|pwd|api[ _-]?key|api[ _-]?secret|access[ _-]?token|refresh[ _-]?token|auth[ _-]?token|client[ _-]?secret|private[ _-]?key|secret[ _-]?key|token)['"]?\s*(?:(?:is(?: set to)?|was(?: set to)?|equals)\s+|[=:]\s*)[^\r\n]+/gi,
         "[REDACTED:credential]",
       );
-    if (!text) continue;
     let timestamp: string | null =
       typeof entry.timestamp === "string" &&
       entry.timestamp.length <= 64 &&
@@ -111,6 +111,8 @@ export function collectSparkSnapshot(
       Number.isFinite(new Date(message.timestamp).getTime())
     )
       timestamp = new Date(message.timestamp).toISOString();
+    if (message.role === "user") last = { cursor: entry.id, timestamp };
+    if (!text) continue;
     turns.push({
       cursor: entry.id,
       role: message.role === "user" ? "owner" : "assistant",
@@ -118,8 +120,6 @@ export function collectSparkSnapshot(
       timestamp,
     });
   }
-  const owners = turns.filter((turn) => turn.role === "owner");
-  const last = owners.at(-1);
   return {
     turns: turns.slice(-30),
     lastOwnerCursor: last?.cursor ?? null,

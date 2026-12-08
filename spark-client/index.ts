@@ -12,6 +12,9 @@ export default function spark(
   let close: (() => Promise<void>) | undefined;
   let deactivate: (() => void) | undefined;
   pi.on("session_start", async (_event, ctx) => {
+    deactivate?.();
+    await close?.();
+    close = undefined;
     const token = process.env.SPARK_LOCAL_TOKEN;
     if (!token) throw new Error("SPARK_LOCAL_TOKEN is required");
     const branch = () => ctx.sessionManager.getBranch();
