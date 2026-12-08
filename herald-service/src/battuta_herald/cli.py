@@ -8,12 +8,13 @@ import os
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import click
 import httpx
 import uvicorn
 
-from battuta_herald.config import HeraldError, Settings
+from battuta_herald.config import DEFAULT_OWNER_TIMEZONE, HeraldError, Settings
 from battuta_herald.drills import DrillInfo, DrillRegistry
 from battuta_herald.schemas import CronSchedule, JobCreate, JobRecord, TargetRole
 from battuta_herald.server import build_app
@@ -28,6 +29,7 @@ class _SystemJobSpec:
     drill_id: str
     cron_expr: str
     project: str = "battuta"
+    owner_timezone: bool = False
 
 
 SYSTEM_JOBS: tuple[_SystemJobSpec, ...] = (
@@ -45,10 +47,13 @@ SYSTEM_JOBS: tuple[_SystemJobSpec, ...] = (
         drill_id="weekly-cos-stance",
         cron_expr="15 6 * * 1",
     ),
+    _SystemJobSpec("battuta-spark-triage", "battuta-spark-triage", "cos", "spark-triage", "*/15 * * * *", owner_timezone=True),
+    _SystemJobSpec("battuta-spark-explore-morning", "battuta-spark-explore-morning", "cos", "spark-explore", "0 10 * * *", owner_timezone=True),
+    _SystemJobSpec("battuta-spark-explore-evening", "battuta-spark-explore-evening", "cos", "spark-explore", "30 18 * * *", owner_timezone=True),
 )
 
 
-def _matches_system_spec(job: JobRecord, spec: _SystemJobSpec) -> bool:
+def _matches_system_spec(job: JobRecord, spec: _SystemJobSpec, owner_timezone: str) -> bool:
     return (
         job.id == spec.id
         and job.name == spec.name
@@ -59,7 +64,7 @@ def _matches_system_spec(job: JobRecord, spec: _SystemJobSpec) -> bool:
         and job.params == {}
         and isinstance(job.schedule, CronSchedule)
         and job.schedule.expr == spec.cron_expr
-        and job.schedule.timezone is None
+        and job.schedule.timezone == (owner_timezone if spec.owner_timezone else None)
         and job.delivery == "queue"
         and job.catchup_policy == "none"
         and job.status in ("active", "paused")
@@ -70,10 +75,16 @@ async def reconcile_system_jobs(
     store: HeraldStore,
     *,
     now_utc: datetime | None = None,
+    owner_timezone: str | None = None,
 ) -> list[tuple[str, str]]:
     """Idempotently create system-owned jobs and raise on ownership conflicts."""
     now = now_utc or datetime.now(timezone.utc)
     outcomes: list[tuple[str, str]] = []
+    owner_timezone = owner_timezone or os.environ.get("HERALD_OWNER_TIMEZONE") or DEFAULT_OWNER_TIMEZONE
+    try:
+        ZoneInfo(owner_timezone)
+    except (ZoneInfoNotFoundError, ValueError):
+        raise HeraldError("invalid_config", "HERALD_OWNER_TIMEZONE must be a valid IANA timezone") from None
 
     for spec in SYSTEM_JOBS:
         by_id = await store.get_job(spec.id)
@@ -93,7 +104,7 @@ async def reconcile_system_jobs(
                 target_role=spec.target_role,
                 project=spec.project,
                 drill_id=spec.drill_id,
-                schedule=CronSchedule(type="cron", expr=spec.cron_expr),
+                schedule=CronSchedule(type="cron", expr=spec.cron_expr, timezone=owner_timezone if spec.owner_timezone else None),
             )
             await store.create_job(
                 req,
@@ -104,7 +115,7 @@ async def reconcile_system_jobs(
             outcomes.append((spec.id, "created"))
             continue
 
-        if not _matches_system_spec(by_id, spec):
+        if not _matches_system_spec(by_id, spec, owner_timezone):
             raise HeraldError(
                 "ownership_conflict",
                 f"System job {spec.id!r} ownership conflict: existing job does not match system spec",
@@ -118,12 +129,15 @@ async def _sync_local_drills(
     settings: Settings,
     zip_paths: tuple[Path, ...],
     drill_id: str | None,
+    preserve_existing: bool = False,
 ) -> list[DrillInfo]:
     registry = DrillRegistry(settings.drills_dir, uv_bin=settings.uv_bin)
     collected: dict[str, DrillInfo] = {}
     if zip_paths:
         for zip_path in zip_paths:
-            for info in await registry.sync_drills(zip_path=zip_path, drill_id=drill_id):
+            for info in await registry.sync_drills(
+                zip_path=zip_path, drill_id=drill_id, preserve_existing=preserve_existing
+            ):
                 collected[info.drill_id] = info
     else:
         for info in await registry.sync_drills(drill_id=drill_id):
@@ -180,11 +194,17 @@ def serve(host: str | None, port: int | None) -> None:
     help="Drill zip archive to unpack and prepare (repeatable).",
 )
 @click.option("--drill-id", default=None, help="Optional single drill_id to prepare/sync.")
-def sync_drill_cmd(zip_paths: tuple[Path, ...], drill_id: str | None) -> None:
+@click.option(
+    "--preserve-existing",
+    is_flag=True,
+    default=False,
+    help="Release install: skip archive drills whose directory already exists, without touching them.",
+)
+def sync_drill_cmd(zip_paths: tuple[Path, ...], drill_id: str | None, preserve_existing: bool) -> None:
     """Unpack/prepare drills on disk and hot-register them if the daemon is running."""
     try:
         settings = Settings.from_env()
-        synced = asyncio.run(_sync_local_drills(settings, zip_paths, drill_id))
+        synced = asyncio.run(_sync_local_drills(settings, zip_paths, drill_id, preserve_existing))
     except HeraldError as exc:
         raise click.ClickException(f"{exc.code}: {exc.message}") from exc
 
@@ -197,7 +217,14 @@ def sync_drill_cmd(zip_paths: tuple[Path, ...], drill_id: str | None) -> None:
         names = ", ".join(p.drill_id for p in invalid)
         raise click.ClickException(f"Drill preparation failed for: {names}")
 
-    if _notify_running_daemon(settings, drill_id):
+    if preserve_existing:
+        # A full daemon sync would re-prepare preserved drills, so notify only what was installed.
+        notified = [_notify_running_daemon(settings, info.drill_id) for info in synced]
+        if any(notified):
+            click.echo("Hot-registered drills with running Herald daemon.")
+        else:
+            click.echo("Herald daemon is not running; drills prepared on disk.")
+    elif _notify_running_daemon(settings, drill_id):
         click.echo("Hot-registered drills with running Herald daemon.")
     else:
         click.echo("Herald daemon is not running; drills prepared on disk.")
@@ -211,7 +238,7 @@ def reconcile_system_jobs_cmd() -> None:
         store = HeraldStore(settings.db_path)
         await store.init()
         try:
-            return await reconcile_system_jobs(store)
+            return await reconcile_system_jobs(store, owner_timezone=settings.owner_timezone)
         finally:
             await store.close()
 

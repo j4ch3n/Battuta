@@ -35,7 +35,7 @@ def source(tmp_path, monkeypatch):
     (root / "bots").mkdir()
     (root / "bots/AGENTS_shared.md").write_text("shared")
     (root / "bots/AGENTS_worker.md").write_text("worker common")
-    for name in ("agent-mail", "project-spec", "memory-client", "usage-report", "location-client", "assignment-watch", "bots/cos-bot", "bots/manager-bot", "assignment-worker"):
+    for name in ("agent-mail", "project-spec", "memory-client", "spark-client", "usage-report", "location-client", "assignment-watch", "bots/cos-bot", "bots/manager-bot", "assignment-worker"):
         path = root / name
         path.mkdir(parents=True, exist_ok=True)
         (path / "package.json").write_text('{"type":"module","dependencies":{}}')

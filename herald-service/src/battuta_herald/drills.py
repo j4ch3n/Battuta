@@ -524,16 +524,24 @@ class DrillRegistry:
         *,
         zip_path: Path | None = None,
         drill_id: str | None = None,
+        preserve_existing: bool = False,
     ) -> list[DrillInfo]:
-        """Safely unpack `zip_path` if provided, rescan disk, prepare, and hot-register."""
+        """Safely unpack `zip_path` if provided, rescan disk, prepare, and hot-register.
+
+        With `preserve_existing`, archive drills whose directory already exists are neither
+        written nor prepared; they are returned as absent from the result.
+        """
         if drill_id is not None:
             _validate_drill_id(drill_id)
 
         async with self._lock:
+            preserved: frozenset[str] = frozenset()
             if zip_path is not None:
-                self._safe_extract_zip(Path(zip_path))
+                preserved = self._safe_extract_zip(Path(zip_path), preserve_existing=preserve_existing)
 
             if drill_id is not None:
+                if drill_id in preserved:
+                    return []
                 info = await self._prepare_drill_locked(drill_id)
                 return [info]
 
@@ -555,6 +563,8 @@ class DrillRegistry:
 
             results: list[DrillInfo] = []
             for pid in discovered:
+                if pid in preserved:
+                    continue
                 results.append(await self._prepare_drill_locked(pid))
             return results
 
@@ -607,7 +617,8 @@ class DrillRegistry:
         except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError, ValidationError) as exc:
             raise HeraldError("invalid_manifest", f"Invalid manifest.toml: {exc}") from exc
 
-    def _safe_extract_zip(self, zip_path: Path) -> None:
+    def _safe_extract_zip(self, zip_path: Path, *, preserve_existing: bool = False) -> frozenset[str]:
+        """Extract archive members after validating all of them; return the preserved drill ids."""
         if not zip_path.is_file():
             raise HeraldError("invalid_zip", f"Drill zip not found: {zip_path}")
 
@@ -621,13 +632,22 @@ class DrillRegistry:
                     posix_path = _validate_zip_member(dest, info)
                     entries.append((info, posix_path))
 
+                archive_ids = {posix_path.parts[0] for _, posix_path in entries}
+                preserved = frozenset(
+                    drill_id
+                    for drill_id in archive_ids
+                    if preserve_existing and (dest / drill_id).exists()
+                )
                 for info, posix_path in entries:
+                    if posix_path.parts[0] in preserved:
+                        continue
                     target = dest.joinpath(*posix_path.parts)
                     if info.is_dir():
                         target.mkdir(parents=True, exist_ok=True)
                     else:
                         data = zf.read(info.filename)
                         _atomic_write_bytes(target, data)
+                return preserved
         except HeraldError:
             raise
         except (OSError, zipfile.BadZipFile) as exc:

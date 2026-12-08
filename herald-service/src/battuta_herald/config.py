@@ -13,6 +13,7 @@ DEFAULT_PORT = 8905
 DEFAULT_FAILURE_COOLDOWN_SECONDS = 21600
 DEFAULT_MAX_TIMEOUT_SECONDS = 900
 DEFAULT_UV_BIN = "uv"
+DEFAULT_OWNER_TIMEZONE = "Europe/London"
 
 DRILL_ID_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 JOB_NAME_PATTERN = re.compile(r"^[a-z0-9][a-z0-9._-]{1,80}$")
@@ -59,6 +60,8 @@ class Settings:
     port: int = DEFAULT_PORT
     # repr=False keeps credentials out of logs and tracebacks.
     gemini_api_key: str | None = field(default=None, repr=False)
+    spark_local_token: str | None = field(default=None, repr=False)
+    owner_timezone: str | None = None
     supabase_url: str | None = None
     supabase_secret_key: str | None = field(default=None, repr=False)
     failure_cooldown_seconds: int = DEFAULT_FAILURE_COOLDOWN_SECONDS
@@ -74,6 +77,7 @@ class Settings:
         drills_raw = source.get("HERALD_DRILLS_DIR") or str(battuta_home / "herald-drills")
         db_raw = source.get("HERALD_DB_PATH") or str(battuta_home / "herald.db")
         locks_raw = source.get("HERALD_LOCKS_DIR") or str(battuta_home / "herald-locks")
+        owner_timezone = source.get("HERALD_OWNER_TIMEZONE") or DEFAULT_OWNER_TIMEZONE
 
         return cls(
             drills_dir=Path(drills_raw).expanduser(),
@@ -82,6 +86,8 @@ class Settings:
             host=source.get("HERALD_HOST") or DEFAULT_HOST,
             port=_parse_int(source, "HERALD_PORT", DEFAULT_PORT, min_value=1, max_value=65535),
             gemini_api_key=source.get("GEMINI_API_KEY") or None,
+            spark_local_token=source.get("SPARK_LOCAL_TOKEN") or None,
+            owner_timezone=owner_timezone,
             supabase_url=source.get("SUPABASE_URL") or None,
             supabase_secret_key=source.get("SUPABASE_SECRET_KEY") or None,
             failure_cooldown_seconds=_parse_int(

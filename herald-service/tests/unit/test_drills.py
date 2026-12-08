@@ -232,6 +232,60 @@ async def test_sync_drills_unpacks_zip_hot_registers_ignores_logs_and_prunes(tmp
     assert reg.get_drill("pr-watch") is None
     assert not (drills_dir / "pr-watch").exists()
 
+
+def _bundle_with_timed_nudge_and_pr_watch(path: Path) -> Path:
+    with zipfile.ZipFile(path, "w") as zf:
+        zf.writestr("timed-nudge/manifest.toml", 'kind = "prompt"\ndescription = "Nudge"\n')
+        zf.writestr("timed-nudge/prompt.md", "Ping: {{ msg }}")
+        zf.writestr("pr-watch/manifest.toml", 'kind = "script"\ndescription = "PRs"\n')
+        zf.writestr(
+            "pr-watch/pyproject.toml",
+            '[project]\nname = "herald-drill-pr-watch"\nversion = "0.1.0"\nrequires-python = ">=3.12,<3.13"\ndependencies = []\n',
+        )
+        zf.writestr("pr-watch/drill.py", "async def invoke(ctx, params):\n    return {'notify': False}\n")
+    return path
+
+
+async def test_sync_drills_preserve_existing_leaves_present_drill_untouched(tmp_path: Path) -> None:
+    drills_dir = tmp_path / "drills"
+    (drills_dir / "timed-nudge").mkdir(parents=True)
+    (drills_dir / "timed-nudge" / "manifest.toml").write_text("host-customized", encoding="utf-8")
+    bundle = _bundle_with_timed_nudge_and_pr_watch(tmp_path / "herald-drills.zip")
+
+    reg = DrillRegistry(drills_dir, uv_bin="true")
+    synced = await reg.sync_drills(zip_path=bundle, preserve_existing=True)
+
+    assert [p.drill_id for p in synced] == ["pr-watch"]
+    assert (drills_dir / "timed-nudge" / "manifest.toml").read_text(encoding="utf-8") == "host-customized"
+    assert not (drills_dir / "timed-nudge" / "prompt.md").exists()
+    assert reg.get_drill("timed-nudge") is None
+
+
+async def test_sync_drills_without_preserve_overwrites_present_drill(tmp_path: Path) -> None:
+    drills_dir = tmp_path / "drills"
+    (drills_dir / "timed-nudge").mkdir(parents=True)
+    (drills_dir / "timed-nudge" / "manifest.toml").write_text("host-customized", encoding="utf-8")
+    bundle = _bundle_with_timed_nudge_and_pr_watch(tmp_path / "herald-drills.zip")
+
+    reg = DrillRegistry(drills_dir, uv_bin="true")
+    synced = await reg.sync_drills(zip_path=bundle)
+
+    assert [p.drill_id for p in synced] == ["pr-watch", "timed-nudge"]
+    assert "host-customized" not in (drills_dir / "timed-nudge" / "manifest.toml").read_text(encoding="utf-8")
+
+
+async def test_sync_drills_preserve_existing_still_rejects_unsafe_members(tmp_path: Path) -> None:
+    drills_dir = tmp_path / "drills"
+    (drills_dir / "timed-nudge").mkdir(parents=True)
+    bundle = tmp_path / "unsafe.zip"
+    with zipfile.ZipFile(bundle, "w") as zf:
+        zf.writestr("timed-nudge/../escape.txt", "x")
+
+    reg = DrillRegistry(drills_dir, uv_bin="true")
+    with pytest.raises(HeraldError):
+        await reg.sync_drills(zip_path=bundle, preserve_existing=True)
+    assert not (drills_dir / "escape.txt").exists()
+
     remaining = await reg.sync_drills()
     assert [p.drill_id for p in remaining] == ["timed-nudge"]
 

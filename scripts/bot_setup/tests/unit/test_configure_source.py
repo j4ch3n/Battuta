@@ -39,7 +39,7 @@ def test_source_configuration_has_role_appropriate_packages(tmp_path, role):
     if role == "cos":
         copy_telegram_template(bot)
     env = tmp_path / ".env"
-    env.write_text("LINEAR_API_TOKEN=private-linear\nSUPABASE_URL=http://localhost:54321\nSUPABASE_SECRET_KEY=private-supabase\n" + ("COS_TELEGRAM_TOKEN=101:private-token\nTELEGRAM_ALLOWED_USER_ID=123\n" if role == "cos" else ""))
+    env.write_text("LINEAR_API_TOKEN=private-linear\nSUPABASE_URL=http://localhost:54321\nSUPABASE_SECRET_KEY=private-supabase\nSPARK_LOCAL_TOKEN=private-spark\nHERALD_OWNER_TIMEZONE=America/New_York\n" + ("COS_TELEGRAM_TOKEN=101:private-token\nTELEGRAM_ALLOWED_USER_ID=123\n" if role == "cos" else ""))
     with patch("bot_setup.configure.run") as runtime, patch("bot_setup.install.run") as install:
         for _ in range(2):
             configure_source(tmp_path, role=role)
@@ -51,6 +51,8 @@ def test_source_configuration_has_role_appropriate_packages(tmp_path, role):
         dream = next(call for call in runtime.call_args_list if call.args[-1] == "reconcile-system-jobs")
         assert dream.args == ("battuta-herald", "reconcile-system-jobs")
         assert dream.kwargs["env"]["SUPABASE_URL"] == "http://localhost:54321"
+        assert dream.kwargs["env"]["SPARK_LOCAL_TOKEN"] == "private-spark"
+        assert dream.kwargs["env"]["HERALD_OWNER_TIMEZONE"] == "America/New_York"
     else:
         assert all(call.args[0] == "pnpm" for call in runtime.call_args_list)
     pi = bot / ".pi"

@@ -48,6 +48,8 @@ def test_settings_defaults_and_env_overrides(tmp_path: Path) -> None:
             "HERALD_HOST": "localhost",
             "HERALD_PORT": "8999",
             "GEMINI_API_KEY": "secret-gemini-key",
+            "SPARK_LOCAL_TOKEN": "spark-test-secret",
+            "HERALD_OWNER_TIMEZONE": "America/New_York",
             "SUPABASE_URL": "https://example.supabase.co",
             "SUPABASE_SECRET_KEY": "secret-supabase-key",
             "HERALD_FAILURE_COOLDOWN_SECONDS": "3600",
@@ -68,6 +70,33 @@ def test_settings_defaults_and_env_overrides(tmp_path: Path) -> None:
     assert overridden.uv_bin == "/opt/bin/uv"
     assert "secret-gemini-key" not in repr(overridden)
     assert "secret-supabase-key" not in repr(overridden)
+    assert overridden.spark_local_token == "spark-test-secret"
+    assert overridden.owner_timezone == "America/New_York"
+    assert "spark-test-secret" not in repr(overridden)
+
+
+def test_settings_preserves_invalid_owner_timezone() -> None:
+    assert Settings.from_env({"HERALD_OWNER_TIMEZONE": "Not/A_Zone"}).owner_timezone == "Not/A_Zone"
+
+
+def test_settings_owner_timezone_defaults_to_london() -> None:
+    assert Settings.from_env({}).owner_timezone == "Europe/London"
+
+
+def test_build_app_passes_spark_settings_to_runner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from battuta_herald import server
+
+    settings = Settings.from_env({
+        "HERALD_DRILLS_DIR": str(tmp_path / "drills"),
+        "HERALD_DB_PATH": str(tmp_path / "herald.db"),
+        "HERALD_LOCKS_DIR": str(tmp_path / "locks"),
+        "SPARK_LOCAL_TOKEN": "private-test-token",
+        "HERALD_OWNER_TIMEZONE": "America/New_York",
+    })
+    monkeypatch.setattr(server, "create_app", lambda engine: engine)
+    engine = server.build_app(settings)
+    assert engine.runner._spark_local_token == settings.spark_local_token
+    assert engine.runner._owner_timezone == settings.owner_timezone
 
 
 @pytest.mark.parametrize(

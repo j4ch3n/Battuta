@@ -371,12 +371,12 @@ if [[ "${deployment:?Choose main or influencer}" == main ]]; then
   battuta-packaging install-studio-models
   battuta-packaging verify-studio-models
   battuta-artifact setup
-  battuta-herald sync-drill --zip herald-drills.zip
+  battuta-herald sync-drill --zip herald-drills.zip --preserve-existing
   battuta-herald reconcile-system-jobs
 fi
 ```
 
-These provision the selected memory model/data, artifact schema, and (main only) Studio models and Herald built-in drills/system jobs without starting bots.
+These provision the selected memory model/data, artifact schema, and (main only) Studio models and Herald built-in drills/system jobs without starting bots. Herald drill directories that already exist on the host are preserved, not overwritten, by the `--preserve-existing` flag.
 If verification reports a mismatch, stop and report it; do not repair installed
 data as a setup check. Studio setup details: [studio setup](docs/studio-service-setup.md).
 Every command must succeed. Optional offline model input and detailed native
@@ -530,6 +530,7 @@ the owner confirms it.
 | Google CLI                                                             | [Google setup](docs/gogcli-setup.md)                                            |
 | Luma                                                                   | [Luma setup](docs/luma-setup.md)                                                |
 | Herald scheduler and drills (main only)                                | [Herald service](docs/herald-service.md)                                        |
+| Spark proactive assistant for CoS (main only)                          | [Spark setup](docs/spark.md)                                                    |
 | Obsidian project notes (main only)                                     | `OBSIDIAN_FOLDER` in [private configuration](#4-create-private-configuration)   |
 | Per-role skills                                                        | [Skill management](docs/skill-management.md)                                    |
 | Source extensions/contributor tools                                    | [Pi extensions](docs/pi-extensions.md), [OpenCode](docs/opencode.md)            |

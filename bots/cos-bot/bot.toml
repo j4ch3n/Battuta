@@ -18,7 +18,7 @@ pi = [
   "npm:pi-web-access@0.48.0",
   "npm:@amaster.ai/pi-browser-use@0.1.41",
 ]
-node_projects = ["agent-mail", "project-spec", "memory-client", "usage-report", "location-client"]
+node_projects = ["agent-mail", "project-spec", "memory-client", "usage-report", "location-client", "spark-client"]
 
 [[extensions]]
 name = "agent-mail"
@@ -55,6 +55,10 @@ source = "usage-report/index.ts"
 [[extensions]]
 name = "location-client"
 source = "location-client/index.ts"
+
+[[extensions]]
+name = "spark"
+source = "spark-client/index.ts"
 
 [[files]]
 operation = "concatenate"
@@ -101,7 +105,6 @@ include = [
   "design-principles",
   "impeccable",
   "geo-service",
-  "herald",
   "notebooklm",
   "studio",
   "solo-founder-playbook",

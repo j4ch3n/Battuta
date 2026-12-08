@@ -1,0 +1,277 @@
+import type { AgentTool } from "@earendil-works/pi-agent-core";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { createServer } from "node:net";
+import { request as httpRequest } from "node:http";
+import { triggerSpark } from "../index.ts";
+import { startSparkLocalApi } from "../local-api.ts";
+import { collectSparkSnapshot } from "../session.ts";
+
+type Entry = { id: string; type: string; message: { role: string; content: string } };
+type ToolCall = { name: string; arguments: Record<string, unknown> };
+
+const pi = vi.hoisted(() => ({
+  tools: [] as AgentTool[],
+  prompt: vi.fn<(text: string) => Promise<void>>(),
+  create: vi.fn<(options: { customTools: AgentTool[] }) => Promise<unknown>>(),
+}));
+vi.mock("@earendil-works/pi-coding-agent", () => ({
+  SessionManager: { inMemory: () => ({}) },
+  DefaultResourceLoader: class {
+    reload() {
+      return Promise.resolve();
+    }
+    getExtensions() {
+      return { errors: [] };
+    }
+  },
+  createAgentSession: pi.create,
+}));
+
+const herald = vi.hoisted(() => ({ call: vi.fn<(request: ToolCall) => Promise<unknown>>() }));
+vi.mock("@modelcontextprotocol/sdk/client/index.js", () => ({
+  Client: class {
+    connect() {
+      return Promise.resolve();
+    }
+    close() {
+      return Promise.resolve();
+    }
+    callTool(input: ToolCall) {
+      return herald.call(input);
+    }
+  },
+}));
+vi.mock("@modelcontextprotocol/sdk/client/streamableHttp.js", () => ({
+  StreamableHTTPClientTransport: class {},
+}));
+
+const entry = (id: string, content: string): Entry => ({
+  id,
+  type: "message",
+  message: { role: "user", content },
+});
+const request = {
+  mode: "triage" as const,
+  observedCursor: "fresh",
+  categories: ["follow_up", "curiosity_seed"] as ("follow_up" | "curiosity_seed")[],
+};
+const signal = new AbortController().signal;
+const followUp = (sourceCursor: string) => ({
+  topicKey: "project",
+  message: "check progress",
+  sourceCursor,
+  urgency: "high",
+  runAt: "2026-12-09T10:00:00Z",
+});
+const toolNamed = (name: string): AgentTool => {
+  const tool = pi.tools.find((item) => item.name === name);
+  if (!tool) throw new Error(`Tool ${name} was not exposed`);
+  return tool;
+};
+
+beforeEach(() => {
+  vi.stubEnv("SUPABASE_URL", "https://supabase.test");
+  vi.stubEnv("SUPABASE_SECRET_KEY", "test");
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(() => Promise.resolve(new Response("{}", { status: 200 }))),
+  );
+  herald.call.mockReset();
+  herald.call.mockImplementation(({ name, arguments: args }) =>
+    Promise.resolve({
+      content: [
+        {
+          type: "text",
+          text: JSON.stringify(
+            name === "herald_list_jobs"
+              ? { jobs: [] }
+              : { job: { ...args, id: "1", status: "active" } },
+          ),
+        },
+      ],
+    }),
+  );
+  pi.prompt.mockReset().mockResolvedValue(undefined);
+  pi.create.mockReset().mockImplementation((options) => {
+    pi.tools = options.customTools;
+    return Promise.resolve({
+      session: {
+        bindExtensions: () => Promise.resolve(),
+        subscribe: () => {},
+        prompt: pi.prompt,
+        messages: [],
+        dispose: () => {},
+        abort: () => Promise.resolve(),
+        extensionRunner: { emit: () => Promise.resolve() },
+      },
+    });
+  });
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+it("runs one worker with selected tools and rejects stale or later owner writes", async () => {
+  const entries = [
+    entry("old", "old topic"),
+    entry("fresh", "fresh topic"),
+    entry("later", "later topic"),
+  ];
+  pi.prompt.mockImplementationOnce(async () => {
+    const mention = toolNamed("mention_curiosity_seed");
+    const create = toolNamed("create_follow_up");
+    for (const cursor of ["old", "later"]) {
+      await expect(
+        mention.execute("1", {
+          topic: cursor,
+          notes: "",
+          ownerCursor: cursor,
+          quote: `${cursor} topic`,
+        }),
+      ).rejects.toThrow();
+      await expect(create.execute("1", followUp(cursor))).rejects.toThrow();
+    }
+    await mention.execute("1", {
+      topic: "fresh",
+      notes: "",
+      ownerCursor: "fresh",
+      quote: "fresh topic",
+    });
+    await create.execute("1", followUp("fresh"));
+  });
+  await triggerSpark(request, entries, "old", signal);
+  expect(pi.create).toHaveBeenCalledOnce();
+  expect(pi.tools.map((tool) => tool.name)).toEqual(
+    expect.arrayContaining(["mention_curiosity_seed", "create_follow_up"]),
+  );
+  expect(vi.mocked(fetch)).toHaveBeenCalledOnce();
+  expect(herald.call).toHaveBeenCalledTimes(2);
+  const prompt = pi.prompt.mock.calls[0][0];
+  expect(prompt).toContain("fresh topic");
+  expect(prompt).not.toContain("old topic");
+  expect(prompt).not.toContain("later topic");
+});
+
+it("selects only the requested category and propagates worker errors", async () => {
+  pi.prompt.mockRejectedValueOnce(new Error("worker failed"));
+  await expect(
+    triggerSpark(
+      { ...request, categories: ["curiosity_seed"] },
+      [entry("fresh", "fresh")],
+      null,
+      signal,
+    ),
+  ).rejects.toThrow("worker failed");
+  expect(pi.tools.map((tool) => tool.name)).toEqual(["mention_curiosity_seed"]);
+});
+
+it("does not expose seed tools in a follow-up-only run", async () => {
+  await triggerSpark(
+    { ...request, categories: ["follow_up"] },
+    [entry("fresh", "fresh")],
+    null,
+    signal,
+  );
+  expect(pi.tools.map((tool) => tool.name)).toEqual([
+    "create_follow_up",
+    "list_follow_ups",
+    "reschedule_follow_up",
+    "cancel_follow_up",
+  ]);
+});
+
+it("rejects a missing observed cursor", async () => {
+  await expect(triggerSpark(request, [entry("other", "other")], null, signal)).rejects.toThrow();
+  expect(pi.create).not.toHaveBeenCalled();
+});
+
+it("runs triage over fresh owner turns without a turn-count window", async () => {
+  const entries = [
+    entry("fresh", "fresh"),
+    ...Array.from({ length: 30 }, (_, i) => ({
+      id: `assistant-${i}`,
+      type: "message",
+      message: { role: "assistant", content: "reply" },
+    })),
+    entry("later", "later"),
+  ];
+  await triggerSpark({ ...request, observedCursor: "later" }, entries, null, signal);
+  expect(pi.create).toHaveBeenCalledOnce();
+  expect(pi.prompt.mock.calls[0][0]).toContain("fresh");
+});
+
+it("rejects a changed branch when its acknowledged cursor is absent", async () => {
+  await expect(
+    triggerSpark(request, [entry("fresh", "fresh")], "old-branch", signal),
+  ).rejects.toThrow();
+  expect(pi.create).not.toHaveBeenCalled();
+});
+
+it("lets the API acknowledge only its observed cursor after success and not after failure", async () => {
+  let port = 9000;
+  for (; port < 10000; port++) {
+    const probe = createServer();
+    const available = await new Promise<boolean>((resolve) => {
+      probe.once("error", () => resolve(false));
+      probe.listen(port, "127.0.0.1", () => probe.close(() => resolve(true)));
+    });
+    if (available) break;
+  }
+  const entries: Entry[] = [entry("fresh", "fresh")];
+  let cursor: string | null = null;
+  let finish!: () => void;
+  pi.prompt.mockImplementationOnce(
+    () =>
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const api = await startSparkLocalApi({
+    port,
+    token: "test",
+    snapshot: () => collectSparkSnapshot(entries, cursor, Date.now()),
+    ack: (value) => {
+      cursor = value;
+    },
+    trigger: (input) => triggerSpark(input, entries, cursor, signal),
+  });
+  const call = (method: string, path: string, body?: object) =>
+    new Promise<number>((resolve, reject) => {
+      const req = httpRequest(
+        {
+          host: "127.0.0.1",
+          port,
+          method,
+          path,
+          headers: { authorization: "Bearer test", "content-type": "application/json" },
+        },
+        (res) => {
+          res.resume();
+          res.on("end", () => resolve(res.statusCode ?? 0));
+        },
+      );
+      req.on("error", reject);
+      req.end(body ? JSON.stringify(body) : undefined);
+    });
+  try {
+    expect(await call("GET", "/state")).toBe(200);
+    expect(await call("POST", "/trigger", request)).toBe(202);
+    await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
+    entries.push(entry("later", "later"));
+    expect(cursor).toBeNull();
+    finish();
+    await vi.waitFor(() => expect(cursor).toBe("fresh"));
+    expect(collectSparkSnapshot(entries, cursor, Date.now()).hasUnprocessed).toBe(true);
+    expect(await call("GET", "/state")).toBe(200);
+    pi.prompt.mockRejectedValue(new Error("failure"));
+    expect(await call("POST", "/trigger", { ...request, observedCursor: "later" })).toBe(202);
+    await vi.waitFor(() => expect(pi.prompt).toHaveBeenCalledTimes(2));
+    await vi.waitFor(async () => {
+      expect(await call("POST", "/trigger", { ...request, observedCursor: "later" })).toBe(202);
+    });
+    expect(cursor).toBe("fresh");
+  } finally {
+    await api.close();
+  }
+});

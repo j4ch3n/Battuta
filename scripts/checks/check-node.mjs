@@ -9,6 +9,7 @@ if (
     "agent-mail",
     "project-spec",
     "memory-client",
+    "spark-client",
     "usage-report",
     "location-client",
     "assignment-watch",

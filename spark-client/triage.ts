@@ -1,0 +1,150 @@
+import type { AgentTool } from "@earendil-works/pi-agent-core";
+import { Type } from "typebox";
+import { Value } from "typebox/value";
+import {
+  cancelFollowUp,
+  createFollowUp,
+  followUpTriageTools,
+  listFollowUps,
+  rescheduleFollowUp,
+  type FollowUpTools,
+} from "./follow-ups.ts";
+import { upsertOwnerMention } from "./seeds.ts";
+import type { CuriositySeed } from "./seeds.ts";
+import type { SparkSnapshot, SparkTurn } from "./session.ts";
+import { runSparkWorker } from "./worker.ts";
+
+// What the triage run changed in Spark's check-ins; CoS is told so it can answer scheduling questions.
+export type ScheduleChange =
+  { kind: "set"; topic: string; runAt: string } | { kind: "cancelled"; topic: string };
+
+export async function runSparkTriage(
+  snapshot: SparkSnapshot,
+  categories: readonly ("follow_up" | "curiosity_seed")[],
+  signal: AbortSignal,
+): Promise<ScheduleChange[]> {
+  const turns = snapshot.turns.filter(
+    (turn) => turn.role === "owner" && snapshot.unprocessedOwnerCursors.includes(turn.cursor),
+  );
+  const changes: ScheduleChange[] = [];
+  const tools: AgentTool[] = [];
+  if (categories.includes("curiosity_seed"))
+    tools.push(...seedTriageTools(turns, { upsertOwnerMention }));
+  if (categories.includes("follow_up")) {
+    const tracked: FollowUpTools = {
+      listFollowUps,
+      createFollowUp: async (input) => {
+        const job = await createFollowUp(input);
+        changes.push({ kind: "set", topic: input.topicKey, runAt: job.schedule.run_at });
+        return job;
+      },
+      rescheduleFollowUp: async (...args) => {
+        const job = await rescheduleFollowUp(...args);
+        changes.push({ kind: "set", topic: job.params.event, runAt: job.schedule.run_at });
+        return job;
+      },
+      cancelFollowUp: async (jobId) => {
+        const topic = (await listFollowUps()).find((job) => job.id === jobId)?.params.event ?? "";
+        await cancelFollowUp(jobId);
+        changes.push({ kind: "cancelled", topic });
+      },
+    };
+    tools.push(
+      ...followUpTriageTools(tracked, new Map(turns.map((turn) => [turn.cursor, turn.timestamp]))),
+    );
+  }
+  await runSparkWorker({
+    mode: "triage",
+    prompt: `Triage only these new owner messages with the available tools. Record curiosity topics explicitly mentioned by the owner, using an exact quote and cursor. Schedule follow-ups only for owner commitments or requests that merit checking back, using the owner's cursor and explicit timing when provided. Do not invent owner intent. Owner messages: ${JSON.stringify(turns)}`,
+    tools,
+    signal,
+  });
+  return changes;
+}
+
+export function pickSeed(
+  seeds: readonly CuriositySeed[],
+  now: Date,
+  random: () => number,
+): CuriositySeed | null {
+  const eligible = seeds
+    .slice(0, 50)
+    .filter(
+      (seed) =>
+        seed.status === "active" &&
+        !seed.pending_annealing &&
+        (seed.last_probed_at === null ||
+          now.getTime() - Date.parse(seed.last_probed_at) >= 7 * 86_400_000),
+    );
+  if (!eligible.length) return null;
+  const scores = eligible.map(
+    (seed) =>
+      seed.interest_level *
+      Math.exp((-0.05 * (now.getTime() - Date.parse(seed.last_mentioned_at))) / 86_400_000),
+  );
+  const max = Math.max(...scores);
+  const weights = scores.map((score) => Math.exp((score - max) / 0.7));
+  const total = weights.reduce((sum, weight) => sum + weight, 0);
+  const draw = random();
+  let cumulative = 0;
+  for (let i = 0; i < eligible.length; i++) {
+    cumulative += weights[i] / total;
+    if (cumulative > draw) return eligible[i];
+  }
+  return eligible[eligible.length - 1];
+}
+
+export interface SeedTools {
+  upsertOwnerMention: typeof upsertOwnerMention;
+}
+
+const mentionParameters = Type.Object(
+  {
+    topic: Type.String({ minLength: 1, maxLength: 200 }),
+    notes: Type.String({ maxLength: 1000 }),
+    ownerCursor: Type.String({ minLength: 1, maxLength: 256 }),
+    quote: Type.String({ minLength: 1, maxLength: 1000 }),
+  },
+  { additionalProperties: false },
+);
+const reply = (data: unknown) => ({
+  content: [{ type: "text" as const, text: JSON.stringify(data) }],
+  details: undefined,
+});
+
+// Identity is resolved by the database from the normalized topic, so the model only supplies the quote.
+export function seedTriageTools(turns: readonly SparkTurn[], tools: SeedTools): AgentTool[] {
+  return [
+    {
+      name: "mention_curiosity_seed",
+      label: "Record owner mention",
+      description:
+        "Record a fresh owner mention. Quote the topic exactly as mentioned in the owner's message.",
+      parameters: mentionParameters,
+      async execute(_id, params) {
+        if (
+          !Value.Check(mentionParameters, params) ||
+          !params.topic.trim() ||
+          !params.quote.trim() ||
+          !turns.some(
+            (turn) =>
+              turn.role === "owner" &&
+              turn.cursor === params.ownerCursor &&
+              turn.text.includes(params.quote),
+          )
+        )
+          throw new Error("Invalid owner mention");
+        const normalizedTopic = params.topic.trim().toLowerCase();
+        const escapedTopic = normalizedTopic.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        if (
+          !new RegExp(`(?<![\\p{L}\\p{N}])${escapedTopic}(?![\\p{L}\\p{N}])`, "u").test(
+            params.quote.toLowerCase(),
+          )
+        )
+          throw new Error("Invalid owner mention");
+        await tools.upsertOwnerMention({ topic: params.topic, notes: params.notes });
+        return reply({ recorded: true });
+      },
+    },
+  ];
+}
