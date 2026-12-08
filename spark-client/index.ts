@@ -1,19 +1,22 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { runSparkExploration, type PassedResult } from "./explore.ts";
+import { handoffMessage, scheduleMessage } from "./handoff.ts";
 import { sparkLog } from "./log.ts";
 import { startSparkLocalApi, type TriggerRequest } from "./local-api.ts";
 import { clearPendingAnnealing, recordProbe, updateCuriositySeed } from "./seeds.ts";
+import type { CuriositySeed } from "./seeds.ts";
 import { collectSparkSnapshot } from "./session.ts";
-import { runSparkTriage } from "./triage.ts";
+import { runSparkTriage, type ScheduleChange } from "./triage.ts";
 
 export async function triggerSpark(
   request: TriggerRequest,
   entries: readonly unknown[],
   cursor: string | null,
   signal: AbortSignal,
-  handoff: (result: PassedResult, seedId: string) => void = () => {},
+  handoff: (result: PassedResult, seed: CuriositySeed) => void = () => {},
   record: typeof recordProbe = recordProbe,
+  notifySchedule: (change: ScheduleChange) => void = () => {},
 ): Promise<void> {
   if (request.mode === "explore") return runSparkExploration(signal, handoff, record);
   const index = entries.findIndex(
@@ -26,7 +29,8 @@ export async function triggerSpark(
   const snapshot = collectSparkSnapshot(bounded, cursor, Date.now());
   if (snapshot.droppedTurns)
     sparkLog("snapshot_trimmed", { dropped: snapshot.droppedTurns, mode: "triage" });
-  await runSparkTriage(snapshot, request.categories, signal);
+  const changes = await runSparkTriage(snapshot, request.categories, signal);
+  for (const change of changes) notifySchedule(change);
 }
 
 export default function spark(
@@ -121,20 +125,32 @@ export default function spark(
             branch(),
             cursor,
             controller.signal,
-            (result, seedId) => {
+            (result, seed) => {
               if (!active) return;
-              sparkLog("handoff_sent", { seed_id: seedId, kind: result.kind });
+              sparkLog("handoff_sent", { seed_id: seed.id, kind: result.kind });
               pi.sendMessage(
                 {
                   customType: "spark-finding",
-                  content: `Private Spark exploration: ${JSON.stringify({ ...result, seedId })}\nDecide whether this is worth sharing with the owner. Do not expose Spark's internal metadata.`,
+                  content: handoffMessage(result, seed, new Date()),
                   display: false,
-                  details: { ...result, seedId },
+                  details: { ...result, seedId: seed.id },
                 },
                 { triggerTurn: true, deliverAs: "followUp" },
               );
             },
             record,
+            (change) => {
+              if (!active) return;
+              pi.sendMessage(
+                {
+                  customType: "spark-schedule",
+                  content: scheduleMessage(change, new Date()),
+                  display: false,
+                  details: { kind: change.kind },
+                },
+                { triggerTurn: false },
+              );
+            },
           )),
     });
     close = server.close;

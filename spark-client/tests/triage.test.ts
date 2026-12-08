@@ -13,6 +13,7 @@ const seed = (id: string, changes: Partial<CuriositySeed> = {}): CuriositySeed =
   explored_angles: [],
   pending_annealing: false,
   status: "active",
+  first_mentioned_at: now.toISOString(),
   last_mentioned_at: now.toISOString(),
   last_probed_at: null,
   last_delivered_at: null,

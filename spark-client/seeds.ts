@@ -7,7 +7,8 @@ export interface CuriositySeed {
   probe_result_discarded_count: number;
   explored_angles: string[];
   pending_annealing: boolean;
-  status: "active" | "retired";
+  status: "active" | "retired" | "purged";
+  first_mentioned_at: string;
   last_mentioned_at: string;
   last_probed_at: string | null;
   last_delivered_at: string | null;

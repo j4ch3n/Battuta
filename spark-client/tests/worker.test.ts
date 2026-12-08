@@ -16,6 +16,8 @@ const sdk = vi.hoisted(() => {
   const session = {
     bindExtensions: vi.fn(() => Promise.resolve()),
     getActiveToolNames: vi.fn(() => ["fetch_content"]),
+    setActiveToolsByName: vi.fn((_names: string[]) => {}),
+    steer: vi.fn((_text: string) => Promise.resolve()),
     subscribe: vi.fn((fn: typeof listener) => {
       listener = fn;
       return () => {};
@@ -51,25 +53,27 @@ vi.mock("@earendil-works/pi-coding-agent", () => ({
 beforeEach(() => {
   vi.clearAllMocks();
   sdk.session.prompt.mockReset().mockResolvedValue(undefined);
+  sdk.session.steer.mockReset().mockResolvedValue(undefined);
+  sdk.session.setActiveToolsByName.mockReset();
   sdk.reload.mockReset().mockResolvedValue(undefined);
   sdk.create.mockReset().mockResolvedValue({ session: sdk.session });
   sdk.session.extensionRunner.emit.mockReset().mockResolvedValue(undefined);
   sdk.session.abort.mockReset().mockResolvedValue(undefined);
   sdk.loaders.length = 0;
+  sdk.session.messages.length = 0;
 });
 
+const signal = () => new AbortController().signal;
+
 it("rejects an already aborted run", async () => {
-  const signal = AbortSignal.abort();
-  await expect(runSparkWorker({ mode: "triage", prompt: "", tools: [], signal })).rejects.toThrow();
+  const aborted = AbortSignal.abort();
+  await expect(
+    runSparkWorker({ mode: "triage", prompt: "", tools: [], signal: aborted }),
+  ).rejects.toThrow();
 });
 
 it("uses a fresh restricted session and disposes it", async () => {
-  await runSparkWorker({
-    mode: "triage",
-    prompt: "test",
-    tools: [],
-    signal: new AbortController().signal,
-  });
+  await runSparkWorker({ mode: "triage", prompt: "test", tools: [], signal: signal() });
   expect(sdk.loaders[0].options).toMatchObject({
     noExtensions: true,
     noSkills: true,
@@ -81,12 +85,7 @@ it("uses a fresh restricted session and disposes it", async () => {
 });
 
 it("limits exploration fetches to unauthenticated HTTP URLs", async () => {
-  await runSparkWorker({
-    mode: "explore",
-    prompt: "test",
-    tools: [],
-    signal: new AbortController().signal,
-  });
+  await runSparkWorker({ mode: "explore", prompt: "test", tools: [], signal: signal() });
   const factory = loader(0).options.extensionFactories[0];
   let guard: Hook = () => undefined;
   factory({
@@ -109,13 +108,7 @@ it("limits exploration fetches to unauthenticated HTTP URLs", async () => {
 
 it("observes only successful permitted exploration fetches", async () => {
   const onFetchedUrl = vi.fn();
-  await runSparkWorker({
-    mode: "explore",
-    prompt: "",
-    tools: [],
-    signal: new AbortController().signal,
-    onFetchedUrl,
-  });
+  await runSparkWorker({ mode: "explore", prompt: "", tools: [], signal: signal(), onFetchedUrl });
   const hooks: Record<string, Hook> = {};
   loader(0).options.extensionFactories[0]({
     on: (name: string, handler: Hook) => {
@@ -132,13 +125,7 @@ it("observes only successful permitted exploration fetches", async () => {
   hooks.tool_result({ toolName: "other", input: { url: "https://example.com" }, isError: false });
   expect(onFetchedUrl).toHaveBeenCalledExactlyOnceWith("https://example.com/page");
 
-  await runSparkWorker({
-    mode: "triage",
-    prompt: "",
-    tools: [],
-    signal: new AbortController().signal,
-    onFetchedUrl,
-  });
+  await runSparkWorker({ mode: "triage", prompt: "", tools: [], signal: signal(), onFetchedUrl });
   expect(loader(1).options.extensionFactories).toEqual([]);
   expect(onFetchedUrl).toHaveBeenCalledTimes(1);
 });
@@ -146,7 +133,7 @@ it("observes only successful permitted exploration fetches", async () => {
 it("disposes after a prompt failure", async () => {
   sdk.session.prompt.mockRejectedValueOnce(new Error("failed"));
   await expect(
-    runSparkWorker({ mode: "triage", prompt: "", tools: [], signal: new AbortController().signal }),
+    runSparkWorker({ mode: "triage", prompt: "", tools: [], signal: signal() }),
   ).rejects.toThrow("failed");
   expect(sdk.session.dispose).toHaveBeenCalledOnce();
 });
@@ -154,12 +141,7 @@ it("disposes after a prompt failure", async () => {
 it("fails closed if the web extension did not register fetch", async () => {
   sdk.session.getActiveToolNames.mockReturnValueOnce([]);
   await expect(
-    runSparkWorker({
-      mode: "explore",
-      prompt: "",
-      tools: [],
-      signal: new AbortController().signal,
-    }),
+    runSparkWorker({ mode: "explore", prompt: "", tools: [], signal: signal() }),
   ).rejects.toThrow("Web fetch is unavailable");
   expect(sdk.session.prompt).not.toHaveBeenCalled();
   expect(sdk.session.dispose).toHaveBeenCalledOnce();
@@ -178,251 +160,102 @@ it("aborts and disposes when the caller aborts", async () => {
   expect(sdk.session.dispose).toHaveBeenCalledOnce();
 });
 
-it("aborts at the turn limit", async () => {
+it("has no wall-clock limit: a slow run is not aborted by time alone", async () => {
+  vi.useFakeTimers();
+  try {
+    let finish!: () => void;
+    sdk.session.prompt.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const run = runSparkWorker({ mode: "triage", prompt: "", tools: [], signal: signal() });
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(sdk.session.abort).not.toHaveBeenCalled();
+    finish();
+    await expect(run).resolves.toEqual({ roundsUsed: 0, budgetExhausted: false });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("ends a run that used its rounds and reports the budget was exhausted", async () => {
   sdk.session.prompt.mockImplementationOnce(() => {
-    for (let i = 0; i < 20; i++) sdk.emit({ type: "turn_end" });
+    for (let i = 0; i < 3; i++) sdk.emit({ type: "turn_end" });
     return Promise.resolve();
   });
-  await expect(
-    runSparkWorker({ mode: "triage", prompt: "", tools: [], signal: new AbortController().signal }),
-  ).rejects.toThrow("limit");
-  expect(sdk.session.abort).toHaveBeenCalled();
+  const result = await runSparkWorker({
+    mode: "triage",
+    prompt: "",
+    tools: [],
+    signal: signal(),
+    roundBudget: 3,
+  });
+  expect(result).toEqual({ roundsUsed: 3, budgetExhausted: true });
+  expect(sdk.session.abort).toHaveBeenCalledOnce();
   expect(sdk.session.dispose).toHaveBeenCalledOnce();
 });
 
-it("aborts and disposes on timeout", async () => {
-  vi.useFakeTimers();
-  try {
-    sdk.session.prompt.mockImplementationOnce(async () => {
-      await vi.advanceTimersByTimeAsync(120_000);
-    });
-    await expect(
-      runSparkWorker({
-        mode: "triage",
-        prompt: "",
-        tools: [],
-        signal: new AbortController().signal,
-      }),
-    ).rejects.toThrow("limit");
-    expect(sdk.session.abort).toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(sdk.session.dispose).toHaveBeenCalledOnce();
-  } finally {
-    vi.useRealTimers();
-  }
+it("reports a run that finishes within its budget as not exhausted", async () => {
+  sdk.session.prompt.mockImplementationOnce(() => {
+    sdk.emit({ type: "turn_end" });
+    return Promise.resolve();
+  });
+  const result = await runSparkWorker({
+    mode: "triage",
+    prompt: "",
+    tools: [],
+    signal: signal(),
+    roundBudget: 3,
+  });
+  expect(result).toEqual({ roundsUsed: 1, budgetExhausted: false });
+  expect(sdk.session.abort).not.toHaveBeenCalled();
 });
 
-it("finishes after timeout even if the prompt does not settle", async () => {
-  vi.useFakeTimers();
-  try {
-    let finish!: () => void;
-    let finishAbort!: () => void;
-    sdk.session.prompt.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          finish = resolve;
-        }),
-    );
-    sdk.session.abort.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          finishAbort = resolve;
-        }),
-    );
-    const result = runSparkWorker({
-      mode: "triage",
-      prompt: "",
-      tools: [],
-      signal: new AbortController().signal,
-    });
-    const assertion = expect(result).rejects.toThrow("limit");
-    await vi.advanceTimersByTimeAsync(120_000);
-    await assertion;
-    await expect(
-      runSparkWorker({
-        mode: "triage",
-        prompt: "",
-        tools: [],
-        signal: new AbortController().signal,
-      }),
-    ).rejects.toThrow("running");
-    expect(sdk.session.dispose).not.toHaveBeenCalled();
-    finish();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(sdk.session.dispose).not.toHaveBeenCalled();
-    finishAbort();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(sdk.session.dispose).toHaveBeenCalledOnce();
-    await expect(
-      runSparkWorker({
-        mode: "triage",
-        prompt: "",
-        tools: [],
-        signal: new AbortController().signal,
-      }),
-    ).resolves.toBeUndefined();
-  } finally {
-    vi.useRealTimers();
-  }
+it("narrows to the finish tool on the last round and steers the model to conclude", async () => {
+  sdk.session.prompt.mockImplementationOnce(() => {
+    sdk.emit({ type: "turn_end" });
+    expect(sdk.session.setActiveToolsByName).not.toHaveBeenCalled();
+    sdk.emit({ type: "turn_end" });
+    expect(sdk.session.setActiveToolsByName).toHaveBeenCalledOnce();
+    sdk.emit({ type: "turn_end" });
+    return Promise.resolve();
+  });
+  const result = await runSparkWorker({
+    mode: "explore",
+    prompt: "",
+    tools: [],
+    signal: signal(),
+    finishTool: "finish_exploration",
+    roundBudget: 3,
+  });
+  expect(result.budgetExhausted).toBe(true);
+  expect(sdk.session.setActiveToolsByName).toHaveBeenCalledExactlyOnceWith(["finish_exploration"]);
+  expect(sdk.session.steer).toHaveBeenCalledOnce();
+  expect(sdk.session.steer.mock.calls[0][0]).toContain("final research round");
 });
 
-it.each(["reload", "create"] as const)(
-  "cancels while %s is pending and retains the slot",
-  async (phase) => {
-    let finish!: () => void;
-    if (phase === "reload")
-      sdk.reload.mockImplementationOnce(
-        () =>
-          new Promise((resolve) => {
-            finish = resolve;
-          }),
-      );
-    else
-      sdk.create.mockImplementationOnce(
-        () =>
-          new Promise((resolve) => {
-            finish = () => resolve({ session: sdk.session });
-          }),
-      );
-    const controller = new AbortController();
-    const run = runSparkWorker({
-      mode: "triage",
-      prompt: "",
-      tools: [],
-      signal: controller.signal,
-    });
-    await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
-    controller.abort();
-    await expect(run).rejects.toThrow();
-    await expect(
-      runSparkWorker({
-        mode: "triage",
-        prompt: "",
-        tools: [],
-        signal: new AbortController().signal,
+it("rejects overlapping runs while one is active", async () => {
+  let finish!: () => void;
+  sdk.session.prompt.mockImplementationOnce(
+    () =>
+      new Promise<void>((resolve) => {
+        finish = resolve;
       }),
-    ).rejects.toThrow("running");
-    finish();
-    await new Promise(setImmediate);
-    if (phase === "reload") expect(sdk.create).not.toHaveBeenCalled();
-    else expect(sdk.session.dispose).toHaveBeenCalledOnce();
-    await expect(
-      runSparkWorker({
-        mode: "triage",
-        prompt: "",
-        tools: [],
-        signal: new AbortController().signal,
-      }),
-    ).resolves.toBeUndefined();
-  },
-);
-
-it("times out during stalled initialization", async () => {
-  vi.useFakeTimers();
-  try {
-    let finish!: () => void;
-    sdk.reload.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          finish = resolve;
-        }),
-    );
-    const run = runSparkWorker({
-      mode: "triage",
-      prompt: "",
-      tools: [],
-      signal: new AbortController().signal,
-    });
-    const assertion = expect(run).rejects.toThrow("limit");
-    await vi.advanceTimersByTimeAsync(120_000);
-    await assertion;
-    expect(sdk.create).not.toHaveBeenCalled();
-    finish();
-    await vi.advanceTimersByTimeAsync(0);
-  } finally {
-    vi.useRealTimers();
-  }
+  );
+  const first = runSparkWorker({ mode: "triage", prompt: "", tools: [], signal: signal() });
+  await vi.waitFor(() => expect(sdk.session.prompt).toHaveBeenCalledOnce());
+  await expect(
+    runSparkWorker({ mode: "triage", prompt: "", tools: [], signal: signal() }),
+  ).rejects.toThrow("already running");
+  finish();
+  await first;
 });
 
-it("times out during stalled shutdown and retains the slot", async () => {
-  vi.useFakeTimers();
-  try {
-    let finish!: () => void;
-    sdk.session.extensionRunner.emit.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          finish = resolve;
-        }),
-    );
-    const run = runSparkWorker({
-      mode: "triage",
-      prompt: "",
-      tools: [],
-      signal: new AbortController().signal,
-    });
-    const assertion = expect(run).rejects.toThrow("limit");
-    await vi.advanceTimersByTimeAsync(120_000);
-    await assertion;
-    await expect(
-      runSparkWorker({
-        mode: "triage",
-        prompt: "",
-        tools: [],
-        signal: new AbortController().signal,
-      }),
-    ).rejects.toThrow("running");
-    finish();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(sdk.session.dispose).toHaveBeenCalledOnce();
-    await expect(
-      runSparkWorker({
-        mode: "triage",
-        prompt: "",
-        tools: [],
-        signal: new AbortController().signal,
-      }),
-    ).resolves.toBeUndefined();
-  } finally {
-    vi.useRealTimers();
-  }
-});
-
-it("retains the slot until an abort started during shutdown finishes", async () => {
-  vi.useFakeTimers();
-  try {
-    let finishShutdown!: () => void;
-    let finishAbort!: () => void;
-    sdk.session.extensionRunner.emit.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          finishShutdown = resolve;
-        }),
-    );
-    sdk.session.abort.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          finishAbort = resolve;
-        }),
-    );
-    const input = {
-      mode: "triage" as const,
-      prompt: "",
-      tools: [],
-      signal: new AbortController().signal,
-    };
-    const run = runSparkWorker(input);
-    const result = expect(run).rejects.toThrow("limit");
-    await vi.advanceTimersByTimeAsync(120_000);
-    await result;
-    finishShutdown();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(sdk.session.dispose).not.toHaveBeenCalled();
-    await expect(runSparkWorker(input)).rejects.toThrow("running");
-    finishAbort();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(sdk.session.dispose).toHaveBeenCalledOnce();
-    await expect(runSparkWorker(input)).resolves.toBeUndefined();
-  } finally {
-    vi.useRealTimers();
-  }
+it("fails when the last assistant message ended in error", async () => {
+  sdk.session.messages.push({ role: "assistant", stopReason: "error" });
+  await expect(
+    runSparkWorker({ mode: "triage", prompt: "", tools: [], signal: signal() }),
+  ).rejects.toThrow("Spark worker failed");
 });

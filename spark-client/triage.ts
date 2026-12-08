@@ -7,36 +7,59 @@ import {
   followUpTriageTools,
   listFollowUps,
   rescheduleFollowUp,
+  type FollowUpTools,
 } from "./follow-ups.ts";
 import { upsertOwnerMention } from "./seeds.ts";
 import type { CuriositySeed } from "./seeds.ts";
 import type { SparkSnapshot, SparkTurn } from "./session.ts";
 import { runSparkWorker } from "./worker.ts";
 
+// What the triage run changed in Spark's check-ins; CoS is told so it can answer scheduling questions.
+export type ScheduleChange =
+  { kind: "set"; topic: string; runAt: string } | { kind: "cancelled"; topic: string };
+
 export async function runSparkTriage(
   snapshot: SparkSnapshot,
   categories: readonly ("follow_up" | "curiosity_seed")[],
   signal: AbortSignal,
-): Promise<void> {
+): Promise<ScheduleChange[]> {
   const turns = snapshot.turns.filter(
     (turn) => turn.role === "owner" && snapshot.unprocessedOwnerCursors.includes(turn.cursor),
   );
+  const changes: ScheduleChange[] = [];
   const tools: AgentTool[] = [];
   if (categories.includes("curiosity_seed"))
     tools.push(...seedTriageTools(turns, { upsertOwnerMention }));
-  if (categories.includes("follow_up"))
+  if (categories.includes("follow_up")) {
+    const tracked: FollowUpTools = {
+      listFollowUps,
+      createFollowUp: async (input) => {
+        const job = await createFollowUp(input);
+        changes.push({ kind: "set", topic: input.topicKey, runAt: job.schedule.run_at });
+        return job;
+      },
+      rescheduleFollowUp: async (...args) => {
+        const job = await rescheduleFollowUp(...args);
+        changes.push({ kind: "set", topic: job.params.event, runAt: job.schedule.run_at });
+        return job;
+      },
+      cancelFollowUp: async (jobId) => {
+        const topic = (await listFollowUps()).find((job) => job.id === jobId)?.params.event ?? "";
+        await cancelFollowUp(jobId);
+        changes.push({ kind: "cancelled", topic });
+      },
+    };
     tools.push(
-      ...followUpTriageTools(
-        { createFollowUp, listFollowUps, rescheduleFollowUp, cancelFollowUp },
-        new Map(turns.map((turn) => [turn.cursor, turn.timestamp])),
-      ),
+      ...followUpTriageTools(tracked, new Map(turns.map((turn) => [turn.cursor, turn.timestamp]))),
     );
+  }
   await runSparkWorker({
     mode: "triage",
     prompt: `Triage only these new owner messages with the available tools. Record curiosity topics explicitly mentioned by the owner, using an exact quote and cursor. Schedule follow-ups only for owner commitments or requests that merit checking back, using the owner's cursor and explicit timing when provided. Do not invent owner intent. Owner messages: ${JSON.stringify(turns)}`,
     tools,
     signal,
   });
+  return changes;
 }
 
 export function pickSeed(

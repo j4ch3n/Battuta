@@ -24,6 +24,7 @@ const seed: CuriositySeed = {
   explored_angles: [],
   pending_annealing: false,
   status: "active",
+  first_mentioned_at: new Date().toISOString(),
   last_mentioned_at: new Date().toISOString(),
   last_probed_at: null,
   last_delivered_at: null,
@@ -54,6 +55,7 @@ it("uses the supplied ordered probe writer before handoff", async () => {
   mocks.worker.mockImplementation(async ({ tools, onFetchedUrl }) => {
     onFetchedUrl?.(passed.sourceUrl);
     await tools[0].execute("1", passed);
+    return { roundsUsed: 1, budgetExhausted: false };
   });
   const record = vi.fn<typeof recordProbe>().mockResolvedValue(true);
   const handoff = vi.fn();
@@ -71,6 +73,7 @@ it.each(["discarded", "passed"] as const)(
     mocks.worker.mockImplementation(async ({ tools, onFetchedUrl }) => {
       onFetchedUrl?.(passed.sourceUrl);
       await tools[0].execute("1", result);
+      return { roundsUsed: 1, budgetExhausted: false };
     });
     const handoff = vi.fn(() => expect(mocks.record).toHaveBeenCalledOnce());
     await runSparkExploration(signal, handoff);
@@ -80,7 +83,7 @@ it.each(["discarded", "passed"] as const)(
       result: kind,
       expectedRevision: seed.revision,
     });
-    if (kind === "passed") expect(handoff).toHaveBeenCalledExactlyOnceWith(result, seed.id);
+    if (kind === "passed") expect(handoff).toHaveBeenCalledExactlyOnceWith(result, seed);
     else expect(handoff).not.toHaveBeenCalled();
   },
 );
@@ -92,6 +95,7 @@ it.each(["conflict", "record error", "worker error"] as const)(
       if (failure === "worker error") throw new Error("worker error");
       onFetchedUrl?.(passed.sourceUrl);
       await tools[0].execute("1", passed);
+      return { roundsUsed: 1, budgetExhausted: false };
     });
     if (failure === "conflict") mocks.record.mockResolvedValue(false);
     if (failure === "record error") mocks.record.mockRejectedValue(new Error("record error"));

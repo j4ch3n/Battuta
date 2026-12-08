@@ -16,6 +16,7 @@ const seed: CuriositySeed = {
   explored_angles: ["old", "retrofits"],
   pending_annealing: false,
   status: "active",
+  first_mentioned_at: "2026-12-01T00:00:00Z",
   last_mentioned_at: "2026-12-01T00:00:00Z",
   last_probed_at: null,
   last_delivered_at: null,

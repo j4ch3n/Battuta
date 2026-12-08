@@ -13,6 +13,7 @@ create table public.curiosity_seeds (
   pending_annealing boolean not null default false,
   -- 'purged' rows are kept but hidden from selection; a new owner mention revives them like retired seeds.
   status text not null default 'active' check (status in ('active', 'retired', 'purged')),
+  first_mentioned_at timestamptz not null default now(),
   last_mentioned_at timestamptz not null default now(),
   last_probed_at timestamptz,
   last_delivered_at timestamptz,

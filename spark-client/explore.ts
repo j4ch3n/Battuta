@@ -31,7 +31,7 @@ export type PassedResult = Extract<ExploreResult, { kind: "passed" }>;
 
 export async function runSparkExploration(
   signal: AbortSignal,
-  handoff: (result: PassedResult, seedId: string) => void,
+  handoff: (result: PassedResult, seed: CuriositySeed) => void,
   record: typeof recordProbe = recordProbe,
 ): Promise<void> {
   const seed = pickSeed(await maintainCuriositySeeds(), new Date(), Math.random);
@@ -47,7 +47,7 @@ export async function runSparkExploration(
     expectedRevision: seed.revision,
   });
   sparkLog("probe_recorded", { seed_id: seed.id, kind: result.kind, recorded });
-  if (recorded && result.kind === "passed") handoff(result, seed.id);
+  if (recorded && result.kind === "passed") handoff(result, seed);
 }
 
 export async function exploreSeed(
@@ -83,10 +83,11 @@ export async function exploreSeed(
       });
     },
   };
-  await runSparkWorker({
+  const outcome = await runSparkWorker({
     mode: "explore",
     signal,
     tools: [tool],
+    finishTool: "finish_exploration",
     onFetchedUrl: (url) => fetched.add(url),
     prompt: `Explore only this seed: ${JSON.stringify({
       topic: seed.topic.slice(0, 200),
@@ -95,6 +96,10 @@ export async function exploreSeed(
     })}.
 Rotate among recent shifts, critique, adjacent ideas, and practical deep dives; avoid the recent angles. Examine a source with fetch_content. Pass only a concrete finding with a specific explanation of why this owner cares and the URL you examined. Judge specificity and source recency from the fetched content. If the seed explicitly requires recent information, discard unless the source meets that requirement; older sources are acceptable otherwise. Discard generic, repeated, stale-for-the-seed, or unsupported findings. Finish exactly once using finish_exploration.`,
   });
+  if (!result && outcome.budgetExhausted) {
+    // Unfinished research counts as a discarded probe, so the seed still gets accounting.
+    return { kind: "discarded", angle: "round budget exhausted" };
+  }
   if (!result) throw new Error("Exploration did not finish");
   return result;
 }

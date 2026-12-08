@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
-select plan(59);
+select plan(60);
 
 select ok(not has_table_privilege('anon', 'public.curiosity_seeds', 'SELECT'), 'anon cannot read seeds');
 select ok(not has_table_privilege('authenticated', 'public.curiosity_seeds', 'INSERT'), 'authenticated cannot write seeds');
@@ -108,5 +108,8 @@ select is((select status from public.curiosity_seeds where topic = 'recent retir
 select ok(not has_function_privilege('authenticated', 'public.purge_curiosity_seeds()', 'EXECUTE'), 'authenticated cannot purge');
 select is((public.upsert_owner_mention('stale', 'back')).status, 'active', 'purged topic is revived by a fresh owner mention');
 select is((select count(*) from cron.job where jobname = 'curiosity-seed-purge'), 1::bigint, 'purge job is scheduled');
+insert into public.curiosity_seeds(topic, notes, first_mentioned_at) values ('first kept', '', now() - interval '2 days');
+select public.upsert_owner_mention('first kept', 'again');
+select ok((select first_mentioned_at < now() - interval '1 day' from public.curiosity_seeds where topic = 'first kept'), 'renewal keeps the first mention time');
 select * from finish();
 rollback;

@@ -5,7 +5,12 @@ import { Value } from "typebox/value";
 import spark from "../index.ts";
 import type { PassedResult, runSparkExploration } from "../explore.ts";
 import type { startSparkLocalApi } from "../local-api.ts";
-import type { clearPendingAnnealing, recordProbe, updateCuriositySeed } from "../seeds.ts";
+import type {
+  clearPendingAnnealing,
+  CuriositySeed,
+  recordProbe,
+  updateCuriositySeed,
+} from "../seeds.ts";
 
 type StartOptions = Parameters<typeof startSparkLocalApi>[0];
 type Api = { close: () => Promise<void> };
@@ -84,6 +89,22 @@ const passed: PassedResult = {
   finding: "finding",
   whyOwnerCares: "reason",
   sourceUrl: "https://example.com",
+};
+const seedFixture: CuriositySeed = {
+  id: "seed-1",
+  topic: "DNA sequencing costs",
+  notes: "Owner wonders why sequencing got cheaper",
+  interest_level: 1,
+  ignore_count: 0,
+  probe_result_discarded_count: 0,
+  explored_angles: [],
+  pending_annealing: false,
+  status: "active",
+  first_mentioned_at: new Date(Date.now() - 5 * 3_600_000).toISOString(),
+  last_mentioned_at: new Date(Date.now() - 5 * 3_600_000).toISOString(),
+  last_probed_at: null,
+  last_delivered_at: null,
+  revision: 1,
 };
 const passedProbe: typeof runSparkExploration = async (
   _signal,
@@ -238,7 +259,7 @@ it("hands a passed exploration to CoS as one private custom turn", async () => {
   vi.stubEnv("SPARK_LOCAL_TOKEN", "test-token");
   api.start.mockResolvedValue({ close: api.close });
   explore.run.mockImplementation((_signal, handoff) => {
-    handoff(passed, "seed-1");
+    handoff(passed, seedFixture);
     return Promise.resolve();
   });
   const sendMessage =
@@ -257,7 +278,8 @@ it("hands a passed exploration to CoS as one private custom turn", async () => {
   expect(message.display).toBe(false);
   expect(message.content).toContain(passed.finding);
   expect(message.content).toContain(passed.sourceUrl);
-  expect(message.content).toContain("seed-1");
+  expect(message.content).toContain("DNA sequencing costs");
+  expect(message.content).toContain("about 5 hours ago");
   expect(message.details).toMatchObject({ seedId: "seed-1", ...passed });
   expect(options.triggerTurn).toBe(true);
 });
