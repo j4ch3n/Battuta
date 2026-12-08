@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
-select plan(52);
+select plan(59);
 
 select ok(not has_table_privilege('anon', 'public.curiosity_seeds', 'SELECT'), 'anon cannot read seeds');
 select ok(not has_table_privilege('authenticated', 'public.curiosity_seeds', 'INSERT'), 'authenticated cannot write seeds');
@@ -37,7 +37,7 @@ select is((select count(*) from public.maintain_curiosity_seeds() where topic = 
 select is((select interest_level from public.curiosity_seeds where topic = 'anneal'), 0.1::numeric, 'annealing respects floor');
 select is((select interest_level from public.curiosity_seeds where topic = 'decay'), 0.7::numeric, 'unanswered interest decays once');
 select is((select pending_annealing from public.curiosity_seeds where topic = 'anneal'), false, 'annealing settled once');
-select is((select count(*) from public.curiosity_seeds where status = 'retired'), 3::bigint, 'all retirement conditions applied');
+select is((select count(*) from public.curiosity_seeds where status = 'retired'), 4::bigint, 'all retirement conditions applied, including the interest floor');
 select is((public.upsert_owner_mention('old', 'fresh')).id,'00000000-0000-0000-0000-000000000002'::uuid, 'renewal retains identity');
 select is((select status from public.curiosity_seeds where topic = 'old'), 'active', 'renewal reactivates');
 select is((select ignore_count + probe_result_discarded_count from public.curiosity_seeds where topic = 'old'), 0, 'renewal clears penalties');
@@ -95,5 +95,18 @@ select is((select interest_level from public.curiosity_seeds where topic = 'reti
 select is((public.upsert_owner_mention('Rust', 'a')).id, (public.upsert_owner_mention('  rust. ', 'b')).id, 'normalized topics share one seed');
 select is((select count(*) from public.curiosity_seeds where topic_key = 'rust'), 1::bigint, 'one row per normalized topic');
 select throws_ok($$insert into public.curiosity_seeds(topic) values ('RUST')$$, '23505', null, 'topic key is unique');
+insert into public.curiosity_seeds(topic, notes, interest_level) values ('floored', '', 0.1), ('above floor', '', 0.2);
+select public.maintain_curiosity_seeds();
+select is((select status from public.curiosity_seeds where topic = 'floored'), 'retired', 'seed at the interest floor retires');
+select is((select status from public.curiosity_seeds where topic = 'above floor'), 'active', 'seed above the floor stays active');
+insert into public.curiosity_seeds(topic, notes, status, last_mentioned_at) values
+  ('stale', '', 'retired', now() - interval '91 days'),
+  ('recent retired', '', 'retired', now() - interval '89 days');
+select public.purge_curiosity_seeds();
+select is((select status from public.curiosity_seeds where topic = 'stale'), 'purged', 'retired seed unmentioned for 90 days is purged');
+select is((select status from public.curiosity_seeds where topic = 'recent retired'), 'retired', 'younger retired seed is kept');
+select ok(not has_function_privilege('authenticated', 'public.purge_curiosity_seeds()', 'EXECUTE'), 'authenticated cannot purge');
+select is((public.upsert_owner_mention('stale', 'back')).status, 'active', 'purged topic is revived by a fresh owner mention');
+select is((select count(*) from cron.job where jobname = 'curiosity-seed-purge'), 1::bigint, 'purge job is scheduled');
 select * from finish();
 rollback;

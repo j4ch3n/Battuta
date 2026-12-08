@@ -11,7 +11,8 @@ create table public.curiosity_seeds (
   probe_result_discarded_count integer not null default 0 check (probe_result_discarded_count >= 0),
   explored_angles text[] not null default '{}' check (cardinality(explored_angles) <= 5),
   pending_annealing boolean not null default false,
-  status text not null default 'active' check (status in ('active', 'retired')),
+  -- 'purged' rows are kept but hidden from selection; a new owner mention revives them like retired seeds.
+  status text not null default 'active' check (status in ('active', 'retired', 'purged')),
   last_mentioned_at timestamptz not null default now(),
   last_probed_at timestamptz,
   last_delivered_at timestamptz,
@@ -37,7 +38,7 @@ begin
 
   update public.curiosity_seeds set status = 'retired'
   where status = 'active' and (last_mentioned_at <= now() - interval '45 days'
-    or ignore_count >= 2 or probe_result_discarded_count > 5);
+    or ignore_count >= 2 or probe_result_discarded_count > 5 or interest_level <= 0.1);
 
   return query select * from public.curiosity_seeds
   where status = 'active' and (last_probed_at is null or last_probed_at <= now() - interval '7 days')
@@ -55,10 +56,10 @@ begin
     interest_level = public.curiosity_seeds.interest_level + 0.5,
     last_mentioned_at = now(),
     revision = public.curiosity_seeds.revision + 1,
-    ignore_count = case when public.curiosity_seeds.status = 'retired' then 0 else public.curiosity_seeds.ignore_count end,
-    probe_result_discarded_count = case when public.curiosity_seeds.status = 'retired' then 0 else public.curiosity_seeds.probe_result_discarded_count end,
-    pending_annealing = case when public.curiosity_seeds.status = 'retired' then false else public.curiosity_seeds.pending_annealing end,
-    last_probed_at = case when public.curiosity_seeds.status = 'retired' then null else public.curiosity_seeds.last_probed_at end,
+    ignore_count = case when public.curiosity_seeds.status in ('retired', 'purged') then 0 else public.curiosity_seeds.ignore_count end,
+    probe_result_discarded_count = case when public.curiosity_seeds.status in ('retired', 'purged') then 0 else public.curiosity_seeds.probe_result_discarded_count end,
+    pending_annealing = case when public.curiosity_seeds.status in ('retired', 'purged') then false else public.curiosity_seeds.pending_annealing end,
+    last_probed_at = case when public.curiosity_seeds.status in ('retired', 'purged') then null else public.curiosity_seeds.last_probed_at end,
     status = 'active'
   returning * into v_seed;
   return v_seed;
@@ -104,6 +105,22 @@ create function public.clear_pending_annealing()
 returns void language sql security definer set search_path = '' as $$
   update public.curiosity_seeds set pending_annealing = false where pending_annealing;
 $$;
+
+-- Soft purge: retired seeds unmentioned for 90 days are hidden, not deleted.
+create function public.purge_curiosity_seeds()
+returns integer language sql security definer set search_path = '' as $$
+  with purged as (
+    update public.curiosity_seeds set status = 'purged'
+    where status = 'retired' and last_mentioned_at <= now() - interval '90 days'
+    returning id
+  ) select count(*)::integer from purged;
+$$;
+
+revoke all on function public.purge_curiosity_seeds() from public, anon, authenticated;
+grant execute on function public.purge_curiosity_seeds() to service_role;
+
+create extension if not exists pg_cron;
+select cron.schedule('curiosity-seed-purge', '30 3 * * *', $$select public.purge_curiosity_seeds()$$);
 
 revoke all on function public.maintain_curiosity_seeds(), public.upsert_owner_mention(text,text),
   public.record_curiosity_probe(uuid,text,text,integer), public.update_curiosity_seed(uuid,text),
