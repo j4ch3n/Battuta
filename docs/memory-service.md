@@ -81,8 +81,9 @@ call `memory_dream` at 05:30. The tool:
 
 1. reads `memory_dream_status` and computes the window: from local midnight of the
    last successful dream, or 14 days back on the first run;
-2. extracts owner and CoS text messages from CoS's session files in that window
-   (tool output and injected memory are skipped) and uploads them to `POST /archive`;
+2. extracts owner messages and owner-visible CoS text from CoS's session files
+   in that window (silent/comment-only and failed CoS turns, tool output, and
+   injected memory are skipped) and uploads them to `POST /archive`;
    the server dedupes by entry id;
 3. calls `memory_dream_start` and polls `memory_dream_status` until the worker ends.
 
