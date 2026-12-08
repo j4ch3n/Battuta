@@ -1,7 +1,7 @@
 [bot]
 role = "cos"
 env_prefix = "COS"
-mcp = ["linear", "memory", "assignments", "assignment-files", "studio", "luma", "battuta-doc", "battuta-location", "notebooklm", "colab-machines"]
+mcp = ["linear", "memory", "assignments", "assignment-files", "studio", "luma", "battuta-doc", "battuta-location", "battuta-herald", "notebooklm", "colab-machines"]
 
 [runtime]
 pi_coding_agent_dir = "cos-bot/.pi"

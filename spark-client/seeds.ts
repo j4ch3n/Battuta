@@ -47,6 +47,11 @@ export function maintainCuriositySeeds(): Promise<CuriositySeed[]> {
   return request("rpc/maintain_curiosity_seeds", {});
 }
 
+// Read-only view for CoS's activity tool; selection still goes through maintain_curiosity_seeds.
+export function listActiveCuriositySeeds(): Promise<CuriositySeed[]> {
+  return request("curiosity_seeds?select=*&status=eq.active&order=last_mentioned_at.desc&limit=50");
+}
+
 // The database resolves identity from the normalized topic, renewing or reactivating the same row.
 export function upsertOwnerMention(input: {
   topic: string;

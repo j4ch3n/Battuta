@@ -1,10 +1,17 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { runSparkExploration, type PassedResult } from "./explore.ts";
+import { sparkActivity } from "./activity.ts";
+import { listFollowUps } from "./follow-ups.ts";
 import { handoffMessage, scheduleMessage } from "./handoff.ts";
 import { sparkLog } from "./log.ts";
 import { startSparkLocalApi, type TriggerRequest } from "./local-api.ts";
-import { clearPendingAnnealing, recordProbe, updateCuriositySeed } from "./seeds.ts";
+import {
+  clearPendingAnnealing,
+  listActiveCuriositySeeds,
+  recordProbe,
+  updateCuriositySeed,
+} from "./seeds.ts";
 import type { CuriositySeed } from "./seeds.ts";
 import { collectSparkSnapshot } from "./session.ts";
 import { runSparkTriage, type ScheduleChange } from "./triage.ts";
@@ -54,6 +61,23 @@ export default function spark(
       await updateCuriositySeed(params.seedId, params.feedback);
       sparkLog("seed_feedback", { seed_id: params.seedId, feedback: params.feedback });
       return { content: [{ type: "text", text: "Recorded" }], details: undefined };
+    },
+  });
+  pi.registerTool({
+    name: "list_spark_activity",
+    label: "List Spark activity",
+    description:
+      "List what Spark is following: scheduled check-ins with when they are due, and curiosity topics with when the owner last raised them. Read-only.",
+    parameters: Type.Object({}, { additionalProperties: false }),
+    async execute() {
+      const activity = await sparkActivity(
+        { listFollowUps, listActiveSeeds: listActiveCuriositySeeds },
+        new Date(),
+      );
+      return {
+        content: [{ type: "text", text: JSON.stringify(activity) }],
+        details: undefined,
+      };
     },
   });
   let close: (() => Promise<void>) | undefined;
