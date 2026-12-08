@@ -2,7 +2,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { runSparkExploration, type PassedResult } from "./explore.ts";
 import { sparkActivity } from "./activity.ts";
-import { listFollowUps } from "./follow-ups.ts";
+import { cancelFollowUp, listFollowUps } from "./follow-ups.ts";
 import { handoffMessage, scheduleMessage } from "./handoff.ts";
 import { sparkLog } from "./log.ts";
 import { startSparkLocalApi, type TriggerRequest } from "./local-api.ts";
@@ -78,6 +78,21 @@ export default function spark(
         content: [{ type: "text", text: JSON.stringify(activity) }],
         details: undefined,
       };
+    },
+  });
+  pi.registerTool({
+    name: "drop_spark_check_in",
+    label: "Drop Spark check-in",
+    description:
+      "Drop one of Spark's scheduled check-ins. Take the jobId from list_spark_activity. Use this for Spark check-ins only; it refuses anything Spark does not own.",
+    parameters: Type.Object(
+      { jobId: Type.String({ minLength: 1, maxLength: 64 }) },
+      { additionalProperties: false },
+    ),
+    async execute(_id, params) {
+      await cancelFollowUp(params.jobId);
+      sparkLog("check_in_dropped_by_owner", { job_id: params.jobId });
+      return { content: [{ type: "text", text: "Dropped" }], details: undefined };
     },
   });
   let close: (() => Promise<void>) | undefined;

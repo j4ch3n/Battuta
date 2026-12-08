@@ -48,6 +48,14 @@ vi.mock("../seeds.ts", () => ({
   updateCuriositySeed: seeds.update,
 }));
 vi.mock("../explore.ts", () => ({ runSparkExploration: explore.run }));
+const followUps = vi.hoisted(() => ({
+  cancel: vi.fn((_jobId: string) => Promise.resolve()),
+  list: vi.fn(() => Promise.resolve([])),
+}));
+vi.mock("../follow-ups.ts", () => ({
+  cancelFollowUp: followUps.cancel,
+  listFollowUps: followUps.list,
+}));
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -113,6 +121,18 @@ const passedProbe: typeof runSparkExploration = async (
 ) => {
   await record({ id: "seed", angle: "a", result: "passed", expectedRevision: 1 });
 };
+
+it("registers a drop tool for Spark check-ins that goes through Spark's ownership check", async () => {
+  vi.stubEnv("SPARK_LOCAL_TOKEN", "test-token");
+  vi.stubEnv("AGENT_ROLE", "cos");
+  api.start.mockResolvedValue({ close: api.close });
+  const cos = fakePi();
+  spark(cos.extension);
+  const tool = cos.tools.find((item) => item.name === "drop_spark_check_in");
+  expect(tool).toBeDefined();
+  await tool?.execute("1", { jobId: "job-7" });
+  expect(followUps.cancel).toHaveBeenCalledWith("job-7");
+});
 
 it("registers the narrow seed feedback tool for CoS only", async () => {
   vi.stubEnv("SPARK_LOCAL_TOKEN", "test-token");

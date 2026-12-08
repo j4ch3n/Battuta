@@ -6,7 +6,7 @@ const MAX_ITEMS = 50;
 const MAX_TOPIC_CHARS = 200;
 
 export interface SparkActivity {
-  checkIns: { topic: string; checkBack: string }[];
+  checkIns: { jobId: string; topic: string; checkBack: string }[];
   curiosity: { topic: string; lastRaised: string }[];
 }
 
@@ -24,6 +24,7 @@ export async function sparkActivity(
       .filter((job) => job.status === "active" || job.status === "paused")
       .slice(0, MAX_ITEMS)
       .map((job) => ({
+        jobId: job.id,
         topic: job.params.event.slice(0, MAX_TOPIC_CHARS),
         checkBack: aheadPhrase(job.schedule.run_at, now),
       })),

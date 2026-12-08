@@ -327,6 +327,15 @@ describe("Spark Herald follow-ups", () => {
     expect(jobs[0].status).toBe("cancelled");
   });
 
+  it("dropping an already cancelled check-in sends nothing to Herald", async () => {
+    const job = await createFollowUp(input);
+    await cancelFollowUp(job.id);
+    await cancelFollowUp(job.id);
+    const cancels = call.mock.calls.filter(([request]) => request.name === "herald_cancel_job");
+    expect(cancels).toHaveLength(1);
+    expect(jobs[0].status).toBe("cancelled");
+  });
+
   it("refuses a source cursor that is not a fresh owner turn", async () => {
     const create = vi.fn<(input: unknown) => Promise<JobRef>>();
     const tool = toolNamed(

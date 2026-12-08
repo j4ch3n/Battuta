@@ -162,8 +162,10 @@ export async function createFollowUp(input: Input): Promise<JobRef> {
   return result.job;
 }
 
+// Idempotent: dropping an already cancelled check-in does nothing.
 export async function cancelFollowUp(jobId: string): Promise<void> {
-  await requireOwned(jobId);
+  const job = await requireOwned(jobId);
+  if (job.status === "cancelled") return;
   await call("herald_cancel_job", { job_id: jobId });
   sparkLog("follow_up_cancelled", { job_id: jobId });
 }

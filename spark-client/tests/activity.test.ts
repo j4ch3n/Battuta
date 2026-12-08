@@ -46,7 +46,7 @@ describe("sparkActivity", () => {
       now,
     );
     expect(result).toEqual({
-      checkIns: [{ topic: "send contract", checkBack: "in about 3 days" }],
+      checkIns: [{ jobId: "send contract", topic: "send contract", checkBack: "in about 3 days" }],
       curiosity: [{ topic: "DNA sequencing costs", lastRaised: "about 5 hours ago" }],
     });
   });
