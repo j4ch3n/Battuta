@@ -7,13 +7,12 @@ mcp = ["linear", "memory", "assignments", "assignment-files", "battuta-herald"]
 pi_coding_agent_dir = "manager-bot/.pi"
 
 [defaults]
-model = "antigravity-acp/gemini-4-neon"
+model = "openai/gpt-6.1-sol"
 thinking = "medium"
 
 [packages]
 pi = [
   "npm:pi-claude-directsdk@1.0.2",
-  "npm:pi-agy-acp@0.2.4",
   "npm:pi-web-access@0.48.0",
 ]
 node_projects = ["agent-mail", "project-spec", "assignment-watch"]

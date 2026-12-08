@@ -1,11 +1,7 @@
 # Model proxy setup
 
-Pi bots use two model-provider plugins:
-
-| Plugin                      | Provider           | Default roles                 |
-| --------------------------- | ------------------ | ----------------------------- |
-| `pi-agy-acp@0.2.4`          | `antigravity-acp`  | Manager                       |
-| `pi-claude-directsdk@1.0.2` | `claude-directsdk` | Workers, including Influencer |
+Pi bots use the `pi-claude-directsdk@1.0.2` model-provider plugin for `claude-directsdk`
+models, by default for Workers, including Influencer.
 
 Normal bot setup installs the plugins declared in `[packages] pi`. Each bot's
 `[defaults] model` selects its own Pi model as `provider/model-id`; launchers pass
@@ -13,64 +9,6 @@ it with `--model` on every start.
 
 These plugins provide model access, not [delegated execution](delegation.md).
 Keep all login state private and out of releases.
-
-## Antigravity proxy
-
-`pi-agy-acp` uses the official Antigravity CLI and a Google login, not a Gemini
-API key. Manager defaults to `antigravity-acp/gemini-4-neon`.
-
-### Prerequisites
-
-- [Antigravity CLI](https://antigravity.google/docs/ide/extensions/acp/) 1.5.18
-  or later on the bot host's `PATH`.
-- A Google account with Neon access, signed in by the host operator.
-
-### Owner-performed per-bot login
-
-Concurrent bots need separate Antigravity homes. For each bot that installs
-`pi-agy-acp`, setup and launch derive `PI_AGY_HOME` as
-`<PI_CODING_AGENT_DIR>/antigravity-acp`, for example
-`~/.battuta/pi-bots/cos-bot/.pi/antigravity-acp`.
-
-The derived value overrides the env file and inherited environment; do not set
-`PI_AGY_HOME` yourself. Bots without the plugin receive no `PI_AGY_HOME`.
-Setup does not copy login state. Each derived home needs its own sign-in:
-
-```sh
-agy acp --gemini-dir <derived-home> --app-data-dir agy --login
-```
-
-These flags are listed by `agy acp --help`; the bridge uses the first two.
-**Login with this flag combination has not been verified with a real account.**
-A default interactive `agy` login alone does not establish that each derived
-home is authenticated.
-
-Existing CoS and Manager homes at these paths are in use by running bots; leave
-them as they are, and do not re-run sign-in for them.
-
-### Owner-performed catalog preparation
-
-Before each bot's first launch, the owner starts Pi with only this extension
-loaded, so normal bot extensions cannot start work. For source CoS, run:
-
-```sh
-pnpm --dir bots/cos-bot exec pi --approve --no-extensions --no-session \
-  -e ./.pi/npm/node_modules/pi-agy-acp/index.ts
-```
-
-Run `/agy-acp refresh`, confirm `/model` lists `antigravity-acp/gemini-4-neon`,
-then exit without sending a message. Repeat for `bots/manager-bot`.
-This is an owner preparation session, not an automated check; never run it beside
-an active bot.
-Refreshing the catalog does not call a model.
-
-### Non-launch installation checks
-
-```sh
-command -v agy && agy --version
-test -f bots/cos-bot/.pi/npm/node_modules/pi-agy-acp/package.json
-test -f bots/manager-bot/.pi/npm/node_modules/pi-agy-acp/package.json
-```
 
 ## Claude DirectSDK proxy
 

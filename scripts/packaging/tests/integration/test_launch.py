@@ -100,8 +100,6 @@ def test_launch_cwd_private_state_and_credentials(installed, bot):
     result = subprocess.run([sys.executable, "-m", "battuta_packaging.cli", "run-bot", "--root", str(root), "--bot", bot, "--env-file", str(env_file), "--node", str(node), "--mode", "service"], env={**inherited, "HOME": str(home), "PATH": str(home / "bin") + os.pathsep + os.environ["PATH"]}, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
     output = json.loads(result.stdout)
-    # Only manifests using pi-agy-acp get a derived Antigravity home.
-    assert output["env"].get("PI_AGY_HOME") == (str(home / ".battuta/pi-bots" / bot / ".pi/antigravity-acp") if bot in ("cos-bot", "manager-bot") else None)
     assert unquote(output["env"]["BATTUTA_PROJECTS_ROOT_HEADER"]) == str(home / ".battuta/projects")
     assert output["cwd"] == str(root / "bots" / ("worker-influencer" if bot == "worker-2" else "worker-coder" if bot.startswith("worker-") else bot))
     assert output["env"]["PI_CODING_AGENT_DIR"] == str(home / ".battuta/pi-bots" / bot / ".pi")
@@ -171,6 +169,8 @@ def test_derived_antigravity_home_overrides_inherited_and_env_file(installed, bo
     from bot_setup.env import read_env
     import hashlib
     root, home, env_file, node = installed
+    manifest = root / f"bots/{bot}/bot.toml"
+    manifest.write_text(manifest.read_text().replace('pi = [\n', 'pi = [\n  "npm:pi-agy-acp@0.2.4",\n', 1))
     with env_file.open("a") as stream:
         stream.write("PI_AGY_HOME=$HOME/shared-agy\n")
     digest = hashlib.sha256(env_file.read_bytes()).hexdigest()
@@ -196,6 +196,8 @@ def test_service_foreground_and_source_launch_share_antigravity_home(installed, 
     from bot_setup import source_launch
     from types import SimpleNamespace
     root, home, env_file, node = installed
+    manifest = root / "bots/manager-bot/bot.toml"
+    manifest.write_text(manifest.read_text().replace('pi = [\n', 'pi = [\n  "npm:pi-agy-acp@0.2.4",\n', 1))
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("PI_AGY_HOME", str(home / "inherited-agy"))
     monkeypatch.chdir(home)
