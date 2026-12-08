@@ -35,6 +35,8 @@ export default function spark(
   let deactivate: (() => void) | undefined;
   let seenOwnerIds = new Set<string>();
   let pendingOwnerIds = new Set<string>();
+  let needsClear = false;
+  let clearing = 0;
   // A failed clear blocks later probes until an owner-context retry succeeds.
   let writes: Promise<void> = Promise.resolve();
   const record: typeof recordProbe = (input) => {
@@ -119,15 +121,23 @@ export default function spark(
     const seen = seenOwnerIds;
     const pending = pendingOwnerIds;
     const fresh = owners.filter((entry) => !seen.has(entry.id) && !pending.has(entry.id));
-    if (fresh.length) {
+    if (fresh.length || (needsClear && clearing === 0)) {
       for (const entry of fresh) pending.add(entry.id);
+      needsClear = true;
+      clearing++;
       writes = writes
         .catch(() => {})
         .then(clearPendingAnnealing)
         .then(() => {
+          needsClear = false;
           for (const entry of owners) seen.add(entry.id);
         })
+        .catch((error: unknown) => {
+          needsClear = true;
+          throw error;
+        })
         .finally(() => {
+          clearing--;
           for (const entry of fresh) pending.delete(entry.id);
         });
       void writes.catch(() => {});

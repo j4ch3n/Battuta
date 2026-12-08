@@ -44,6 +44,42 @@ it("retries a failed clear for the same owner input", async () => {
   await vi.waitFor(() => expect(seeds.clear).toHaveBeenCalledTimes(2));
 });
 
+it.each(["same branch", "different branch"])(
+  "retries a failed clear across a session transition to a %s",
+  async (branch) => {
+    vi.stubEnv("AGENT_ROLE", "cos");
+    vi.stubEnv("SPARK_LOCAL_TOKEN", "test-token");
+    api.start.mockResolvedValue({ close: api.close });
+    seeds.clear.mockRejectedValueOnce(new Error("temporary failure"));
+    seeds.record.mockResolvedValue(true);
+    explore.run.mockImplementation(async (_signal, _handoff, record) =>
+      record({ id: "seed", angle: "a", result: "passed", expectedRevision: 1 }),
+    );
+    const handlers: Record<string, (...args: any[]) => any> = {};
+    const entries: any[] = [];
+    const first = { sessionManager: { getBranch: () => entries } };
+    spark({
+      on: (name: string, handler: (...args: any[]) => any) => {
+        handlers[name] = handler;
+      },
+    } as any);
+    await handlers.session_start({}, first);
+    entries.push({ id: "new", type: "message", message: { role: "user" } });
+    await handlers.context({}, first);
+    const trigger = api.start.mock.calls.at(-1)?.[0].trigger;
+    await expect(trigger({ mode: "explore", observedCursor: null })).rejects.toThrow(
+      "temporary failure",
+    );
+    const second = branch === "same branch" ? first : { sessionManager: { getBranch: () => [] } };
+    await handlers.session_start({}, second);
+    await handlers.context({}, second);
+    const nextTrigger = api.start.mock.calls.at(-1)?.[0].trigger;
+    await expect(nextTrigger({ mode: "explore", observedCursor: null })).resolves.toBe(true);
+    expect(seeds.clear).toHaveBeenCalledTimes(2);
+    expect(seeds.record).toHaveBeenCalledOnce();
+  },
+);
+
 it("waits for an earlier probe record before clearing a later owner input", async () => {
   vi.stubEnv("AGENT_ROLE", "cos");
   vi.stubEnv("SPARK_LOCAL_TOKEN", "test-token");
