@@ -7,7 +7,6 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8905
@@ -78,11 +77,6 @@ class Settings:
         db_raw = source.get("HERALD_DB_PATH") or str(battuta_home / "herald.db")
         locks_raw = source.get("HERALD_LOCKS_DIR") or str(battuta_home / "herald-locks")
         owner_timezone = source.get("HERALD_OWNER_TIMEZONE") or None
-        if owner_timezone:
-            try:
-                ZoneInfo(owner_timezone)
-            except (ZoneInfoNotFoundError, ValueError):
-                raise HeraldError("invalid_config", "HERALD_OWNER_TIMEZONE must be a valid IANA timezone") from None
 
         return cls(
             drills_dir=Path(drills_raw).expanduser(),

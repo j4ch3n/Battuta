@@ -243,13 +243,13 @@ async def test_runner_supplies_configured_spark_environment(tmp_path: Path, monk
     monkeypatch.delenv("SPARK_LOCAL_TOKEN", raising=False)
     runner = SubprocessRunner(
         ProcessLockManager(tmp_path / "locks"), tmp_path / "drills",
-        spark_local_token="private-test-token", owner_timezone="America/New_York",
+        spark_local_token="private-test-token", owner_timezone="Not/A_Zone",
     )
     drill = _make_script_drill(tmp_path, "env-check", """
 import os
 async def invoke(ctx, params):
     assert os.environ["SPARK_LOCAL_TOKEN"] == "private-test-token"
-    assert os.environ["HERALD_OWNER_TIMEZONE"] == "America/New_York"
+    assert os.environ["HERALD_OWNER_TIMEZONE"] == "Not/A_Zone"
     return {"status": "ok", "notify": False}
 """)
     outcome = await runner.run_drill(

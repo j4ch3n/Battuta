@@ -75,6 +75,10 @@ def test_settings_defaults_and_env_overrides(tmp_path: Path) -> None:
     assert "spark-test-secret" not in repr(overridden)
 
 
+def test_settings_preserves_invalid_owner_timezone() -> None:
+    assert Settings.from_env({"HERALD_OWNER_TIMEZONE": "Not/A_Zone"}).owner_timezone == "Not/A_Zone"
+
+
 def test_build_app_passes_spark_settings_to_runner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from battuta_herald import server
 

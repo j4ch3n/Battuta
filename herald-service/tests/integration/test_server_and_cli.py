@@ -723,6 +723,46 @@ async def test_reconciliation_requires_owner_timezone(tmp_path: Path, monkeypatc
         await store.close()
 
 
+async def test_invalid_timezone_does_not_block_other_cli_commands(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import battuta_herald.cli as cli
+
+    monkeypatch.setenv("HERALD_OWNER_TIMEZONE", "Not/A_Zone")
+    monkeypatch.setenv("HERALD_DB_PATH", str(tmp_path / "herald.db"))
+    served = []
+    monkeypatch.setattr(cli, "build_app", lambda settings: served.append(settings.owner_timezone))
+    monkeypatch.setattr(cli.uvicorn, "run", lambda *args, **kwargs: None)
+
+    async def sync(settings, zip_paths, drill_id):
+        assert settings.owner_timezone == "Not/A_Zone"
+        return []
+
+    monkeypatch.setattr(cli, "_sync_local_drills", sync)
+    monkeypatch.setattr(cli, "_notify_running_daemon", lambda *args: False)
+    runner = CliRunner()
+    serve = await asyncio.to_thread(runner.invoke, cli_main, ["serve"])
+    assert serve.exit_code == 0, serve.output
+    assert served == ["Not/A_Zone"]
+    synced = await asyncio.to_thread(runner.invoke, cli_main, ["sync-drill"])
+    assert synced.exit_code == 0, synced.output
+    store = HeraldStore(tmp_path / "herald.db")
+    await store.init()
+    existing, _ = await store.create_job(
+        JobCreate(name="existing-job", target_role="cos", drill_id="timed-nudge", schedule=CronSchedule(expr="0 9 * * *")),
+        now_utc=datetime.now(timezone.utc),
+    )
+    await store.close()
+    rejected = await asyncio.to_thread(runner.invoke, cli_main, ["reconcile-system-jobs"])
+    assert rejected.exit_code != 0
+    assert "invalid_config" in rejected.output
+    store = HeraldStore(tmp_path / "herald.db")
+    await store.init()
+    try:
+        assert await store.get_job("battuta-memory-dream") is None
+        assert await store.get_job(existing.id) == existing
+    finally:
+        await store.close()
+
+
 @pytest.mark.parametrize("drill_id,failure", [("spark-triage", "transport"), ("spark-explore", "transport"), ("spark-triage", "decision")])
 async def test_spark_failure_does_not_alert_herald(herald_env, monkeypatch, drill_id, failure):
     import urllib.error
