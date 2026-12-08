@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
-select plan(46);
+select plan(49);
 
 select ok(not has_table_privilege('anon', 'public.curiosity_seeds', 'SELECT'), 'anon cannot read seeds');
 select ok(not has_table_privilege('authenticated', 'public.curiosity_seeds', 'INSERT'), 'authenticated cannot write seeds');
@@ -82,5 +82,15 @@ select public.update_curiosity_seed('00000000-0000-0000-0000-000000000009', 'ret
 select public.upsert_owner_mention('reactivated', 'new', '00000000-0000-0000-0000-000000000009');
 select ok(not public.record_curiosity_probe('00000000-0000-0000-0000-000000000009', 'stale', 'passed', 0), 'pre-reactivation probe rejected');
 select ok(public.record_curiosity_probe('00000000-0000-0000-0000-000000000009', 'fresh', 'passed', 1), 'reactivated seed accepts current revision');
+insert into public.curiosity_seeds(id, topic, notes, ignore_count)
+values ('00000000-0000-0000-0000-000000000010', 'retired owner input', '', 1);
+select public.record_curiosity_probe('00000000-0000-0000-0000-000000000010', 'second', 'passed', 0);
+select count(*) from public.maintain_curiosity_seeds();
+select is((select status from public.curiosity_seeds where topic = 'retired owner input'), 'retired', 'pending seed retires before owner input');
+select public.clear_pending_annealing();
+select is((select pending_annealing from public.curiosity_seeds where topic = 'retired owner input'), false, 'owner input clears retired pending delivery');
+update public.curiosity_seeds set last_delivered_at = now() - interval '25 hours' where topic = 'retired owner input';
+select count(*) from public.maintain_curiosity_seeds();
+select is((select interest_level from public.curiosity_seeds where topic = 'retired owner input'), 1.0::numeric, 'owner input prevents retired seed annealing');
 select * from finish();
 rollback;

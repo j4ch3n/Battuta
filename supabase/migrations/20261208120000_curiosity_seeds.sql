@@ -100,7 +100,7 @@ end $$;
 
 create function public.clear_pending_annealing()
 returns void language sql security definer set search_path = '' as $$
-  update public.curiosity_seeds set pending_annealing = false where status = 'active' and pending_annealing;
+  update public.curiosity_seeds set pending_annealing = false where pending_annealing;
 $$;
 
 revoke all on function public.maintain_curiosity_seeds(), public.upsert_owner_mention(text,text,uuid),
