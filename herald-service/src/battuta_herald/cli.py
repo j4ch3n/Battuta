@@ -8,6 +8,7 @@ import os
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import click
 import httpx
@@ -28,6 +29,7 @@ class _SystemJobSpec:
     drill_id: str
     cron_expr: str
     project: str = "battuta"
+    owner_timezone: bool = False
 
 
 SYSTEM_JOBS: tuple[_SystemJobSpec, ...] = (
@@ -45,10 +47,13 @@ SYSTEM_JOBS: tuple[_SystemJobSpec, ...] = (
         drill_id="weekly-cos-stance",
         cron_expr="15 6 * * 1",
     ),
+    _SystemJobSpec("battuta-spark-triage", "battuta-spark-triage", "cos", "spark-triage", "*/15 * * * *", owner_timezone=True),
+    _SystemJobSpec("battuta-spark-explore-morning", "battuta-spark-explore-morning", "cos", "spark-explore", "0 10 * * *", owner_timezone=True),
+    _SystemJobSpec("battuta-spark-explore-evening", "battuta-spark-explore-evening", "cos", "spark-explore", "30 18 * * *", owner_timezone=True),
 )
 
 
-def _matches_system_spec(job: JobRecord, spec: _SystemJobSpec) -> bool:
+def _matches_system_spec(job: JobRecord, spec: _SystemJobSpec, owner_timezone: str) -> bool:
     return (
         job.id == spec.id
         and job.name == spec.name
@@ -59,7 +64,7 @@ def _matches_system_spec(job: JobRecord, spec: _SystemJobSpec) -> bool:
         and job.params == {}
         and isinstance(job.schedule, CronSchedule)
         and job.schedule.expr == spec.cron_expr
-        and job.schedule.timezone is None
+        and job.schedule.timezone == (owner_timezone if spec.owner_timezone else None)
         and job.delivery == "queue"
         and job.catchup_policy == "none"
         and job.status in ("active", "paused")
@@ -74,6 +79,11 @@ async def reconcile_system_jobs(
     """Idempotently create system-owned jobs and raise on ownership conflicts."""
     now = now_utc or datetime.now(timezone.utc)
     outcomes: list[tuple[str, str]] = []
+    owner_timezone = os.environ.get("HERALD_OWNER_TIMEZONE", "")
+    try:
+        ZoneInfo(owner_timezone)
+    except (ZoneInfoNotFoundError, ValueError):
+        raise HeraldError("invalid_config", "HERALD_OWNER_TIMEZONE must be a valid IANA timezone") from None
 
     for spec in SYSTEM_JOBS:
         by_id = await store.get_job(spec.id)
@@ -93,7 +103,7 @@ async def reconcile_system_jobs(
                 target_role=spec.target_role,
                 project=spec.project,
                 drill_id=spec.drill_id,
-                schedule=CronSchedule(type="cron", expr=spec.cron_expr),
+                schedule=CronSchedule(type="cron", expr=spec.cron_expr, timezone=owner_timezone if spec.owner_timezone else None),
             )
             await store.create_job(
                 req,
@@ -104,7 +114,7 @@ async def reconcile_system_jobs(
             outcomes.append((spec.id, "created"))
             continue
 
-        if not _matches_system_spec(by_id, spec):
+        if not _matches_system_spec(by_id, spec, owner_timezone):
             raise HeraldError(
                 "ownership_conflict",
                 f"System job {spec.id!r} ownership conflict: existing job does not match system spec",

@@ -1,0 +1,3 @@
+kind = "script"
+description = "Gate Spark triage on new owner conversation."
+params_schema = {type = "object", properties = {}}

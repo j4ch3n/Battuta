@@ -89,7 +89,7 @@ def _load_drill_invoke(drill_id: str) -> Any:
     return module.invoke
 
 
-async def test_all_six_drills_register_ready_and_pass_ast_and_zero_deps(tmp_path: Path) -> None:
+async def test_all_drills_register_ready_and_pass_ast_and_zero_deps(tmp_path: Path) -> None:
     copied = tmp_path / "drills"
     shutil.copytree(DRILLS_ROOT, copied)
 
@@ -100,6 +100,8 @@ async def test_all_six_drills_register_ready_and_pass_ast_and_zero_deps(tmp_path
         "email-watch",
         "nightly-memory-dream",
         "pr-watch",
+        "spark-explore",
+        "spark-triage",
         "timed-nudge",
         "weekly-cos-stance",
     ]
@@ -108,14 +110,14 @@ async def test_all_six_drills_register_ready_and_pass_ast_and_zero_deps(tmp_path
     assert reg.get_drill("email-watch").default_enabled is False
     assert reg.get_drill("calendar-planner").default_enabled is True
 
-    for script_id in ("pr-watch", "email-watch", "calendar-planner"):
+    for script_id in ("pr-watch", "email-watch", "calendar-planner", "spark-triage", "spark-explore"):
         drill_info = reg.get_drill(script_id)
         assert drill_info is not None
         assert drill_info.drill_file is not None
         assert drill_info.pyproject_file is not None
         assert validate_invoke_ast(drill_info.drill_file.read_text(encoding="utf-8")) == []
         pyproject = tomllib.loads(drill_info.pyproject_file.read_text(encoding="utf-8"))
-        expected_deps = [] if script_id == "pr-watch" else ["Jinja2>=3.1,<4"]
+        expected_deps = ["Jinja2>=3.1,<4"] if script_id in ("email-watch", "calendar-planner") else []
         assert pyproject["project"]["dependencies"] == expected_deps
 
 

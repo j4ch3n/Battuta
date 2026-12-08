@@ -619,6 +619,7 @@ async def test_reconcile_system_jobs_is_idempotent_and_detects_conflict(
     monkeypatch.setenv("HERALD_DB_PATH", str(db_path))
     monkeypatch.setenv("HERALD_DRILLS_DIR", str(tmp_path / "drills"))
     monkeypatch.setenv("HERALD_LOCKS_DIR", str(tmp_path / "locks"))
+    monkeypatch.setenv("HERALD_OWNER_TIMEZONE", "America/New_York")
 
     runner = CliRunner()
     res1 = await asyncio.to_thread(runner.invoke, cli_main, ["reconcile-system-jobs"])
@@ -643,6 +644,16 @@ async def test_reconcile_system_jobs_is_idempotent_and_detects_conflict(
         assert stance.system_owned is True
         assert isinstance(stance.schedule, CronSchedule) and stance.schedule.expr == "15 6 * * 1"
 
+        for job_id, expr in (
+            ("battuta-spark-triage", "*/15 * * * *"),
+            ("battuta-spark-explore-morning", "0 10 * * *"),
+            ("battuta-spark-explore-evening", "30 18 * * *"),
+        ):
+            job = await store.get_job(job_id)
+            assert job is not None and job.system_owned
+            assert isinstance(job.schedule, CronSchedule)
+            assert (job.schedule.expr, job.schedule.timezone) == (expr, "America/New_York")
+
         # Second run is an idempotent no-op (even if operator paused a system job).
         await store.update_job(
             "battuta-memory-dream",
@@ -653,6 +664,12 @@ async def test_reconcile_system_jobs_is_idempotent_and_detects_conflict(
         assert res2.exit_code == 0, res2.output
         dream_after = await store.get_job("battuta-memory-dream")
         assert dream_after is not None and dream_after.status == "paused"
+
+        monkeypatch.setenv("HERALD_OWNER_TIMEZONE", "America/Chicago")
+        with pytest.raises(HeraldError) as exc:
+            await reconcile_system_jobs(store)
+        assert exc.value.code == "ownership_conflict"
+        monkeypatch.setenv("HERALD_OWNER_TIMEZONE", "America/New_York")
 
         # Tampered system job raises ownership conflict.
         assert store._conn is not None
@@ -689,6 +706,20 @@ async def test_reconcile_system_jobs_is_idempotent_and_detects_conflict(
     res_conflict = await asyncio.to_thread(runner.invoke, cli_main, ["reconcile-system-jobs"])
     assert res_conflict.exit_code != 0
     assert "conflict" in res_conflict.output.lower()
+
+
+@pytest.mark.parametrize("zone", ["", "Not/A_Zone"])
+async def test_reconciliation_requires_owner_timezone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, zone: str) -> None:
+    monkeypatch.setenv("HERALD_OWNER_TIMEZONE", zone)
+    store = HeraldStore(tmp_path / "herald.db")
+    await store.init()
+    try:
+        with pytest.raises(HeraldError) as exc:
+            await reconcile_system_jobs(store)
+        assert exc.value.code == "invalid_config"
+        assert await store.get_job("battuta-memory-dream") is None
+    finally:
+        await store.close()
 
 
 async def test_mcp_drill_sync_force_remove_and_error_responses(herald_env: dict[str, Any]) -> None:
@@ -760,6 +791,8 @@ async def test_sdk_herald_context_roundtrip_and_callback_protections(
     import urllib.request
 
     from battuta_herald.sdk import HeraldContext
+
+    monkeypatch.setenv("HERALD_OWNER_TIMEZONE", "America/New_York")
 
     engine: HeraldEngine = herald_env["engine"]
     app = herald_env["app"]
