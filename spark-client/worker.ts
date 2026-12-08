@@ -11,30 +11,42 @@ const TIMEOUT_MS = 120_000;
 const MAX_TURNS = 20;
 let running = false;
 
-const restrictWeb: ExtensionFactory = (pi) => {
-  pi.on("tool_call", (event) => {
-    if (event.toolName !== "fetch_content") return;
-    const input = event.input;
-    if (Object.keys(input).some((key) => key !== "url") || typeof input.url !== "string") {
-      return { block: true, reason: "Only a single HTTP(S) URL is allowed" };
-    }
-    try {
-      const url = new URL(input.url);
-      if (!["http:", "https:"].includes(url.protocol) || url.username || url.password)
-        throw new Error();
-    } catch {
-      return { block: true, reason: "Only a single HTTP(S) URL is allowed" };
-    }
-    input.mode = "raw";
-    input.redirects = "same-origin";
-  });
-};
+const restrictWeb =
+  (onFetchedUrl?: (url: string) => void): ExtensionFactory =>
+  (pi) => {
+    pi.on("tool_call", (event) => {
+      if (event.toolName !== "fetch_content") return;
+      const input = event.input;
+      if (Object.keys(input).some((key) => key !== "url") || typeof input.url !== "string") {
+        return { block: true, reason: "Only a single HTTP(S) URL is allowed" };
+      }
+      try {
+        const url = new URL(input.url);
+        if (!["http:", "https:"].includes(url.protocol) || url.username || url.password)
+          throw new Error();
+      } catch {
+        return { block: true, reason: "Only a single HTTP(S) URL is allowed" };
+      }
+      input.mode = "raw";
+      input.redirects = "same-origin";
+    });
+    pi.on("tool_result", (event) => {
+      if (
+        event.toolName === "fetch_content" &&
+        !event.isError &&
+        typeof event.input.url === "string"
+      ) {
+        onFetchedUrl?.(event.input.url);
+      }
+    });
+  };
 
 export async function runSparkWorker(input: {
   mode: "triage" | "explore";
   prompt: string;
   tools: AgentTool[];
   signal: AbortSignal;
+  onFetchedUrl?: (url: string) => void;
 }): Promise<void> {
   input.signal.throwIfAborted();
   if (running) throw new Error("Spark worker is already running");
@@ -71,7 +83,7 @@ export async function runSparkWorker(input: {
         appendSystemPrompt: [],
         additionalExtensionPaths:
           input.mode === "explore" ? [join(cwd, ".pi/npm/node_modules/pi-web-access/dist")] : [],
-        extensionFactories: input.mode === "explore" ? [restrictWeb] : [],
+        extensionFactories: input.mode === "explore" ? [restrictWeb(input.onFetchedUrl)] : [],
       });
       await loader.reload();
       if (isStopped) return;

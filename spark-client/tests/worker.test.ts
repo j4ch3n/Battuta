@@ -79,8 +79,8 @@ it("limits exploration fetches to unauthenticated HTTP URLs", async () => {
   const factory = sdk.loaders[0].options.extensionFactories[0];
   let guard: (event: any) => any = () => {};
   factory({
-    on: (_event: string, handler: typeof guard) => {
-      guard = handler;
+    on: (event: string, handler: typeof guard) => {
+      if (event === "tool_call") guard = handler;
     },
   });
   for (const input of [
@@ -94,6 +94,42 @@ it("limits exploration fetches to unauthenticated HTTP URLs", async () => {
   const input = { url: "https://example.com" };
   expect(guard({ toolName: "fetch_content", input })).toBeUndefined();
   expect(input).toMatchObject({ mode: "raw", redirects: "same-origin" });
+});
+
+it("observes only successful permitted exploration fetches", async () => {
+  const onFetchedUrl = vi.fn();
+  await runSparkWorker({
+    mode: "explore",
+    prompt: "",
+    tools: [],
+    signal: new AbortController().signal,
+    onFetchedUrl,
+  });
+  const hooks: Record<string, (event: any) => any> = {};
+  sdk.loaders[0].options.extensionFactories[0]({
+    on: (name: string, handler: (event: any) => any) => {
+      hooks[name] = handler;
+    },
+  });
+  const fetch = (url: string, isError: boolean) => {
+    const event = { toolName: "fetch_content", input: { url }, isError };
+    if (!hooks.tool_call(event)?.block) hooks.tool_result(event);
+  };
+  fetch("https://example.com/page", false);
+  fetch("https://example.com/failure", true);
+  fetch("https://user:password@example.com", false);
+  hooks.tool_result({ toolName: "other", input: { url: "https://example.com" }, isError: false });
+  expect(onFetchedUrl).toHaveBeenCalledExactlyOnceWith("https://example.com/page");
+
+  await runSparkWorker({
+    mode: "triage",
+    prompt: "",
+    tools: [],
+    signal: new AbortController().signal,
+    onFetchedUrl,
+  });
+  expect(sdk.loaders[1].options.extensionFactories).toEqual([]);
+  expect(onFetchedUrl).toHaveBeenCalledTimes(1);
 });
 
 it("disposes after a prompt failure", async () => {
