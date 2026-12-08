@@ -1,12 +1,29 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { startSparkLocalApi, type TriggerRequest } from "./local-api.ts";
 import { collectSparkSnapshot } from "./session.ts";
+import { runSparkTriage } from "./triage.ts";
+
+export async function triggerSpark(
+  request: TriggerRequest,
+  entries: readonly unknown[],
+  cursor: string | null,
+  signal: AbortSignal,
+): Promise<void> {
+  if (request.mode !== "triage") throw new Error("Spark exploration is not configured");
+  const index = entries.findIndex(
+    (entry) => (entry as { id?: unknown })?.id === request.observedCursor,
+  );
+  if (index < 0) throw new Error("Observed cursor is no longer in the branch");
+  await runSparkTriage(
+    collectSparkSnapshot(entries.slice(0, index + 1), cursor, Date.now()),
+    request.categories,
+    signal,
+  );
+}
 
 export default function spark(
   pi: ExtensionAPI,
-  trigger: (request: TriggerRequest) => Promise<void> = async () => {
-    throw new Error("Spark worker is not configured");
-  },
+  trigger?: (request: TriggerRequest) => Promise<void>,
 ) {
   if (process.env.AGENT_ROLE !== "cos") return;
   let close: (() => Promise<void>) | undefined;
@@ -25,8 +42,10 @@ export default function spark(
       saved?.type === "custom" ? (saved.data as { cursor?: unknown } | undefined) : undefined;
     let cursor = typeof data?.cursor === "string" ? data.cursor : null;
     let active = true;
+    const controller = new AbortController();
     deactivate = () => {
       active = false;
+      controller.abort();
     };
     const server = await startSparkLocalApi({
       port: 8907,
@@ -41,7 +60,7 @@ export default function spark(
         cursor = next;
         pi.appendEntry("spark-cursor", { cursor });
       },
-      trigger,
+      trigger: trigger ?? ((request) => triggerSpark(request, branch(), cursor, controller.signal)),
     });
     close = server.close;
   });

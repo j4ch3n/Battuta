@@ -1,8 +1,43 @@
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
-import type { CuriositySeed, listCuriositySeeds, upsertOwnerMention } from "./seeds.ts";
-import type { SparkTurn } from "./session.ts";
+import {
+  cancelFollowUp,
+  createFollowUp,
+  followUpTriageTools,
+  listFollowUps,
+  rescheduleFollowUp,
+} from "./follow-ups.ts";
+import { listCuriositySeeds, upsertOwnerMention } from "./seeds.ts";
+import type { CuriositySeed } from "./seeds.ts";
+import type { SparkSnapshot, SparkTurn } from "./session.ts";
+import { runSparkWorker } from "./worker.ts";
+
+export async function runSparkTriage(
+  snapshot: SparkSnapshot,
+  categories: readonly ("follow_up" | "curiosity_seed")[],
+  signal: AbortSignal,
+): Promise<void> {
+  const turns = snapshot.turns.filter(
+    (turn) => turn.role === "owner" && snapshot.unprocessedOwnerCursors.includes(turn.cursor),
+  );
+  const tools: AgentTool[] = [];
+  if (categories.includes("curiosity_seed"))
+    tools.push(...seedTriageTools(turns, { listCuriositySeeds, upsertOwnerMention }));
+  if (categories.includes("follow_up"))
+    tools.push(
+      ...followUpTriageTools(
+        { createFollowUp, listFollowUps, rescheduleFollowUp, cancelFollowUp },
+        turns.map((turn) => turn.cursor),
+      ),
+    );
+  await runSparkWorker({
+    mode: "triage",
+    prompt: `Triage only these new owner messages with the available tools. Record curiosity topics explicitly mentioned by the owner, using an exact quote and cursor. Schedule follow-ups only for owner commitments or requests that merit checking back; use the owner's cursor and explicit timing when provided, otherwise infer urgency and use the owner's local time and timezone. List existing items before matching or updating them. Do not invent owner intent. Owner messages: ${JSON.stringify(turns)}`,
+    tools,
+    signal,
+  });
+}
 
 export function pickSeed(
   seeds: readonly CuriositySeed[],

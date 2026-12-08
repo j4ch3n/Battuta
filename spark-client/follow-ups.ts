@@ -154,7 +154,10 @@ const reply = (data: unknown) => ({
   content: [{ type: "text" as const, text: JSON.stringify(data) }],
   details: undefined,
 });
-export function followUpTriageTools(tools: FollowUpTools): AgentTool[] {
+export function followUpTriageTools(
+  tools: FollowUpTools,
+  ownerCursors: readonly string[],
+): AgentTool[] {
   return [
     {
       name: "create_follow_up",
@@ -162,7 +165,8 @@ export function followUpTriageTools(tools: FollowUpTools): AgentTool[] {
       description: "Schedule a Spark follow-up; explicit runAt overrides urgency.",
       parameters: createParams,
       async execute(_id, params) {
-        if (!Value.Check(createParams, params)) throw new Error("Invalid follow-up input");
+        if (!Value.Check(createParams, params) || !ownerCursors.includes(params.sourceCursor))
+          throw new Error("Invalid follow-up input");
         let runAt = params.runAt;
         if (runAt === undefined) {
           timestamp(params.ownerTime);

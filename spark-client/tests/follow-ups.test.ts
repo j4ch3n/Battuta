@@ -124,12 +124,10 @@ describe("Spark Herald follow-ups", () => {
     ["low", 7],
   ] as const)("infers %s urgency as %i calendar days", async (urgency, days) => {
     const create = vi.fn().mockResolvedValue({ id: "1" });
-    const tools = followUpTriageTools({
-      createFollowUp: create,
-      listFollowUps,
-      rescheduleFollowUp,
-      cancelFollowUp,
-    });
+    const tools = followUpTriageTools(
+      { createFollowUp: create, listFollowUps, rescheduleFollowUp, cancelFollowUp },
+      ["c"],
+    );
     const tool = tools.find((t) => t.name === "create_follow_up")!;
     await tool.execute("1", {
       topicKey: "p",
@@ -145,12 +143,10 @@ describe("Spark Herald follow-ups", () => {
   });
   it("uses explicit owner time over urgency", async () => {
     const create = vi.fn().mockResolvedValue({ id: "1" });
-    const tool = followUpTriageTools({
-      createFollowUp: create,
-      listFollowUps,
-      rescheduleFollowUp,
-      cancelFollowUp,
-    }).find((t) => t.name === "create_follow_up")!;
+    const tool = followUpTriageTools(
+      { createFollowUp: create, listFollowUps, rescheduleFollowUp, cancelFollowUp },
+      ["c"],
+    ).find((t) => t.name === "create_follow_up")!;
     await tool.execute("1", {
       topicKey: "p",
       message: "m",
