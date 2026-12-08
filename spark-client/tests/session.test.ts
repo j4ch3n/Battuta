@@ -14,6 +14,14 @@ const entry = (id: string, role: string, content: unknown, timestamp = "2026-12-
   message: { role, content },
 });
 
+it("marks fresh owner turns omitted by the bounded conversation window", () => {
+  const entries = [
+    entry("fresh", "user", "a fresh message"),
+    ...Array.from({ length: 30 }, (_, i) => entry(`assistant-${i}`, "assistant", "reply")),
+  ];
+  expect(collectSparkSnapshot(entries, null, 0).unprocessedTruncated).toBe(true);
+});
+
 it("exposes only owner turns after the acknowledged entry in branch order", () => {
   const entries = [
     entry("old", "user", "old", "2026-12-08T12:00:00Z"),

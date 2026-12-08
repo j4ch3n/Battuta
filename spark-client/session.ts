@@ -10,6 +10,7 @@ export interface SparkTurn {
 export interface SparkSnapshot {
   turns: SparkTurn[];
   unprocessedOwnerCursors: string[];
+  unprocessedTruncated: boolean;
   lastOwnerCursor: string | null;
   lastOwnerTime: string | null;
   idleMinutes: number | null;
@@ -115,9 +116,11 @@ export function collectSparkSnapshot(
     if ((ackCursor === null || ackIndex >= 0) && index > ackIndex && turn.role === "owner")
       fresh.push(turn);
   }
+  const boundedTurns = turns.slice(-30);
   return {
-    turns: turns.slice(-30),
+    turns: boundedTurns,
     unprocessedOwnerCursors: fresh.slice(-30).map((turn) => turn.cursor),
+    unprocessedTruncated: fresh.some((turn) => !boundedTurns.includes(turn)),
     lastOwnerCursor: last?.cursor ?? null,
     lastOwnerTime: last?.timestamp ?? null,
     idleMinutes: last?.timestamp ? Math.max(0, (now - Date.parse(last.timestamp)) / 60_000) : null,

@@ -14,11 +14,12 @@ export async function triggerSpark(
     (entry) => (entry as { id?: unknown })?.id === request.observedCursor,
   );
   if (index < 0) throw new Error("Observed cursor is no longer in the branch");
-  await runSparkTriage(
-    collectSparkSnapshot(entries.slice(0, index + 1), cursor, Date.now()),
-    request.categories,
-    signal,
-  );
+  const bounded = entries.slice(0, index + 1);
+  if (cursor !== null && !bounded.some((entry) => (entry as { id?: unknown })?.id === cursor))
+    throw new Error("Acknowledged cursor is no longer in the branch");
+  const snapshot = collectSparkSnapshot(bounded, cursor, Date.now());
+  if (snapshot.unprocessedTruncated) throw new Error("Unprocessed owner turns exceed snapshot");
+  await runSparkTriage(snapshot, request.categories, signal);
 }
 
 export default function spark(

@@ -179,6 +179,29 @@ it("rejects a missing observed cursor and leaves exploration unconfigured", asyn
   expect(pi.create).not.toHaveBeenCalled();
 });
 
+it("rejects a batch whose fresh owner turn falls outside the bounded conversation window", async () => {
+  const entries = [
+    entry("fresh", "fresh"),
+    ...Array.from({ length: 30 }, (_, i) => ({
+      id: `assistant-${i}`,
+      type: "message",
+      message: { role: "assistant", content: "reply" },
+    })),
+    entry("later", "later"),
+  ];
+  await expect(
+    triggerSpark({ ...request, observedCursor: "later" }, entries, null, signal),
+  ).rejects.toThrow();
+  expect(pi.create).not.toHaveBeenCalled();
+});
+
+it("rejects a changed branch when its acknowledged cursor is absent", async () => {
+  await expect(
+    triggerSpark(request, [entry("fresh", "fresh")], "old-branch", signal),
+  ).rejects.toThrow();
+  expect(pi.create).not.toHaveBeenCalled();
+});
+
 it("lets the API acknowledge only its observed cursor after success and not after failure", async () => {
   let port = 9000;
   for (; port < 10000; port++) {
