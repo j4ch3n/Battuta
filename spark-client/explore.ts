@@ -1,6 +1,7 @@
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
+import { sparkLog } from "./log.ts";
 import { maintainCuriositySeeds, recordProbe, type CuriositySeed } from "./seeds.ts";
 import { pickSeed } from "./triage.ts";
 import { runSparkWorker } from "./worker.ts";
@@ -34,7 +35,10 @@ export async function runSparkExploration(
   record: typeof recordProbe = recordProbe,
 ): Promise<void> {
   const seed = pickSeed(await maintainCuriositySeeds(), new Date(), Math.random);
-  if (!seed) return;
+  if (!seed) {
+    sparkLog("exploration_skipped", { reason: "no_eligible_seed" });
+    return;
+  }
   const result = await exploreSeed(seed, signal);
   const recorded = await record({
     id: seed.id,
@@ -42,6 +46,7 @@ export async function runSparkExploration(
     result: result.kind,
     expectedRevision: seed.revision,
   });
+  sparkLog("probe_recorded", { seed_id: seed.id, kind: result.kind, recorded });
   if (recorded && result.kind === "passed") handoff(result, seed.id);
 }
 
@@ -57,7 +62,7 @@ export async function exploreSeed(
     label: "Finish exploration",
     description: "Submit a passed finding or discard the exploration.",
     parameters,
-    async execute(_id, input) {
+    execute(_id, input) {
       if (
         result ||
         !Value.Check(parameters, input) ||
@@ -70,9 +75,12 @@ export async function exploreSeed(
             ) ||
             !fetched.has(input.sourceUrl)))
       )
-        throw new Error("Invalid exploration result");
+        return Promise.reject(new Error("Invalid exploration result"));
       result = input;
-      return { content: [{ type: "text", text: "Recorded" }], details: undefined };
+      return Promise.resolve({
+        content: [{ type: "text", text: "Recorded" }],
+        details: undefined,
+      });
     },
   };
   await runSparkWorker({

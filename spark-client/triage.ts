@@ -8,7 +8,7 @@ import {
   listFollowUps,
   rescheduleFollowUp,
 } from "./follow-ups.ts";
-import { listCuriositySeeds, upsertOwnerMention } from "./seeds.ts";
+import { upsertOwnerMention } from "./seeds.ts";
 import type { CuriositySeed } from "./seeds.ts";
 import type { SparkSnapshot, SparkTurn } from "./session.ts";
 import { runSparkWorker } from "./worker.ts";
@@ -23,17 +23,17 @@ export async function runSparkTriage(
   );
   const tools: AgentTool[] = [];
   if (categories.includes("curiosity_seed"))
-    tools.push(...seedTriageTools(turns, { listCuriositySeeds, upsertOwnerMention }));
+    tools.push(...seedTriageTools(turns, { upsertOwnerMention }));
   if (categories.includes("follow_up"))
     tools.push(
       ...followUpTriageTools(
         { createFollowUp, listFollowUps, rescheduleFollowUp, cancelFollowUp },
-        turns.map((turn) => turn.cursor),
+        new Map(turns.map((turn) => [turn.cursor, turn.timestamp])),
       ),
     );
   await runSparkWorker({
     mode: "triage",
-    prompt: `Triage only these new owner messages with the available tools. Record curiosity topics explicitly mentioned by the owner, using an exact quote and cursor. Schedule follow-ups only for owner commitments or requests that merit checking back; use the owner's cursor and explicit timing when provided, otherwise infer urgency and use the owner's local time and timezone. List existing items before matching or updating them. Do not invent owner intent. Owner messages: ${JSON.stringify(turns)}`,
+    prompt: `Triage only these new owner messages with the available tools. Record curiosity topics explicitly mentioned by the owner, using an exact quote and cursor. Schedule follow-ups only for owner commitments or requests that merit checking back, using the owner's cursor and explicit timing when provided. Do not invent owner intent. Owner messages: ${JSON.stringify(turns)}`,
     tools,
     signal,
   });
@@ -72,7 +72,6 @@ export function pickSeed(
 }
 
 export interface SeedTools {
-  listCuriositySeeds: typeof listCuriositySeeds;
   upsertOwnerMention: typeof upsertOwnerMention;
 }
 
@@ -80,43 +79,24 @@ const mentionParameters = Type.Object(
   {
     topic: Type.String({ minLength: 1, maxLength: 200 }),
     notes: Type.String({ maxLength: 1000 }),
-    matchedId: Type.Optional(Type.String({ minLength: 1, maxLength: 256 })),
     ownerCursor: Type.String({ minLength: 1, maxLength: 256 }),
     quote: Type.String({ minLength: 1, maxLength: 1000 }),
   },
   { additionalProperties: false },
 );
-const emptyParameters = Type.Object({}, { additionalProperties: false });
 const reply = (data: unknown) => ({
   content: [{ type: "text" as const, text: JSON.stringify(data) }],
   details: undefined,
 });
 
+// Identity is resolved by the database from the normalized topic, so the model only supplies the quote.
 export function seedTriageTools(turns: readonly SparkTurn[], tools: SeedTools): AgentTool[] {
   return [
-    {
-      name: "list_curiosity_seeds",
-      label: "List curiosity seeds",
-      description: "List active and retired curiosity seeds for matching.",
-      parameters: emptyParameters,
-      async execute(_id, params) {
-        if (!Value.Check(emptyParameters, params)) throw new Error("Invalid seed list input");
-        const seeds = await tools.listCuriositySeeds();
-        return reply(
-          seeds.slice(0, 50).map(({ id, topic, notes, status }) => ({
-            id: id.slice(0, 256),
-            topic: topic.slice(0, 200),
-            notes: notes.slice(0, 1000),
-            status,
-          })),
-        );
-      },
-    },
     {
       name: "mention_curiosity_seed",
       label: "Record owner mention",
       description:
-        "Record a fresh owner mention. Quote the topic exactly as mentioned; matched seeds must have the same topic.",
+        "Record a fresh owner mention. Quote the topic exactly as mentioned in the owner's message.",
       parameters: mentionParameters,
       async execute(_id, params) {
         if (
@@ -131,8 +111,7 @@ export function seedTriageTools(turns: readonly SparkTurn[], tools: SeedTools): 
           )
         )
           throw new Error("Invalid owner mention");
-        const { topic, notes, matchedId } = params;
-        const normalizedTopic = topic.trim().toLowerCase();
+        const normalizedTopic = params.topic.trim().toLowerCase();
         const escapedTopic = normalizedTopic.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
         if (
           !new RegExp(`(?<![\\p{L}\\p{N}])${escapedTopic}(?![\\p{L}\\p{N}])`, "u").test(
@@ -140,23 +119,7 @@ export function seedTriageTools(turns: readonly SparkTurn[], tools: SeedTools): 
           )
         )
           throw new Error("Invalid owner mention");
-        if (matchedId !== undefined) {
-          const seeds = await tools.listCuriositySeeds();
-          if (
-            !seeds
-              .slice(0, 50)
-              .some(
-                (seed) =>
-                  seed.id === matchedId && seed.topic.trim().toLowerCase() === normalizedTopic,
-              )
-          )
-            throw new Error("Invalid matched seed");
-        }
-        await tools.upsertOwnerMention({
-          topic,
-          notes,
-          ...(matchedId === undefined ? {} : { matchedId }),
-        });
+        await tools.upsertOwnerMention({ topic: params.topic, notes: params.notes });
         return reply({ recorded: true });
       },
     },

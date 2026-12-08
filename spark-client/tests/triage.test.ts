@@ -44,68 +44,54 @@ it("draws in input order with age decay, temperature and stable softmax", () => 
   expect(pickSeed([a, b], now, () => threshold + 1e-8)).toBe(b);
 });
 
-it("provides bounded list and owner-evidenced mentions only", async () => {
-  const list = vi
-    .fn()
-    .mockResolvedValue(
-      Array.from({ length: 60 }, (_, i) =>
-        seed(String(i), { topic: i === 1 ? "astronomy" : String(i), notes: "n".repeat(3000) }),
-      ),
-    );
+it("exposes one mention tool that records only owner-evidenced mentions", async () => {
   const mention = vi.fn().mockResolvedValue(seed("saved"));
   const tools = seedTriageTools(
     [
       { cursor: "owner-1", role: "owner", text: "Interested in astronomy", timestamp: null },
       { cursor: "assistant-1", role: "assistant", text: "astronomy", timestamp: null },
     ],
-    { listCuriositySeeds: list, upsertOwnerMention: mention },
+    { upsertOwnerMention: mention },
   );
-  expect(tools).toHaveLength(2);
-  const listTool = tools.find((tool) => tool.name === "list_curiosity_seeds")!;
-  const mentionTool = tools.find((tool) => tool.name === "mention_curiosity_seed")!;
-  const listed = await listTool.execute("call", {}, undefined, undefined);
-  const payload = JSON.parse(listed.content[0].type === "text" ? listed.content[0].text : "null");
-  expect(payload).toHaveLength(50);
-  expect(payload[0].notes.length).toBeLessThanOrEqual(1000);
+  expect(tools.map((tool) => tool.name)).toEqual(["mention_curiosity_seed"]);
+  const [mentionTool] = tools;
+  const call = (params: Record<string, unknown>) =>
+    mentionTool.execute("call", params, undefined, undefined);
+
   await expect(
-    mentionTool.execute(
-      "call",
-      { topic: "astronomy", notes: "n", ownerCursor: "assistant-1", quote: "astronomy" },
-      undefined,
-      undefined,
-    ),
+    call({ topic: "astronomy", notes: "n", ownerCursor: "assistant-1", quote: "astronomy" }),
   ).rejects.toThrow();
   await expect(
-    mentionTool.execute(
-      "call",
-      { topic: "astronomy", notes: "n".repeat(1001), ownerCursor: "owner-1", quote: "astronomy" },
-      undefined,
-      undefined,
-    ),
+    call({
+      topic: "astronomy",
+      notes: "n".repeat(1001),
+      ownerCursor: "owner-1",
+      quote: "astronomy",
+    }),
   ).rejects.toThrow();
   await expect(
-    mentionTool.execute(
-      "call",
-      { topic: "astronomy", notes: "n", ownerCursor: "owner-1", quote: "not mentioned" },
-      undefined,
-      undefined,
-    ),
+    call({ topic: "astronomy", notes: "n", ownerCursor: "owner-1", quote: "not mentioned" }),
   ).rejects.toThrow();
-  await mentionTool.execute(
-    "call",
-    { topic: "astronomy", notes: "n", ownerCursor: "owner-1", quote: "astronomy", matchedId: "1" },
-    undefined,
-    undefined,
-  );
-  expect(mention).toHaveBeenCalledWith({ topic: "astronomy", notes: "n", matchedId: "1" });
+  await expect(
+    call({
+      topic: "astronomy",
+      notes: "n",
+      ownerCursor: "owner-1",
+      quote: "astronomy",
+      matchedId: "1",
+    }),
+  ).rejects.toThrow();
+  expect(mention).not.toHaveBeenCalled();
+
+  await call({ topic: "astronomy", notes: "n", ownerCursor: "owner-1", quote: "astronomy" });
+  expect(mention).toHaveBeenCalledWith({ topic: "astronomy", notes: "n" });
 });
 
 it("rejects an unrelated topic even when the owner quote is genuine", async () => {
   const mention = vi.fn();
   const [tool] = seedTriageTools([{ cursor: "1", role: "owner", text: "hello", timestamp: null }], {
-    listCuriositySeeds: vi.fn().mockResolvedValue([]),
     upsertOwnerMention: mention,
-  }).filter((item) => item.name === "mention_curiosity_seed");
+  });
   await expect(
     tool.execute(
       "call",
@@ -115,27 +101,4 @@ it("rejects an unrelated topic even when the owner quote is genuine", async () =
     ),
   ).rejects.toThrow();
   expect(mention).not.toHaveBeenCalled();
-});
-
-it("rejects an unrelated or unknown matched seed but permits a matching retired seed", async () => {
-  const mention = vi.fn().mockResolvedValue(seed("saved"));
-  const list = vi
-    .fn()
-    .mockResolvedValue([
-      seed("retired", { topic: "gardening", status: "retired" }),
-      seed("matching", { topic: "Astronomy", status: "retired" }),
-    ]);
-  const [tool] = seedTriageTools(
-    [{ cursor: "1", role: "owner", text: "I like astronomy", timestamp: null }],
-    { listCuriositySeeds: list, upsertOwnerMention: mention },
-  ).filter((item) => item.name === "mention_curiosity_seed");
-  const params = { topic: "astronomy", notes: "", ownerCursor: "1", quote: "astronomy" };
-  for (const matchedId of ["retired", "unknown"]) {
-    await expect(
-      tool.execute("call", { ...params, matchedId }, undefined, undefined),
-    ).rejects.toThrow();
-  }
-  expect(mention).not.toHaveBeenCalled();
-  await tool.execute("call", { ...params, matchedId: "matching" }, undefined, undefined);
-  expect(mention).toHaveBeenCalledWith({ topic: "astronomy", notes: "", matchedId: "matching" });
 });

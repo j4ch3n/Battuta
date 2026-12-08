@@ -1,3 +1,4 @@
+import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createServer } from "node:net";
 import { request as httpRequest } from "node:http";
@@ -5,15 +6,20 @@ import { triggerSpark } from "../index.ts";
 import { startSparkLocalApi } from "../local-api.ts";
 import { collectSparkSnapshot } from "../session.ts";
 
+type Entry = { id: string; type: string; message: { role: string; content: string } };
+type ToolCall = { name: string; arguments: Record<string, unknown> };
+
 const pi = vi.hoisted(() => ({
-  tools: [] as any[],
-  prompt: vi.fn(),
-  create: vi.fn(),
+  tools: [] as AgentTool[],
+  prompt: vi.fn<(text: string) => Promise<void>>(),
+  create: vi.fn<(options: { customTools: AgentTool[] }) => Promise<unknown>>(),
 }));
 vi.mock("@earendil-works/pi-coding-agent", () => ({
   SessionManager: { inMemory: () => ({}) },
   DefaultResourceLoader: class {
-    reload() {}
+    reload() {
+      return Promise.resolve();
+    }
     getExtensions() {
       return { errors: [] };
     }
@@ -21,12 +27,16 @@ vi.mock("@earendil-works/pi-coding-agent", () => ({
   createAgentSession: pi.create,
 }));
 
-const herald = vi.hoisted(() => ({ call: vi.fn() }));
+const herald = vi.hoisted(() => ({ call: vi.fn<(request: ToolCall) => Promise<unknown>>() }));
 vi.mock("@modelcontextprotocol/sdk/client/index.js", () => ({
   Client: class {
-    connect() {}
-    close() {}
-    callTool(input: unknown) {
+    connect() {
+      return Promise.resolve();
+    }
+    close() {
+      return Promise.resolve();
+    }
+    callTool(input: ToolCall) {
       return herald.call(input);
     }
   },
@@ -35,7 +45,7 @@ vi.mock("@modelcontextprotocol/sdk/client/streamableHttp.js", () => ({
   StreamableHTTPClientTransport: class {},
 }));
 
-const entry = (id: string, content: string) => ({
+const entry = (id: string, content: string): Entry => ({
   id,
   type: "message",
   message: { role: "user", content },
@@ -51,47 +61,50 @@ const followUp = (sourceCursor: string) => ({
   message: "check progress",
   sourceCursor,
   urgency: "high",
-  ownerTime: "2026-12-08T10:00:00Z",
-  timezone: "UTC",
   runAt: "2026-12-09T10:00:00Z",
 });
+const toolNamed = (name: string): AgentTool => {
+  const tool = pi.tools.find((item) => item.name === name);
+  if (!tool) throw new Error(`Tool ${name} was not exposed`);
+  return tool;
+};
 
 beforeEach(() => {
   vi.stubEnv("SUPABASE_URL", "https://supabase.test");
   vi.stubEnv("SUPABASE_SECRET_KEY", "test");
   vi.stubGlobal(
     "fetch",
-    vi.fn(async () => new Response("{}", { status: 200 })),
+    vi.fn(() => Promise.resolve(new Response("{}", { status: 200 }))),
   );
   herald.call.mockReset();
-  herald.call.mockImplementation(async ({ name, arguments: args }) => ({
-    content: [
-      {
-        type: "text",
-        text: JSON.stringify(
-          name === "herald_list_jobs"
-            ? { jobs: [] }
-            : {
-                job: { ...args, id: "1", status: "active" },
-              },
-        ),
-      },
-    ],
-  }));
+  herald.call.mockImplementation(({ name, arguments: args }) =>
+    Promise.resolve({
+      content: [
+        {
+          type: "text",
+          text: JSON.stringify(
+            name === "herald_list_jobs"
+              ? { jobs: [] }
+              : { job: { ...args, id: "1", status: "active" } },
+          ),
+        },
+      ],
+    }),
+  );
   pi.prompt.mockReset().mockResolvedValue(undefined);
-  pi.create.mockReset().mockImplementation(async ({ customTools }) => {
-    pi.tools = customTools;
-    return {
+  pi.create.mockReset().mockImplementation((options) => {
+    pi.tools = options.customTools;
+    return Promise.resolve({
       session: {
-        bindExtensions: async () => {},
+        bindExtensions: () => Promise.resolve(),
         subscribe: () => {},
         prompt: pi.prompt,
         messages: [],
         dispose: () => {},
-        abort: async () => {},
-        extensionRunner: { emit: async () => {} },
+        abort: () => Promise.resolve(),
+        extensionRunner: { emit: () => Promise.resolve() },
       },
-    };
+    });
   });
 });
 afterEach(() => {
@@ -106,8 +119,8 @@ it("runs one worker with selected tools and rejects stale or later owner writes"
     entry("later", "later topic"),
   ];
   pi.prompt.mockImplementationOnce(async () => {
-    const mention = pi.tools.find((tool) => tool.name === "mention_curiosity_seed");
-    const create = pi.tools.find((tool) => tool.name === "create_follow_up");
+    const mention = toolNamed("mention_curiosity_seed");
+    const create = toolNamed("create_follow_up");
     for (const cursor of ["old", "later"]) {
       await expect(
         mention.execute("1", {
@@ -134,7 +147,7 @@ it("runs one worker with selected tools and rejects stale or later owner writes"
   );
   expect(vi.mocked(fetch)).toHaveBeenCalledOnce();
   expect(herald.call).toHaveBeenCalledTimes(2);
-  const prompt = pi.prompt.mock.calls[0][0] as string;
+  const prompt = pi.prompt.mock.calls[0][0];
   expect(prompt).toContain("fresh topic");
   expect(prompt).not.toContain("old topic");
   expect(prompt).not.toContain("later topic");
@@ -150,10 +163,7 @@ it("selects only the requested category and propagates worker errors", async () 
       signal,
     ),
   ).rejects.toThrow("worker failed");
-  expect(pi.tools.map((tool) => tool.name)).toEqual([
-    "list_curiosity_seeds",
-    "mention_curiosity_seed",
-  ]);
+  expect(pi.tools.map((tool) => tool.name)).toEqual(["mention_curiosity_seed"]);
 });
 
 it("does not expose seed tools in a follow-up-only run", async () => {
@@ -209,7 +219,7 @@ it("lets the API acknowledge only its observed cursor after success and not afte
     });
     if (available) break;
   }
-  const entries = [entry("fresh", "fresh")];
+  const entries: Entry[] = [entry("fresh", "fresh")];
   let cursor: string | null = null;
   let finish!: () => void;
   pi.prompt.mockImplementationOnce(
@@ -239,7 +249,7 @@ it("lets the API acknowledge only its observed cursor after success and not afte
         },
         (res) => {
           res.resume();
-          res.on("end", () => resolve(res.statusCode!));
+          res.on("end", () => resolve(res.statusCode ?? 0));
         },
       );
       req.on("error", reject);

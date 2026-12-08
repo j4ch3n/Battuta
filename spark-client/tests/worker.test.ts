@@ -1,29 +1,40 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { runSparkWorker } from "../worker.ts";
 
+type ToolEvent = { toolName: string; input: Record<string, unknown>; isError?: boolean };
+type ToolBlock = { block: true; reason: string } | undefined;
+type Hook = (event: ToolEvent) => ToolBlock;
+interface FakePi {
+  on: (name: string, handler: Hook) => void;
+}
+type Loader = {
+  options: { extensionFactories: ((pi: FakePi) => void)[]; [key: string]: unknown };
+};
+
 const sdk = vi.hoisted(() => {
   let listener: (event: { type: string }) => void = () => {};
   const session = {
-    bindExtensions: vi.fn(async () => {}),
+    bindExtensions: vi.fn(() => Promise.resolve()),
     getActiveToolNames: vi.fn(() => ["fetch_content"]),
     subscribe: vi.fn((fn: typeof listener) => {
       listener = fn;
       return () => {};
     }),
-    prompt: vi.fn(async () => {}),
-    abort: vi.fn(async () => {}),
+    prompt: vi.fn((_text: string) => Promise.resolve()),
+    abort: vi.fn(() => Promise.resolve()),
     dispose: vi.fn(),
-    messages: [],
-    extensionRunner: { emit: vi.fn(async () => {}) },
+    messages: [] as { role: string; stopReason?: string }[],
+    extensionRunner: { emit: vi.fn(() => Promise.resolve()) },
   };
   return {
     session,
-    create: vi.fn(async () => ({ session })),
-    reload: vi.fn(async () => {}),
-    loaders: [] as any[],
+    create: vi.fn((_options: unknown) => Promise.resolve({ session })),
+    reload: vi.fn(() => Promise.resolve()),
+    loaders: [] as { options: unknown }[],
     emit: (event: { type: string }) => listener(event),
   };
 });
+const loader = (index: number) => sdk.loaders[index] as unknown as Loader;
 
 vi.mock("@earendil-works/pi-coding-agent", () => ({
   SessionManager: { inMemory: vi.fn(() => ({})) },
@@ -76,10 +87,10 @@ it("limits exploration fetches to unauthenticated HTTP URLs", async () => {
     tools: [],
     signal: new AbortController().signal,
   });
-  const factory = sdk.loaders[0].options.extensionFactories[0];
-  let guard: (event: any) => any = () => {};
+  const factory = loader(0).options.extensionFactories[0];
+  let guard: Hook = () => undefined;
   factory({
-    on: (event: string, handler: typeof guard) => {
+    on: (event: string, handler: Hook) => {
       if (event === "tool_call") guard = handler;
     },
   });
@@ -91,7 +102,7 @@ it("limits exploration fetches to unauthenticated HTTP URLs", async () => {
   ]) {
     expect(guard({ toolName: "fetch_content", input })).toMatchObject({ block: true });
   }
-  const input = { url: "https://example.com" };
+  const input: Record<string, unknown> = { url: "https://example.com" };
   expect(guard({ toolName: "fetch_content", input })).toBeUndefined();
   expect(input).toMatchObject({ mode: "raw", redirects: "same-origin" });
 });
@@ -105,9 +116,9 @@ it("observes only successful permitted exploration fetches", async () => {
     signal: new AbortController().signal,
     onFetchedUrl,
   });
-  const hooks: Record<string, (event: any) => any> = {};
-  sdk.loaders[0].options.extensionFactories[0]({
-    on: (name: string, handler: (event: any) => any) => {
+  const hooks: Record<string, Hook> = {};
+  loader(0).options.extensionFactories[0]({
+    on: (name: string, handler: Hook) => {
       hooks[name] = handler;
     },
   });
@@ -128,7 +139,7 @@ it("observes only successful permitted exploration fetches", async () => {
     signal: new AbortController().signal,
     onFetchedUrl,
   });
-  expect(sdk.loaders[1].options.extensionFactories).toEqual([]);
+  expect(loader(1).options.extensionFactories).toEqual([]);
   expect(onFetchedUrl).toHaveBeenCalledTimes(1);
 });
 
@@ -156,7 +167,10 @@ it("fails closed if the web extension did not register fetch", async () => {
 
 it("aborts and disposes when the caller aborts", async () => {
   const controller = new AbortController();
-  sdk.session.prompt.mockImplementationOnce(async () => controller.abort());
+  sdk.session.prompt.mockImplementationOnce(() => {
+    controller.abort();
+    return Promise.resolve();
+  });
   await expect(
     runSparkWorker({ mode: "triage", prompt: "", tools: [], signal: controller.signal }),
   ).rejects.toThrow();
@@ -165,8 +179,9 @@ it("aborts and disposes when the caller aborts", async () => {
 });
 
 it("aborts at the turn limit", async () => {
-  sdk.session.prompt.mockImplementationOnce(async () => {
+  sdk.session.prompt.mockImplementationOnce(() => {
     for (let i = 0; i < 20; i++) sdk.emit({ type: "turn_end" });
+    return Promise.resolve();
   });
   await expect(
     runSparkWorker({ mode: "triage", prompt: "", tools: [], signal: new AbortController().signal }),

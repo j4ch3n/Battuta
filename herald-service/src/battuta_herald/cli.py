@@ -14,7 +14,7 @@ import click
 import httpx
 import uvicorn
 
-from battuta_herald.config import HeraldError, Settings
+from battuta_herald.config import DEFAULT_OWNER_TIMEZONE, HeraldError, Settings
 from battuta_herald.drills import DrillInfo, DrillRegistry
 from battuta_herald.schemas import CronSchedule, JobCreate, JobRecord, TargetRole
 from battuta_herald.server import build_app
@@ -80,7 +80,7 @@ async def reconcile_system_jobs(
     """Idempotently create system-owned jobs and raise on ownership conflicts."""
     now = now_utc or datetime.now(timezone.utc)
     outcomes: list[tuple[str, str]] = []
-    owner_timezone = owner_timezone or os.environ.get("HERALD_OWNER_TIMEZONE", "")
+    owner_timezone = owner_timezone or os.environ.get("HERALD_OWNER_TIMEZONE") or DEFAULT_OWNER_TIMEZONE
     try:
         ZoneInfo(owner_timezone)
     except (ZoneInfoNotFoundError, ValueError):
@@ -129,12 +129,15 @@ async def _sync_local_drills(
     settings: Settings,
     zip_paths: tuple[Path, ...],
     drill_id: str | None,
+    preserve_existing: bool = False,
 ) -> list[DrillInfo]:
     registry = DrillRegistry(settings.drills_dir, uv_bin=settings.uv_bin)
     collected: dict[str, DrillInfo] = {}
     if zip_paths:
         for zip_path in zip_paths:
-            for info in await registry.sync_drills(zip_path=zip_path, drill_id=drill_id):
+            for info in await registry.sync_drills(
+                zip_path=zip_path, drill_id=drill_id, preserve_existing=preserve_existing
+            ):
                 collected[info.drill_id] = info
     else:
         for info in await registry.sync_drills(drill_id=drill_id):
@@ -191,11 +194,17 @@ def serve(host: str | None, port: int | None) -> None:
     help="Drill zip archive to unpack and prepare (repeatable).",
 )
 @click.option("--drill-id", default=None, help="Optional single drill_id to prepare/sync.")
-def sync_drill_cmd(zip_paths: tuple[Path, ...], drill_id: str | None) -> None:
+@click.option(
+    "--preserve-existing",
+    is_flag=True,
+    default=False,
+    help="Release install: skip archive drills whose directory already exists, without touching them.",
+)
+def sync_drill_cmd(zip_paths: tuple[Path, ...], drill_id: str | None, preserve_existing: bool) -> None:
     """Unpack/prepare drills on disk and hot-register them if the daemon is running."""
     try:
         settings = Settings.from_env()
-        synced = asyncio.run(_sync_local_drills(settings, zip_paths, drill_id))
+        synced = asyncio.run(_sync_local_drills(settings, zip_paths, drill_id, preserve_existing))
     except HeraldError as exc:
         raise click.ClickException(f"{exc.code}: {exc.message}") from exc
 
@@ -208,7 +217,14 @@ def sync_drill_cmd(zip_paths: tuple[Path, ...], drill_id: str | None) -> None:
         names = ", ".join(p.drill_id for p in invalid)
         raise click.ClickException(f"Drill preparation failed for: {names}")
 
-    if _notify_running_daemon(settings, drill_id):
+    if preserve_existing:
+        # A full daemon sync would re-prepare preserved drills, so notify only what was installed.
+        notified = [_notify_running_daemon(settings, info.drill_id) for info in synced]
+        if any(notified):
+            click.echo("Hot-registered drills with running Herald daemon.")
+        else:
+            click.echo("Herald daemon is not running; drills prepared on disk.")
+    elif _notify_running_daemon(settings, drill_id):
         click.echo("Hot-registered drills with running Herald daemon.")
     else:
         click.echo("Herald daemon is not running; drills prepared on disk.")

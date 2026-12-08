@@ -42,28 +42,16 @@ async function request<T>(path: string, body?: object, singular = false): Promis
   }
 }
 
-export function listCuriositySeeds(): Promise<CuriositySeed[]> {
-  return request("curiosity_seeds?select=*&order=last_mentioned_at.desc&limit=50");
-}
-
 export function maintainCuriositySeeds(): Promise<CuriositySeed[]> {
   return request("rpc/maintain_curiosity_seeds", {});
 }
 
+// The database resolves identity from the normalized topic, renewing or reactivating the same row.
 export function upsertOwnerMention(input: {
   topic: string;
   notes: string;
-  matchedId?: string;
 }): Promise<CuriositySeed> {
-  return request(
-    "rpc/upsert_owner_mention",
-    {
-      p_topic: input.topic,
-      p_notes: input.notes,
-      p_matched_id: input.matchedId ?? null,
-    },
-    true,
-  );
+  return request("rpc/upsert_owner_mention", { p_topic: input.topic, p_notes: input.notes }, true);
 }
 
 export function recordProbe(input: {

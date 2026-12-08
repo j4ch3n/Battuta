@@ -40,6 +40,7 @@ const node = [
   "agent-mail",
   "project-spec",
   "memory-client",
+  "spark-client",
   "usage-report",
   "location-client",
   "assignment-watch",
@@ -81,7 +82,8 @@ const selected = {
       all ||
       changed(`${component}/`) ||
       (mail && ["agent-mail", worker].includes(component)) ||
-      (component === "memory-client" && changed("bots/cos-bot/")),
+      (component === "memory-client" && changed("bots/cos-bot/")) ||
+      (component === "spark-client" && changed("bots/cos-bot/")),
   ),
   python: [
     "scripts",

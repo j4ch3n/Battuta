@@ -55,10 +55,11 @@ Built-in drills shipped in `herald-drills.zip` (`herald-service/drills/`):
 ## CLI and system-owned jobs
 
 - `battuta-herald serve [--host HOST] [--port PORT]`: start the Streamable HTTP MCP server and scheduler loop.
-- `battuta-herald sync-drill [--zip PATH ...] [--drill-id ID]`: safely unpack drill zip archives (rejecting symlinks and path traversal), validate manifests, Jinja2 templates, and `invoke` ASTs, run `uv sync` for `script` drills, and hot-register into a running daemon.
+- `battuta-herald sync-drill [--zip PATH ...] [--drill-id ID] [--preserve-existing]`: safely unpack drill zip archives (rejecting symlinks and path traversal), validate manifests, Jinja2 templates, and `invoke` ASTs, run `uv sync` for `script` drills, and hot-register into a running daemon. `--preserve-existing` is for release installs: an archive drill whose directory already exists is neither read, validated, prepared, nor overwritten, and the daemon is notified only about drills that were installed.
 - `battuta-herald reconcile-system-jobs`: idempotently create system-owned jobs in `herald.db`, raising `ownership_conflict` if an existing record conflicts:
   - `battuta-memory-dream` (`30 5 * * *`, `cos`, `nightly-memory-dream`)
   - `battuta-cos-stance-weekly` (`15 6 * * 1`, `cos`, `weekly-cos-stance`)
+  - `battuta-spark-triage` (`*/15 * * * *`, `cos`, `spark-triage`), `battuta-spark-explore-morning` (`0 10 * * *`), and `battuta-spark-explore-evening` (`30 18 * * *`), both `cos` and `spark-explore`; the three Spark jobs run in `HERALD_OWNER_TIMEZONE`, which defaults to `Europe/London` when unset.
 
 System-owned jobs can only be paused, resumed, skipped, or snoozed (`herald_update_job` with `enabled`, `skip_next`, or `paused_until`); other edits and `herald_cancel_job` are rejected with `system_owned_protected`.
 

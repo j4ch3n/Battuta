@@ -1,10 +1,12 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { runSparkExploration } from "../explore.ts";
+import { runSparkExploration, type PassedResult } from "../explore.ts";
+import type { CuriositySeed, maintainCuriositySeeds, recordProbe } from "../seeds.ts";
+import type { runSparkWorker } from "../worker.ts";
 
 const mocks = vi.hoisted(() => ({
-  maintain: vi.fn(),
-  record: vi.fn(),
-  worker: vi.fn(),
+  maintain: vi.fn<typeof maintainCuriositySeeds>(),
+  record: vi.fn<typeof recordProbe>(),
+  worker: vi.fn<typeof runSparkWorker>(),
 }));
 vi.mock("../seeds.ts", () => ({
   maintainCuriositySeeds: mocks.maintain,
@@ -12,7 +14,7 @@ vi.mock("../seeds.ts", () => ({
 }));
 vi.mock("../worker.ts", () => ({ runSparkWorker: mocks.worker }));
 
-const seed = {
+const seed: CuriositySeed = {
   id: "seed-1",
   topic: "topic",
   notes: "",
@@ -28,7 +30,7 @@ const seed = {
   revision: 3,
 };
 const signal = new AbortController().signal;
-const passed = {
+const passed: PassedResult = {
   kind: "passed",
   angle: "new angle",
   finding: "finding",
@@ -50,10 +52,10 @@ it("does not invoke a worker for an empty pool", async () => {
 
 it("uses the supplied ordered probe writer before handoff", async () => {
   mocks.worker.mockImplementation(async ({ tools, onFetchedUrl }) => {
-    onFetchedUrl(passed.sourceUrl);
+    onFetchedUrl?.(passed.sourceUrl);
     await tools[0].execute("1", passed);
   });
-  const record = vi.fn().mockResolvedValue(true);
+  const record = vi.fn<typeof recordProbe>().mockResolvedValue(true);
   const handoff = vi.fn();
   await runSparkExploration(signal, handoff, record);
   expect(record).toHaveBeenCalledOnce();
@@ -64,9 +66,10 @@ it("uses the supplied ordered probe writer before handoff", async () => {
 it.each(["discarded", "passed"] as const)(
   "persists a %s result before any handoff",
   async (kind) => {
-    const result = kind === "passed" ? passed : { kind, angle: "new angle" };
+    const result: PassedResult | { kind: "discarded"; angle: string } =
+      kind === "passed" ? passed : { kind, angle: "new angle" };
     mocks.worker.mockImplementation(async ({ tools, onFetchedUrl }) => {
-      onFetchedUrl(passed.sourceUrl);
+      onFetchedUrl?.(passed.sourceUrl);
       await tools[0].execute("1", result);
     });
     const handoff = vi.fn(() => expect(mocks.record).toHaveBeenCalledOnce());
@@ -87,7 +90,7 @@ it.each(["conflict", "record error", "worker error"] as const)(
   async (failure) => {
     mocks.worker.mockImplementation(async ({ tools, onFetchedUrl }) => {
       if (failure === "worker error") throw new Error("worker error");
-      onFetchedUrl(passed.sourceUrl);
+      onFetchedUrl?.(passed.sourceUrl);
       await tools[0].execute("1", passed);
     });
     if (failure === "conflict") mocks.record.mockResolvedValue(false);

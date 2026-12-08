@@ -93,6 +93,7 @@ class LauncherEnv(ConfigEnv):
         (self.root / "agent-mail/node_modules").mkdir(parents=True)
         (self.root / "project-spec/node_modules").mkdir(parents=True)
         (self.root / "memory-client/node_modules").mkdir(parents=True)
+        (self.root / "spark-client/node_modules").mkdir(parents=True)
         (self.root / "usage-report/node_modules").mkdir(parents=True)
         (self.root / "location-client/node_modules").mkdir(parents=True)
         (self.root / "assignment-watch/node_modules").mkdir(parents=True)

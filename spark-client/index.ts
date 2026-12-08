@@ -1,7 +1,9 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
 import { runSparkExploration, type PassedResult } from "./explore.ts";
+import { sparkLog } from "./log.ts";
 import { startSparkLocalApi, type TriggerRequest } from "./local-api.ts";
-import { clearPendingAnnealing, recordProbe } from "./seeds.ts";
+import { clearPendingAnnealing, recordProbe, updateCuriositySeed } from "./seeds.ts";
 import { collectSparkSnapshot } from "./session.ts";
 import { runSparkTriage } from "./triage.ts";
 
@@ -31,6 +33,24 @@ export default function spark(
   trigger?: (request: TriggerRequest) => Promise<void>,
 ) {
   if (process.env.AGENT_ROLE !== "cos") return;
+  pi.registerTool({
+    name: "update_curiosity_seed",
+    label: "Update curiosity seed",
+    description:
+      "Record owner feedback on a Spark-proposed curiosity seed: engaged when the owner responds to it, retired when the owner dismisses it. Never expose Spark's internal metadata to the owner.",
+    parameters: Type.Object(
+      {
+        seedId: Type.String({ minLength: 1, maxLength: 64 }),
+        feedback: Type.Union([Type.Literal("engaged"), Type.Literal("retired")]),
+      },
+      { additionalProperties: false },
+    ),
+    async execute(_id, params) {
+      await updateCuriositySeed(params.seedId, params.feedback);
+      sparkLog("seed_feedback", { seed_id: params.seedId, feedback: params.feedback });
+      return { content: [{ type: "text", text: "Recorded" }], details: undefined };
+    },
+  });
   let close: (() => Promise<void>) | undefined;
   let deactivate: (() => void) | undefined;
   let seenOwnerIds = new Set<string>();
@@ -56,7 +76,10 @@ export default function spark(
     await close?.();
     close = undefined;
     const token = process.env.SPARK_LOCAL_TOKEN;
-    if (!token) throw new Error("SPARK_LOCAL_TOKEN is required");
+    if (!token)
+      throw new Error(
+        "SPARK_LOCAL_TOKEN is required for the CoS Spark extension; set it in the CoS environment (see docs/spark.md).",
+      );
     const branch = () => ctx.sessionManager.getBranch();
     seenOwnerIds = new Set(
       branch()
@@ -99,6 +122,7 @@ export default function spark(
             controller.signal,
             (result, seedId) => {
               if (!active) return;
+              sparkLog("handoff_sent", { seed_id: seedId, kind: result.kind });
               pi.sendMessage(
                 {
                   customType: "spark-finding",
@@ -114,7 +138,7 @@ export default function spark(
     });
     close = server.close;
   });
-  pi.on("context", async (_event, ctx) => {
+  pi.on("context", (_event, ctx) => {
     const owners = ctx.sessionManager
       .getBranch()
       .filter((entry) => entry.type === "message" && entry.message.role === "user");

@@ -13,6 +13,7 @@ DEFAULT_PORT = 8905
 DEFAULT_FAILURE_COOLDOWN_SECONDS = 21600
 DEFAULT_MAX_TIMEOUT_SECONDS = 900
 DEFAULT_UV_BIN = "uv"
+DEFAULT_OWNER_TIMEZONE = "Europe/London"
 
 DRILL_ID_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 JOB_NAME_PATTERN = re.compile(r"^[a-z0-9][a-z0-9._-]{1,80}$")
@@ -76,7 +77,7 @@ class Settings:
         drills_raw = source.get("HERALD_DRILLS_DIR") or str(battuta_home / "herald-drills")
         db_raw = source.get("HERALD_DB_PATH") or str(battuta_home / "herald.db")
         locks_raw = source.get("HERALD_LOCKS_DIR") or str(battuta_home / "herald-locks")
-        owner_timezone = source.get("HERALD_OWNER_TIMEZONE") or None
+        owner_timezone = source.get("HERALD_OWNER_TIMEZONE") or DEFAULT_OWNER_TIMEZONE
 
         return cls(
             drills_dir=Path(drills_raw).expanduser(),

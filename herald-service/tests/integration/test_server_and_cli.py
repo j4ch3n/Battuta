@@ -709,7 +709,7 @@ async def test_reconcile_system_jobs_is_idempotent_and_detects_conflict(
     assert "conflict" in res_conflict.output.lower()
 
 
-@pytest.mark.parametrize("zone", ["", "Not/A_Zone"])
+@pytest.mark.parametrize("zone", ["Not/A_Zone"])
 async def test_reconciliation_requires_owner_timezone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, zone: str) -> None:
     monkeypatch.setenv("HERALD_OWNER_TIMEZONE", zone)
     store = HeraldStore(tmp_path / "herald.db")
@@ -723,6 +723,53 @@ async def test_reconciliation_requires_owner_timezone(tmp_path: Path, monkeypatc
         await store.close()
 
 
+async def test_sync_drill_preserve_existing_notifies_only_installed_drills(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import zipfile
+
+    import battuta_herald.cli as cli
+
+    drills_dir = tmp_path / "drills"
+    (drills_dir / "timed-nudge").mkdir(parents=True)
+    (drills_dir / "timed-nudge" / "manifest.toml").write_text("host-customized", encoding="utf-8")
+    bundle = tmp_path / "herald-drills.zip"
+    with zipfile.ZipFile(bundle, "w") as zf:
+        zf.writestr("timed-nudge/manifest.toml", 'kind = "prompt"\ndescription = "Nudge"\n')
+        zf.writestr("timed-nudge/prompt.md", "Ping")
+        zf.writestr("standup-nudge/manifest.toml", 'kind = "prompt"\ndescription = "Standup"\n')
+        zf.writestr("standup-nudge/prompt.md", "Standup")
+    monkeypatch.setenv("HERALD_DRILLS_DIR", str(drills_dir))
+    monkeypatch.setenv("HERALD_DB_PATH", str(tmp_path / "herald.db"))
+    notified: list[str | None] = []
+    monkeypatch.setattr(
+        cli, "_notify_running_daemon", lambda settings, drill_id: notified.append(drill_id) or False
+    )
+
+    result = await asyncio.to_thread(
+        CliRunner().invoke, cli_main, ["sync-drill", "--zip", str(bundle), "--preserve-existing"]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert notified == ["standup-nudge"]
+    assert (drills_dir / "timed-nudge" / "manifest.toml").read_text(encoding="utf-8") == "host-customized"
+    assert (drills_dir / "standup-nudge" / "prompt.md").exists()
+
+
+async def test_reconciliation_defaults_owner_timezone_to_london(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("HERALD_OWNER_TIMEZONE", raising=False)
+    store = HeraldStore(tmp_path / "herald.db")
+    await store.init()
+    try:
+        outcomes = await reconcile_system_jobs(store)
+        assert ("battuta-spark-triage", "created") in outcomes
+        triage = await store.get_job("battuta-spark-triage")
+        assert triage is not None
+        assert triage.schedule.timezone == "Europe/London"
+    finally:
+        await store.close()
+
+
 async def test_invalid_timezone_does_not_block_other_cli_commands(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import battuta_herald.cli as cli
 
@@ -732,7 +779,7 @@ async def test_invalid_timezone_does_not_block_other_cli_commands(tmp_path: Path
     monkeypatch.setattr(cli, "build_app", lambda settings: served.append(settings.owner_timezone))
     monkeypatch.setattr(cli.uvicorn, "run", lambda *args, **kwargs: None)
 
-    async def sync(settings, zip_paths, drill_id):
+    async def sync(settings, zip_paths, drill_id, preserve_existing=False):
         assert settings.owner_timezone == "Not/A_Zone"
         return []
 

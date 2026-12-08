@@ -37,6 +37,7 @@ export default defineConfig(
       "location-client/**/*.ts",
       "assignment-watch/**/*.ts",
       "memory-client/**/*.ts",
+      "spark-client/**/*.ts",
       "assignment-worker/**/*.ts",
     ],
     extends: [js.configs.recommended, tseslint.configs.recommendedTypeChecked],

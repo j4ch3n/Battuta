@@ -1,6 +1,10 @@
 create table public.curiosity_seeds (
   id uuid primary key default gen_random_uuid(),
   topic text not null check (length(btrim(topic)) > 0),
+  -- Identity for owner mentions; the TypeScript side must not diverge from this expression.
+  topic_key text generated always as (
+    btrim(regexp_replace(lower(btrim(regexp_replace(normalize(topic, NFKC), '\s+', ' ', 'g'))), '[.,;:!?]+$', ''))
+  ) stored check (length(topic_key) > 0),
   notes text not null default '',
   interest_level numeric not null default 1.0 check (interest_level >= 0.1),
   ignore_count integer not null default 0 check (ignore_count >= 0),
@@ -14,6 +18,8 @@ create table public.curiosity_seeds (
   revision integer not null default 0,
   check (not pending_annealing or last_delivered_at is not null)
 );
+
+create unique index curiosity_seeds_topic_key on public.curiosity_seeds (topic_key);
 
 create index curiosity_seeds_active_cooldown on public.curiosity_seeds (last_probed_at, last_mentioned_at desc)
   where status = 'active';
@@ -39,26 +45,22 @@ begin
   order by last_mentioned_at desc, id limit 50;
 end $$;
 
-create function public.upsert_owner_mention(p_topic text, p_notes text, p_matched_id uuid default null)
+create function public.upsert_owner_mention(p_topic text, p_notes text)
 returns public.curiosity_seeds language plpgsql security definer set search_path = '' as $$
 declare v_seed public.curiosity_seeds;
 begin
-  if p_matched_id is null then
-    insert into public.curiosity_seeds (topic, notes) values (p_topic, p_notes) returning * into v_seed;
-  else
-    update public.curiosity_seeds set
-      notes = concat_ws(E'\n', nullif(notes, ''), nullif(p_notes, '')),
-      interest_level = interest_level + 0.5,
-      last_mentioned_at = now(),
-      revision = revision + 1,
-      ignore_count = case when status = 'retired' then 0 else ignore_count end,
-      probe_result_discarded_count = case when status = 'retired' then 0 else probe_result_discarded_count end,
-      pending_annealing = case when status = 'retired' then false else pending_annealing end,
-      last_probed_at = case when status = 'retired' then null else last_probed_at end,
-      status = 'active'
-    where id = p_matched_id returning * into v_seed;
-    if not found then raise exception 'curiosity seed not found'; end if;
-  end if;
+  insert into public.curiosity_seeds (topic, notes) values (p_topic, p_notes)
+  on conflict (topic_key) do update set
+    notes = concat_ws(E'\n', nullif(public.curiosity_seeds.notes, ''), nullif(excluded.notes, '')),
+    interest_level = public.curiosity_seeds.interest_level + 0.5,
+    last_mentioned_at = now(),
+    revision = public.curiosity_seeds.revision + 1,
+    ignore_count = case when public.curiosity_seeds.status = 'retired' then 0 else public.curiosity_seeds.ignore_count end,
+    probe_result_discarded_count = case when public.curiosity_seeds.status = 'retired' then 0 else public.curiosity_seeds.probe_result_discarded_count end,
+    pending_annealing = case when public.curiosity_seeds.status = 'retired' then false else public.curiosity_seeds.pending_annealing end,
+    last_probed_at = case when public.curiosity_seeds.status = 'retired' then null else public.curiosity_seeds.last_probed_at end,
+    status = 'active'
+  returning * into v_seed;
   return v_seed;
 end $$;
 
@@ -103,9 +105,9 @@ returns void language sql security definer set search_path = '' as $$
   update public.curiosity_seeds set pending_annealing = false where pending_annealing;
 $$;
 
-revoke all on function public.maintain_curiosity_seeds(), public.upsert_owner_mention(text,text,uuid),
+revoke all on function public.maintain_curiosity_seeds(), public.upsert_owner_mention(text,text),
   public.record_curiosity_probe(uuid,text,text,integer), public.update_curiosity_seed(uuid,text),
   public.clear_pending_annealing() from public, anon, authenticated;
-grant execute on function public.maintain_curiosity_seeds(), public.upsert_owner_mention(text,text,uuid),
+grant execute on function public.maintain_curiosity_seeds(), public.upsert_owner_mention(text,text),
   public.record_curiosity_probe(uuid,text,text,integer), public.update_curiosity_seed(uuid,text),
   public.clear_pending_annealing() to service_role;

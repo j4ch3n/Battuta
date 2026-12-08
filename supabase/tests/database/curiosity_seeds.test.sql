@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
-select plan(49);
+select plan(52);
 
 select ok(not has_table_privilege('anon', 'public.curiosity_seeds', 'SELECT'), 'anon cannot read seeds');
 select ok(not has_table_privilege('authenticated', 'public.curiosity_seeds', 'INSERT'), 'authenticated cannot write seeds');
@@ -10,7 +10,7 @@ select ok(not has_function_privilege('anon', 'public.maintain_curiosity_seeds()'
 select ok(not has_function_privilege('authenticated', 'public.maintain_curiosity_seeds()', 'EXECUTE'), 'authenticated cannot maintain');
 select ok(has_function_privilege('service_role', 'public.maintain_curiosity_seeds()', 'EXECUTE'), 'service role can maintain');
 select ok(not has_function_privilege('authenticated', 'public.record_curiosity_probe(uuid,text,text,integer)', 'EXECUTE'), 'authenticated cannot record probes');
-select ok(not has_function_privilege('anon', 'public.upsert_owner_mention(text,text,uuid)', 'EXECUTE'), 'anon cannot renew seeds');
+select ok(not has_function_privilege('anon', 'public.upsert_owner_mention(text,text)', 'EXECUTE'), 'anon cannot renew seeds');
 select ok((select relrowsecurity from pg_class where oid = 'public.curiosity_seeds'::regclass), 'seeds have RLS');
 select throws_ok($$insert into public.curiosity_seeds(topic, notes, interest_level) values ('a', '', 0)$$, '23514', null, 'interest floor enforced');
 select throws_ok($$insert into public.curiosity_seeds(topic, notes, status) values ('a', '', 'bad')$$, '23514', null, 'status enforced');
@@ -38,12 +38,12 @@ select is((select interest_level from public.curiosity_seeds where topic = 'anne
 select is((select interest_level from public.curiosity_seeds where topic = 'decay'), 0.7::numeric, 'unanswered interest decays once');
 select is((select pending_annealing from public.curiosity_seeds where topic = 'anneal'), false, 'annealing settled once');
 select is((select count(*) from public.curiosity_seeds where status = 'retired'), 3::bigint, 'all retirement conditions applied');
-select is((public.upsert_owner_mention('old', 'fresh', '00000000-0000-0000-0000-000000000002')).id, '00000000-0000-0000-0000-000000000002'::uuid, 'renewal retains identity');
+select is((public.upsert_owner_mention('old', 'fresh')).id,'00000000-0000-0000-0000-000000000002'::uuid, 'renewal retains identity');
 select is((select status from public.curiosity_seeds where topic = 'old'), 'active', 'renewal reactivates');
 select is((select ignore_count + probe_result_discarded_count from public.curiosity_seeds where topic = 'old'), 0, 'renewal clears penalties');
 select is((select last_probed_at from public.curiosity_seeds where topic = 'old'), null::timestamptz, 'renewal clears cooldown');
 select is((select pending_annealing from public.curiosity_seeds where topic = 'old'), false, 'renewal clears pending');
-select is((public.upsert_owner_mention('old', 'more', '00000000-0000-0000-0000-000000000002')).interest_level, 2.0::numeric, 'active mention increases interest');
+select is((public.upsert_owner_mention('old', 'more')).interest_level,2.0::numeric, 'active mention increases interest');
 select is((select notes from public.curiosity_seeds where topic = 'old'), E'fresh\nmore', 'active mention appends context');
 select is((select revision from public.curiosity_seeds where topic = 'old'), 2, 'fresh mentions advance revision');
 select ok(public.record_curiosity_probe('00000000-0000-0000-0000-000000000002', 'one', 'discarded', 2), 'first probe recorded');
@@ -79,7 +79,7 @@ select is((select interest_level from public.curiosity_seeds where topic = 'reti
 insert into public.curiosity_seeds(id, topic, notes)
 values ('00000000-0000-0000-0000-000000000009', 'reactivated', '');
 select public.update_curiosity_seed('00000000-0000-0000-0000-000000000009', 'retired');
-select public.upsert_owner_mention('reactivated', 'new', '00000000-0000-0000-0000-000000000009');
+select public.upsert_owner_mention('reactivated', 'new');
 select ok(not public.record_curiosity_probe('00000000-0000-0000-0000-000000000009', 'stale', 'passed', 0), 'pre-reactivation probe rejected');
 select ok(public.record_curiosity_probe('00000000-0000-0000-0000-000000000009', 'fresh', 'passed', 1), 'reactivated seed accepts current revision');
 insert into public.curiosity_seeds(id, topic, notes, ignore_count)
@@ -92,5 +92,8 @@ select is((select pending_annealing from public.curiosity_seeds where topic = 'r
 update public.curiosity_seeds set last_delivered_at = now() - interval '25 hours' where topic = 'retired owner input';
 select count(*) from public.maintain_curiosity_seeds();
 select is((select interest_level from public.curiosity_seeds where topic = 'retired owner input'), 1.0::numeric, 'owner input prevents retired seed annealing');
+select is((public.upsert_owner_mention('Rust', 'a')).id, (public.upsert_owner_mention('  rust. ', 'b')).id, 'normalized topics share one seed');
+select is((select count(*) from public.curiosity_seeds where topic_key = 'rust'), 1::bigint, 'one row per normalized topic');
+select throws_ok($$insert into public.curiosity_seeds(topic) values ('RUST')$$, '23505', null, 'topic key is unique');
 select * from finish();
 rollback;

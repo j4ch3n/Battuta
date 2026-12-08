@@ -38,7 +38,7 @@ type WorkerInput = {
   prompt: string;
 };
 const finish = (input: WorkerInput, result: unknown) =>
-  input.tools[0].execute("call", result as never, signal, undefined);
+  input.tools[0].execute("call", result, signal, undefined);
 
 beforeEach(() => worker.mockReset());
 

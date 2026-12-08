@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "check": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
     "@earendil-works/pi-agent-core": "1.6.1",
@@ -16,6 +17,7 @@
   },
   "devDependencies": {
     "@types/node": "26.6.11",
+    "@vitest/coverage-v8": "4.1.11",
     "typescript": "~5.9.3",
     "vitest": "4.1.11"
   }

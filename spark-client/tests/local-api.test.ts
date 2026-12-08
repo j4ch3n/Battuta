@@ -84,7 +84,12 @@ it("validates requests and acknowledges only the observed successful triage", as
     ).status,
   ).toBe(400);
   expect((await post("/trigger", body)).status).toBe(202);
-  expect((await (await fetch(`${url}/state`, { headers })).json()).workerRunning).toBe(true);
+  const readState = async () =>
+    (await (await fetch(`${url}/state`, { headers })).json()) as {
+      workerRunning: boolean;
+      hasUnprocessed: boolean;
+    };
+  expect((await readState()).workerRunning).toBe(true);
   expect((await post("/trigger", body)).status).toBe(409);
   entries.push({
     id: "b",
@@ -94,7 +99,7 @@ it("validates requests and acknowledges only the observed successful triage", as
   });
   finish();
   await vi.waitFor(() => expect(cursor).toBe("a"));
-  expect((await (await fetch(`${url}/state`, { headers })).json()).hasUnprocessed).toBe(true);
+  expect((await readState()).hasUnprocessed).toBe(true);
   expect((await post("/state/ack", JSON.stringify({ cursor: "invalid" }))).status).toBe(400);
   expect((await post("/state/ack", JSON.stringify({ cursor: "b" }))).status).toBe(200);
   expect(cursor).toBe("b");
@@ -114,9 +119,7 @@ it("releases admission on failed worker without acknowledging", async () => {
     token: "secret",
     snapshot,
     ack,
-    trigger: async () => {
-      throw new Error("failure");
-    },
+    trigger: () => Promise.reject(new Error("failure")),
   });
   close = api.close;
   await fetch(`http://127.0.0.1:${p}/state`, { headers: { authorization: "Bearer secret" } });
