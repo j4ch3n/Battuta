@@ -65,18 +65,25 @@ test("injects the owner card and recalls before each owner message", async () =>
     memory_recall: {
       status: "ok",
       sources: { memories: "ok", ephemeral: "ok" },
-      ephemeral: [],
-      memories: [
-        { type: "entity", project: "mocktest", abstract: "Acme Ltd is the client", body: "" },
+      reranked: true,
+      results: [
+        {
+          source: "memory",
+          score: 0.9,
+          item: {
+            type: "entity",
+            project: "mocktest",
+            abstract: "Acme Ltd",
+            text: "Acme Ltd is the client",
+          },
+        },
       ],
+      memories: [],
+      ephemeral: [],
     },
   });
   const { pi, tools, handle } = fakePi();
-  memoryClient(pi, client as MemoryClient, () =>
-    Promise.resolve(
-      JSON.stringify({ items: [{ text: "Acme Ltd is the client", candidate_ids: ["m0"] }] }),
-    ),
-  );
+  memoryClient(pi, client as MemoryClient);
   expect([...tools.keys()]).toEqual(["memory_recall", "memory_types"]);
   await handle("session_start", {});
   const sections: Record<string, string> = {};
@@ -90,7 +97,7 @@ test("injects the owner card and recalls before each owner message", async () =>
   expect(result.message.content).toContain("Acme Ltd is the client [entity/mocktest]");
   expect(calls.at(-1)).toEqual([
     "memory_recall",
-    { query: "who is the MockTest client?", limit: 8 },
+    { query: "who is the MockTest client?", limit: 5 },
   ]);
   const context = handle("context", {
     messages: [
@@ -102,72 +109,44 @@ test("injects the owner card and recalls before each owner message", async () =>
   expect(context.messages).toHaveLength(2);
 });
 
-test("selection gets redacted visible history but not the current message", async () => {
-  vi.stubEnv("AGENT_ROLE", "cos");
-  const branch = [
-    { id: "a", type: "message", message: { role: "user", content: "Bearer secret-value" } },
-    {
-      id: "b",
-      type: "message",
-      message: { role: "assistant", content: [{ type: "text", text: "visible <!-- hidden -->" }] },
-    },
-    { id: "c", type: "message", message: { role: "user", content: "current" } },
-  ];
-  const { pi, handle } = fakePi(branch);
-  const { client } = fakeMemory({
-    memory_recall: {
-      status: "ok",
-      sources: { memories: "ok", ephemeral: "ok" },
-      memories: [{ type: "fact", project: "p", abstract: "a", body: "" }],
-      ephemeral: [],
-    },
-  });
-  const runner = vi.fn((_request: string, _signal: AbortSignal) => Promise.resolve('{"items":[]}'));
-  memoryClient(pi, client as MemoryClient, runner);
-  await handle("before_agent_start", {
-    messageType: "user",
-    prompt: "current",
-    systemPromptOptions: { sections: {} },
-  });
-  const request = JSON.parse(runner.mock.calls[0][0]) as { recent: unknown };
-  expect(request.recent).toEqual([
-    { role: "user", text: "Bearer [REDACTED]" },
-    { role: "assistant", text: "visible" },
-  ]);
-});
-
-test("a newer turn cancels the previous selection", async () => {
-  vi.stubEnv("AGENT_ROLE", "cos");
-  const { pi, handle } = fakePi();
-  const { client } = fakeMemory({
-    memory_recall: {
-      status: "ok",
-      sources: { memories: "ok", ephemeral: "ok" },
-      memories: [{ type: "fact", project: "p", abstract: "a", body: "" }],
-      ephemeral: [],
-    },
-  });
-  let firstSignal: AbortSignal | undefined;
-  const runner = vi.fn((_request: string, signal: AbortSignal) => {
-    if (!firstSignal) {
-      firstSignal = signal;
-      return new Promise<string>((_, reject) =>
+function hangingClient() {
+  const client = {
+    call: vi.fn((name: string, _args: unknown, signal: AbortSignal) => {
+      if (name !== "memory_recall") return Promise.resolve({});
+      return new Promise((_, reject) =>
         signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true }),
       );
-    }
-    return Promise.resolve('{"items":[]}');
-  });
-  memoryClient(pi, client as MemoryClient, runner);
+    }),
+    uploadArchive: vi.fn(),
+  };
+  return client;
+}
+
+test("a newer turn cancels the previous recall", async () => {
+  vi.stubEnv("AGENT_ROLE", "cos");
+  const { pi, handle } = fakePi();
+  const client = hangingClient();
+  memoryClient(pi, client as unknown as MemoryClient);
   const event = { messageType: "user", prompt: "current", systemPromptOptions: { sections: {} } };
   const first = handle("before_agent_start", event);
-  await vi.waitFor(() => expect(firstSignal).toBeDefined());
+  await vi.waitFor(() => expect(client.call).toHaveBeenCalledTimes(1));
+  const firstSignal = (client.call.mock.calls[0] as unknown[])[2] as AbortSignal;
+  client.call.mockImplementation(() =>
+    Promise.resolve({
+      status: "ok",
+      sources: { memories: "ok", ephemeral: "ok" },
+      results: [],
+      memories: [],
+      ephemeral: [],
+    }),
+  );
   const second = handle("before_agent_start", event);
   expect(await first).toBeUndefined();
-  expect(firstSignal?.aborted).toBe(true);
+  expect(firstSignal.aborted).toBe(true);
   expect(((await second) as Injected).message.content).toContain("no relevant memory");
 });
 
-test("the shared deadline cancels selection and reports an unavailable memory", async () => {
+test("the shared deadline cancels recall and reports an unavailable memory", async () => {
   vi.useFakeTimers();
   const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
     const controller = new AbortController();
@@ -177,28 +156,17 @@ test("the shared deadline cancels selection and reports an unavailable memory", 
   try {
     vi.stubEnv("AGENT_ROLE", "cos");
     const { pi, handle } = fakePi();
-    const { client } = fakeMemory({
-      memory_recall: {
-        status: "ok",
-        sources: { memories: "ok", ephemeral: "ok" },
-        memories: [{ type: "fact", project: "p", abstract: "a", body: "" }],
-        ephemeral: [],
-      },
-    });
-    let selectionSignal: AbortSignal | undefined;
-    memoryClient(pi, client as MemoryClient, (_request, signal) => {
-      selectionSignal = signal;
-      return new Promise(() => {});
-    });
+    const client = hangingClient();
+    memoryClient(pi, client as unknown as MemoryClient);
     const pending = handle("before_agent_start", {
       messageType: "user",
       prompt: "current",
       systemPromptOptions: { sections: {} },
     });
-    await Promise.resolve();
-    await Promise.resolve();
+    await vi.waitFor(() => expect(client.call).toHaveBeenCalledTimes(1));
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(selectionSignal?.aborted).toBe(true);
+    const signal = (client.call.mock.calls[0] as unknown[])[2] as AbortSignal;
+    expect(signal.aborted).toBe(true);
     expect(((await pending) as Injected).message.content).toContain("Memory unavailable");
   } finally {
     timeout.mockRestore();

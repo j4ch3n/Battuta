@@ -3,14 +3,10 @@ import { randomUUID } from "node:crypto";
 import { Type } from "typebox";
 import { captureFetchResult, localCaptureClient } from "../web-capture/index.ts";
 import { abortable } from "./abortable.ts";
-import { modelCurator } from "./curator-model.ts";
-import type { ModelRunner, RecentMessage } from "./curator.ts";
 import { MemoryClient } from "./mcp-client.ts";
 import { ownerCard } from "./owner-card.ts";
-import { redact } from "./privacy.ts";
 import { loadProjectCatalog } from "./projects.ts";
 import { failureReason, runRecall } from "./recall.ts";
-import { collectMessages } from "./session-messages.ts";
 import { transcribeTelegramVoice } from "./voice-input.ts";
 
 const RECALL_DEADLINE_MS = 60_000;
@@ -32,11 +28,7 @@ function promptText(event: {
 }
 
 /** CoS memory: owner card at session start and after compaction, recall before each reply. */
-export default function memoryClient(
-  pi: ExtensionAPI,
-  client = new MemoryClient(),
-  runner?: ModelRunner,
-) {
+export default function memoryClient(pi: ExtensionAPI, client = new MemoryClient()) {
   if (process.env.AGENT_ROLE !== "cos") return;
   let card = "Owner profile not loaded yet.";
   const latest = new Map<string, string>();
@@ -82,21 +74,7 @@ export default function memoryClient(
     const signal = ctx.signal
       ? AbortSignal.any([ctx.signal, controller.signal, AbortSignal.timeout(RECALL_DEADLINE_MS)])
       : AbortSignal.any([controller.signal, AbortSignal.timeout(RECALL_DEADLINE_MS)]);
-    const messages = collectMessages(ctx.sessionManager.getBranch());
-    if (messages.at(-1)?.speaker === "owner" && messages.at(-1)?.text === redact(query))
-      messages.pop();
-    let remaining = 6000;
-    const recent: RecentMessage[] = [];
-    for (const message of messages.slice(-3).reverse()) {
-      const text = message.text.slice(-remaining);
-      if (text) recent.unshift({ role: message.speaker === "owner" ? "user" : "assistant", text });
-      remaining -= text.length;
-      if (!remaining) break;
-    }
-    const content = await abortable(
-      runRecall(client, query, signal, runner ?? modelCurator(ctx), recent),
-      signal,
-    ).catch(
+    const content = await abortable(runRecall(client, query, signal), signal).catch(
       (error: unknown) =>
         `Memory unavailable: ${failureReason(error)}. Continue without it and tell the owner if it matters.`,
     );

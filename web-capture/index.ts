@@ -1,5 +1,3 @@
-import { cachedOriginalPages } from "./original-pages.ts";
-
 export interface EphemeralCapture {
   kind: "web";
   source: { url: string; title: string };
@@ -99,15 +97,12 @@ export async function captureFetchResult<
     event.details && typeof event.details === "object"
       ? (event.details as Record<string, unknown>)
       : {};
-  const mayBeAnswer =
+  // Answer mode returns a generated answer in structuredContent, not the original page, so nothing is captured.
+  const answerMode =
     input.mode === "answer" ||
     details.mode === "answer" ||
     (input.mode === undefined && input.prompt !== undefined);
-  const urls = mayBeAnswer
-    ? await cachedOriginalPages(structured.responseId ?? details.responseId, signal).catch(() => [])
-    : Array.isArray(structured.urls)
-      ? structured.urls
-      : [];
+  const urls = !answerMode && Array.isArray(structured.urls) ? structured.urls : [];
   const validInput =
     typeof input.url === "string" ||
     (Array.isArray(input.urls) &&

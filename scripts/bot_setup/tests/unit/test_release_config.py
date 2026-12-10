@@ -52,9 +52,11 @@ def test_release_reconciles_herald_system_jobs(deployment, tmp_path, monkeypatch
     assert kwargs["env"]["HOME"] == str(home)
 
 
-def test_missing_herald_cli_fails_before_writes(deployment, tmp_path):
+def test_missing_herald_cli_fails_before_writes(deployment, tmp_path, monkeypatch):
     root, home, env_file = deployment
     (tmp_path / "stub-bin/battuta-herald").unlink()
+    # Only the stub directory is searchable, so a host-installed battuta-herald cannot satisfy the check.
+    monkeypatch.setenv("PATH", str(tmp_path / "stub-bin"))
     with pytest.raises(click.ClickException, match="battuta-herald"):
         release.configure_release(root, env_file=env_file, home=home)
     assert not home.exists()

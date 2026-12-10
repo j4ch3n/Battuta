@@ -22,9 +22,8 @@ server.
 The default endpoint is `http://127.0.0.1:8901/mcp`.
 `BATTUTA_MEMORY_HOST`, `BATTUTA_MEMORY_PORT`, and `BATTUTA_MEMORY_DATA_DIR`
 override binding and storage; remote binding is unsupported.
-`BATTUTA_MEMORY_DREAM_MODEL` selects only the nightly dream model.
-Pre-reply recall selection uses CoS's current model through Pi's model registry,
-with its configured provider and authentication. Only one server owns a data directory. Bots want the memory
+`BATTUTA_MEMORY_DREAM_MODEL` selects only the nightly dream model. Recall uses no
+language model: reranking runs on the local Qwen3 reranker. Only one server owns a data directory. Bots want the memory
 unit but do not require it: memory failure must not stop conversations.
 Use `journalctl --user -u battuta-memory` for diagnostics.
 
@@ -56,9 +55,9 @@ index can be deleted and is rebuilt from the files.
 
 ## Recall
 
-Hybrid search: BM25 with the `cjk` tokenizer (English and Chinese), plus local
-Qwen3-Embedding-0.6B vectors, combined with memory weight and recency decay.
-`memory_recall` maps its inputs:
+Long-term candidates come from hybrid search: BM25 with the `cjk` tokenizer
+(English and Chinese), plus local Qwen3-Embedding-0.6B vectors. `memory_recall`
+maps its inputs:
 
 | Input                | Result                                            |
 | -------------------- | ------------------------------------------------- |
@@ -73,27 +72,44 @@ from that message, and injects only the newest result as context. The owner card
 (global overview plus one line per project) is injected at session start and after
 compaction.
 
-Every query searches long-term memory and the ephemeral index concurrently.
-Project and type filters apply only to long-term memories; web passages are still
-included. The response reports each source as `ok` or `unavailable`, preserving
-the other source's results on failure. CoS passes candidates, source status and
-bounded recent conversation to its current model in an isolated request to
-select or rephrase relevant context with source attribution. An unavailable
-source is not treated as having no matches. The combined recall and selection deadline is 60 seconds.
-On failure, CoS receives a sanitized notice rather than unselected candidates.
-Source passages and conversation sent to the selector are exposed to that model,
-including passages from authenticated pages.
+Every query searches long-term memory and the ephemeral index concurrently. Each
+search returns twice its output size: long-term returns `2 × limit` matched chunks
+(`limit` is the long-term output, 5 for CoS's pre-turn recall, 10 by default), and
+ephemeral returns 8 chunks. The local Qwen3-Reranker-0.6B model scores each
+query–chunk pair once, so both sources share one scale.
+
+- Long-term scores are adjusted for recency in log-odds space:
+  `sigmoid(logit(p) + log(r))`, where `r` is the agent-memory recency factor
+  (180-day half-life, floor 0.25). Memory weight is not applied.
+- Ephemeral chunks are short-term, so recency does not apply.
+- Output: long-term returns `limit` chunks. Ephemeral returns 4, spread across
+  source documents: each document may contribute at most `ceil(4 / documents)`,
+  and unused slots go to the best remaining chunks.
+- Response `results` is the merged list of `{source, score, item}` pairs, sorted
+  by score. `memories` and `ephemeral` hold the same items by source.
+
+If the reranker is unavailable or fails, the same pool is ranked by retrieval
+similarity instead: fused relevance for long-term and cosine similarity for
+ephemeral, with no recency. The response then carries `reranked: false`. The
+service logs the fallback without query or page text.
+
+Project and type filters constrain only long-term search. Ephemeral passages
+belong to the global scope, so they are always included. The response reports
+each source as `ok` or `unavailable`, preserving the other source's results on
+failure. An unavailable source is not treated as having no matches. Recall
+never calls a language model, so pre-turn latency is the search plus one
+reranker pass per candidate.
 
 CoS and Spark capture successful textual direct `fetch_content` results into
 the ephemeral store, including authenticated results. Credentials, headers,
 cookies, fragments and sensitive URL query values are not retained as metadata.
 Capture failures are reported alongside the original tool result. Search
-background fetches are not captured. For explicit or default answer mode, capture
-reads the original text from the pinned web plugin's local fetch cache, without
-refetching or changing the answer. Missing or invalid cached originals produce
-a capture notice; generated answers are never stored as original pages.
-Extract-mode results are captured only when original
-text is available. The plugin's extracted text may itself omit page content.
+background fetches are not captured. Capture uses only the result the web-access
+plugin returns by default (`structuredContent.urls`). It does not read the
+plugin's cache or any other private format. Answer-mode results are generated
+answers rather than original pages, so they are reported as unavailable and not
+stored. Extract-mode results are captured only when the result carries original
+page text.
 
 ## Nightly dream
 

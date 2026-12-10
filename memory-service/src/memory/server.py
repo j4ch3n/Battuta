@@ -52,8 +52,8 @@ READ_TOOLS = ("recall", "types", "project_overview", "project_descriptions")
 
 
 class MemoryApi:
-    def __init__(self, config, store, ephemeral=None):
-        self.config, self.store, self.reads = config, store, Reads(store, ephemeral)
+    def __init__(self, config, store, ephemeral=None, reranker=None):
+        self.config, self.store, self.reads = config, store, Reads(store, ephemeral, reranker)
         self.ephemeral = ephemeral
 
     def refresh_catalog(self):
@@ -119,7 +119,7 @@ def loopback_request(request) -> bool:
     return host in LOOPBACK and (origin is None or urlsplit(origin).hostname in LOOPBACK)
 
 
-def memory_mount(config, open_store, security, get_embedder):
+def memory_mount(config, open_store, security, get_embedder, get_reranker=lambda: None):
     """Memory's routes and the context that runs them. open_store() is called at startup, after the parent loads the model."""
     holder = {}
     capture_limit = anyio.CapacityLimiter(MAX_INFLIGHT_CAPTURES)
@@ -173,7 +173,7 @@ def memory_mount(config, open_store, security, get_embedder):
     @asynccontextmanager
     async def run():
         ephemeral = await anyio.to_thread.run_sync(EphemeralStore, config.data_dir / "ephemeral", get_embedder())
-        api = MemoryApi(config, open_store(), ephemeral)
+        api = MemoryApi(config, open_store(), ephemeral, get_reranker())
         await anyio.to_thread.run_sync(api.refresh_catalog)
         holder["api"] = api
         try:

@@ -335,14 +335,6 @@ class EphemeralStore:
                 return []
             vector = np.asarray(self.embedder.embed_query(query, task=MEMORY_TASK), dtype=np.float32)
             scores = np.stack([np.frombuffer(row["vector"], dtype=np.float32) for row in rows]) @ vector
-            terms = set(query.casefold().split())
-            lexical = [sum(term in row["text"].casefold() for term in terms) for row in rows]
-            vector_order = sorted(range(len(rows)), key=lambda i: (-scores[i], rows[i]["id"], rows[i]["ordinal"]))
-            lexical_order = sorted(range(len(rows)), key=lambda i: (-lexical[i], rows[i]["id"], rows[i]["ordinal"]))
-            ranks = {index: 1 / (60 + rank) for rank, index in enumerate(vector_order, 1)}
-            for rank, index in enumerate(lexical_order, 1):
-                if lexical[index]:
-                    ranks[index] += 1 / (60 + rank)
-            order = sorted(ranks, key=lambda i: (-ranks[i], rows[i]["id"], rows[i]["ordinal"]))[:limit]
+            order = sorted(range(len(rows)), key=lambda i: (-scores[i], rows[i]["id"], rows[i]["ordinal"]))[:limit]
             return [{"document_id": rows[i]["id"], "chunk": rows[i]["ordinal"], "title": rows[i]["title"],
-                     "url": rows[i]["url"], "text": rows[i]["text"][:2000]} for i in order]
+                     "url": rows[i]["url"], "text": rows[i]["text"][:2000], "score": float(scores[i])} for i in order]
