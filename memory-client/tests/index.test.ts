@@ -64,7 +64,7 @@ test("injects the owner card and recalls before each owner message", async () =>
     memory_project_descriptions: { descriptions: { mocktest: "Banking prototype" } },
     memory_recall: {
       status: "ok",
-      curator_model: "test",
+      sources: { memories: "ok", ephemeral: "ok" },
       ephemeral: [],
       memories: [
         { type: "entity", project: "mocktest", abstract: "Acme Ltd is the client", body: "" },
@@ -117,7 +117,7 @@ test("selection gets redacted visible history but not the current message", asyn
   const { client } = fakeMemory({
     memory_recall: {
       status: "ok",
-      curator_model: "test",
+      sources: { memories: "ok", ephemeral: "ok" },
       memories: [{ type: "fact", project: "p", abstract: "a", body: "" }],
       ephemeral: [],
     },
@@ -142,7 +142,7 @@ test("a newer turn cancels the previous selection", async () => {
   const { client } = fakeMemory({
     memory_recall: {
       status: "ok",
-      curator_model: "test",
+      sources: { memories: "ok", ephemeral: "ok" },
       memories: [{ type: "fact", project: "p", abstract: "a", body: "" }],
       ephemeral: [],
     },
@@ -180,7 +180,7 @@ test("the shared deadline cancels selection and reports an unavailable memory", 
     const { client } = fakeMemory({
       memory_recall: {
         status: "ok",
-        curator_model: "test",
+        sources: { memories: "ok", ephemeral: "ok" },
         memories: [{ type: "fact", project: "p", abstract: "a", body: "" }],
         ephemeral: [],
       },

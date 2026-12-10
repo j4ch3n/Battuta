@@ -1,4 +1,6 @@
 """Read side shared by both MCP endpoints: recall mapping, project overviews and the owner card."""
+from concurrent.futures import ThreadPoolExecutor
+
 from agent_memory.core.recall import Recall
 
 from .layout import CONVERSATION_TYPES, OVERVIEW
@@ -9,8 +11,8 @@ ABSTRACT_LIMIT = 50
 
 
 class Reads:
-    def __init__(self, store, ephemeral=None, curator_model=None):
-        self.store, self.ephemeral, self.curator_model = store, ephemeral, curator_model
+    def __init__(self, store, ephemeral=None):
+        self.store, self.ephemeral = store, ephemeral
 
     def types(self) -> list[dict]:
         return [{"type": schema.type, "description": schema.description} for schema in self.store.schemas.all() if schema.type in CONVERSATION_TYPES]
@@ -70,7 +72,25 @@ class Reads:
                     active = [record for record in self.store.records() if project_of(record) == segment and record.type != OVERVIEW]
                     memories.extend({**self._memory(record), "body": ""} for record in sorted(active, key=lambda r: (r.type, r.name))[:ABSTRACT_LIMIT])
             result = {"status": "ok", "memories": memories}
-            return result | {"ephemeral": [], "curator_model": self.curator_model} if self.ephemeral else result
+            return result | {"ephemeral": []} if self.ephemeral else result
+        if self.ephemeral is None:
+            return {"status": "ok", "memories": self._recall_memories(segments, types, query, limit)}
+        result = {"status": "ok", "sources": {}}
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            searches = {
+                "memories": pool.submit(self._recall_memories, segments, types, query, limit),
+                "ephemeral": pool.submit(self.ephemeral.search, query, limit),
+            }
+            for source, future in searches.items():
+                try:
+                    result[source] = future.result()
+                    result["sources"][source] = "ok"
+                except Exception:
+                    result[source] = []
+                    result["sources"][source] = "unavailable"
+        return result
+
+    def _recall_memories(self, segments, types, query, limit):
         recall = Recall(self.store)
         if segments:
             hits = [hit for segment in segments for kind in (types or CONVERSATION_TYPES) for hit in recall.recall(query, scope=f"{kind}/{segment}", limit=limit)]
@@ -79,12 +99,4 @@ class Reads:
         best = {}
         for hit in sorted(hits, key=lambda hit: hit.score, reverse=True):
             best.setdefault(hit.name, hit)
-        memories = [self._memory(record) for hit in list(best.values())[:limit] if (record := self.store.find(hit.name)) is not None]
-        result = {"status": "ok", "memories": memories}
-        if self.ephemeral:
-            try:
-                passages = self.ephemeral.search(query, limit)
-            except Exception as error:
-                raise RuntimeError("Ephemeral backend unavailable") from error
-            result.update(ephemeral=[] if projects or types else passages, curator_model=self.curator_model)
-        return result
+        return [self._memory(record) for hit in list(best.values())[:limit] if (record := self.store.find(hit.name)) is not None]

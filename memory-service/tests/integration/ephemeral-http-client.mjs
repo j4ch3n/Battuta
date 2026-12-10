@@ -132,7 +132,7 @@ for (const path of ["/mcp", "/mcp/read"]) {
   const payload = (await response.json()).result.structuredContent;
   assert.equal(payload.ok, true);
   assert.equal(payload.data.status, "ok");
-  assert.ok(payload.data.curator_model);
+  assert.deepEqual(payload.data.sources, { memories: "ok", ephemeral: "ok" });
   assert.deepEqual(
     payload.data.ephemeral.map(({ title, url: source, text }) => ({ title, source, text })),
     [
