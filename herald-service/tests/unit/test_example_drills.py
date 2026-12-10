@@ -5,6 +5,7 @@ import json
 import shutil
 import tomllib
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -46,6 +47,8 @@ class FakeContext:
     cmd_calls: list[list[str]] = field(default_factory=list)
     decide_calls: list[dict[str, Any]] = field(default_factory=list)
     schedule_calls: list[dict[str, Any]] = field(default_factory=list)
+    assess_handler: Any = None
+    assess_calls: list[dict[str, Any]] = field(default_factory=list)
 
     async def run_cmd(
         self,
@@ -71,6 +74,12 @@ class FakeContext:
         if self.decide_handler is None:
             return DecisionResult(notify=True, notify_probability=0.9)
         return await self.decide_handler(question, data)
+
+    async def assess(self, prompt: str, *, schema: dict[str, Any], data: Any = None) -> dict[str, Any]:
+        self.assess_calls.append({"prompt": prompt, "schema": schema, "data": data})
+        if self.assess_handler is None:
+            raise RuntimeError("no assessment handler configured")
+        return await self.assess_handler(schema, data)
 
     async def schedule(self, job: dict[str, Any]) -> dict[str, Any]:
         self.schedule_calls.append(dict(job))
@@ -117,7 +126,12 @@ async def test_all_drills_register_ready_and_pass_ast_and_zero_deps(tmp_path: Pa
         assert drill_info.pyproject_file is not None
         assert validate_invoke_ast(drill_info.drill_file.read_text(encoding="utf-8")) == []
         pyproject = tomllib.loads(drill_info.pyproject_file.read_text(encoding="utf-8"))
-        expected_deps = ["Jinja2>=3.1,<4"] if script_id in ("email-watch", "calendar-planner") else []
+        if script_id == "calendar-planner":
+            expected_deps = ["Jinja2>=3.1,<4", "pydantic>=2,<3"]
+        elif script_id == "email-watch":
+            expected_deps = ["Jinja2>=3.1,<4"]
+        else:
+            expected_deps = []
         assert pyproject["project"]["dependencies"] == expected_deps
 
 
@@ -413,25 +427,160 @@ async def test_calendar_plans_pre_and_post_messages_from_today_events(tmp_path: 
     async def decide_handler(question: str, data: Any) -> DecisionResult:
         return DecisionResult(notify=True, notify_probability=0.9)
 
-    ctx = FakeContext("calendar-planner", DRILLS_ROOT / "calendar-planner", gog_handler, decide_handler=decide_handler)
+    async def assess_handler(schema: dict[str, Any], data: Any) -> dict[str, Any]:
+        if "pre_lead_minutes" in schema["properties"]:
+            return {
+                "pre_lead_minutes": 60,
+                "preparation_actions": ["Bring the draft"],
+                "reason": "needs slides",
+            }
+        return {"post_delay_minutes": 30, "post_opener": "Did the review settle the design?", "reason": "decision"}
+
+    ctx = FakeContext(
+        "calendar-planner",
+        DRILLS_ROOT / "calendar-planner",
+        gog_handler,
+        decide_handler=decide_handler,
+        assess_handler=assess_handler,
+    )
     result = InvokeResult.model_validate(await invoke(ctx, {}))
 
     questions = [call["question"] for call in ctx.decide_calls]
     assert any("before" in q for q in questions) and any("follow-up" in q for q in questions)
     assert len(ctx.decide_calls) == 2
+    assert len(ctx.assess_calls) == 2
 
     run_times = {job["schedule"]["run_at"] for job in ctx.schedule_calls}
-    assert "2099-01-01T09:45:00+00:00" in run_times
-    assert "2099-01-01T11:10:00+00:00" in run_times
+    assert "2099-01-01T09:00:00+00:00" in run_times
+    assert "2099-01-01T11:30:00+00:00" in run_times
     assert all(job["drill_id"] == "timed-nudge" for job in ctx.schedule_calls)
     messages = [job["params"]["message"] for job in ctx.schedule_calls]
     assert any("Owner is going to Design review at 10:00 (Room 4)" in m for m in messages)
-    assert any("Owner just finished Design review" in m for m in messages)
+    assert any("Design review ended at 11:00. Did the review settle the design?" in m for m in messages)
     assert result.notify is True
 
     # Second run on the same events makes no new decisions.
     await invoke(ctx, {})
     assert len(ctx.decide_calls) == 2
+    assert len(ctx.assess_calls) == 2
+
+
+def _calendar_gog(event: dict[str, Any]):
+    async def gog_handler(cmd: list[str]) -> CmdResult:
+        if cmd[:3] == ["gog", "auth", "list"]:
+            return CmdResult(
+                returncode=0,
+                stdout=json.dumps([{"email": "alice@example.com", "services": ["calendar"], "valid": True}]),
+                stderr="",
+            )
+        return CmdResult(returncode=0, stdout=json.dumps([event]), stderr="")
+
+    return gog_handler
+
+
+async def _run_calendar(event: dict[str, Any], assess_handler: Any, params: dict[str, Any] | None = None) -> FakeContext:
+    invoke = _load_drill_invoke("calendar-planner")
+
+    async def yes(question: str, data: Any) -> DecisionResult:
+        return DecisionResult(notify=True, notify_probability=0.9)
+
+    ctx = FakeContext(
+        "calendar-planner",
+        DRILLS_ROOT / "calendar-planner",
+        _calendar_gog(event),
+        decide_handler=yes,
+        assess_handler=assess_handler,
+    )
+    await invoke(ctx, params or {})
+    return ctx
+
+
+def _run_at(ctx: FakeContext, phase: str) -> str:
+    return next(job["schedule"]["run_at"] for job in ctx.schedule_calls if job["name"].startswith(f"cal-{phase}-"))
+
+
+async def test_calendar_pre_lead_clamps_model_value_and_missing_lead_is_a_failure() -> None:
+    event = {
+        "id": "flight",
+        "summary": "Flight to Lisbon",
+        "start": {"dateTime": "2099-01-01T10:00:00+00:00"},
+        "end": {"dateTime": "2099-01-01T12:00:00+00:00"},
+    }
+
+    async def too_long(schema: dict[str, Any], data: Any) -> dict[str, Any]:
+        if "pre_lead_minutes" in schema["properties"]:
+            return {"pre_lead_minutes": 9999, "preparation_actions": ["Check in"], "reason": "flight"}
+        return {"post_delay_minutes": 10, "post_opener": "How was the flight?", "reason": "trip"}
+
+    clamped = await _run_calendar(event, too_long)
+    # 9999 minutes is clamped to the 720-minute maximum: 10:00 minus 12 hours.
+    assert _run_at(clamped, "pre") == "2098-12-31T22:00:00+00:00"
+
+    async def no_lead(schema: dict[str, Any], data: Any) -> dict[str, Any]:
+        if "pre_lead_minutes" in schema["properties"]:
+            return {"preparation_actions": [], "reason": "unclear"}
+        return {"post_delay_minutes": 10, "post_opener": "How was the flight?", "reason": "trip"}
+
+    missing = await _run_calendar(event, no_lead)
+    # A missing model lead is a failure: no pre message is scheduled, and the post message still is.
+    assert not any(job["name"].startswith("cal-pre-") for job in missing.schedule_calls)
+    assert _run_at(missing, "post") == "2099-01-01T12:10:00+00:00"
+
+
+async def test_calendar_owner_overrides_replace_model_timing_without_clamp() -> None:
+    event = {
+        "id": "trip",
+        "summary": "Train",
+        "start": {"dateTime": "2099-01-01T10:00:00+00:00"},
+        "end": {"dateTime": "2099-01-01T11:00:00+00:00"},
+    }
+
+    async def model(schema: dict[str, Any], data: Any) -> dict[str, Any]:
+        if "pre_lead_minutes" in schema["properties"]:
+            return {"pre_lead_minutes": 60, "preparation_actions": [], "reason": "x"}
+        return {"post_delay_minutes": 60, "post_opener": "Was the train on time?", "reason": "x"}
+
+    # 5 minutes is below the model range, but an owner override is used as given.
+    ctx = await _run_calendar(event, model, {"force_lead_time": 5, "force_post_time": 2})
+    assert _run_at(ctx, "pre") == "2099-01-01T09:55:00+00:00"
+    assert _run_at(ctx, "post") == "2099-01-01T11:02:00+00:00"
+    assert len(ctx.schedule_calls) == 2
+
+
+async def test_calendar_short_notice_sends_immediately_and_bad_opener_is_skipped() -> None:
+    start = datetime.now(timezone.utc) + timedelta(minutes=5)
+    event = {
+        "id": "soon",
+        "summary": "Pickup",
+        "start": {"dateTime": start.isoformat()},
+        "end": {"dateTime": (start + timedelta(minutes=30)).isoformat()},
+    }
+
+    async def model(schema: dict[str, Any], data: Any) -> dict[str, Any]:
+        if "pre_lead_minutes" in schema["properties"]:
+            return {"pre_lead_minutes": 120, "preparation_actions": [], "reason": "x"}
+        return {"post_delay_minutes": 10, "post_opener": "Not a question", "reason": "x"}
+
+    ctx = await _run_calendar(event, model)
+    pre_run = datetime.fromisoformat(_run_at(ctx, "pre"))
+    assert abs((pre_run - datetime.now(timezone.utc)).total_seconds()) < 60
+    assert not any(job["name"].startswith("cal-post-") for job in ctx.schedule_calls)
+
+
+async def test_calendar_assessment_failure_skips_only_that_message() -> None:
+    event = {
+        "id": "f",
+        "summary": "Review",
+        "start": {"dateTime": "2099-01-01T10:00:00+00:00"},
+        "end": {"dateTime": "2099-01-01T11:00:00+00:00"},
+    }
+
+    async def failing(schema: dict[str, Any], data: Any) -> dict[str, Any]:
+        raise RuntimeError("model down")
+
+    ctx = await _run_calendar(event, failing)
+    assert ctx.schedule_calls == []
+    assert len(ctx.assess_calls) == 2  # both messages were attempted and both failed
 
 
 async def test_calendar_planner_surfaces_auth_expired_and_zero_events_and_missing_gog() -> None:

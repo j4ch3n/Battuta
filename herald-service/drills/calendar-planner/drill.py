@@ -10,9 +10,28 @@ from pathlib import Path
 from typing import Any
 
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-_DEFAULT_LEAD_MINUTES = 15
-_POST_DELAY_MINUTES = 10
+_PRE_LEAD_RANGE = (10, 720)
+_POST_DELAY_RANGE = (10, 60)
+class _Reply(BaseModel):
+    """Strict reply shape: integers must be integers, and missing fields fail validation."""
+
+    model_config = ConfigDict(strict=True, extra="ignore")
+
+
+class PreAssessment(_Reply):
+    pre_lead_minutes: int = Field(description="Minutes before the start that the reminder should go out.")
+    preparation_actions: list[str] = Field(description="Short imperative steps the owner should take.")
+    reason: str = Field(description="Short reason for the timing.")
+
+
+class PostAssessment(_Reply):
+    post_delay_minutes: int = Field(description="Minutes after the end that the follow-up should go out.")
+    post_opener: str = Field(description="One question about this event that invites a reply.")
+    reason: str = Field(description="Short reason for the timing.")
+
+
 _PRE_QUESTION = "Does the owner need a message before this event?"
 _PRE_TRUE = "a meeting, call, or commitment the owner should prepare for, or a nervous or important occasion"
 _POST_QUESTION = "Does the owner need a follow-up after this event?"
@@ -158,6 +177,95 @@ def _prune_evaluated(raw_state: Any, cutoff: datetime) -> dict[str, str]:
     return {key: iso for _, key, iso in kept[:_MAX_EVALUATED_ENTRIES]}
 
 
+def _clamp(value: int, bounds: tuple[int, int]) -> tuple[int, str]:
+    low, high = bounds
+    if value < low:
+        return low, "clamped"
+    if value > high:
+        return high, "clamped"
+    return value, "model"
+
+
+async def _plan_pre(
+    ctx: Any,
+    params: dict[str, Any],
+    cand: dict[str, Any],
+    data: dict[str, Any],
+    start_utc: datetime,
+    now: datetime,
+) -> dict[str, Any]:
+    """Choose the pre-event lead time and message. Short notice sends immediately."""
+    prompt = _render("assess_pre.j2", min_minutes=_PRE_LEAD_RANGE[0], max_minutes=_PRE_LEAD_RANGE[1])
+    try:
+        raw = await ctx.assess(prompt, schema=PreAssessment.model_json_schema(), data=data)
+    except Exception as exc:  # one event's assessment failure must not stop the other events
+        return {"skipped": f"assessment failed: {exc}"}
+    try:
+        assessment = PreAssessment.model_validate(raw)
+    except ValidationError:
+        return {"skipped": "model reply did not match the pre-event schema"}
+    actions = [text for item in assessment.preparation_actions if (text := _clean(item, 160))]
+    reason = _clean(assessment.reason, 300)
+    forced = params.get("force_lead_time")
+    if forced is not None:
+        lead, source = int(forced), "forced"
+        reason = "owner override"
+    else:
+        lead, source = _clamp(assessment.pre_lead_minutes, _PRE_LEAD_RANGE)
+
+    run_at = max(start_utc - timedelta(minutes=lead), now)
+    minutes_left = max(0, int((start_utc - now).total_seconds() // 60))
+    message = _render(
+        "pre.j2",
+        title=cand["title"],
+        start_time=cand["start_dt"].strftime("%H:%M"),
+        location=cand["location"],
+        minutes_left=minutes_left,
+        actions=actions,
+    )
+    return {
+        "run_at": run_at,
+        "message": message,
+        "meta": {"lead_minutes": lead, "source": source, "reason": reason},
+    }
+
+
+async def _plan_post(
+    ctx: Any,
+    params: dict[str, Any],
+    cand: dict[str, Any],
+    data: dict[str, Any],
+    end_utc: datetime,
+) -> dict[str, Any]:
+    """Choose the post-event delay and the single opener question."""
+    prompt = _render("assess_post.j2", min_minutes=_POST_DELAY_RANGE[0], max_minutes=_POST_DELAY_RANGE[1])
+    try:
+        raw = await ctx.assess(prompt, schema=PostAssessment.model_json_schema(), data=data)
+    except Exception as exc:  # one event's assessment failure must not stop the other events
+        return {"skipped": f"assessment failed: {exc}"}
+    try:
+        assessment = PostAssessment.model_validate(raw)
+    except ValidationError:
+        return {"skipped": "model reply did not match the post-event schema"}
+    opener = _clean(assessment.post_opener, 200)
+    reason = _clean(assessment.reason, 300)
+    forced = params.get("force_post_time")
+    if forced is not None:
+        delay, source = int(forced), "forced"
+        reason = "owner override"
+    else:
+        delay, source = _clamp(assessment.post_delay_minutes, _POST_DELAY_RANGE)
+
+    if not opener.endswith("?"):
+        return {"skipped": "post opener was not a single question"}
+    message = _render("post.j2", title=cand["title"], end_time=cand["end_dt"].strftime("%H:%M"), opener=opener)
+    return {
+        "run_at": end_utc + timedelta(minutes=delay),
+        "message": message,
+        "meta": {"post_delay_minutes": delay, "source": source, "reason": reason},
+    }
+
+
 async def invoke(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     """Inspect upcoming calendar events across all `gog` accounts and schedule nudges."""
     try:
@@ -202,8 +310,14 @@ async def invoke(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
             "message": "No connected Google accounts with Calendar access found via gog auth list",
         }
 
-    raw_lead = params.get("lead_minutes")
-    lead_minutes = _DEFAULT_LEAD_MINUTES if raw_lead is None else int(raw_lead)
+    for key in ("force_lead_time", "force_post_time"):
+        raw = params.get(key)
+        if raw is not None and (isinstance(raw, bool) or not isinstance(raw, int) or raw <= 0):
+            return {
+                "status": "error",
+                "error_code": "invalid_params",
+                "message": f"{key} must be a positive integer number of minutes",
+            }
     days_param = params.get("days")
     range_flags = ["--days", str(int(days_param))] if days_param is not None else ["--today"]
 
@@ -283,6 +397,7 @@ async def invoke(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
             )
 
     planned: list[dict[str, Any]] = []
+    skipped: list[dict[str, Any]] = []
     evaluated_count = 0
     for cand in candidates:
         start_utc = cand["start_dt"].astimezone(timezone.utc)
@@ -305,22 +420,21 @@ async def invoke(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         post = await ctx.decide(_POST_QUESTION, true_when=_POST_TRUE, false_when=_FALSE_CRITERIA, data=data)
         updated_evaluated[event_key] = start_utc.isoformat()
 
-        jobs: list[tuple[str, datetime, str]] = []
+        jobs: list[tuple[str, datetime, str, dict[str, Any]]] = []
         if pre.notify and start_utc > now:
-            pre_at = max(start_utc - timedelta(minutes=lead_minutes), now)
-            pre_msg = _render(
-                "pre.j2",
-                title=cand["title"],
-                start_time=cand["start_dt"].strftime("%H:%M"),
-                location=cand["location"],
-            )
-            jobs.append(("pre", pre_at, pre_msg))
+            pre_plan = await _plan_pre(ctx, params, cand, data, start_utc, now)
+            if "skipped" in pre_plan:
+                skipped.append({"account": cand["account"], "title": cand["title"], "phase": "pre", **pre_plan})
+            else:
+                jobs.append(("pre", pre_plan["run_at"], pre_plan["message"], pre_plan["meta"]))
         if post.notify:
-            post_at = end_utc + timedelta(minutes=_POST_DELAY_MINUTES)
-            post_msg = _render("post.j2", title=cand["title"], end_time=cand["end_dt"].strftime("%H:%M"))
-            jobs.append(("post", post_at, post_msg))
+            post_plan = await _plan_post(ctx, params, cand, data, end_utc)
+            if "skipped" in post_plan:
+                skipped.append({"account": cand["account"], "title": cand["title"], "phase": "post", **post_plan})
+            else:
+                jobs.append(("post", post_plan["run_at"], post_plan["message"], post_plan["meta"]))
 
-        for phase, run_at, message in jobs:
+        for phase, run_at, message, meta in jobs:
             job_payload = {
                 "name": _job_name_for_event(cand["account"], cand["event_id"], start_utc.isoformat(), phase),
                 "drill_id": "timed-nudge",
@@ -333,6 +447,7 @@ async def invoke(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                 "title": cand["title"],
                 "phase": phase,
                 "run_at": run_at.isoformat(),
+                **meta,
             }
             if ctx.dry_run:
                 planned.append(entry)
@@ -352,13 +467,13 @@ async def invoke(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
             "status": "ok",
             "notify": False,
             "message": "No calendar messages planned for today.",
-            "data": {"accounts": accounts, "evaluated": evaluated_count, "planned": []},
+            "data": {"accounts": accounts, "evaluated": evaluated_count, "planned": [], "skipped": skipped},
         }
 
     return {
         "status": "ok",
         "notify": True,
         "objective": f"Planned {len(planned)} calendar message(s) for today",
-        "message": _render("summary.j2", planned=planned),
-        "data": {"accounts": accounts, "evaluated": evaluated_count, "planned": planned},
+        "message": _render("summary.j2", planned=planned, skipped=skipped),
+        "data": {"accounts": accounts, "evaluated": evaluated_count, "planned": planned, "skipped": skipped},
     }

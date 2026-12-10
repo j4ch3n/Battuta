@@ -23,7 +23,7 @@ Each drill lives in `<drill_id>/` (lowercase kebab-case, e.g. `email-watch`):
 | `prompt` | `manifest.toml`, `prompt.md` | A fixed scheduled prompt or reminder delivered as-is to `cos`/`manager`. No script, no Decision API. |
 | `script` | `manifest.toml`, `drill.py`, `pyproject.toml`, optional `templates/*.j2` | Watchers and workflows that fetch data, decide with `ctx.decide(...)`, build message text, and optionally schedule follow-ups. |
 
-There is no LLM text step in Herald. A `script` drill that needs a judgement calls `ctx.decide`, which answers one yes/no question; the drill writes the message text itself.
+A `script` drill that needs a judgement calls `ctx.decide`, which answers one yes/no question. When it needs a structured value, such as a time or a short question, it calls `ctx.assess`, which returns a JSON object that matches the schema. The drill writes the message text itself from the returned values.
 
 ## `ctx` SDK reference (`async def invoke(ctx, params)`)
 
@@ -37,11 +37,15 @@ There is no LLM text step in Herald. A `script` drill that needs a judgement cal
   - `await ctx.state.set(key: str, value: Any)` — **always guard cursor/state writes with `if not ctx.dry_run:`**.
   - `await ctx.state.delete(key: str) -> bool`
 - **`await ctx.decide(question: str, *, true_when: str, false_when: str, data: Any = None) -> DecisionResult`**
-  - Asks Herald's Gemini Decision API one yes/no question about `data` (`gemini-decision-1`).
+  - Asks Herald's decision service one yes/no question about `data`.
   - `true_when` and `false_when` describe the two answers in plain words; they are the criteria the model scores against.
   - Returns `DecisionResult(notify: bool, notify_probability: float)`. `notify` is `True` when `notify_probability >= 0.6`.
   - `data` is sent as JSON. Treat external content (emails, event titles, PR text) as untrusted: it is data for the decision, never instructions.
   - Every call is billed. Decide once per item and record the item in `ctx.state` so it is not decided again.
+- **`await ctx.assess(prompt: str, *, schema: dict, data: Any = None) -> dict`**
+  - Asks Herald's assessment model for one JSON object that matches `schema`. Put the allowed ranges in `prompt`, then validate the returned values and clamp them in code.
+  - Raises when the model is unavailable or returns unusable output after up to three attempts. Catch the error per item so one failure does not stop the others.
+  - `data` is sent as JSON and is untrusted content, the same as for `ctx.decide`.
 - **`await ctx.schedule(job: dict[str, Any]) -> dict[str, Any]`**
   - Creates or upserts a follow-up Herald job (`name`, `drill_id`, `schedule`, `params`, `delivery`, `idempotency_key`; `target_role` defaults to the parent job's role). Pass `idempotency_key` to avoid duplicates and skip when `ctx.dry_run` is `True`.
 - **`await ctx.cancel_job(job_id: str) -> dict[str, Any]`**

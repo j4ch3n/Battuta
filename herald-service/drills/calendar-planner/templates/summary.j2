@@ -1,3 +1,5 @@
 Planned {{ planned | length }} calendar message(s):
-{% for item in planned %}- [{{ item.account }}] {{ item.title | clean(120) }} ({{ item.phase }} at {{ item.run_at }})
-{% endfor %}
+{% for item in planned %}- [{{ item.account }}] {{ item.title | clean(120) }} ({{ item.phase }} at {{ item.run_at }}, {{ item.source }}{% if item.lead_minutes is defined %}, lead {{ item.lead_minutes }} min{% elif item.post_delay_minutes is defined %}, delay {{ item.post_delay_minutes }} min{% endif %}: {{ item.reason | clean(300) }})
+{% endfor %}{% if skipped %}Skipped {{ skipped | length }} message(s):
+{% for item in skipped %}- [{{ item.account }}] {{ item.title | clean(120) }} ({{ item.phase }}): {{ item.skipped | clean(300) }}
+{% endfor %}{% endif %}
