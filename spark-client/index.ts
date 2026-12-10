@@ -24,6 +24,7 @@ export async function triggerSpark(
   handoff: (result: PassedResult, seed: CuriositySeed) => void = () => {},
   record: typeof recordProbe = recordProbe,
   notifySchedule: (change: ScheduleChange) => void = () => {},
+  escalate: (drillId: string, reason: string) => void = () => {},
 ): Promise<void> {
   if (request.mode === "explore") return runSparkExploration(signal, handoff, record);
   const index = entries.findIndex(
@@ -36,7 +37,7 @@ export async function triggerSpark(
   const snapshot = collectSparkSnapshot(bounded, cursor, Date.now());
   if (snapshot.droppedTurns)
     sparkLog("snapshot_trimmed", { dropped: snapshot.droppedTurns, mode: "triage" });
-  const changes = await runSparkTriage(snapshot, request.categories, signal);
+  const changes = await runSparkTriage(snapshot, request.categories, signal, escalate);
   for (const change of changes) notifySchedule(change);
 }
 
@@ -188,6 +189,18 @@ export default function spark(
                   details: { kind: change.kind },
                 },
                 { triggerTurn: false },
+              );
+            },
+            (drillId, reason) => {
+              if (!active) return;
+              pi.sendMessage(
+                {
+                  customType: "spark-escalation",
+                  content: `Spark could not get drill ${drillId} working (${reason}). Please hand it to Manager to repair; Spark has stopped on it.`,
+                  display: false,
+                  details: { drillId },
+                },
+                { triggerTurn: true, deliverAs: "followUp" },
               );
             },
           )),

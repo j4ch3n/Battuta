@@ -22,7 +22,7 @@ async def invoke(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
         state = request("/state")
         idle = state["idleMinutes"]
         cursor = state["lastOwnerCursor"]
-        if state["workerRunning"] or not state["hasUnprocessed"] or idle is None or idle < 15 or not cursor:
+        if state["workerRunning"] or not state["hasUnprocessed"] or idle is None or idle < 8 or not cursor:
             return {"status": "ok", "notify": False}
         try:
             seed = await ctx.decide(
@@ -32,8 +32,8 @@ async def invoke(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                 data=state,
             )
             follow_up = await ctx.decide(
-                "Are there new, changed, or resolved follow-ups?",
-                true_when="A follow-up should be created, changed, or resolved.",
+                "Are there new, changed, or resolved follow-ups or drill requests?",
+                true_when="A follow-up or Spark-owned drill should be created, changed, or resolved.",
                 false_when="No follow-up needs attention.",
                 data=state,
             )

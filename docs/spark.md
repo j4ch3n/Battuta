@@ -26,9 +26,17 @@ CoS refuses to start without `SPARK_LOCAL_TOKEN`; the error names the variable. 
 - **Source install:** run `battuta-bot-setup configure` after editing the environment file. It reconciles the Herald system jobs for Spark in the configured owner timezone.
 - **Release install:** the release runbook (RELEASE.md) runs `battuta-herald sync-drill --zip herald-drills.zip --preserve-existing` and `battuta-herald reconcile-system-jobs`. Spark's two drills install as new drills; an existing host copy of either drill is left untouched.
 
+## Spark-authored drills
+
+Spark can write simple one-off script drills for owner-requested checks. It uses Herald's drill tools through its own tool set: it creates a `spark-<slug>` drill, revises its code, and schedules it once. Spark never schedules recurring work; recurring checks and bigger drills go to Manager.
+
+- Drill code is kept to one short `drill.py`, around 150 lines at most, with no extra modules. This is a prompt rule; the code does not enforce a line limit.
+- After two failed prepare or test attempts for one drill in one triage run, Spark stops on that drill and sends CoS an escalation. CoS hands it to Manager, which repairs or removes it.
+- Spark has no mailbox and no Telegram access. Its drills, escalations and schedule notes reach the owner only through CoS.
+
 ## Owner authorization
 
-Inferred check-ins and researched suggestions are authorized by the owner. Spark does not widen CoS's authority: it never posts, spends, or delegates work, and it sends no direct Telegram messages. A finding reaches the owner only as a normal CoS reply, and CoS may withhold it.
+Inferred check-ins and researched suggestions are authorized by the owner. Spark does not widen CoS's authority: it never posts, spends, or delegates work, and it sends no direct Telegram messages. A Spark drill runs under Herald like any other drill; it can't reach beyond what its code does. A finding reaches the owner only as a normal CoS reply, and CoS may withhold it.
 
 ## Checks
 

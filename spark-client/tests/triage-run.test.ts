@@ -178,6 +178,9 @@ it("does not expose seed tools in a follow-up-only run", async () => {
     "list_follow_ups",
     "reschedule_follow_up",
     "cancel_follow_up",
+    "spark_drill_create",
+    "spark_drill_revise",
+    "spark_drill_schedule",
   ]);
 });
 

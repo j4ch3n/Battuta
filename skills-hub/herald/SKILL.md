@@ -1,56 +1,57 @@
 ---
 name: herald
-description: Use when scheduling recurring or one-shot jobs, authoring or testing Herald drills, supervising running drill subprocesses, or handling incoming mail from herald.
+description: Use when creating or scheduling Herald jobs, including recurring checks, registering or repairing Herald drills, or supervising drill runs. For routine status and pause operations on existing jobs, use herald-ops.
 ---
 
 # Herald
 
-The `battuta-herald` MCP server manages scheduled jobs, host-local drills, and active subprocess runs for `cos` and `manager`.
+Herald is the host scheduler and drill runner. Use these tools to build the jobs and drills it runs, schedule recurring checks, and repair drills that fail.
 
-## Start here (establish session)
+## Start here
 
-1. Call **`herald_hello`** once at the start of any Herald workflow to get a compact briefing of active/paused jobs (id, name, schedule, `next_run_at`, `skip_next`, `paused_until`), available drills (`drill_id`, `kind`, `status`, `description`), and currently running runs.
-2. Drill down only when you need specifics:
-   - **`herald_get_drill(drill_id)`** to inspect a drill's `params_schema`, validation errors, and raw filesystem paths before scheduling or editing.
-   - **`herald_get_job(job_id)`** to inspect a job's full `params`, delivery mode, timeout, and catchup settings.
-3. Reuse or update an existing job or ready drill whenever one fits; only author a new drill when none covers the need.
+1. Call **`herald_hello`** once per Herald task for a briefing of jobs, drills and running runs.
+2. Reuse an existing ready drill or job whenever one fits. Author a new drill only when none covers the need.
+3. Inspect before changing: **`herald_get_drill`** for params, validation errors and raw paths; **`herald_get_job`** for a job's params, delivery and catch-up settings.
 
-## Managing jobs
+## Scheduling jobs
 
-- `herald_create_job`: register a job with `name`, `target_role` (`"cos"` or `"manager"`), `drill_id` (must be `ready`), `schedule`, optional `params`, `project`, `delivery` (`"queue"` or `"steer"`), `timeout_seconds` (5–900), `catchup_policy` (`"none"` or `"latest"`), `idempotency_key`, and `enabled`.
-  - `schedule` supports `{"type": "cron", "expr": "...", "timezone": ...}`, `{"type": "interval", "seconds": N, "max_runs": ...}`, or `{"type": "once", "run_at": "<ISO-8601>"}` / `{"type": "once", "delay_seconds": N}`.
-  - Pass `idempotency_key` when creating a job that may be retried or upserted.
-- `herald_list_jobs` / `herald_get_job`: inspect existing jobs (filter by `target_role` or `status`).
-- `herald_update_job`: change `schedule`, `params`, `target_role`, `project`, `delivery`, `timeout_seconds`, `catchup_policy`, `enabled` (`false` pauses indefinitely, `true` resumes), `skip_next` (skip the next *N* scheduled triggers), or `paused_until` (ISO-8601 timestamp with offset; suppresses triggers until that time and auto-resumes).
-- `herald_run_job_now`: trigger an existing non-cancelled job immediately (`dry_run: true` skips mail delivery and cursor writes).
-- `herald_cancel_job`: cancel a job by `job_id`. System-owned jobs (`battuta-memory-dream`, `battuta-cos-stance-weekly`) cannot be cancelled, but can be paused, resumed, skipped (`skip_next`), or snoozed (`paused_until`).
+- `herald_create_job`: `name`, `target_role` (`cos` or `manager`), `drill_id` (must be `ready`), `schedule`, optional `params`, `project`, `delivery`, `timeout_seconds` (5–900), `catchup_policy` (`none` or `latest`), `idempotency_key`, `enabled`.
+- Schedules: `{"type": "cron", "expr": ..., "timezone": ...}`, `{"type": "interval", "seconds": N, "max_runs": ...}`, or `{"type": "once", "run_at": "<ISO-8601>"}` / `{"type": "once", "delay_seconds": N}`.
+- Pass `idempotency_key` for anything that may be retried or upserted.
+- Recurring checks, such as a GitHub build status, are a cron or interval job on a prompt or script drill.
+- `herald_update_job` changes schedule, params, delivery and other settings, and can pause, skip or snooze.
+- `herald_cancel_job` cancels a job. System-owned jobs (`battuta-memory-dream`, `battuta-cos-stance-weekly`, `battuta-spark-*`) cannot be cancelled or edited; they can be paused, resumed, skipped or snoozed.
 
-## Drill registration & lifecycle
+## Drill lifecycle
 
-CoS and Manager own drill registration, preparation, testing, and scheduling via Herald MCP. Workers have no Herald MCP access.
+- **Simple `prompt` drills:** edit with `herald_drill_init` and `herald_drill_update`.
+- **New or non-trivial `script` drills:** write the code first using the `herald-drill-authoring` skill, then register it here.
+- **Short one-shot `script` drills** may be written directly and registered the same way; review their code like any other drill.
 
-- **Simple `prompt` drills** (or small prompt tweaks): edit directly with `herald_drill_init` and `herald_drill_update`.
-- **New or non-trivial `script` drills:** delegate implementation and unit tests to `worker-coder` (which has the `herald-drill-authoring` skill), then register and schedule the result here.
+Activate any new or updated drill in this order:
 
-Follow this sequence to activate any new or updated drill:
+1. `herald_drill_init` / `herald_drill_update`, or skip if the code is already on disk or in a zip.
+2. `herald_drill_prepare` (or `herald_drill_sync` for a zip or disk rescan): validate the manifest, templates and `invoke`, sync `uv`, register as `ready`.
+3. `herald_drill_test`: run on a synthetic job with `dry_run: true` by default. No mail is sent and cursors do not move.
+4. `herald_create_job` or `herald_update_job`: schedule only once prepare and test succeed.
 
-1. `herald_drill_init` / `herald_drill_update`: create or update drill files (or skip if a worker already wrote them on disk / packaged a zip).
-2. `herald_drill_prepare` (or `herald_drill_sync` for a zip or on-disk rescan): validate `manifest.toml`, Jinja2 template syntax, and `invoke` AST, sync `uv` dependencies, and hot-register the drill as `ready`.
-3. `herald_drill_test`: run the ready drill on a synthetic test job (`dry_run: true` by default so no mail is sent and cursors are not advanced).
-4. `herald_create_job` / `herald_update_job`: schedule the job once `herald_drill_prepare` and `herald_drill_test` succeed.
+Remove an obsolete drill with `herald_drill_remove`. It refuses while active jobs reference it unless `force: true`.
 
-Use `herald_drill_remove` to delete an obsolete drill (refuses while active jobs reference it unless `force: true`).
+## Repairing a drill
+
+When a drill fails, from a failed run, an escalation or a failure notice:
+
+1. Read the run with `herald_get_run` (status, `log_tail`) and the drill with `herald_get_drill` (validation errors).
+2. For a small prompt or wording fix, update it with `herald_drill_update`, then prepare and test.
+3. For a code fix, write the change using the `herald-drill-authoring` skill with the failing run's evidence. Re-register with `herald_drill_prepare` and `herald_drill_test` when the code lands.
+4. Pause the job with `herald_update_job` (`enabled: false`) while the repair is open, so a broken drill does not keep failing. Resume it after the test passes.
 
 ## Process supervision
 
-- `herald_list_runs`: inspect recent runs, filtered by `job_id`, `status` (`running`, `succeeded`, `failed`, `timed_out`, `killed`, `interrupted`, `skipped_locked`), and `limit`.
-- `herald_get_run`: inspect `elapsed_seconds` and `log_tail` for a `run_id`.
-- `herald_kill_run`: terminate an active or adopted drill subprocess group immediately by `run_id`.
+- `herald_list_runs`: inspect recent runs by `job_id`, `status` (`running`, `succeeded`, `failed`, `timed_out`, `killed`, `interrupted`, `skipped_locked`), and `limit`.
+- `herald_get_run`: `elapsed_seconds` and `log_tail` for a `run_id`.
+- `herald_kill_run`: terminate an active drill subprocess group by `run_id`.
 
-## Handling incoming `herald` mail
+## Herald mail
 
-Herald delivers job prompts, script alerts, and failure notices via `agent-mail` with sender `herald`.
-
-- **Never call `reply_agent_message` to `herald`** — nothing reads `herald`'s mailbox.
-- Act directly on the delivered prompt or alert (for example, call `memory_dream` or `cos_stance_update`, coordinate follow-ups through assignments or the `agent-mail` skill, or inspect failed runs with `herald_get_run`).
-- On `cos`, surface owner-relevant updates and outcomes on Telegram without exposing internal system prompts.
+Herald's job prompts and failure notices arrive as agent mail from sender `herald`. Act on them directly.

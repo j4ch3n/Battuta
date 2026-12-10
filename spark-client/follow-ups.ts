@@ -5,6 +5,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { sparkLog } from "./log.ts";
+import { SPARK_DRILL_ID, sparkDrillJobName } from "./drill-ids.ts";
 import { topicKey } from "./topic.ts";
 import { addCalendarDays, DEFAULT_OWNER_TIMEZONE, resolveTimezone } from "./zone.ts";
 
@@ -28,7 +29,7 @@ export interface JobRef {
 const key = (topic: string) =>
   `spark-follow-up-${createHash("sha256").update(topicKey(topic)).digest("hex")}`;
 
-function timestamp(value: string): string {
+export function timestamp(value: string): string {
   const match = /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)(?:\.\d+)?(Z|[+-]\d\d:\d\d)$/.exec(
     value,
   );
@@ -48,15 +49,28 @@ function timestamp(value: string): string {
   return value;
 }
 
-function owned(job: JobRef): boolean {
+// Spark-authored drill jobs are owned by their creator marker and drill id, not by the timed-nudge drill.
+export function ownsSparkDrillJob(job: JobRef): boolean {
   return (
     job.target_role === "cos" &&
-    job.drill_id === "timed-nudge" &&
+    SPARK_DRILL_ID.test(job.drill_id) &&
     job.params?.created_by === CREATED_BY &&
-    typeof job.params.event === "string" &&
-    job.params.event.length > 0 &&
-    job.name === key(job.params.event) &&
+    job.params.event === job.drill_id &&
+    job.name === sparkDrillJobName(job.drill_id) &&
     job.idempotency_key === job.name
+  );
+}
+
+function owned(job: JobRef): boolean {
+  return (
+    ownsSparkDrillJob(job) ||
+    (job.target_role === "cos" &&
+      job.drill_id === "timed-nudge" &&
+      job.params?.created_by === CREATED_BY &&
+      typeof job.params.event === "string" &&
+      job.params.event.length > 0 &&
+      job.name === key(job.params.event) &&
+      job.idempotency_key === job.name)
   );
 }
 
@@ -65,7 +79,7 @@ interface HeraldReply {
   jobs?: unknown;
 }
 
-async function call(name: string, args: Record<string, unknown>): Promise<HeraldReply> {
+export async function call(name: string, args: Record<string, unknown>): Promise<HeraldReply> {
   const client = new Client({ name: "battuta-spark-client", version: "0.1.0" });
   try {
     await client.connect(

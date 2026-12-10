@@ -105,6 +105,7 @@ include = [
   "design-principles",
   "impeccable",
   "geo-service",
+  "herald-ops",
   "notebooklm",
   "studio",
   "solo-founder-playbook",
