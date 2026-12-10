@@ -2,7 +2,7 @@ import math
 
 import pytest
 
-from memory.ranking import Candidate, adjusted, balance, rank
+from memory.ranking import MIN_RERANK_SCORE, Candidate, adjusted, balance, rank
 
 
 def memory(key, recency=1.0, similarity=0.5):
@@ -59,3 +59,19 @@ def test_rank_orders_equal_scores_by_source_then_key():
     long_term = [memory("b"), memory("a")]
     pairs = rank(long_term, [passage("web", 0)], 2, probabilities=[0.5, 0.5, 0.5])
     assert [item.get("name", item.get("document_id")) for _, _, item in pairs] == ["web", "a", "b"]
+
+
+def test_rank_drops_candidates_below_the_reranker_minimum():
+    long_term = [memory("weak", similarity=0.9)]
+    pairs = rank(long_term, [passage("web", 0)], 5, probabilities=[0.04, MIN_RERANK_SCORE - 0.01])
+    assert pairs == []
+
+
+def test_rank_keeps_candidates_at_the_reranker_minimum():
+    pairs = rank([memory("kept")], [], 5, probabilities=[MIN_RERANK_SCORE])
+    assert [item["name"] for _, _, item in pairs] == ["kept"]
+
+
+def test_similarity_fallback_ignores_the_reranker_minimum():
+    pairs = rank([memory("low", similarity=0.01)], [], 5, probabilities=None)
+    assert [item["name"] for _, _, item in pairs] == ["low"]

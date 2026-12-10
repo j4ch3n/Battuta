@@ -5,6 +5,8 @@ import math
 
 EPHEMERAL_OUTPUT = 4
 RECALL_POOL_MULTIPLIER = 2
+# Minimum reranker score. Applied only when the reranker ran: similarity scores are not on a comparable scale.
+MIN_RERANK_SCORE = 0.1
 
 
 @dataclass(frozen=True)
@@ -60,4 +62,6 @@ def rank(long_term: list[Candidate], ephemeral: list[Candidate], limit: int,
     ephemeral_ranked = sorted(zip(ephemeral_scores, ephemeral), key=lambda pair: (-pair[0], pair[1].document_id, pair[1].key))
     chosen = [*memory_ranked, *balance(ephemeral_ranked, EPHEMERAL_OUTPUT)]
     ordered = sorted(chosen, key=lambda pair: (-pair[0], pair[1].source, pair[1].key))
+    if probabilities is not None:
+        ordered = [pair for pair in ordered if pair[0] >= MIN_RERANK_SCORE]
     return [(candidate.source, float(score), candidate.item) for score, candidate in ordered]
