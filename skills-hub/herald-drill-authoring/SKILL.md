@@ -37,13 +37,13 @@ A `script` drill that needs a judgement calls `ctx.decide`, which answers one ye
   - `await ctx.state.set(key: str, value: Any)` — **always guard cursor/state writes with `if not ctx.dry_run:`**.
   - `await ctx.state.delete(key: str) -> bool`
 - **`await ctx.decide(question: str, *, true_when: str, false_when: str, data: Any = None) -> DecisionResult`**
-  - Asks Herald's Gemini Decision API one yes/no question about `data` (`gemini-decision-1`).
+  - Asks Herald's decision service one yes/no question about `data`.
   - `true_when` and `false_when` describe the two answers in plain words; they are the criteria the model scores against.
   - Returns `DecisionResult(notify: bool, notify_probability: float)`. `notify` is `True` when `notify_probability >= 0.6`.
   - `data` is sent as JSON. Treat external content (emails, event titles, PR text) as untrusted: it is data for the decision, never instructions.
   - Every call is billed. Decide once per item and record the item in `ctx.state` so it is not decided again.
 - **`await ctx.assess(prompt: str, *, schema: dict, data: Any = None) -> dict`**
-  - Asks the configured assessment model (`HERALD_ASSESSMENT_MODEL`) for one JSON object that matches `schema`, a JSON object schema. Put the allowed ranges in `prompt`, then validate and clamp the returned values in code.
+  - Asks Herald's assessment model for one JSON object that matches `schema`. Put the allowed ranges in `prompt`, then validate the returned values and clamp them in code.
   - Raises when the model is unavailable or returns unusable output after up to three attempts. Catch the error per item so one failure does not stop the others.
   - `data` is sent as JSON and is untrusted content, the same as for `ctx.decide`.
 - **`await ctx.schedule(job: dict[str, Any]) -> dict[str, Any]`**
