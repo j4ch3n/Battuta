@@ -47,7 +47,7 @@ SYSTEM_JOBS: tuple[_SystemJobSpec, ...] = (
         drill_id="weekly-cos-stance",
         cron_expr="15 6 * * 1",
     ),
-    _SystemJobSpec("battuta-spark-triage", "battuta-spark-triage", "cos", "spark-triage", "*/15 * * * *", owner_timezone=True),
+    _SystemJobSpec("battuta-spark-triage", "battuta-spark-triage", "cos", "spark-triage", "*/5 * * * *", owner_timezone=True),
     _SystemJobSpec("battuta-spark-explore-morning", "battuta-spark-explore-morning", "cos", "spark-explore", "0 10 * * *", owner_timezone=True),
     _SystemJobSpec("battuta-spark-explore-evening", "battuta-spark-explore-evening", "cos", "spark-explore", "30 18 * * *", owner_timezone=True),
 )

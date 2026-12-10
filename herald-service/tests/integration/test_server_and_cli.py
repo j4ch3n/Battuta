@@ -660,7 +660,7 @@ async def test_reconcile_system_jobs_is_idempotent_and_detects_conflict(
         assert isinstance(stance.schedule, CronSchedule) and stance.schedule.expr == "15 6 * * 1"
 
         for job_id, expr in (
-            ("battuta-spark-triage", "*/15 * * * *"),
+            ("battuta-spark-triage", "*/5 * * * *"),
             ("battuta-spark-explore-morning", "0 10 * * *"),
             ("battuta-spark-explore-evening", "30 18 * * *"),
         ):

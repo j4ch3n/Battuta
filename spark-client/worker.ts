@@ -86,7 +86,8 @@ export async function runSparkWorker(input: {
       noPromptTemplates: true,
       noThemes: true,
       noContextFiles: true,
-      systemPrompt: "You are an isolated Spark worker.",
+      systemPrompt:
+        "You are Spark, the assistant to CoS. You work in isolation and report only through your tools.",
       appendSystemPrompt: [],
       additionalExtensionPaths:
         input.mode === "explore" ? [join(cwd, ".pi/npm/node_modules/pi-web-access/dist")] : [],

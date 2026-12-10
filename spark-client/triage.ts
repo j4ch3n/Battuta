@@ -2,6 +2,7 @@ import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import {
+  call,
   cancelFollowUp,
   createFollowUp,
   followUpTriageTools,
@@ -9,6 +10,7 @@ import {
   rescheduleFollowUp,
   type FollowUpTools,
 } from "./follow-ups.ts";
+import { sparkDrillTools } from "./drills.ts";
 import { upsertOwnerMention } from "./seeds.ts";
 import type { CuriositySeed } from "./seeds.ts";
 import type { SparkSnapshot, SparkTurn } from "./session.ts";
@@ -22,6 +24,7 @@ export async function runSparkTriage(
   snapshot: SparkSnapshot,
   categories: readonly ("follow_up" | "curiosity_seed")[],
   signal: AbortSignal,
+  escalate: (drillId: string, reason: string) => void = () => {},
 ): Promise<ScheduleChange[]> {
   const turns = snapshot.turns.filter(
     (turn) => turn.role === "owner" && snapshot.unprocessedOwnerCursors.includes(turn.cursor),
@@ -51,16 +54,21 @@ export async function runSparkTriage(
     };
     tools.push(
       ...followUpTriageTools(tracked, new Map(turns.map((turn) => [turn.cursor, turn.timestamp]))),
+      ...sparkDrillTools({ call, escalate }),
     );
   }
   await runSparkWorker({
     mode: "triage",
-    prompt: `Triage only these new owner messages with the available tools. Record curiosity topics explicitly mentioned by the owner, using an exact quote and cursor. Schedule follow-ups only for owner commitments or requests that merit checking back, using the owner's cursor and explicit timing when provided. Do not invent owner intent. Owner messages: ${JSON.stringify(turns)}`,
+    prompt: `Triage only these new owner messages with the available tools. Record curiosity topics explicitly mentioned by the owner, using an exact quote and cursor. Schedule follow-ups only for owner commitments or requests that merit checking back, using the owner's cursor and explicit timing when provided. Do not invent owner intent.${categories.includes("follow_up") ? DRILL_BRIEF : ""} Owner messages: ${JSON.stringify(turns)}`,
     tools,
     signal,
   });
   return changes;
 }
+
+// Only simple script drills for owner-requested checks; anything bigger or recurring goes to CoS.
+const DRILL_BRIEF =
+  " You may create one simple spark-<slug> script drill when the owner asks for a check that needs code, using the drill tools. Keep drill code to one short drill.py, around 150 lines at most, with no extra modules. If it needs more than that, don't write it: say in your reply that it needs Manager. Spark drills run once; never describe them as recurring.";
 
 export function pickSeed(
   seeds: readonly CuriositySeed[],

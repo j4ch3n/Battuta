@@ -71,7 +71,7 @@ def api(monkeypatch):
 
 
 @pytest.mark.parametrize("change", [
-    {"idleMinutes": 14}, {"idleMinutes": None}, {"hasUnprocessed": False},
+    {"idleMinutes": 7}, {"idleMinutes": None}, {"hasUnprocessed": False},
     {"workerRunning": True},
 ])
 async def test_triage_gates_before_decisions(api, change):
