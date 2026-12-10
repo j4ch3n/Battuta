@@ -13,11 +13,16 @@ Errors never include internal paths or raw exceptions.
 | `memory_project_overview`     | Reads one project's overview.                                                                                                                                                              | `project: string`                                                          | `{status: "ok", overview: {abstract, body, created}}`, `{status: "not_written"}`, or `{status: "unknown_project", projects}` |
 | `memory_project_descriptions` | One-line descriptions of the requested (or all) projects; `null` when no overview exists yet.                                                                                              | `projects?: string[]`                                                      | `{descriptions: {<project>: abstract or null}}`                                                                              |
 
-For successful recall, `data` also includes `curator_model` and `ephemeral`:
-an array of `{document_id, chunk, title, url, text}` passages. An unscoped
-query returns up to `limit` results from each index; project or type filters
-exclude unscoped web passages. Project-only overview requests return an empty
-`ephemeral` array. Both endpoints expose these fields.
+For successful recall, `data` also includes `ephemeral`: an array of
+`{document_id, chunk, title, url, text}` passages. Every query searches both
+indexes concurrently and returns up to `limit` results from each. Project and
+type filters narrow only long-term memories, not web passages.
+Query responses include `sources: {memories: "ok" | "unavailable", ephemeral:
+"ok" | "unavailable"}`. A failed source has an empty array, but the other source's
+results remain available; failure is not the same as no matches.
+Project-only overview requests return an empty `ephemeral` array without source
+search status. Both endpoints expose these fields. Curator model selection stays
+in CoS and follows its current Pi model; the service does not select that model.
 
 `global` is a valid project for the owner's personal memories. Project names
 match the `battuta-project` catalog, ignoring case and spacing.

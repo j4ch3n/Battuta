@@ -1,3 +1,5 @@
+import { cachedOriginalPages } from "./original-pages.ts";
+
 export interface EphemeralCapture {
   kind: "web";
   source: { url: string; title: string };
@@ -82,6 +84,7 @@ export async function captureFetchResult<
     input: unknown;
     content: readonly unknown[];
     structuredContent?: unknown;
+    details?: unknown;
     isError?: boolean;
   },
 >(event: T, client: CaptureClient, signal: AbortSignal, producer: "cos" | "spark") {
@@ -92,7 +95,19 @@ export async function captureFetchResult<
     event.structuredContent && typeof event.structuredContent === "object"
       ? (event.structuredContent as Record<string, unknown>)
       : {};
-  const urls = Array.isArray(structured.urls) ? structured.urls : [];
+  const details =
+    event.details && typeof event.details === "object"
+      ? (event.details as Record<string, unknown>)
+      : {};
+  const mayBeAnswer =
+    input.mode === "answer" ||
+    details.mode === "answer" ||
+    (input.mode === undefined && input.prompt !== undefined);
+  const urls = mayBeAnswer
+    ? await cachedOriginalPages(structured.responseId ?? details.responseId, signal).catch(() => [])
+    : Array.isArray(structured.urls)
+      ? structured.urls
+      : [];
   const validInput =
     typeof input.url === "string" ||
     (Array.isArray(input.urls) &&
@@ -111,7 +126,6 @@ export async function captureFetchResult<
     const mime =
       typeof page.mimeType === "string" ? page.mimeType.toLowerCase().split(";")[0].trim() : "";
     if (
-      input.mode === "answer" ||
       !url ||
       typeof page.content !== "string" ||
       !page.content.trim() ||

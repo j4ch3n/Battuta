@@ -22,9 +22,9 @@ server.
 The default endpoint is `http://127.0.0.1:8901/mcp`.
 `BATTUTA_MEMORY_HOST`, `BATTUTA_MEMORY_PORT`, and `BATTUTA_MEMORY_DATA_DIR`
 override binding and storage; remote binding is unsupported.
-`BATTUTA_MEMORY_DREAM_MODEL` selects the dream and recall-selection model.
-The service returns the resolved model name to the CoS client, which needs the
-configured model runner available locally. Only one server owns a data directory. Bots want the memory
+`BATTUTA_MEMORY_DREAM_MODEL` selects only the nightly dream model.
+Pre-reply recall selection uses CoS's current model through Pi's model registry,
+with its configured provider and authentication. Only one server owns a data directory. Bots want the memory
 unit but do not require it: memory failure must not stop conversations.
 Use `journalctl --user -u battuta-memory` for diagnostics.
 
@@ -73,10 +73,13 @@ from that message, and injects only the newest result as context. The owner card
 (global overview plus one line per project) is injected at session start and after
 compaction.
 
-Unscoped query recall also searches the ephemeral index; project or type filters
-exclude unscoped web pages. CoS passes candidates and bounded recent conversation
-to the configured model to select or rephrase relevant context with
-source attribution. The combined recall and selection deadline is 60 seconds.
+Every query searches long-term memory and the ephemeral index concurrently.
+Project and type filters apply only to long-term memories; web passages are still
+included. The response reports each source as `ok` or `unavailable`, preserving
+the other source's results on failure. CoS passes candidates, source status and
+bounded recent conversation to its current model in an isolated request to
+select or rephrase relevant context with source attribution. An unavailable
+source is not treated as having no matches. The combined recall and selection deadline is 60 seconds.
 On failure, CoS receives a sanitized notice rather than unselected candidates.
 Source passages and conversation sent to the selector are exposed to that model,
 including passages from authenticated pages.
@@ -85,8 +88,11 @@ CoS and Spark capture successful textual direct `fetch_content` results into
 the ephemeral store, including authenticated results. Credentials, headers,
 cookies, fragments and sensitive URL query values are not retained as metadata.
 Capture failures are reported alongside the original tool result. Search
-background fetches are not captured; answer-mode generated answers are not
-stored as original pages. Extract-mode results are captured only when original
+background fetches are not captured. For explicit or default answer mode, capture
+reads the original text from the pinned web plugin's local fetch cache, without
+refetching or changing the answer. Missing or invalid cached originals produce
+a capture notice; generated answers are never stored as original pages.
+Extract-mode results are captured only when original
 text is available. The plugin's extracted text may itself omit page content.
 
 ## Nightly dream

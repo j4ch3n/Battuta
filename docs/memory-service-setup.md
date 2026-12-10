@@ -1,9 +1,10 @@
 # Memory service installation
 
 For the main bundle, use the same login user and HOME for setup, the server, and the bots. The server
-itself needs no LLM credential. The nightly dream and CoS pre-reply recall
-selection use the configured model runner as that user, so it must be installed
-and signed in.
+itself needs no LLM credential. The nightly dream uses the configured local
+model runner as that user, so it must be installed and signed in. CoS pre-reply
+recall selection uses CoS's current Pi model and its provider authentication;
+it does not require a separate model runner.
 
 ## OCI ARM64 baseline
 
