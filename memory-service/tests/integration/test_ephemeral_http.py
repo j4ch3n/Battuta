@@ -64,7 +64,7 @@ def running_service(memory_http):
 def capture_and_recall(memory_http, tmp_path):
     script = Path(__file__).with_name("ephemeral-http-client.mjs")
     return subprocess.run(
-        ["node", "--import", str(script.with_name("typescript-loader.mjs")), str(script)],
+        ["node", str(script)],
         env={**os.environ, "BATTUTA_MEMORY_URL": f"{memory_http}/mcp",
              "AGENT_ROLE": "cos", "TEST_WORKSPACE": str(tmp_path)},
         capture_output=True,

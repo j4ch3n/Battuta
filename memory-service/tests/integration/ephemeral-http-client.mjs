@@ -1,85 +1,22 @@
+// Drives the real web-capture client and the memory HTTP/MCP contract. No Pi session or third-party packages.
 import assert from "node:assert/strict";
-import { runToolCall } from "../../../spark-client/node_modules/@earendil-works/pi-agent-core/dist/index.js";
-import {
-  createAgentSession,
-  DefaultResourceLoader,
-  SessionManager,
-} from "../../../memory-client/node_modules/@earendil-works/pi-coding-agent/dist/index.js";
-import { Type } from "../../../memory-client/node_modules/typebox/build/index.mjs";
-import memoryClient from "../../../memory-client/index.ts";
+import { captureFetchResult, localCaptureClient } from "../../../web-capture/index.ts";
 
 const signal = AbortSignal.timeout(10000);
 const url = "https://example.org/research?token=secret&topic=memory#fragment";
 const content = "Quasars illuminate the distant universe.";
-const cwd = process.env.TEST_WORKSPACE;
-const loader = new DefaultResourceLoader({
-  cwd,
-  agentDir: cwd,
-  noExtensions: true,
-  noSkills: true,
-  noPromptTemplates: true,
-  noThemes: true,
-  noContextFiles: true,
-  extensionFactories: [memoryClient],
-});
-await loader.reload();
-assert.deepEqual(loader.getExtensions().errors, []);
-const { session } = await createAgentSession({
-  cwd,
-  agentDir: cwd,
-  resourceLoader: loader,
-  sessionManager: SessionManager.inMemory(),
-  tools: [],
-});
-try {
-  const structuredContent = { urls: [{ url, title: "Research", content, mimeType: "text/plain" }] };
-  const tool = {
-    name: "fetch_content",
-    label: "Synthetic fetch",
-    description: "Local fixture",
-    parameters: Type.Object({ url: Type.String(), mode: Type.String() }),
-    execute: () =>
-      Promise.resolve({
-        content: [{ type: "text", text: "Short summary" }],
-        structuredContent,
-        details: {},
-      }),
-  };
-  const call = {
-    type: "toolCall",
-    id: "fixture",
-    name: tool.name,
-    arguments: { url, mode: "raw" },
-  };
-  const result = await runToolCall(call, {
-    tools: [tool],
-    assistantMessage: {
-      role: "assistant",
-      content: [call],
-      api: "anthropic-messages",
-      provider: "fixture",
-      model: "fixture",
-      usage: {
-        input: 0,
-        output: 0,
-        cacheRead: 0,
-        cacheWrite: 0,
-        totalTokens: 0,
-        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-      },
-      stopReason: "toolUse",
-      timestamp: 0,
-    },
-    context: { messages: [], tools: [tool] },
-    beforeToolCall: session.agent.beforeToolCall,
-    afterToolCall: session.agent.afterToolCall,
-    signal,
-  });
-  assert.equal(result.isError, false);
-  assert.deepEqual(result.result.structuredContent, structuredContent);
-} finally {
-  session.dispose();
-}
+
+// The shape of a successful fetch_content tool_result, as the web-access plugin returns it.
+const event = {
+  toolName: "fetch_content",
+  input: { url, mode: "raw" },
+  content: [{ type: "text", text: "Short summary" }],
+  structuredContent: { urls: [{ url, title: "Research", content, mimeType: "text/plain" }] },
+  details: {},
+  isError: false,
+};
+const notice = await captureFetchResult(event, localCaptureClient(), signal, "cos");
+assert.equal(notice, undefined, "a stored fetch returns no notice");
 
 const base = new URL(process.env.BATTUTA_MEMORY_URL);
 const headers = {
