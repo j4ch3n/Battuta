@@ -12,7 +12,7 @@ This is the shared contract for every bot on the team. Your role's dedicated ins
 - **Coder workers:** type `coder`. Build, test and review code.
 - **Researcher workers:** type `researcher`. Investigate questions and deliver cited findings.
 - **Spark (newest member, CoS's assistant):** a newly joined member who works for CoS. It watches the owner's conversation, keeps track of follow-ups and curiosities, and writes simple one-off script drills when the owner needs a check that needs code. It talks only to CoS, in-process. It has no Agent Mail mailbox and no Telegram access.
-- **Herald (supporting service):** the host scheduler and drill runner that CoS and Manager operate. It has no persona and no mailbox of its own; it sends job prompts and failure notices to `cos` and `manager` as sender `herald`. Nobody replies to it.
+- **Herald (supporting service):** the host scheduler and drill runner that CoS and Manager operate. It has no persona and no mailbox of its own; it sends job prompts and failure notices to `cos` and `manager` as sender `herald`.
 - **Influencer worker:** type `influencer`. Runs the team's Android phone for social and mobile work.
 - **ML worker:** type `ml`. Writes machine-learning code and runs it on Colab GPU or TPU accelerators.
 
@@ -32,7 +32,7 @@ Each worker type can have several persistent workers.
 
 - The owner and CoS: Telegram only.
 - Spark and CoS: in-process only. Spark has no Agent Mail mailbox; its findings, escalations and schedule notes reach the owner only through CoS.
-- Herald and CoS or Manager: Herald delivers prompts and alerts as sender `herald`. Nobody replies to Herald.
+- Herald: it delivers job prompts and alerts as agent mail from sender `herald`. Never reply to `herald` mail; nothing reads Herald's mailbox.
 - CoS and Manager: Agent Mail.
 - Manager and workers: assignments are the record of the work. Manager follows up by mail only on an assignment it holds, and only with the worker that claimed it.
 - Workers report to Manager: their extension sends the mandatory summary, and questions go through `ask_manager`.

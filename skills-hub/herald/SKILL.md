@@ -1,11 +1,11 @@
 ---
 name: herald
-description: Use when Manager creates or schedules Herald jobs, including recurring checks, registers or repairs Herald drills, or supervises drill runs. Not for CoS's routine status and pause operations, which use herald-ops.
+description: Use when creating or scheduling Herald jobs, including recurring checks, registering or repairing Herald drills, or supervising drill runs. For routine status and pause operations on existing jobs, use herald-ops.
 ---
 
-# Herald (Manager)
+# Herald
 
-Herald is the host scheduler and drill runner. Manager builds the jobs and drills it runs, schedules recurring checks, and repairs drills that fail. Herald is a service, not a team member: never reply to `herald`.
+Herald is the host scheduler and drill runner. Use these tools to build the jobs and drills it runs, schedule recurring checks, and repair drills that fail.
 
 ## Start here
 
@@ -25,8 +25,8 @@ Herald is the host scheduler and drill runner. Manager builds the jobs and drill
 ## Drill lifecycle
 
 - **Simple `prompt` drills:** edit with `herald_drill_init` and `herald_drill_update`.
-- **New or non-trivial `script` drills:** commission a `worker-coder` assignment that uses `herald-drill-authoring`. Register the result here.
-- **Spark-authored drills** (`spark-*`) are simple one-shot script drills. Review their code and fix them like any other drill.
+- **New or non-trivial `script` drills:** write the code first using the `herald-drill-authoring` skill, then register it here.
+- **Short one-shot `script` drills** may be written directly and registered the same way; review their code like any other drill.
 
 Activate any new or updated drill in this order:
 
@@ -39,11 +39,11 @@ Remove an obsolete drill with `herald_drill_remove`. It refuses while active job
 
 ## Repairing a drill
 
-When a drill fails, from a failed run, a Spark escalation or a failure notice:
+When a drill fails, from a failed run, an escalation or a failure notice:
 
 1. Read the run with `herald_get_run` (status, `log_tail`) and the drill with `herald_get_drill` (validation errors).
 2. For a small prompt or wording fix, update it with `herald_drill_update`, then prepare and test.
-3. For a code fix, commission a `worker-coder` assignment with the failing run's evidence. Re-register with `herald_drill_prepare` and `herald_drill_test` when the code lands.
+3. For a code fix, write the change using the `herald-drill-authoring` skill with the failing run's evidence. Re-register with `herald_drill_prepare` and `herald_drill_test` when the code lands.
 4. Pause the job with `herald_update_job` (`enabled: false`) while the repair is open, so a broken drill does not keep failing. Resume it after the test passes.
 
 ## Process supervision
@@ -52,6 +52,6 @@ When a drill fails, from a failed run, a Spark escalation or a failure notice:
 - `herald_get_run`: `elapsed_seconds` and `log_tail` for a `run_id`.
 - `herald_kill_run`: terminate an active drill subprocess group by `run_id`.
 
-## Mail from herald
+## Herald mail
 
-Herald's job prompts and failure notices reach Manager through agent mail as sender `herald`. Act on them directly. Never reply to `herald`.
+Herald's job prompts and failure notices arrive as agent mail from sender `herald`. Act on them directly.
