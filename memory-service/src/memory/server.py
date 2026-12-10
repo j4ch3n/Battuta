@@ -13,10 +13,13 @@ from starlette.routing import Route
 
 from .archive import ingest
 from .dream import DreamState, catalog_from_cli, start_dream
+from .ephemeral import EphemeralStore
 from .forget import SOFT_MAX_FORGET, forget
 from .reads import Reads
 
 MAX_ARCHIVE_BYTES = 8 * 1024 * 1024
+MAX_DOCUMENT_REQUEST_BYTES = 9 * 1024 * 1024
+MAX_INFLIGHT_CAPTURES = 4
 LOOPBACK = {"127.0.0.1", "localhost", "::1"}
 STRING_LIST = {"type": "array", "items": {"type": "string"}}
 EMPTY = {"type": "object", "properties": {}, "additionalProperties": False}
@@ -49,8 +52,9 @@ READ_TOOLS = ("recall", "types", "project_overview", "project_descriptions")
 
 
 class MemoryApi:
-    def __init__(self, config, store):
-        self.config, self.store, self.reads = config, store, Reads(store)
+    def __init__(self, config, store, ephemeral=None, reranker=None):
+        self.config, self.store, self.reads = config, store, Reads(store, ephemeral, reranker)
+        self.ephemeral = ephemeral
 
     def refresh_catalog(self):
         from .store import write_catalog
@@ -74,7 +78,7 @@ class MemoryApi:
         if name == "profile":
             return self.reads.profile()
         if name == "dream_start":
-            return start_dream(self.config)
+            return start_dream(self.config, self.ephemeral) if self.ephemeral else start_dream(self.config)
         if name == "dream_status":
             return DreamState(self.store.root).read()
         if name == "health":
@@ -115,9 +119,10 @@ def loopback_request(request) -> bool:
     return host in LOOPBACK and (origin is None or urlsplit(origin).hostname in LOOPBACK)
 
 
-def memory_mount(config, open_store, security):
+def memory_mount(config, open_store, security, get_embedder, get_reranker=lambda: None):
     """Memory's routes and the context that runs them. open_store() is called at startup, after the parent loads the model."""
     holder = {}
+    capture_limit = anyio.CapacityLimiter(MAX_INFLIGHT_CAPTURES)
     full = StreamableHTTPSessionManager(app=create_protocol_server(lambda: holder["api"]), json_response=True, security_settings=security)
     read = StreamableHTTPSessionManager(app=create_protocol_server(lambda: holder["api"], READ_TOOLS), json_response=True, stateless=True,
                                         security_settings=security)
@@ -136,9 +141,39 @@ def memory_mount(config, open_store, security):
             return JSONResponse({"ok": False, "error": {"code": "invalid_request", "message": str(error)}}, status_code=400)
         return JSONResponse({"ok": True, "data": result})
 
+    async def capture(request):
+        if not loopback_request(request):
+            return JSONResponse({"ok": False, "error": {"code": "forbidden", "message": "Loopback only"}}, status_code=403)
+        if request.headers.get("content-type", "").split(";")[0].strip().lower() != "application/json":
+            return JSONResponse({"ok": False, "error": {"code": "invalid_request", "message": "Use application/json"}}, status_code=415)
+        try:
+            capture_limit.acquire_nowait()
+        except anyio.WouldBlock:
+            return JSONResponse({"ok": False, "error": {"code": "backend_unavailable", "message": "Memory backend busy"}}, status_code=503)
+        try:
+            return await capture_document(request)
+        finally:
+            capture_limit.release()
+
+    async def capture_document(request):
+        body = bytearray()
+        async for part in request.stream():
+            body.extend(part)
+            if len(body) > MAX_DOCUMENT_REQUEST_BYTES:
+                return JSONResponse({"ok": False, "error": {"code": "invalid_request", "message": "Upload too large"}}, status_code=413)
+        try:
+            document = json.loads(body)
+            result = await anyio.to_thread.run_sync(holder["api"].ephemeral.put, document)
+        except (ValueError, UnicodeError):
+            return JSONResponse({"ok": False, "error": {"code": "invalid_request", "message": "Invalid document"}}, status_code=400)
+        except Exception:
+            return JSONResponse({"ok": False, "error": {"code": "backend_unavailable", "message": "Memory backend unavailable"}}, status_code=503)
+        return JSONResponse({"ok": True, "data": result})
+
     @asynccontextmanager
     async def run():
-        api = MemoryApi(config, open_store())
+        ephemeral = await anyio.to_thread.run_sync(EphemeralStore, config.data_dir / "ephemeral", get_embedder())
+        api = MemoryApi(config, open_store(), ephemeral, get_reranker())
         await anyio.to_thread.run_sync(api.refresh_catalog)
         holder["api"] = api
         try:
@@ -148,7 +183,7 @@ def memory_mount(config, open_store, security):
             holder.clear()
 
     routes = [Route("/mcp", endpoint=StreamableHTTPASGIApp(full)), Route("/mcp/read", endpoint=StreamableHTTPASGIApp(read)),
-              Route("/archive", endpoint=archive, methods=["POST"])]
+              Route("/archive", endpoint=archive, methods=["POST"]), Route("/ephemeral/documents", endpoint=capture, methods=["POST"])]
     return routes, run
 
 

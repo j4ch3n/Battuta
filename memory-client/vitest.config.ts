@@ -6,7 +6,8 @@ export default defineConfig({
     exclude: ["tests/**/*.integration.test.ts"],
     coverage: {
       provider: "v8",
-      include: ["*.ts"],
+      allowExternal: true,
+      include: ["*.ts", "../web-capture/*.ts"],
       exclude: ["vitest.config.ts"],
       reporter: ["text", "lcov", "json-summary"],
     },

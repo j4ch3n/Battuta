@@ -10,10 +10,11 @@ from agent_memory.core.watermark import Watermark
 from memory.archive import ingest
 from memory import dream as dream_module
 from memory.dream import DreamState, distill_backlog, run_dream
+from memory.ephemeral import EphemeralStore
 from memory.manage import BattutaManage
 from memory.overview import active_overviews
 from memory.reads import Reads
-from helpers import entity, make_store
+from helpers import SnippetEmbedder, entity, make_store
 
 
 def upload(store, *lines):
@@ -83,6 +84,34 @@ def test_dream_distills_backlog_and_writes_overview(dream_store, state):
     assert Watermark(store.layout).read("cos-2026-11-26").backlog() == 0
     assert state.read()["status"] == "succeeded"
     assert state.read()["last_success_at"] is not None
+
+
+def test_dream_clears_ephemeral_after_success_without_distilling_page(dream_store, state):
+    ephemeral = EphemeralStore(dream_store.root.parent / "ephemeral", SnippetEmbedder())
+    ephemeral.put({"kind": "web", "source": {"url": "https://example.org/", "title": "source"},
+                   "content": "private page body", "producer": "cos"})
+    prompts = []
+    def reasoner(prompt):
+        prompts.append(prompt)
+        return ""
+    run_dream(dream_store, state, write_reasoner=reasoner, manage_reasoner=reasoner, ask=reasoner,
+              catalog=lambda: [], ephemeral=ephemeral)
+    assert ephemeral.search("private", 8) == []
+    assert all("private page body" not in prompt for prompt in prompts)
+    assert state.read()["status"] == "succeeded"
+
+
+def test_cleanup_warning_does_not_overwrite_newer_dream(dream_store, state):
+    class SwitchedDream:
+        def clear_after_dream(self, dream_state, report):
+            dream_state.finish(True, report=report)
+            dream_state.start(os.getpid() + 1)
+            return False
+
+    report = run_dream(dream_store, state, write_reasoner=no_review, manage_reasoner=no_review, ask=no_review,
+                       catalog=lambda: [], ephemeral=SwitchedDream())
+    assert report["warnings"]
+    assert state._load()["status"] == "running"
 
 
 def test_second_dream_supersedes_previous_overview_and_skips_unchanged(dream_store, state):

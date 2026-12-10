@@ -5,15 +5,15 @@ store served by `battuta-memory`. The store is a folder of markdown files and a
 rebuildable index. CoS reads it, triggers the dream and, with the owner's
 confirmation, can forget entries through `memory_forget`. A forget ends an
 entry's validity, keeps the file and is audited in the decisions ledger; the
-dream purges the file 30 days later. All
-model work happens in the dream, which runs Claude Code.
+dream purges the file 30 days later. CoS also uses a model to select
+relevant recalled context before replies.
 
 ## Service layout
 
 The `battuta-memory` wheel (source in `memory-service/`) runs one process,
 `battuta-memory serve` (`battuta-memory.service`). Its parent package, `service`,
 loads the local Qwen embedding model once and hosts two equal servers on it:
-`memory` (`/mcp`, `/mcp/read`, `/archive`) and `snippet` (`/snippet/mcp`).
+`memory` (`/mcp`, `/mcp/read`, `/archive`, `/ephemeral/documents`) and `snippet` (`/snippet/mcp`).
 `embedding` holds the embedder and model provisioning; each server binds its own
 query instruction. `memory` and `snippet` never import each other or `service`;
 the dream and `doctor` load the model directly because they run without the
@@ -22,8 +22,8 @@ server.
 The default endpoint is `http://127.0.0.1:8901/mcp`.
 `BATTUTA_MEMORY_HOST`, `BATTUTA_MEMORY_PORT`, and `BATTUTA_MEMORY_DATA_DIR`
 override binding and storage; remote binding is unsupported.
-`BATTUTA_MEMORY_DREAM_MODEL` selects the Claude Code dream model (default
-`claude-haiku-5-5`). Only one server owns a data directory. Bots want the memory
+`BATTUTA_MEMORY_DREAM_MODEL` selects only the nightly dream model. Recall uses no
+language model: reranking runs on the local Qwen3 reranker. Only one server owns a data directory. Bots want the memory
 unit but do not require it: memory failure must not stop conversations.
 Use `journalctl --user -u battuta-memory` for diagnostics.
 
@@ -44,6 +44,7 @@ Under `BATTUTA_MEMORY_DATA_DIR` (default `~/.battuta/memory/`):
 | `store/schemas/*.toml`                        | The eleven memory types; copied from the package on first start                  |
 | `store/.index/`                               | Search index (BM25 and vectors); rebuildable from the files                      |
 | `store/.state/`                               | Locks, distill watermarks, `battuta-catalog.json`, `battuta-dream.json`          |
+| `ephemeral/`                                  | Temporary fetched text and its separate rebuildable search index                 |
 | `dream.log`                                   | Output of the last dream worker runs                                             |
 
 Every memory carries `fields.project`: a project name from `battuta-project list`
@@ -54,9 +55,9 @@ index can be deleted and is rebuilt from the files.
 
 ## Recall
 
-Hybrid search: BM25 with the `cjk` tokenizer (English and Chinese), plus local
-Qwen3-Embedding-0.6B vectors, combined with memory weight and recency decay.
-`memory_recall` maps its inputs:
+Long-term candidates come from hybrid search: BM25 with the `cjk` tokenizer
+(English and Chinese), plus local Qwen3-Embedding-0.6B vectors. `memory_recall`
+maps its inputs:
 
 | Input                | Result                                            |
 | -------------------- | ------------------------------------------------- |
@@ -70,6 +71,45 @@ recalls once before each reply to an owner message, with an unscoped query built
 from that message, and injects only the newest result as context. The owner card
 (global overview plus one line per project) is injected at session start and after
 compaction.
+
+Every query searches long-term memory and the ephemeral index concurrently. Each
+search returns twice its output size: long-term returns `2 × limit` matched chunks
+(`limit` is the long-term output, 5 for CoS's pre-turn recall, 10 by default), and
+ephemeral returns 8 chunks. The local Qwen3-Reranker-0.6B model scores each
+query–chunk pair once, so both sources share one scale.
+
+- Long-term scores are adjusted for recency in log-odds space:
+  `sigmoid(logit(p) + log(r))`, where `r` is the agent-memory recency factor
+  (180-day half-life, floor 0.25). Memory weight is not applied.
+- Ephemeral chunks are short-term, so recency does not apply.
+- Output: long-term returns `limit` chunks. Ephemeral returns 4, spread across
+  source documents: each document may contribute at most `ceil(4 / documents)`,
+  and unused slots go to the best remaining chunks.
+- Response `results` is the merged list of `{source, score, item}` pairs, sorted
+  by score. `memories` and `ephemeral` hold the same items by source.
+
+If the reranker is unavailable or fails, the same pool is ranked by retrieval
+similarity instead: fused relevance for long-term and cosine similarity for
+ephemeral, with no recency. The response then carries `reranked: false`. The
+service logs the fallback without query or page text.
+
+Project and type filters constrain only long-term search. Ephemeral passages
+belong to the global scope, so they are always included. The response reports
+each source as `ok` or `unavailable`, preserving the other source's results on
+failure. An unavailable source is not treated as having no matches. Recall
+never calls a language model, so pre-turn latency is the search plus one
+reranker pass per candidate.
+
+CoS and Spark capture successful textual direct `fetch_content` results into
+the ephemeral store, including authenticated results. Credentials, headers,
+cookies, fragments and sensitive URL query values are not retained as metadata.
+Capture failures are reported alongside the original tool result. Search
+background fetches are not captured. Capture uses only the result the web-access
+plugin returns by default (`structuredContent.urls`). It does not read the
+plugin's cache or any other private format. Answer-mode results are generated
+answers rather than original pages, so they are reported as unavailable and not
+stored. Extract-mode results are captured only when the result carries original
+page text.
 
 ## Nightly dream
 
@@ -101,9 +141,9 @@ recorded in `battuta-dream.json` as `step`:
 | Step           | Work                                                                                                                       |
 | -------------- | -------------------------------------------------------------------------------------------------------------------------- |
 | `catalog`      | Refresh the project catalog from `battuta-project list --json`                                                             |
-| `distill`      | For each archive day past its watermark, Claude Code proposes memories; the store validates and writes them                |
+| `distill`      | For each archive day past its watermark, the model proposes memories; the store validates and writes them                  |
 | `consolidate`  | The library's review merges, supersedes, or reweights memories; overview targets and cross-project proposals are dropped   |
-| `overview`     | For each project whose memories changed (and `global`), Claude Code writes a new overview that supersedes the previous one |
+| `overview`     | For each project whose memories changed (and `global`), the model writes a new overview that supersedes the previous one   |
 | `housekeeping` | Delete memories retired more than 30 days ago with their index rows and empty folders; reports obsolete and deleted counts |
 
 Only one dream runs at a time; a second start reports `already_running`. A crashed
@@ -111,14 +151,21 @@ worker shows as `failed` on the next status read. A failed dream leaves
 `last_success_at` unchanged, so the next run re-uploads the same window and
 continues from the distill watermarks. Read `dream.log` for the cause.
 
+After all dream steps succeed, the ephemeral generation is detached and cleared;
+raw fetched pages are not sent to the dream. A failed dream retains them. A
+capture made during the dream may be cleared if it precedes the detach. Recovery
+finishes or reverses an interrupted detach based on the recorded dream status.
+Physical cleanup after success may be retried on startup.
+
 ## Endpoints
 
-| Endpoint                   | Clients                    | Tools                                                                                         |
-| -------------------------- | -------------------------- | --------------------------------------------------------------------------------------------- |
-| `/mcp`                     | CoS memory client, CoS MCP | All, including `memory_profile`, `memory_dream_start`, `memory_dream_status`, `memory_health` |
-| `/mcp/read` (stateless)    | Manager, `battuta-project` | `memory_recall`, `memory_types`, `memory_project_overview`, `memory_project_descriptions`     |
-| `POST /archive`            | CoS memory client          | NDJSON conversation upload, at most 8 MiB, loopback only                                      |
-| `/snippet/mcp` (stateless) | CoS snippet extension      | `snippet_add`, `snippet_search`, `snippet_read`, `snippet_rebuild`                            |
+| Endpoint                    | Clients                    | Tools                                                                                         |
+| --------------------------- | -------------------------- | --------------------------------------------------------------------------------------------- |
+| `/mcp`                      | CoS memory client, CoS MCP | All, including `memory_profile`, `memory_dream_start`, `memory_dream_status`, `memory_health` |
+| `/mcp/read` (stateless)     | Manager, `battuta-project` | `memory_recall`, `memory_types`, `memory_project_overview`, `memory_project_descriptions`     |
+| `POST /archive`             | CoS memory client          | NDJSON conversation upload, at most 8 MiB, loopback only                                      |
+| `POST /ephemeral/documents` | CoS and Spark capture      | Internal textual source capture, at most 9 MiB per request, loopback only                     |
+| `/snippet/mcp` (stateless)  | CoS snippet extension      | `snippet_add`, `snippet_search`, `snippet_read`, `snippet_rebuild`                            |
 
 CoS's MCP entry uses `/mcp` but exposes only `memory_forget`,
 `memory_project_overview` and `memory_project_descriptions`; the CoS memory
@@ -130,9 +177,10 @@ See the [tool reference](memory-tools.md) for arguments and results.
 
 ## Snippets
 
-Snippets are sources the owner asked CoS to keep, stored apart from memory: the
-dream and `memory_recall` never read them. They are served at `/snippet/mcp`
-on the embedder the parent already loaded.
+Snippets are long-term sources the owner asked CoS to keep. They are stored
+separately from memory entries and from ephemeral documents; the dream and
+`memory_recall` never read them. They are served at `/snippet/mcp` on the
+embedder the parent already loaded.
 
 - **Notes** are the record: `$OBSIDIAN_FOLDER/snippet/<slug>.md`, with YAML
   frontmatter (`id`, `title`, `origin`, `doc_id`, `saved`, `summary`,

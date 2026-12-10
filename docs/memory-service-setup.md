@@ -1,8 +1,10 @@
 # Memory service installation
 
 For the main bundle, use the same login user and HOME for setup, the server, and the bots. The server
-itself needs no LLM credential. The nightly dream runs Claude Code (`claude`) as
-that user, so Claude Code must be installed and signed in.
+itself needs no LLM credential. The nightly dream uses the configured local
+model runner as that user, so it must be installed and signed in. CoS pre-reply
+recall selection uses CoS's current Pi model and its provider authentication;
+it does not require a separate model runner.
 
 ## OCI ARM64 baseline
 
@@ -29,16 +31,23 @@ battuta-memory model verify --json
 battuta-memory doctor --json
 ```
 
-Model setup downloads the pinned Qwen3-Embedding-0.6B int8 ONNX model (about
-614 MB) and its tokenizer from Hugging Face at a fixed revision, verifies each
-file's SHA256, and installs them under
-`~/.cache/battuta/models/qwen3-embedding-0.6b-int8/`. The cache follows HOME, not
-the data directory. A verified cache is reused offline; the server never downloads
-at runtime. To install without network access to Hugging Face, copy
-`onnx/model_int8.onnx` and `tokenizer.json` from
-`onnx-community/Qwen3-Embedding-0.6B-ONNX` into one directory and run
-`battuta-memory model install --from-dir DIR` (source setup:
-`bash scripts/setup-memory.sh --from-dir DIR`).
+Model setup provisions two pinned models from Hugging Face at fixed revisions and
+verifies each file's SHA256:
+
+- the Qwen3-Embedding-0.6B int8 ONNX embedder (about 614 MB), installed under
+  `~/.cache/battuta/models/qwen3-embedding-0.6b-int8/`;
+- the Qwen3-Reranker-0.6B int8 ONNX reranker (about 1.2 GB), installed under
+  `~/.cache/battuta/models/qwen3-reranker-0.6b-int8/`.
+
+The cache follows HOME, not the data directory. A verified cache is reused offline;
+the server never downloads at runtime. If the reranker is missing, the service
+still starts and recall ranks by retrieval similarity (`reranked: false`). To
+install without network access, copy `onnx/model_int8.onnx` and `tokenizer.json`
+from the embedder repository into one directory and pass it as `--from-dir`, then
+copy `onnx/model_quantized.onnx` and `tokenizer.json` from
+`onnx-community/Qwen3-Reranker-0.6B-ONNX` into another and pass it as
+`--reranker-from-dir`. The source setup script accepts the same options
+(`bash scripts/setup-memory.sh --from-dir DIR --reranker-from-dir DIR`).
 
 The two checks above must exit zero; `doctor` must print `"ready": true` with
 the store path and memory count. Also check the dream/catalog prerequisites:
@@ -46,7 +55,6 @@ the store path and memory count. Also check the dream/catalog prerequisites:
 ```sh
 battuta-memory model verify --json
 battuta-memory doctor --json
-command -v claude
 command -v battuta-project
 ```
 

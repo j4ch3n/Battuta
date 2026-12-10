@@ -55,8 +55,16 @@ class DreamState:
     def _save(self, state: dict) -> dict:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         staged = self.path.with_suffix(".tmp")
-        staged.write_text(json.dumps(state, ensure_ascii=False) + "\n", encoding="utf-8")
+        with staged.open("w", encoding="utf-8") as output:
+            output.write(json.dumps(state, ensure_ascii=False) + "\n")
+            output.flush()
+            os.fsync(output.fileno())
         staged.replace(self.path)
+        fd = os.open(self.path.parent, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
         return state
 
     def read(self) -> dict:
@@ -123,7 +131,7 @@ def distill_backlog(store, ask) -> tuple[dict, dict]:
     return report, skipped
 
 
-def run_dream(store, state: DreamState, *, write_reasoner, manage_reasoner, ask, catalog=catalog_from_cli, today=None) -> dict:
+def run_dream(store, state: DreamState, *, write_reasoner, manage_reasoner, ask, catalog=catalog_from_cli, today=None, ephemeral=None) -> dict:
     report = {}
     try:
         state.step("catalog")
@@ -143,42 +151,57 @@ def run_dream(store, state: DreamState, *, write_reasoner, manage_reasoner, ask,
         report["overviews"] = refresh_overviews(store, ask, today or dt.date.today().isoformat())
         state.step("housekeeping")
         report["housekeeping"] = purge_retired(store)
+        if ephemeral:
+            state.step("ephemeral")
+            if not ephemeral.clear_after_dream(state, report):
+                warnings = report.setdefault("warnings", [])
+                if "Ephemeral cleanup will be retried" not in warnings:
+                    warnings.append("Ephemeral cleanup will be retried")
+        else:
+            state.finish(True, report=report)
     except Exception as error:
         report["failed_step"] = state._load().get("step")
         state.finish(False, f"{type(error).__name__}: {error}"[:500], report)
         raise
-    state.finish(True, report=report)
     return report
 
 
-def start_dream(config) -> dict:
+def start_dream(config, ephemeral=None) -> dict:
     """Launch one detached worker; the HTTP server never runs the dream itself."""
     root = config.store_dir
     state = DreamState(root)
-    if state.running():
-        return {"status": "already_running", "state": state.read()}
     config.data_dir.mkdir(parents=True, exist_ok=True)
-    with (config.data_dir / "dream.log").open("ab") as log:
-        process = subprocess.Popen([sys.executable, "-m", "memory.cli", "dream", "run"], stdin=subprocess.DEVNULL,
-                                   stdout=log, stderr=log, start_new_session=True, env=os.environ.copy())
-    state.start(process.pid)
-    return {"status": "started", "state": state.read()}
+    with file_lock(config.data_dir / ".dream-start.lock"):
+        if state.running():
+            return {"status": "already_running", "state": state.read()}
+        if ephemeral is not None:
+            ephemeral.prepare_dream()
+        with (config.data_dir / "dream.log").open("ab") as log:
+            process = subprocess.Popen([sys.executable, "-m", "memory.cli", "dream", "run"], stdin=subprocess.DEVNULL,
+                                       stdout=log, stderr=log, start_new_session=True, env=os.environ.copy())
+        state.start(process.pid)
+        return {"status": "started", "state": state.read()}
 
 
 def worker_main(config) -> int:
+    from .ephemeral import EphemeralStore
     from .embedding import load_memory_embedder
     from .layout import initialize_store
     from .reasoner import claude_reasoner
     from .store import BattutaStore
     initialize_store(config.store_dir)
     state = DreamState(config.store_dir)
-    if state._load().get("pid") != os.getpid():
-        state.start(os.getpid())
     try:
-        store = BattutaStore(config.store_dir, embedder=load_memory_embedder(Path.home()), distill_view=True, agent="battuta-dream")
+        with file_lock(config.data_dir / ".dream-start.lock"):
+            embedder = load_memory_embedder(Path.home())
+            ephemeral = EphemeralStore(config.data_dir / "ephemeral", embedder.embedder)
+            ephemeral.prepare_dream()
+            if state._load().get("pid") != os.getpid():
+                state.start(os.getpid())
+        store = BattutaStore(config.store_dir, embedder=embedder, distill_view=True, agent="battuta-dream")
         store.init()
         reasoner = claude_reasoner(config.dream_model)
-        report = run_dream(store, state, write_reasoner=reasoner, manage_reasoner=reasoner, ask=reasoner)
+        report = run_dream(store, state, write_reasoner=reasoner, manage_reasoner=reasoner, ask=reasoner, ephemeral=ephemeral)
     except Exception as error:
         if state._load().get("status") == "running":
             state.finish(False, f"{type(error).__name__}: {error}"[:500])

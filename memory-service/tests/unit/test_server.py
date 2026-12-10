@@ -1,5 +1,7 @@
 import asyncio
 import json
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 
 import pytest
@@ -8,7 +10,7 @@ from starlette.testclient import TestClient
 
 from memory import server
 from memory.config import MemoryConfig
-from helpers import entity, mounted
+from helpers import SnippetEmbedder, entity, mounted
 
 LINE = json.dumps({"entry_id": "a", "conversation_id": "c", "speaker": "owner", "text": "hi", "timestamp": "2026-11-26T09:00:00Z"})
 MCP_HEADERS = {"accept": "application/json, text/event-stream", "mcp-protocol-version": "2025-06-18"}
@@ -18,7 +20,7 @@ MCP_HEADERS = {"accept": "application/json, text/event-stream", "mcp-protocol-ve
 def client(store, tmp_path, monkeypatch):
     monkeypatch.setattr(server, "catalog_from_cli", lambda *args, **kwargs: None)
     config = MemoryConfig(data_dir=tmp_path / "data")
-    with TestClient(mounted(lambda security: server.memory_mount(config, lambda: store, security)), base_url="http://127.0.0.1:8901") as client:
+    with TestClient(mounted(lambda security: server.memory_mount(config, lambda: store, security, lambda: SnippetEmbedder())), base_url="http://127.0.0.1:8901") as client:
         yield client
 
 
@@ -99,3 +101,51 @@ def test_protocol_unexpected_errors_do_not_leak():
     result = asyncio.run(scenario())
     assert "private" not in json.dumps(result.structuredContent)
     assert result.structuredContent["error"]["code"] == "backend_unavailable"
+
+
+def test_capture_and_recall_ephemeral(client):
+    document = {"kind": "web", "source": {"url": "https://example.org/?token=secret", "title": "Example"},
+                "content": "useful page", "producer": "cos"}
+    result = client.post("/ephemeral/documents", json=document)
+    assert result.status_code == 200
+    assert result.json()["data"]["created"]
+    assert client.post("/ephemeral/documents", json=document).json()["data"]["created"] is False
+    reply = rpc(client, "/mcp/read", "tools/call", {"name": "memory_recall", "arguments": {"query": "useful"}})
+    data = reply.json()["result"]["structuredContent"]["data"]
+    assert data["sources"] == {"memories": "ok", "ephemeral": "ok"}
+    assert data["ephemeral"][0]["text"] == "useful page"
+    assert "secret" not in data["ephemeral"][0]["url"]
+    reply = rpc(client, "/mcp/read", "tools/call", {"name": "memory_recall", "arguments": {"query": "useful", "projects": ["mocktest"]}})
+    assert reply.json()["result"]["structuredContent"]["data"]["ephemeral"][0]["text"] == "useful page"
+
+
+def test_capture_limits_inflight_work(store, tmp_path, monkeypatch):
+    started, release = threading.Event(), threading.Event()
+
+    class BlockingEmbedder(SnippetEmbedder):
+        def embed_documents(self, texts):
+            started.set()
+            assert release.wait(5)
+            return super().embed_documents(texts)
+
+    monkeypatch.setattr(server, "catalog_from_cli", lambda: None)
+    monkeypatch.setattr(server, "MAX_INFLIGHT_CAPTURES", 1, raising=False)
+    config = MemoryConfig(data_dir=tmp_path / "data")
+    app = mounted(lambda security: server.memory_mount(config, lambda: store, security, lambda: BlockingEmbedder()))
+    document = {"kind": "web", "source": {"url": "https://example.org/", "title": "x"}, "content": "body", "producer": "cos"}
+    with TestClient(app, base_url="http://127.0.0.1:8901") as client, ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(client.post, "/ephemeral/documents", json=document)
+        try:
+            assert started.wait(2)
+            second = client.post("/ephemeral/documents", json=document)
+            assert second.status_code == 503
+            assert second.json()["error"]["code"] == "backend_unavailable"
+        finally:
+            release.set()
+        assert first.result(timeout=3).status_code == 200
+        assert client.post("/ephemeral/documents", json=document).status_code == 200
+
+
+@pytest.mark.parametrize("headers", [{"host": "evil.example"}, {"origin": "https://evil.example"}])
+def test_capture_rejects_non_loopback(client, headers):
+    assert client.post("/ephemeral/documents", json={}, headers=headers).status_code == 403

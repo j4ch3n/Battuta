@@ -1,4 +1,6 @@
 from unittest import mock
+from threading import Barrier
+from types import SimpleNamespace
 
 import pytest
 
@@ -80,3 +82,98 @@ def test_profile_reads_global_overview(store, reads):
 
 def test_types_lists_conversation_types_only(reads):
     assert "overview" not in [item["type"] for item in reads.types()]
+
+
+def passage(document, text, score=0.5, title="Page"):
+    return {"document_id": document, "chunk": 0, "title": title, "url": f"https://example.org/{document}", "text": text, "score": score}
+
+
+def without_score(item):
+    return {key: value for key, value in item.items() if key != "score"}
+
+
+class FakeReranker:
+    def __init__(self, scores=None, fails=False):
+        self.scores, self.fails, self.calls = scores, fails, []
+
+    def score(self, query, documents):
+        self.calls.append((query, list(documents)))
+        if self.fails:
+            raise RuntimeError("model unavailable")
+        return self.scores(documents) if callable(self.scores) else self.scores
+
+
+@pytest.mark.parametrize("filters", [{}, {"projects": ["mocktest"]}, {"types": ["entity"]}, {"projects": ["mocktest"], "types": ["entity"]}])
+def test_scoped_recall_includes_web_passages(store, filters):
+    store.record(**entity("mocktest", "acme-ltd", "Acme Ltd is the client"))
+    ephemeral = SimpleNamespace(search=lambda query, limit: [passage("page", "Acme web page")])
+    result = Reads(store, ephemeral).recall(query="Acme", **filters)
+    assert [without_score(item) for item in result["ephemeral"]] == [without_score(passage("page", "Acme web page"))]
+    assert result["sources"] == {"memories": "ok", "ephemeral": "ok"}
+    assert any(pair["source"] == "ephemeral" for pair in result["results"])
+
+
+@pytest.mark.parametrize(("memory_fails", "web_fails"), [(False, False), (True, False), (False, True), (True, True)])
+def test_searches_overlap_and_fail_independently(store, memory_fails, web_fails):
+    gate = Barrier(2, timeout=3)
+    def search(fails, value):
+        gate.wait()
+        if fails:
+            raise RuntimeError("private path and credentials")
+        return value
+
+    ephemeral = SimpleNamespace(search=lambda query, limit: search(web_fails, [passage("web", "original")]))
+    with mock.patch("memory.reads.Recall") as recall:
+        recall.return_value.recall.side_effect = lambda *args, **kwargs: search(memory_fails, [])
+        result = Reads(store, ephemeral).recall(query="Acme")
+    assert result["memories"] == []
+    assert result["ephemeral"] == ([] if web_fails else [without_score(passage("web", "original"))])
+    assert result["sources"] == {
+        "memories": "unavailable" if memory_fails else "ok",
+        "ephemeral": "unavailable" if web_fails else "ok",
+    }
+    assert "private" not in str(result)
+
+
+def test_failed_web_search_keeps_long_term_results(store):
+    store.record(**entity("mocktest", "acme-ltd", "Acme Ltd is the client"))
+    ephemeral = mock.Mock()
+    ephemeral.search.side_effect = RuntimeError("private failure")
+    result = Reads(store, ephemeral).recall(query="Acme")
+    assert [item["name"] for item in result["memories"]] == ["mocktest-entity-acme-ltd"]
+    assert result["sources"] == {"memories": "ok", "ephemeral": "unavailable"}
+
+
+def test_reranked_pairs_put_the_best_passage_first(store):
+    ephemeral = SimpleNamespace(search=lambda query, limit: [passage("low", "weak", 0.9), passage("high", "strong", 0.1)])
+    reranker = FakeReranker(scores=lambda documents: [0.2 if "weak" in text else 0.95 for text in documents])
+    result = Reads(store, ephemeral, reranker).recall(query="Acme", limit=2)
+    assert result["reranked"] is True
+    assert [pair["item"]["document_id"] for pair in result["results"]] == ["high", "low"]
+    assert result["results"][0]["source"] == "ephemeral"
+    assert "Page\nstrong" in reranker.calls[0][1]
+
+
+def test_reranker_failure_falls_back_to_retrieval_similarity(store, caplog):
+    ephemeral = SimpleNamespace(search=lambda query, limit: [passage("low", "weak", 0.2), passage("high", "strong", 0.9)])
+    result = Reads(store, ephemeral, FakeReranker(fails=True)).recall(query="Acme", limit=2)
+    assert result["reranked"] is False
+    assert [pair["item"]["document_id"] for pair in result["results"]] == ["high", "low"]
+    assert "model unavailable" not in caplog.text
+
+
+def test_ephemeral_output_is_capped_per_document(store):
+    passages = [passage("a", f"a{i}", 0.9 - i / 100) for i in range(6)] + [passage("b", "b0", 0.1)]
+    ephemeral = SimpleNamespace(search=lambda query, limit: passages)
+    result = Reads(store, ephemeral, FakeReranker(scores=lambda documents: [0.5] * len(documents))).recall(query="Acme", limit=5)
+    documents = [item["document_id"] for item in result["ephemeral"]]
+    assert documents.count("a") == 3 and documents.count("b") == 1
+    assert len(documents) == 4
+
+
+def test_ephemeral_budget_is_shared_evenly_when_documents_allow(store):
+    passages = [passage("a", f"a{i}", 0.9 - i / 100) for i in range(3)] + [passage("b", f"b{i}", 0.5 - i / 100) for i in range(3)]
+    ephemeral = SimpleNamespace(search=lambda query, limit: passages)
+    result = Reads(store, ephemeral, FakeReranker(scores=lambda documents: [0.5] * len(documents))).recall(query="Acme", limit=5)
+    documents = [item["document_id"] for item in result["ephemeral"]]
+    assert documents.count("a") == 2 and documents.count("b") == 2
