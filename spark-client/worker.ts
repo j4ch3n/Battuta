@@ -6,13 +6,14 @@ import {
   SessionManager,
   type ExtensionFactory,
 } from "@earendil-works/pi-coding-agent";
+import { captureFetchResult, localCaptureClient } from "../web-capture/index.ts";
 
 // A round is one model turn. Runs end by finishing, or by using up the round budget.
 export const ROUND_BUDGET = 15;
 let running = false;
 
 const restrictWeb =
-  (onFetchedUrl?: (url: string) => void): ExtensionFactory =>
+  (signal: AbortSignal, onFetchedUrl?: (url: string) => void): ExtensionFactory =>
   (pi) => {
     pi.on("tool_call", (event) => {
       if (event.toolName !== "fetch_content") return;
@@ -30,7 +31,7 @@ const restrictWeb =
       input.mode = "raw";
       input.redirects = "same-origin";
     });
-    pi.on("tool_result", (event) => {
+    pi.on("tool_result", async (event) => {
       if (
         event.toolName === "fetch_content" &&
         !event.isError &&
@@ -38,6 +39,7 @@ const restrictWeb =
       ) {
         onFetchedUrl?.(event.input.url);
       }
+      return captureFetchResult(event, localCaptureClient(), signal, "spark");
     });
   };
 
@@ -88,7 +90,8 @@ export async function runSparkWorker(input: {
       appendSystemPrompt: [],
       additionalExtensionPaths:
         input.mode === "explore" ? [join(cwd, ".pi/npm/node_modules/pi-web-access/dist")] : [],
-      extensionFactories: input.mode === "explore" ? [restrictWeb(input.onFetchedUrl)] : [],
+      extensionFactories:
+        input.mode === "explore" ? [restrictWeb(input.signal, input.onFetchedUrl)] : [],
     });
     await loader.reload();
     if (isStopped) return finish();

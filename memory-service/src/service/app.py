@@ -12,7 +12,7 @@ def create_app(config, load_embedder, open_memory=open_memory_store, open_snippe
     holder = {}
     security = TransportSecuritySettings(enable_dns_rebinding_protection=True, allowed_hosts=["127.0.0.1:*", "localhost:*", "[::1]:*"],
                                          allowed_origins=[])
-    memory_routes, run_memory = memory_mount(config, lambda: open_memory(config, holder["embedder"]), security)
+    memory_routes, run_memory = memory_mount(config, lambda: open_memory(config, holder["embedder"]), security, lambda: holder["embedder"])
     snippet_routes, run_snippets = snippet_mount(lambda: open_snippets(holder["embedder"]), security)
 
     @asynccontextmanager

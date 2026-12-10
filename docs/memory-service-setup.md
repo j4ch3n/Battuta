@@ -1,8 +1,9 @@
 # Memory service installation
 
 For the main bundle, use the same login user and HOME for setup, the server, and the bots. The server
-itself needs no LLM credential. The nightly dream runs Claude Code (`claude`) as
-that user, so Claude Code must be installed and signed in.
+itself needs no LLM credential. The nightly dream and CoS pre-reply recall
+selection use the configured model runner as that user, so it must be installed
+and signed in.
 
 ## OCI ARM64 baseline
 
@@ -46,7 +47,6 @@ the store path and memory count. Also check the dream/catalog prerequisites:
 ```sh
 battuta-memory model verify --json
 battuta-memory doctor --json
-command -v claude
 command -v battuta-project
 ```
 

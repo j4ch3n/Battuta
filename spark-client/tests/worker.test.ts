@@ -116,7 +116,7 @@ it("observes only successful permitted exploration fetches", async () => {
     },
   });
   const fetch = (url: string, isError: boolean) => {
-    const event = { toolName: "fetch_content", input: { url }, isError };
+    const event = { toolName: "fetch_content", input: { url }, isError, content: [] };
     if (!hooks.tool_call(event)?.block) hooks.tool_result(event);
   };
   fetch("https://example.com/page", false);
@@ -128,6 +128,39 @@ it("observes only successful permitted exploration fetches", async () => {
   await runSparkWorker({ mode: "triage", prompt: "", tools: [], signal: signal(), onFetchedUrl });
   expect(loader(1).options.extensionFactories).toEqual([]);
   expect(onFetchedUrl).toHaveBeenCalledTimes(1);
+});
+
+it("captures exploration fetches through the local memory service", async () => {
+  const fetch = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(
+      new Response(JSON.stringify({ ok: true, data: { id: "id", created: true } })),
+    );
+  try {
+    await runSparkWorker({ mode: "explore", prompt: "", tools: [], signal: signal() });
+    const hooks: Record<string, Hook> = {};
+    loader(0).options.extensionFactories[0]({
+      on: (name, handler) => {
+        hooks[name] = handler;
+      },
+    });
+    await (hooks.tool_result as unknown as (event: unknown) => Promise<unknown>)({
+      toolName: "fetch_content",
+      input: { url: "https://example.com", mode: "raw" },
+      content: [{ type: "text", text: "page" }],
+      structuredContent: {
+        urls: [{ url: "https://example.com", content: "page", mimeType: "text/html" }],
+      },
+      isError: false,
+    });
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(JSON.parse(fetch.mock.calls[0][1]?.body as string)).toMatchObject({
+      content: "page",
+      producer: "spark",
+    });
+  } finally {
+    fetch.mockRestore();
+  }
 });
 
 it("disposes after a prompt failure", async () => {

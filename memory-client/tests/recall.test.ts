@@ -9,6 +9,8 @@ test("renders recalled memories as labelled context", async () => {
   const { client, calls } = fakeMemory({
     memory_recall: {
       status: "ok",
+      curator_model: "test",
+      ephemeral: [],
       memories: [
         {
           name: "n",
@@ -21,13 +23,19 @@ test("renders recalled memories as labelled context", async () => {
       ],
     },
   });
-  const text = await runRecall(client, "who is the client?", signal);
-  expect(text).toContain("- [entity/mocktest] Acme Ltd is the client — Signed 2026.");
+  const text = await runRecall(client, "who is the client?", signal, () =>
+    Promise.resolve(
+      JSON.stringify({ items: [{ text: "Acme Ltd is the client", candidate_ids: ["m0"] }] }),
+    ),
+  );
+  expect(text).toContain("Acme Ltd is the client [entity/mocktest]");
   expect(calls).toEqual([["memory_recall", { query: "who is the client?", limit: 8 }]]);
 });
 
 test("reports an empty result", async () => {
-  const { client } = fakeMemory({ memory_recall: { status: "ok", memories: [] } });
+  const { client } = fakeMemory({
+    memory_recall: { status: "ok", curator_model: "test", ephemeral: [], memories: [] },
+  });
   expect(await runRecall(client, "x", signal)).toBe(NO_MEMORY);
 });
 
