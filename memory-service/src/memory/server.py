@@ -53,7 +53,7 @@ READ_TOOLS = ("recall", "types", "project_overview", "project_descriptions")
 
 class MemoryApi:
     def __init__(self, config, store, ephemeral=None):
-        self.config, self.store, self.reads = config, store, Reads(store, ephemeral, config.dream_model)
+        self.config, self.store, self.reads = config, store, Reads(store, ephemeral)
         self.ephemeral = ephemeral
 
     def refresh_catalog(self):

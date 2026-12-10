@@ -1,47 +1,70 @@
-import { EventEmitter } from "node:events";
-import { PassThrough } from "node:stream";
-import { beforeEach, expect, test, vi } from "vitest";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { expect, test, vi } from "vitest";
+import { modelCurator } from "../curator-model.ts";
 
-const { spawn } = vi.hoisted(() => ({ spawn: vi.fn() }));
-vi.mock("node:child_process", () => ({ spawn }));
-import { runCurator } from "../curator-model.ts";
-
-function child() {
-  return Object.assign(new EventEmitter(), {
-    stdout: new PassThrough(),
-    stdin: new PassThrough(),
-    kill: vi.fn(),
+function host() {
+  const complete = vi.fn().mockResolvedValue({
+    stopReason: "stop",
+    content: [{ type: "text", text: '{"items":[]}' }],
   });
+  return {
+    model: { id: "current-model", provider: "test" } as ExtensionContext["model"],
+    modelRegistry: { complete },
+  };
 }
-beforeEach(() => spawn.mockReset());
 
-test("runs the configured model and collects its response", async () => {
-  const process = child();
-  spawn.mockReturnValue(process);
-  const promise = runCurator("model-name", '{"query":"hello"}', new AbortController().signal);
-  process.stdout.write('{"items":[]}');
-  process.emit("close", 0);
-  expect(await promise).toBe('{"items":[]}');
-  expect(spawn.mock.calls[0][1]).toContain("model-name");
+test("uses the current model with an isolated request and cancellation signal", async () => {
+  const ctx = host();
+  const runner = modelCurator(ctx);
+  const signal = new AbortController().signal;
+  expect(await runner('{"query":"hello"}', signal)).toBe('{"items":[]}');
+  const [model, context, options] = ctx.modelRegistry.complete.mock.calls[0] as [
+    unknown,
+    { messages: { role: string; content: string; timestamp: number }[]; tools?: unknown },
+    { signal: AbortSignal },
+  ];
+  expect(model).toBe(ctx.model);
+  expect(context.messages).toHaveLength(1);
+  expect(context.messages[0]).toMatchObject({ role: "user", content: '{"query":"hello"}' });
+  expect(context.messages[0].timestamp).toEqual(expect.any(Number));
+  expect(context.tools).toBeUndefined();
+  expect(options.signal).toBe(signal);
+  ctx.model = { id: "switched-model", provider: "test" } as ExtensionContext["model"];
+  await runner("{}", signal);
+  expect(ctx.modelRegistry.complete.mock.calls[1][0]).toBe(ctx.model);
 });
 
-test("kills the model process on cancellation", async () => {
-  const process = child();
-  spawn.mockReturnValue(process);
-  const controller = new AbortController();
-  const promise = runCurator("model", "{}", controller.signal);
-  controller.abort();
-  await expect(promise).rejects.toMatchObject({ name: "AbortError" });
-  expect(process.kill).toHaveBeenCalledWith("SIGKILL");
-  process.emit("close", null);
+test("rejects a missing model without invoking a provider", async () => {
+  const ctx = host();
+  ctx.model = undefined;
+  await expect(modelCurator(ctx)("{}", new AbortController().signal)).rejects.toThrow();
+  expect(ctx.modelRegistry.complete).not.toHaveBeenCalled();
 });
 
-test("kills an oversized response", async () => {
-  const process = child();
-  spawn.mockReturnValue(process);
-  const promise = runCurator("model", "{}", new AbortController().signal);
-  process.stdout.write("x".repeat(32001));
-  await expect(promise).rejects.toThrow();
-  expect(process.kill).toHaveBeenCalledWith("SIGKILL");
-  process.emit("close", null);
+test.each(["error", "aborted"])(
+  "rejects a %s reply without exposing its text",
+  async (stopReason) => {
+    const ctx = host();
+    ctx.modelRegistry.complete.mockResolvedValue({
+      stopReason,
+      content: [{ type: "text", text: "private provider details" }],
+    });
+    await expect(modelCurator(ctx)("{}", new AbortController().signal)).rejects.toThrow(
+      /^model unavailable$/,
+    );
+  },
+);
+
+test("rejects oversized output and already-cancelled requests", async () => {
+  const ctx = host();
+  ctx.modelRegistry.complete.mockResolvedValue({
+    stopReason: "stop",
+    content: [{ type: "text", text: "x".repeat(32_001) }],
+  });
+  await expect(modelCurator(ctx)("{}", new AbortController().signal)).rejects.toThrow();
+  ctx.modelRegistry.complete.mockClear();
+  await expect(modelCurator(ctx)("{}", AbortSignal.abort())).rejects.toMatchObject({
+    name: "AbortError",
+  });
+  expect(ctx.modelRegistry.complete).not.toHaveBeenCalled();
 });

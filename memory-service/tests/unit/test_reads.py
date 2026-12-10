@@ -1,4 +1,6 @@
 from unittest import mock
+from threading import Barrier
+from types import SimpleNamespace
 
 import pytest
 
@@ -80,3 +82,45 @@ def test_profile_reads_global_overview(store, reads):
 
 def test_types_lists_conversation_types_only(reads):
     assert "overview" not in [item["type"] for item in reads.types()]
+
+
+@pytest.mark.parametrize("filters", [{}, {"projects": ["mocktest"]}, {"types": ["entity"]}, {"projects": ["mocktest"], "types": ["entity"]}])
+def test_scoped_recall_includes_web_passages(store, filters):
+    store.record(**entity("mocktest", "acme-ltd", "Acme Ltd is the client"))
+    passage = {"document_id": "page", "text": "Acme web page"}
+    ephemeral = SimpleNamespace(search=lambda query, limit: [passage])
+    result = Reads(store, ephemeral).recall(query="Acme", **filters)
+    assert result["ephemeral"] == [passage]
+    assert result["sources"] == {"memories": "ok", "ephemeral": "ok"}
+
+
+@pytest.mark.parametrize(("memory_fails", "web_fails"), [(False, False), (True, False), (False, True), (True, True)])
+def test_searches_overlap_and_fail_independently(store, memory_fails, web_fails):
+    gate = Barrier(2, timeout=3)
+    def search(fails, value):
+        gate.wait()
+        if fails:
+            raise RuntimeError("private path and credentials")
+        return value
+
+    passage = {"document_id": "web", "text": "original"}
+    ephemeral = SimpleNamespace(search=lambda query, limit: search(web_fails, [passage]))
+    with mock.patch("memory.reads.Recall") as recall:
+        recall.return_value.recall.side_effect = lambda *args, **kwargs: search(memory_fails, [])
+        result = Reads(store, ephemeral).recall(query="Acme")
+    assert result["memories"] == []
+    assert result["ephemeral"] == ([] if web_fails else [passage])
+    assert result["sources"] == {
+        "memories": "unavailable" if memory_fails else "ok",
+        "ephemeral": "unavailable" if web_fails else "ok",
+    }
+    assert "private" not in str(result)
+
+
+def test_failed_web_search_keeps_long_term_results(store):
+    store.record(**entity("mocktest", "acme-ltd", "Acme Ltd is the client"))
+    ephemeral = mock.Mock()
+    ephemeral.search.side_effect = RuntimeError("private failure")
+    result = Reads(store, ephemeral).recall(query="Acme")
+    assert [item["name"] for item in result["memories"]] == ["mocktest-entity-acme-ltd"]
+    assert result["sources"] == {"memories": "ok", "ephemeral": "unavailable"}

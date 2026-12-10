@@ -9,7 +9,7 @@ test("renders recalled memories as labelled context", async () => {
   const { client, calls } = fakeMemory({
     memory_recall: {
       status: "ok",
-      curator_model: "test",
+      sources: { memories: "ok", ephemeral: "ok" },
       ephemeral: [],
       memories: [
         {
@@ -34,7 +34,12 @@ test("renders recalled memories as labelled context", async () => {
 
 test("reports an empty result", async () => {
   const { client } = fakeMemory({
-    memory_recall: { status: "ok", curator_model: "test", ephemeral: [], memories: [] },
+    memory_recall: {
+      status: "ok",
+      sources: { memories: "ok", ephemeral: "ok" },
+      ephemeral: [],
+      memories: [],
+    },
   });
   expect(await runRecall(client, "x", signal)).toBe(NO_MEMORY);
 });

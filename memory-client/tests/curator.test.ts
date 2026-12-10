@@ -4,7 +4,7 @@ import { fakeMemory } from "./fake-memory.ts";
 
 const data = {
   status: "ok",
-  curator_model: "test-model",
+  sources: { memories: "ok", ephemeral: "ok" },
   memories: [{ type: "fact", project: "p", abstract: "private candidate", body: "details" }],
   ephemeral: [
     {
@@ -35,6 +35,32 @@ test("selects rewritten information and maps all cited sources", async () => {
   expect(result).not.toContain("private candidate");
   expect(calls[0][1]).toEqual({ query: "question", limit: 8 });
   expect(runner).toHaveBeenCalledOnce();
+});
+
+test.each([
+  { memories: "unavailable", ephemeral: "ok" },
+  { memories: "ok", ephemeral: "unavailable" },
+  { memories: "unavailable", ephemeral: "unavailable" },
+])("reports incomplete recall even without candidates: %j", async (sources) => {
+  const { client } = fakeMemory({
+    memory_recall: { status: "ok", memories: [], ephemeral: [], sources },
+  });
+  const result = await runRecall(client, "question", signal);
+  expect(result).toContain("Memory incomplete");
+  expect(result).not.toContain("no relevant memory");
+});
+
+test("passes source failures alongside successful candidates to the curator", async () => {
+  const sources = { memories: "unavailable", ephemeral: "ok" };
+  const { client } = fakeMemory({ memory_recall: { ...data, memories: [], sources } });
+  let request: unknown;
+  const result = await runRecall(client, "question", signal, (text) => {
+    request = JSON.parse(text) as unknown;
+    return Promise.resolve('{"items":[{"text":"Available page","candidate_ids":["w0"]}]}');
+  });
+  expect(request).toMatchObject({ sources, candidates: [{ id: "w0" }] });
+  expect(result).toContain("Available page");
+  expect(result).toContain("Memory incomplete");
 });
 
 test.each([

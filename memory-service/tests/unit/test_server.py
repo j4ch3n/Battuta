@@ -112,11 +112,11 @@ def test_capture_and_recall_ephemeral(client):
     assert client.post("/ephemeral/documents", json=document).json()["data"]["created"] is False
     reply = rpc(client, "/mcp/read", "tools/call", {"name": "memory_recall", "arguments": {"query": "useful"}})
     data = reply.json()["result"]["structuredContent"]["data"]
-    assert data["curator_model"]
+    assert data["sources"] == {"memories": "ok", "ephemeral": "ok"}
     assert data["ephemeral"][0]["text"] == "useful page"
     assert "secret" not in data["ephemeral"][0]["url"]
     reply = rpc(client, "/mcp/read", "tools/call", {"name": "memory_recall", "arguments": {"query": "useful", "projects": ["mocktest"]}})
-    assert reply.json()["result"]["structuredContent"]["data"]["ephemeral"] == []
+    assert reply.json()["result"]["structuredContent"]["data"]["ephemeral"][0]["text"] == "useful page"
 
 
 def test_capture_limits_inflight_work(store, tmp_path, monkeypatch):

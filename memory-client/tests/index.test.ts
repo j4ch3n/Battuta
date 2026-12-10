@@ -64,7 +64,7 @@ test("injects the owner card and recalls before each owner message", async () =>
     memory_project_descriptions: { descriptions: { mocktest: "Banking prototype" } },
     memory_recall: {
       status: "ok",
-      curator_model: "test",
+      sources: { memories: "ok", ephemeral: "ok" },
       ephemeral: [],
       memories: [
         { type: "entity", project: "mocktest", abstract: "Acme Ltd is the client", body: "" },
@@ -117,21 +117,19 @@ test("selection gets redacted visible history but not the current message", asyn
   const { client } = fakeMemory({
     memory_recall: {
       status: "ok",
-      curator_model: "test",
+      sources: { memories: "ok", ephemeral: "ok" },
       memories: [{ type: "fact", project: "p", abstract: "a", body: "" }],
       ephemeral: [],
     },
   });
-  const runner = vi.fn((_model: string, _request: string, _signal: AbortSignal) =>
-    Promise.resolve('{"items":[]}'),
-  );
+  const runner = vi.fn((_request: string, _signal: AbortSignal) => Promise.resolve('{"items":[]}'));
   memoryClient(pi, client as MemoryClient, runner);
   await handle("before_agent_start", {
     messageType: "user",
     prompt: "current",
     systemPromptOptions: { sections: {} },
   });
-  const request = JSON.parse(runner.mock.calls[0][1]) as { recent: unknown };
+  const request = JSON.parse(runner.mock.calls[0][0]) as { recent: unknown };
   expect(request.recent).toEqual([
     { role: "user", text: "Bearer [REDACTED]" },
     { role: "assistant", text: "visible" },
@@ -144,13 +142,13 @@ test("a newer turn cancels the previous selection", async () => {
   const { client } = fakeMemory({
     memory_recall: {
       status: "ok",
-      curator_model: "test",
+      sources: { memories: "ok", ephemeral: "ok" },
       memories: [{ type: "fact", project: "p", abstract: "a", body: "" }],
       ephemeral: [],
     },
   });
   let firstSignal: AbortSignal | undefined;
-  const runner = vi.fn((_model: string, _request: string, signal: AbortSignal) => {
+  const runner = vi.fn((_request: string, signal: AbortSignal) => {
     if (!firstSignal) {
       firstSignal = signal;
       return new Promise<string>((_, reject) =>
@@ -182,13 +180,13 @@ test("the shared deadline cancels selection and reports an unavailable memory", 
     const { client } = fakeMemory({
       memory_recall: {
         status: "ok",
-        curator_model: "test",
+        sources: { memories: "ok", ephemeral: "ok" },
         memories: [{ type: "fact", project: "p", abstract: "a", body: "" }],
         ephemeral: [],
       },
     });
     let selectionSignal: AbortSignal | undefined;
-    memoryClient(pi, client as MemoryClient, (_model, _request, signal) => {
+    memoryClient(pi, client as MemoryClient, (_request, signal) => {
       selectionSignal = signal;
       return new Promise(() => {});
     });
