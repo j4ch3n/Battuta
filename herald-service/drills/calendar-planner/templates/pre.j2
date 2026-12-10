@@ -1,1 +1,1 @@
-Owner is going to {{ title | clean(120) }} at {{ start_time }}{% if location %} ({{ location | clean(120) }}){% endif %}. Ask accordingly; check the calendar for more context if needed.
+Owner is going to {{ title | clean(120) }} at {{ start_time }}{% if location %} ({{ location | clean(120) }}){% endif %}, in {{ minutes_left }} minutes.{% if actions %} Prepare: {% for action in actions %}{{ action | clean(160) }}{% if not loop.last %}; {% endif %}{% endfor %}.{% endif %}

@@ -13,6 +13,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from battuta_herald.config import HeraldError, Settings
+from battuta_herald.assessment import AssessmentClient
 from battuta_herald.decision import DecisionClient
 from battuta_herald.logging_setup import configure_daemon_logger
 from battuta_herald.mail import AgentMailClient
@@ -93,6 +94,7 @@ class HeraldEngine:
         misfire_grace_seconds: float | None = None,
         callback_url: str | None = None,
         clock: Callable[[], datetime] | None = None,
+        assessment: AssessmentClient | None = None,
     ) -> None:
         if tick_seconds <= 0:
             raise HeraldError("invalid_config", "tick_seconds must be positive")
@@ -101,6 +103,7 @@ class HeraldEngine:
         self.drills = drills
         self.runner = runner
         self.decision = decision
+        self.assessment = assessment
         self.mail = mail
         self.callback_url = callback_url or f"http://{settings.host}:{settings.port}"
 

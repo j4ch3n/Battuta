@@ -495,6 +495,20 @@ async def test_internal_callback_rejects_bad_token_and_handles_callbacks(
     )
     assert missing.status_code == 400
 
+    # Assessment callback: unavailable without a configured client, routed to it once one is set.
+    assess_body = {"prompt": "Pick a number", "schema": {"type": "object"}, "data": {"x": 1}}
+    unavailable = await client.post("/internal/runs/run-cb-1/assess", headers=auth_headers, json=assess_body)
+    assert unavailable.status_code >= 400
+
+    class _FakeAssessment:
+        async def assess(self, prompt: str, *, schema: dict[str, Any], data: Any = None) -> dict[str, Any]:
+            return {"n": 2, "echo": prompt, "data": data}
+
+    engine.assessment = _FakeAssessment()  # type: ignore[assignment]
+    assessed = await client.post("/internal/runs/run-cb-1/assess", headers=auth_headers, json=assess_body)
+    assert assessed.status_code == 200
+    assert assessed.json() == {"n": 2, "echo": "Pick a number", "data": {"x": 1}}
+
     # Schedule callback defaults target_role to parent run's target_role ("manager").
     sched_res = await client.post(
         "/internal/runs/run-cb-1/schedule",

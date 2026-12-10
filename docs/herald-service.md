@@ -28,6 +28,7 @@ Default paths live under `~/.battuta/` with `0700`/`0600` private permissions (`
 Additional environment variables:
 
 - `GEMINI_API_KEY`: required for Decision API calls from drills (`decision_unavailable` when absent). Herald always uses `gemini-decision-1` through `POST /v1beta/decisions`.
+- `HERALD_ASSESSMENT_MODEL`: the model for `ctx.assess` structured assessments (`assessment_unavailable` when absent). It has no code default; `.env.example` suggests `gemini-4-hydrogen`. Assessments use `POST /v1beta/interactions` with the `Api-Revision` header and a JSON `response_format`, and are retried up to three attempts on timeouts, transport errors, 429 and 5xx.
 - `SUPABASE_URL`, `SUPABASE_SECRET_KEY`: required for delivering notifications via `agent-mail`.
 - `HERALD_FAILURE_COOLDOWN_SECONDS` (default `21600`), `HERALD_MAX_TIMEOUT_SECONDS` (default `900`), `HERALD_UV_BIN` (default `uv`).
 
@@ -39,7 +40,7 @@ Each drill lives under `HERALD_DRILLS_DIR/<drill_id>/` with a `manifest.toml` de
 
 - `prompt`: renders Jinja2 `prompt.md` (`StrictUndefined`) with job `params` and delivers to `target_role`.
 - `script`: executes `drill.py` (`async def invoke(ctx, params)`) in `<drill_id>/.venv/bin/python` (or the daemon Python) inside its own process group (`start_new_session=True`), returning `InvokeResult`.
-  Herald has no model step of its own. A `script` drill that needs a yes/no judgement calls `ctx.decide(question, true_when=..., false_when=..., data=...)`, which returns `DecisionResult(notify, notify_probability)` (threshold 0.6). The drill builds its own message text from Jinja2 templates in `templates/*.j2`, which are checked at prepare time.
+  A `script` drill that needs a yes/no judgement calls `ctx.decide(question, true_when=..., false_when=..., data=...)`, which returns `DecisionResult(notify, notify_probability)` (threshold 0.6). When it needs structured values, it calls `ctx.assess(prompt, schema=..., data=...)`, which returns the model's JSON object matching the schema. The drill builds its own message text from Jinja2 templates in `templates/*.j2`, which are checked at prepare time.
 
 Script subprocesses receive `HeraldContext` (`ctx.job_id`, `ctx.run_id`, `ctx.drill_id`, `ctx.drill_dir`, `ctx.dry_run`, `ctx.state`, `ctx.decide`, `ctx.schedule`, `ctx.cancel_job`, `ctx.run_cmd`). On daemon startup, Herald inspects existing lockfiles, terminates expired process groups, adopts live subprocesses, and marks orphaned `running` rows `interrupted`.
 
@@ -49,7 +50,7 @@ Built-in drills shipped in `herald-drills.zip` (`herald-service/drills/`):
 - `weekly-cos-stance` (`prompt`)
 - `timed-nudge` (`prompt`)
 - `email-watch` (`script`, polls unread Gmail with `gog`, decides per new email, and renders its notification from `templates/notify.j2`; checks the last 100 message ids so repeat polls don't re-decide)
-- `calendar-planner` (`script`, runs daily at 05:00, reviews today's events with `gog`, decides pre- and post-event messages, and schedules `timed-nudge` jobs rendered from `templates/`)
+- `calendar-planner` (`script`, runs daily at 05:00, reviews today's events with `gog`, decides whether each event needs a pre- and post-event message, asks `ctx.assess` for the timing and text of each, and schedules `timed-nudge` jobs rendered from `templates/`). Pre-event lead is 10 minutes to 12 hours and post-event delay is 10 minutes to 1 hour, both chosen by the model and clamped to the range. A model reply without an integer time skips that message and records the reason in the summary; there is no default time. Optional `force_lead_time` and `force_post_time` params replace the model's timing for every event in the run (not per event); they are not clamped.
 - `pr-watch` (`script`, uses `gh` CLI)
 
 ## CLI and system-owned jobs

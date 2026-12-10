@@ -60,6 +60,8 @@ class Settings:
     port: int = DEFAULT_PORT
     # repr=False keeps credentials out of logs and tracebacks.
     gemini_api_key: str | None = field(default=None, repr=False)
+    # No code default: the model is chosen per deployment through HERALD_ASSESSMENT_MODEL.
+    assessment_model: str | None = None
     spark_local_token: str | None = field(default=None, repr=False)
     owner_timezone: str | None = None
     supabase_url: str | None = None
@@ -86,6 +88,7 @@ class Settings:
             host=source.get("HERALD_HOST") or DEFAULT_HOST,
             port=_parse_int(source, "HERALD_PORT", DEFAULT_PORT, min_value=1, max_value=65535),
             gemini_api_key=source.get("GEMINI_API_KEY") or None,
+            assessment_model=source.get("HERALD_ASSESSMENT_MODEL") or None,
             spark_local_token=source.get("SPARK_LOCAL_TOKEN") or None,
             owner_timezone=owner_timezone,
             supabase_url=source.get("SUPABASE_URL") or None,

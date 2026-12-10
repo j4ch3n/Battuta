@@ -203,6 +203,13 @@ class HeraldContext:
             notify_probability=float(resp["notify_probability"]),
         )
 
+    async def assess(self, prompt: str, *, schema: dict[str, Any], data: Any = None) -> dict[str, Any]:
+        """Ask the configured assessment model for a JSON object matching `schema`."""
+        encoded_run = urllib.parse.quote(self._run_id, safe="")
+        payload = {"prompt": prompt, "schema": schema, "data": data}
+        _, resp = await self._client.request("POST", f"/internal/runs/{encoded_run}/assess", payload)
+        return dict(resp)
+
     async def schedule(self, job: dict[str, Any]) -> dict[str, Any]:
         """Create or upsert a follow-up Herald job (defaults `target_role` to parent job)."""
         encoded_run = urllib.parse.quote(self._run_id, safe="")

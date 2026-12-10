@@ -20,6 +20,7 @@ from starlette.routing import Route
 
 from battuta_herald import tools
 from battuta_herald.config import HeraldError, Settings
+from battuta_herald.assessment import AssessmentClient
 from battuta_herald.decision import DecisionClient
 from battuta_herald.engine import HeraldEngine, RunContext
 from battuta_herald.locks import ProcessLockManager
@@ -187,6 +188,25 @@ def create_app(engine: HeraldEngine) -> Starlette:
         except HeraldError as exc:
             return _error_response(exc)
 
+    async def run_assess(request: Request) -> JSONResponse:
+        _, err = _authorize_run(request, engine)
+        if err is not None:
+            return err
+        try:
+            if engine.assessment is None:
+                raise HeraldError("assessment_unavailable", "Assessment client is not configured")
+            payload = await _parse_json_dict(request)
+            prompt = payload.get("prompt")
+            schema = payload.get("schema")
+            if not isinstance(prompt, str) or not prompt.strip():
+                raise HeraldError("invalid_input", "prompt must be a non-empty string")
+            if not isinstance(schema, dict):
+                raise HeraldError("invalid_input", "schema must be a JSON object")
+            result = await engine.assessment.assess(prompt, schema=schema, data=payload.get("data"))
+            return JSONResponse(result)
+        except HeraldError as exc:
+            return _error_response(exc)
+
     async def run_state(request: Request) -> JSONResponse:
         run_ctx, err = _authorize_run(request, engine)
         if err is not None:
@@ -286,6 +306,7 @@ def create_app(engine: HeraldEngine) -> Starlette:
             Route("/mcp", endpoint=StreamableHTTPASGIApp(manager)),
             Route("/health", endpoint=health, methods=["GET"]),
             Route("/internal/runs/{run_id}/decide", endpoint=run_decide, methods=["POST"]),
+            Route("/internal/runs/{run_id}/assess", endpoint=run_assess, methods=["POST"]),
             Route(
                 "/internal/runs/{run_id}/state/{key}",
                 endpoint=run_state,
@@ -307,6 +328,7 @@ def build_app(settings: Settings) -> Starlette:
         spark_local_token=settings.spark_local_token, owner_timezone=settings.owner_timezone,
     )
     decision = DecisionClient(settings.gemini_api_key)
+    assessment = AssessmentClient(settings.gemini_api_key, settings.assessment_model)
     mail = AgentMailClient(settings.supabase_url, settings.supabase_secret_key)
-    engine = HeraldEngine(settings, store, drills, runner, decision, mail)
+    engine = HeraldEngine(settings, store, drills, runner, decision, mail, assessment=assessment)
     return create_app(engine)
