@@ -122,16 +122,14 @@ test("selection gets redacted visible history but not the current message", asyn
       ephemeral: [],
     },
   });
-  const runner = vi.fn((_model: string, _request: string, _signal: AbortSignal) =>
-    Promise.resolve('{"items":[]}'),
-  );
+  const runner = vi.fn((_request: string, _signal: AbortSignal) => Promise.resolve('{"items":[]}'));
   memoryClient(pi, client as MemoryClient, runner);
   await handle("before_agent_start", {
     messageType: "user",
     prompt: "current",
     systemPromptOptions: { sections: {} },
   });
-  const request = JSON.parse(runner.mock.calls[0][1]) as { recent: unknown };
+  const request = JSON.parse(runner.mock.calls[0][0]) as { recent: unknown };
   expect(request.recent).toEqual([
     { role: "user", text: "Bearer [REDACTED]" },
     { role: "assistant", text: "visible" },
@@ -150,7 +148,7 @@ test("a newer turn cancels the previous selection", async () => {
     },
   });
   let firstSignal: AbortSignal | undefined;
-  const runner = vi.fn((_model: string, _request: string, signal: AbortSignal) => {
+  const runner = vi.fn((_request: string, signal: AbortSignal) => {
     if (!firstSignal) {
       firstSignal = signal;
       return new Promise<string>((_, reject) =>
@@ -188,7 +186,7 @@ test("the shared deadline cancels selection and reports an unavailable memory", 
       },
     });
     let selectionSignal: AbortSignal | undefined;
-    memoryClient(pi, client as MemoryClient, (_model, _request, signal) => {
+    memoryClient(pi, client as MemoryClient, (_request, signal) => {
       selectionSignal = signal;
       return new Promise(() => {});
     });

@@ -1,10 +1,8 @@
 import { z } from "zod";
 import { redact } from "./privacy.ts";
-import { runCurator } from "./curator-model.ts";
 
 const schema = z.object({
   status: z.literal("ok"),
-  curator_model: z.string().min(1),
   memories: z
     .array(
       z.object({ type: z.string(), project: z.string(), abstract: z.string(), body: z.string() }),
@@ -36,7 +34,7 @@ const outputSchema = z
       .max(8),
   })
   .strict();
-export type ModelRunner = (model: string, request: string, signal: AbortSignal) => Promise<string>;
+export type ModelRunner = (request: string, signal: AbortSignal) => Promise<string>;
 export type RecentMessage = { role: "user" | "assistant"; text: string };
 export const NO_MEMORY = "Memory: no relevant memory found.";
 
@@ -45,7 +43,7 @@ export async function curate(
   query: string,
   recent: RecentMessage[],
   signal: AbortSignal,
-  runner: ModelRunner = runCurator,
+  runner?: ModelRunner,
 ): Promise<string> {
   const result = schema.parse(data);
   const candidates = [
@@ -77,7 +75,8 @@ export async function curate(
     recent: recent.slice(-3).map((m) => ({ role: m.role, text: redact(m.text) })),
     candidates,
   });
-  const raw = await runner(result.curator_model, request, signal);
+  if (!runner) throw new Error("model unavailable");
+  const raw = await runner(request, signal);
   signal.throwIfAborted();
   if (raw.length > 32_000) throw new Error("oversized output");
   const selected = outputSchema.parse(JSON.parse(raw));

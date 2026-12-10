@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { Type } from "typebox";
 import { captureFetchResult, localCaptureClient } from "../web-capture/index.ts";
 import { abortable } from "./abortable.ts";
+import { modelCurator } from "./curator-model.ts";
 import type { ModelRunner, RecentMessage } from "./curator.ts";
 import { MemoryClient } from "./mcp-client.ts";
 import { ownerCard } from "./owner-card.ts";
@@ -92,7 +93,10 @@ export default function memoryClient(
       remaining -= text.length;
       if (!remaining) break;
     }
-    const content = await abortable(runRecall(client, query, signal, runner, recent), signal).catch(
+    const content = await abortable(
+      runRecall(client, query, signal, runner ?? modelCurator(ctx), recent),
+      signal,
+    ).catch(
       (error: unknown) =>
         `Memory unavailable: ${failureReason(error)}. Continue without it and tell the owner if it matters.`,
     );
