@@ -10,27 +10,28 @@ from pathlib import Path
 from typing import Any
 
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 _PRE_LEAD_RANGE = (10, 720)
 _POST_DELAY_RANGE = (10, 60)
-_PRE_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "pre_lead_minutes": {"type": "integer"},
-        "preparation_actions": {"type": "array", "items": {"type": "string"}},
-        "reason": {"type": "string"},
-    },
-    "required": ["pre_lead_minutes", "preparation_actions", "reason"],
-}
-_POST_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "post_delay_minutes": {"type": "integer"},
-        "post_opener": {"type": "string"},
-        "reason": {"type": "string"},
-    },
-    "required": ["post_delay_minutes", "post_opener", "reason"],
-}
+class _Reply(BaseModel):
+    """Strict reply shape: integers must be integers, and missing fields fail validation."""
+
+    model_config = ConfigDict(strict=True, extra="ignore")
+
+
+class PreAssessment(_Reply):
+    pre_lead_minutes: int = Field(description="Minutes before the start that the reminder should go out.")
+    preparation_actions: list[str] = Field(description="Short imperative steps the owner should take.")
+    reason: str = Field(description="Short reason for the timing.")
+
+
+class PostAssessment(_Reply):
+    post_delay_minutes: int = Field(description="Minutes after the end that the follow-up should go out.")
+    post_opener: str = Field(description="One question about this event that invites a reply.")
+    reason: str = Field(description="Short reason for the timing.")
+
+
 _PRE_QUESTION = "Does the owner need a message before this event?"
 _PRE_TRUE = "a meeting, call, or commitment the owner should prepare for, or a nervous or important occasion"
 _POST_QUESTION = "Does the owner need a follow-up after this event?"
@@ -185,16 +186,6 @@ def _clamp(value: int, bounds: tuple[int, int]) -> tuple[int, str]:
     return value, "model"
 
 
-def _is_int(value: Any) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool)
-
-
-def _string_list(value: Any) -> list[str]:
-    if not isinstance(value, list):
-        return []
-    return [_clean(item, 160) for item in value if isinstance(item, str) and _clean(item, 160)]
-
-
 async def _plan_pre(
     ctx: Any,
     params: dict[str, Any],
@@ -206,19 +197,21 @@ async def _plan_pre(
     """Choose the pre-event lead time and message. Short notice sends immediately."""
     prompt = _render("assess_pre.j2", min_minutes=_PRE_LEAD_RANGE[0], max_minutes=_PRE_LEAD_RANGE[1])
     try:
-        raw = await ctx.assess(prompt, schema=_PRE_SCHEMA, data=data)
+        raw = await ctx.assess(prompt, schema=PreAssessment.model_json_schema(), data=data)
     except Exception as exc:  # one event's assessment failure must not stop the other events
         return {"skipped": f"assessment failed: {exc}"}
-    actions = _string_list(raw.get("preparation_actions"))
-    reason = _clean(raw.get("reason"), 300)
+    try:
+        assessment = PreAssessment.model_validate(raw)
+    except ValidationError:
+        return {"skipped": "model reply did not match the pre-event schema"}
+    actions = [text for item in assessment.preparation_actions if (text := _clean(item, 160))]
+    reason = _clean(assessment.reason, 300)
     forced = params.get("force_lead_time")
     if forced is not None:
         lead, source = int(forced), "forced"
         reason = "owner override"
-    elif _is_int(raw.get("pre_lead_minutes")):
-        lead, source = _clamp(raw["pre_lead_minutes"], _PRE_LEAD_RANGE)
     else:
-        return {"skipped": "model returned no integer pre_lead_minutes"}
+        lead, source = _clamp(assessment.pre_lead_minutes, _PRE_LEAD_RANGE)
 
     run_at = max(start_utc - timedelta(minutes=lead), now)
     minutes_left = max(0, int((start_utc - now).total_seconds() // 60))
@@ -247,19 +240,21 @@ async def _plan_post(
     """Choose the post-event delay and the single opener question."""
     prompt = _render("assess_post.j2", min_minutes=_POST_DELAY_RANGE[0], max_minutes=_POST_DELAY_RANGE[1])
     try:
-        raw = await ctx.assess(prompt, schema=_POST_SCHEMA, data=data)
+        raw = await ctx.assess(prompt, schema=PostAssessment.model_json_schema(), data=data)
     except Exception as exc:  # one event's assessment failure must not stop the other events
         return {"skipped": f"assessment failed: {exc}"}
-    opener = _clean(raw.get("post_opener"), 200)
-    reason = _clean(raw.get("reason"), 300)
+    try:
+        assessment = PostAssessment.model_validate(raw)
+    except ValidationError:
+        return {"skipped": "model reply did not match the post-event schema"}
+    opener = _clean(assessment.post_opener, 200)
+    reason = _clean(assessment.reason, 300)
     forced = params.get("force_post_time")
     if forced is not None:
         delay, source = int(forced), "forced"
         reason = "owner override"
-    elif _is_int(raw.get("post_delay_minutes")):
-        delay, source = _clamp(raw["post_delay_minutes"], _POST_DELAY_RANGE)
     else:
-        return {"skipped": "model returned no integer post_delay_minutes"}
+        delay, source = _clamp(assessment.post_delay_minutes, _POST_DELAY_RANGE)
 
     if not opener.endswith("?"):
         return {"skipped": "post opener was not a single question"}

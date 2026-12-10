@@ -126,7 +126,12 @@ async def test_all_drills_register_ready_and_pass_ast_and_zero_deps(tmp_path: Pa
         assert drill_info.pyproject_file is not None
         assert validate_invoke_ast(drill_info.drill_file.read_text(encoding="utf-8")) == []
         pyproject = tomllib.loads(drill_info.pyproject_file.read_text(encoding="utf-8"))
-        expected_deps = ["Jinja2>=3.1,<4"] if script_id in ("email-watch", "calendar-planner") else []
+        if script_id == "calendar-planner":
+            expected_deps = ["Jinja2>=3.1,<4", "pydantic>=2,<3"]
+        elif script_id == "email-watch":
+            expected_deps = ["Jinja2>=3.1,<4"]
+        else:
+            expected_deps = []
         assert pyproject["project"]["dependencies"] == expected_deps
 
 
