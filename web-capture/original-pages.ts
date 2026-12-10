@@ -21,7 +21,9 @@ export async function cachedOriginalPages(id: unknown, signal: AbortSignal): Pro
   const directory = join(cacheRoot(), "web-search-cache");
   const stat = await lstat(directory);
   if (!stat.isDirectory() || stat.isSymbolicLink()) return [];
-  const file = await open(join(directory, `${id}.json`), constants.O_RDONLY | constants.O_NOFOLLOW);
+  const path = join(directory, `${id}.json`);
+  if (!(await lstat(path)).isFile()) return [];
+  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const stat = await file.stat();
     if (!stat.isFile() || stat.size > 128 * 1024 * 1024) return [];

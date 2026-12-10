@@ -2,6 +2,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { mkdtemp, mkdir, open, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { execFileSync } from "node:child_process";
+import { constants } from "node:fs";
 import {
   captureFetchResult,
   localCaptureClient,
@@ -35,6 +37,38 @@ beforeEach(async () => {
 afterEach(async () => {
   vi.unstubAllEnvs();
   await rm(cacheRoot, { recursive: true, force: true });
+});
+
+it("rejects a FIFO cache entry without waiting for a writer", async () => {
+  const file = join(cacheRoot, "web-search-cache", "response-1.json");
+  execFileSync("mkfifo", [file]);
+  let waitedForWriter = false;
+  const release = setTimeout(() => {
+    waitedForWriter = true;
+    void open(file, constants.O_RDWR | constants.O_NONBLOCK).then((handle) => handle.close());
+  }, 500);
+  const captured: EphemeralCapture[] = [];
+  try {
+    const result = await captureFetchResult(
+      {
+        ...event([{ ...page, content: "generated answer" }], "answer"),
+        structuredContent: { responseId: "response-1", urls: [] },
+      },
+      {
+        captureEphemeral: (document) => {
+          captured.push(document);
+          return Promise.resolve({});
+        },
+      },
+      signal,
+      "cos",
+    );
+    expect(waitedForWriter).toBe(false);
+    expect(captured).toEqual([]);
+    expect(result?.content.length).toBe(2);
+  } finally {
+    clearTimeout(release);
+  }
 });
 
 it.each(["agent-env", "xdg", "legacy", "agent-default"])(
