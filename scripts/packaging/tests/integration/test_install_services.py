@@ -36,6 +36,13 @@ def test_unknown_type_fails_before_service_side_effects(deployment, monkeypatch)
     assert not units.exists()
 
 
+def test_main_services_without_spark_token_fail_before_writes(deployment):
+    root, env, node, units = deployment
+    with pytest.raises(click.ClickException, match="SPARK_LOCAL_TOKEN"):
+        services.install_services(root, env_file=env, node=node)
+    assert not units.exists()
+
+
 @pytest.mark.parametrize("selection", ["", "BATTUTA_WORKER_1_TYPE=coder\n", "BATTUTA_WORKER_1_TYPE=influencer\nBATTUTA_WORKER_2_TYPE=influencer\n"],
                          ids=["none", "general-type", "two-workers"])
 def test_influencer_rejects_invalid_service_selection(deployment, selection):

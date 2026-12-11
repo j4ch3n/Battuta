@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 
 import click
-from bot_setup.env import read_env
+from bot_setup.env import read_env, required
 from bot_setup.instances import deployment_workers, worker_environment
 
 from .runtime import check_node
@@ -21,6 +21,9 @@ def install_services(root: Path, *, env_file: Path, node: Path, replace: bool = 
     workers = deployment_workers(values, env_file, deployment)
     for worker in workers:
         worker_environment(root, values, env_file, worker)
+    if deployment == "main":
+        # Pi only logs a failing extension hook, so CoS would run without Spark; stop here instead.
+        required(values, "SPARK_LOCAL_TOKEN", env_file)
     check_node(root, node)
     try:
         tools = Path(subprocess.check_output(["uv", "tool", "dir", "--bin"], text=True).strip())

@@ -59,6 +59,8 @@ def configure_source(root: Path, *, role: str, bot_dir: Path | None = None, env_
     required(values, "LINEAR_API_TOKEN", env_file)
     supabase_url = required(values, "SUPABASE_URL", env_file)
     required(values, "SUPABASE_SECRET_KEY", env_file)
+    if role == "cos":
+        required(values, "SPARK_LOCAL_TOKEN", env_file)
     supabase_origin(supabase_url)
     private = resolve_agent_dir(manifest, f"{role}-bot", Path.home()).parent
     validate_private_home(private)

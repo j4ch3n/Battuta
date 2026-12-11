@@ -8,6 +8,8 @@ from urllib.error import HTTPError, URLError
 
 import pytest
 
+from battuta_herald.schemas import InvokeResult
+
 
 ROOT = Path(__file__).resolve().parents[2] / "drills"
 
@@ -38,6 +40,7 @@ def api(monkeypatch):
     monkeypatch.setenv("SPARK_LOCAL_TOKEN", "test-secret")
     state = {
         "turns": [{"role": "owner", "text": "hello", "cursor": "old"}],
+        "unprocessedOwnerCursors": ["old"],
         "lastOwnerCursor": "old",
         "idleMinutes": 360,
         "hasUnprocessed": True,
@@ -89,7 +92,7 @@ async def test_triage_combines_decisions_on_same_snapshot(api):
     ctx = Context()
     result = await load("spark-triage").invoke(ctx, {})
     assert result["notify"] is False
-    assert ctx.snapshots == [state, state]
+    assert ctx.snapshots == [{"turns": [{"role": "owner", "text": "hello"}]}] * 2
     assert calls[-1] == ("trigger", {"mode": "triage", "observedCursor": "old", "categories": ["curiosity_seed", "follow_up"]})
 
 
@@ -107,12 +110,12 @@ async def test_negative_decisions_ack_only_observed_cursor(api):
     assert calls[-1] == ("ack", {"cursor": "old"})
 
 
-@pytest.mark.parametrize("decisions", [(RuntimeError(),), (True, RuntimeError())])
-async def test_decision_failure_does_not_ack(api, decisions):
+@pytest.mark.parametrize("decisions", [(RuntimeError(),), (True, RuntimeError())], ids=["first", "second"])
+async def test_fis264_decision_failure_is_a_failed_run_without_ack(api, decisions):
     _, calls = api
-    result = await load("spark-triage").invoke(Context(decisions), {})
-    assert result == {"status": "ok", "notify": False}
-    assert len(calls) == 1
+    result = InvokeResult.model_validate(await load("spark-triage").invoke(Context(decisions), {}))
+    assert (result.status, result.notify) == ("error", False)
+    assert [path for path, _ in calls] == ["state"]
 
 
 @pytest.mark.parametrize("failure", [409, 401, 500, "timeout"])
@@ -134,8 +137,39 @@ async def test_trigger_failure_never_acknowledges(api, monkeypatch, failure, dri
     monkeypatch.setattr(urllib.request, "build_opener", lambda *args: FailingOpener())
     result = await load(drill).invoke(Context(), {})
     assert result["notify"] is False
-    assert result["status"] == "ok"
+    # 409 means a Spark run is already busy, which is normal; everything else must be recorded as a failure.
+    assert result["status"] == ("ok" if failure == 409 else "error")
     assert not any(path == "ack" for path, _ in calls)
+
+
+async def test_decisions_see_new_owner_turns_with_their_context_only(api):
+    state, _ = api
+    turn = lambda role, cursor: {"role": role, "text": f"text of {cursor}", "cursor": cursor, "timestamp": None}
+    state["turns"] = [
+        turn("assistant", "stale"),
+        turn("owner", "processed"),
+        turn("assistant", "question"),
+        turn("owner", "old"),
+        turn("assistant", "answer"),
+    ]
+    ctx = Context()
+    await load("spark-triage").invoke(ctx, {})
+    expected = {"turns": [
+        {"role": "assistant", "text": "text of question"},
+        {"role": "owner", "text": "text of old"},
+        {"role": "assistant", "text": "text of answer"},
+    ]}
+    assert ctx.snapshots == [expected, expected]
+
+
+async def test_no_new_owner_text_is_acknowledged_without_decisions(api):
+    state, calls = api
+    state["unprocessedOwnerCursors"] = []
+    ctx = Context()
+    result = await load("spark-triage").invoke(ctx, {})
+    assert result == {"status": "ok", "notify": False}
+    assert ctx.snapshots == []
+    assert calls[-1] == ("ack", {"cursor": "old"})
 
 
 async def test_new_chat_during_decisions_is_not_acknowledged(api):
@@ -152,19 +186,40 @@ async def test_new_chat_during_decisions_is_not_acknowledged(api):
     assert calls[-1] == ("ack", {"cursor": "old"})
 
 
+@pytest.mark.parametrize("failure", [TimeoutError(), URLError("connection refused")], ids=["timeout", "refused"])
 @pytest.mark.parametrize("drill", ["spark-triage", "spark-explore"])
-async def test_state_timeout_is_silent(api, monkeypatch, drill):
+async def test_unreachable_api_is_a_failed_run(api, monkeypatch, drill, failure):
     import urllib.request
 
-    class TimedOut:
+    class Unreachable:
         def open(self, request, timeout):
-            raise TimeoutError()
+            raise failure
 
-    monkeypatch.setattr(urllib.request, "build_opener", lambda *args: TimedOut())
-    result = await load(drill).invoke(Context(), {})
-    assert result["notify"] is False
-    assert result["status"] == "ok"
+    monkeypatch.setattr(urllib.request, "build_opener", lambda *args: Unreachable())
+    result = InvokeResult.model_validate(await load(drill).invoke(Context(), {}))
+    assert (result.status, result.notify, result.error_code) == ("error", False, "spark_unreachable")
     assert api[1] == []
+
+
+@pytest.mark.parametrize("token", [None, ""], ids=["unset", "empty"])
+@pytest.mark.parametrize("drill", ["spark-triage", "spark-explore"])
+async def test_missing_token_is_a_failed_run_naming_the_variable(api, monkeypatch, drill, token):
+    if token is None:
+        monkeypatch.delenv("SPARK_LOCAL_TOKEN")
+    else:
+        monkeypatch.setenv("SPARK_LOCAL_TOKEN", token)
+    result = InvokeResult.model_validate(await load(drill).invoke(Context(), {}))
+    assert (result.status, result.notify, result.error_code) == ("error", False, "spark_token_missing")
+    assert "SPARK_LOCAL_TOKEN" in result.message
+    assert api[1] == []
+
+
+@pytest.mark.parametrize("drill", ["spark-triage", "spark-explore"])
+async def test_unexpected_state_is_a_failed_run(api, drill):
+    state, _ = api
+    del state["idleMinutes"]
+    result = InvokeResult.model_validate(await load(drill).invoke(Context(), {}))
+    assert (result.status, result.error_code) == ("error", "spark_bad_response")
 
 
 @pytest.mark.parametrize("idle,busy,trigger", [(359, False, False), (None, False, False), (360, True, False), (360, False, True)])

@@ -269,7 +269,8 @@ chmod 600 "$env_file"
 If the file already existed, continue without asking for it. Otherwise have the
 owner fill credentials in a private editor, never chat: both bundles need
 the Supabase URL and secret key. The main bundle also needs the CoS Telegram token
-and allowed user ID and Linear token. Confirm the intended
+and allowed user ID, Linear token, and `SPARK_LOCAL_TOKEN` (a shared secret, see
+[Spark setup](docs/spark.md)). Confirm the intended
 remote backend. Use literal shell-compatible values, quoted when needed; do not
 use command substitution or variable expansion. Keep optional service overrides
 here too.
@@ -308,7 +309,7 @@ source "$env_file"
 set +a
 required="SUPABASE_URL SUPABASE_SECRET_KEY"
 if [[ "${deployment:?Choose main or influencer}" == main ]]; then
-  required+=" COS_TELEGRAM_TOKEN TELEGRAM_ALLOWED_USER_ID LINEAR_API_TOKEN"
+  required+=" COS_TELEGRAM_TOKEN TELEGRAM_ALLOWED_USER_ID LINEAR_API_TOKEN SPARK_LOCAL_TOKEN"
 fi
 for key in $required; do
   [[ -n "${!key:-}" ]] || { printf 'STOP: %s is not set in %s\n' "$key" "$env_file" >&2; exit 1; }
@@ -498,6 +499,21 @@ systemctl --user start battuta-worker@2.service
 ```
 
 Stop/launch/exit failures require an owner decision; no automatic restart or repair.
+
+## Upgrading Spark hosts (FIS-264)
+
+Hosts already running Spark must do both steps before restarting CoS. Without
+them the fixes do not take effect, and CoS will not start.
+
+1. Add `SPARK_LOCAL_TOKEN` to the private environment file if it is missing. Use
+   a shared secret such as `openssl rand -hex 32`, and keep the file private
+   (`chmod 600`). Both CoS and the Herald Spark drills read it.
+2. Replace both Spark drill folders, `spark-triage` and `spark-explore`, under the
+   Herald drills directory with the new versions. Updating only the code does not
+   change the drills that Herald already has.
+
+After the upgrade, a failed Spark drill run alerts CoS, at most once per six
+hours for each job and error.
 
 ## Human acceptance
 

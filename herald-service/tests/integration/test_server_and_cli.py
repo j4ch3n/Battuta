@@ -5,7 +5,7 @@ import importlib.util
 import json
 import logging
 import zipfile
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -824,25 +824,19 @@ async def test_invalid_timezone_does_not_block_other_cli_commands(tmp_path: Path
         await store.close()
 
 
-@pytest.mark.parametrize("drill_id,failure", [("spark-triage", "transport"), ("spark-explore", "transport"), ("spark-triage", "decision")])
-async def test_spark_failure_does_not_alert_herald(herald_env, monkeypatch, drill_id, failure):
-    import urllib.error
+async def _spark_job(herald_env, monkeypatch, drill_id, fake_request):
+    """Run a bundled Spark drill in-process, with a fake Spark API, as a job of the real engine."""
+    import shutil
 
     engine = herald_env["engine"]
     source = Path(__file__).resolve().parents[2] / "drills" / drill_id
-    import shutil
     shutil.copytree(source, engine.drills.drills_dir / drill_id)
     await engine.drills.sync_drills(drill_id=drill_id)
     spec = importlib.util.spec_from_file_location("spark_test", source / "drill.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    calls = []
-    def failing_request(*args):
-        calls.append(args)
-        if failure == "transport":
-            raise urllib.error.URLError("unavailable")
-        return {"idleMinutes": 20, "lastOwnerCursor": "old", "workerRunning": False, "hasUnprocessed": True}
-    monkeypatch.setattr(module, "request", failing_request)
+    monkeypatch.setattr(module, "request", fake_request)
+    monkeypatch.setenv("SPARK_LOCAL_TOKEN", "test-secret")
 
     class FailedDecision:
         async def decide(self, *args, **kwargs):
@@ -857,10 +851,89 @@ async def test_spark_failure_does_not_alert_herald(herald_env, monkeypatch, dril
         JobCreate(name=f"test-{drill_id}", target_role="cos", drill_id=drill_id, schedule=CronSchedule(expr="0 10 * * *")),
         now_utc=datetime.now(timezone.utc),
     )
+    return job
+
+
+@pytest.mark.parametrize("drill_id", ["spark-triage", "spark-explore"])
+async def test_spark_failure_reporting(herald_env, monkeypatch, drill_id):
+    import urllib.error
+
+    engine = herald_env["engine"]
+    calls = []
+    def failing_request(*args):
+        calls.append(args)
+        raise urllib.error.URLError("unavailable")
+
+    job = await _spark_job(herald_env, monkeypatch, drill_id, failing_request)
     run = await engine.execute_job(job)
-    assert run.status == "succeeded", run.error_message
-    assert herald_env["mail"].sent == []
     assert len(calls) == 1
+    # An unreachable Spark API is a recorded failure, alerted once within the cooldown.
+    assert (run.status, run.error_code) == ("failed", "spark_unreachable")
+    assert (await engine.execute_job(job)).status == "failed"
+    assert len(herald_env["mail"].sent) == 1
+
+
+async def test_fis264_a_persistent_decision_failure_fails_and_alerts_once(herald_env, monkeypatch):
+    engine = herald_env["engine"]
+
+    def new_owner_text(*args):
+        return {"idleMinutes": 20, "lastOwnerCursor": "old", "workerRunning": False, "hasUnprocessed": True,
+                "turns": [{"role": "owner", "text": "hello", "cursor": "old"}], "unprocessedOwnerCursors": ["old"]}
+
+    # _spark_job's decision always raises.
+    job = await _spark_job(herald_env, monkeypatch, "spark-triage", new_owner_text)
+    runs = [await engine.execute_job(job) for _ in range(3)]
+    assert [run.status for run in runs] == ["failed"] * 3
+    assert len(herald_env["mail"].sent) == 1
+
+
+@pytest.mark.parametrize("drill_id", ["spark-triage", "spark-explore"])
+async def test_fis264_a_spark_failure_alert_is_capped_per_job_and_error_for_6h(herald_env, monkeypatch, drill_id):
+    import urllib.error
+
+    engine = herald_env["engine"]
+    start = datetime.now(timezone.utc)
+    clock = [start]
+    monkeypatch.setattr(engine, "_clock", lambda: clock[0])
+    error = [urllib.error.URLError("unavailable")]
+
+    def failing_request(*args):
+        raise error[0]
+
+    job = await _spark_job(herald_env, monkeypatch, drill_id, failing_request)
+
+    async def alerts_after(elapsed, code):
+        clock[0] = start + elapsed
+        assert (await engine.execute_job(job)).error_code == code
+        return len(herald_env["mail"].sent)
+
+    assert await alerts_after(timedelta(), "spark_unreachable") == 1
+    assert await alerts_after(timedelta(hours=5, minutes=59), "spark_unreachable") == 1
+    error[0] = urllib.error.HTTPError("http://127.0.0.1:8907/state", 401, "denied", {}, None)
+    assert await alerts_after(timedelta(hours=5, minutes=59), "spark_rejected") == 2
+    error[0] = urllib.error.URLError("unavailable")
+    assert await alerts_after(timedelta(hours=6, minutes=1), "spark_unreachable") == 3
+
+
+@pytest.mark.parametrize("drill_id", ["spark-triage", "spark-explore"])
+async def test_fis264_a_spark_failure_alert_cap_survives_a_successful_run(herald_env, monkeypatch, drill_id):
+    import urllib.error
+
+    engine = herald_env["engine"]
+    reachable = [False]
+
+    def flapping_request(*args):
+        if not reachable[0]:
+            raise urllib.error.URLError("unavailable")
+        return {"idleMinutes": None, "lastOwnerCursor": None, "workerRunning": False, "hasUnprocessed": False}
+
+    job = await _spark_job(herald_env, monkeypatch, drill_id, flapping_request)
+    assert (await engine.execute_job(job)).status == "failed"
+    reachable[0] = True
+    assert (await engine.execute_job(job)).status == "succeeded"
+    reachable[0] = False
+    assert (await engine.execute_job(job)).status == "failed"
+    assert len(herald_env["mail"].sent) == 1
 
 
 async def test_mcp_drill_sync_force_remove_and_error_responses(herald_env: dict[str, Any]) -> None:

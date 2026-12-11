@@ -19,6 +19,7 @@ def deployment(tmp_path, monkeypatch):
     monkeypatch.setattr(services, "read_env", MagicMock(return_value=values))
     monkeypatch.setattr(services, "deployment_workers", MagicMock(return_value=["worker-1", "worker-2", "worker-3"]))
     monkeypatch.setattr(services, "worker_environment", MagicMock(return_value={"BATTUTA_WORKER_TYPE": "coder"}))
+    monkeypatch.setattr(services, "required", MagicMock())
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     monkeypatch.setattr(services, "check_node", lambda *a: {})
     monkeypatch.setattr(services.subprocess, "check_output", lambda *a, **k: str(tmp_path / "tool-bin") + "\n")

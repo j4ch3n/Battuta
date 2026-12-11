@@ -9,6 +9,10 @@ export interface SparkTurn {
 
 // Rough budget for the conversation sent to the Decision API and triage (about 3k tokens at 4 characters per token).
 export const SNAPSHOT_CHAR_BUDGET = 12_000;
+// Earlier text repeated ahead of a backlog chunk; at least the preceding turn is always repeated.
+const SNAPSHOT_OVERLAP_CHARS = 2_000;
+// With no acknowledged cursor yet, only chat this recent is read, so older history is never replayed.
+export const FIRST_RUN_LOOKBACK_MS = 24 * 60 * 60_000;
 
 export interface SparkSnapshot {
   turns: SparkTurn[];
@@ -22,6 +26,34 @@ export interface SparkSnapshot {
 
 const object = (value: unknown): Record<string, unknown> =>
   value && typeof value === "object" ? (value as Record<string, unknown>) : {};
+
+// Picks the contiguous turns to expose: the newest that fit the budget, unless that would cut unprocessed
+// owner turns. Then it is the oldest pending chunk, and acknowledging it brings up the next one.
+function chunkRange(turns: readonly SparkTurn[], fresh: readonly SparkTurn[]): [number, number] {
+  let from = turns.length;
+  let used = 0;
+  while (from > 0 && used + turns[from - 1].text.length <= SNAPSHOT_CHAR_BUDGET)
+    used += turns[--from].text.length;
+  const first = fresh.length ? turns.indexOf(fresh[0]) : turns.length;
+  if (from <= first) return [from, turns.length];
+  let start = first;
+  used = 0;
+  while (
+    start > 0 &&
+    (start === first || used + turns[start - 1].text.length <= SNAPSHOT_OVERLAP_CHARS)
+  )
+    used += turns[--start].text.length;
+  // Turns are capped at 4000 characters, so the overlap and the first unprocessed turn always fit.
+  const unprocessed = new Set(fresh);
+  let end = first + 1;
+  used += turns[first].text.length;
+  for (let i = first + 1; i < turns.length; i++) {
+    used += turns[i].text.length;
+    if (used > SNAPSHOT_CHAR_BUDGET) break;
+    if (unprocessed.has(turns[i])) end = i + 1;
+  }
+  return [start, end];
+}
 
 function visible(text: string): string {
   let result = "";
@@ -109,6 +141,9 @@ export function collectSparkSnapshot(
       timestamp = new Date(message.timestamp).toISOString();
     if (message.role === "user") last = { cursor: entry.id, timestamp };
     if (!text) continue;
+    // Untimed messages count as recent.
+    if (ackCursor === null && timestamp && now - Date.parse(timestamp) > FIRST_RUN_LOOKBACK_MS)
+      continue;
     const turn: SparkTurn = {
       cursor: entry.id,
       role: message.role === "user" ? "owner" : "assistant",
@@ -119,20 +154,16 @@ export function collectSparkSnapshot(
     if ((ackCursor === null || ackIndex >= 0) && index > ackIndex && turn.role === "owner")
       fresh.push(turn);
   }
-  // Keep the newest contiguous turns that fit the budget; older turns, including unprocessed ones, are cut.
-  const kept = new Set<SparkTurn>();
-  let used = 0;
-  for (let i = turns.length - 1; i >= 0; i--) {
-    if (used + turns[i].text.length > SNAPSHOT_CHAR_BUDGET) break;
-    used += turns[i].text.length;
-    kept.add(turns[i]);
-  }
-  const boundedTurns = turns.filter((turn) => kept.has(turn));
+  const boundedTurns = turns.slice(...chunkRange(turns, fresh));
+  const kept = new Set(boundedTurns);
+  const chunk = fresh.filter((turn) => kept.has(turn));
+  // While chunks remain, the owner cursor to acknowledge is the end of this one, not the latest message.
+  const observed = chunk.length < fresh.length ? chunk[chunk.length - 1].cursor : last?.cursor;
   return {
     turns: boundedTurns,
-    unprocessedOwnerCursors: fresh.filter((turn) => kept.has(turn)).map((turn) => turn.cursor),
+    unprocessedOwnerCursors: chunk.map((turn) => turn.cursor),
     droppedTurns: turns.length - boundedTurns.length,
-    lastOwnerCursor: last?.cursor ?? null,
+    lastOwnerCursor: observed ?? null,
     lastOwnerTime: last?.timestamp ?? null,
     idleMinutes: last?.timestamp ? Math.max(0, (now - Date.parse(last.timestamp)) / 60_000) : null,
     hasUnprocessed: !!last && last.cursor !== ackCursor,

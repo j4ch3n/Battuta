@@ -88,7 +88,7 @@ def test_other_bot_setup_preserves_prepared_worker_tool_restrictions(tmp_path, r
     (bot / "package.json").write_text("{}")
     if role == "cos":
         copy_telegram_template(bot)
-    (tmp_path / ".env").write_text("LINEAR_API_TOKEN=private-linear\nSUPABASE_URL=http://localhost:54321\nSUPABASE_SECRET_KEY=private-supabase\nCOS_TELEGRAM_TOKEN=101:private-token\nTELEGRAM_ALLOWED_USER_ID=123\n")
+    (tmp_path / ".env").write_text("LINEAR_API_TOKEN=private-linear\nSUPABASE_URL=http://localhost:54321\nSUPABASE_SECRET_KEY=private-supabase\nSPARK_LOCAL_TOKEN=private-spark\nCOS_TELEGRAM_TOKEN=101:private-token\nTELEGRAM_ALLOWED_USER_ID=123\n")
     worker = tmp_path / "bots/worker-coder"
     configure_bot_mcp(worker, ["assignments"], role="worker", supabase_url="http://localhost:54321")
     before = (worker / ".pi/mcp.json").read_bytes()
@@ -136,3 +136,18 @@ def test_bad_assignment_origin_prevents_source_writes(tmp_path, url):
         configure_source(tmp_path, role="manager")
     assert "private-" not in str(error.value)
     assert not (bot / ".pi").exists()
+
+
+def test_cos_source_configuration_without_spark_token_fails_before_writes(tmp_path):
+    skill_catalog(tmp_path, "cos")
+    bot = tmp_path / "bots/cos-bot"
+    (bot / "package.json").write_text("{}")
+    (bot / "AGENTS_dedicated.md").write_text("Dedicated")
+    (tmp_path / "bots/AGENTS_shared.md").write_text("Shared")
+    copy_telegram_template(bot)
+    (tmp_path / ".env").write_text("LINEAR_API_TOKEN=private-linear\nSUPABASE_URL=http://localhost:54321\nSUPABASE_SECRET_KEY=private-supabase\nCOS_TELEGRAM_TOKEN=101:private-token\nTELEGRAM_ALLOWED_USER_ID=123\n")
+    with patch("bot_setup.configure.run") as run, pytest.raises(click.ClickException, match="SPARK_LOCAL_TOKEN") as error:
+        configure_source(tmp_path, role="cos")
+    assert "private-" not in str(error.value)
+    run.assert_not_called()
+    assert not (bot / "AGENTS.md").exists()

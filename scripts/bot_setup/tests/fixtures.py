@@ -64,6 +64,7 @@ os.execv(sys.executable, [sys.executable, "-m", "bot_setup.cli", *args[args.inde
             "LINEAR_API_TOKEN=linear-test\n"
             "SUPABASE_URL=http://localhost:54321\n"
             "SUPABASE_SECRET_KEY=supabase-test\n"
+            "SPARK_LOCAL_TOKEN=spark-test\n"
             "BATTUTA_WORKER_1_TYPE=coder\n"
         )
 

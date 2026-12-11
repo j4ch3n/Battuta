@@ -63,7 +63,7 @@ set -a
 source "$env_file"
 set +a
 [[ -n "${LINEAR_API_TOKEN:-}" ]] || { printf 'Set LINEAR_API_TOKEN in %s\n' "$env_file" >&2; exit 1; }
-for key in SUPABASE_URL SUPABASE_SECRET_KEY; do
+for key in SUPABASE_URL SUPABASE_SECRET_KEY SPARK_LOCAL_TOKEN; do
   [[ -n "${!key:-}" ]] || { printf 'Set %s in %s\n' "$key" "$env_file" >&2; exit 1; }
 done
 [[ -d "$repo_dir/agent-mail/node_modules" ]] || { printf 'Install agent-mail dependencies with pnpm --dir agent-mail install\n' >&2; exit 1; }

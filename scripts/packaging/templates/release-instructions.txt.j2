@@ -125,6 +125,9 @@ must be on PATH and signed in for the service user; see RELEASE.md step 4 and
 docs/harness-setup.md for details. RELEASE.md step 5 provisions memory, Studio models,
 artifacts, and Herald (`battuta-herald sync-drill --zip herald-drills.zip --preserve-existing` and
 `battuta-herald reconcile-system-jobs`).
+
+The main bundle's private environment must set SPARK_LOCAL_TOKEN (see docs/spark.md); configuration,
+service installation and CoS launch stop without it.
 {%- else %}
 
 ADB is required on this machine: the owner provides an authorized Android device
