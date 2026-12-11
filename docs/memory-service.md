@@ -72,7 +72,7 @@ each reply CoS runs one pre-turn context build with a 4-second budget. It asks
 snippets for owner messages only, both concurrently. The top 5 long-term memories
 are held as given. From the rest of memory, web passages and snippets, the
 client takes at most 6 candidates, round-robin across channels so each channel's
-best is scored first, and sends them to `memory_rerank` with 600-character
+best is scored first, and sends them to `memory_rerank` with 350-character
 passages. The reranker gets the budget that remains; candidates it does not reach
 are dropped, and at most 4 reranked extras are added to the held memories. Only the
 newest pre-turn context stays in the conversation. The owner card

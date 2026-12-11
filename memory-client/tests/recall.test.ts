@@ -111,7 +111,7 @@ describe("preTurnContext", () => {
     expect(rerank.documents.slice(0, 3)).toEqual(["rest 0", "web 0", "Snippet 1\nsnippet 1"]);
   });
 
-  test("passages sent to the reranker are capped at 600 characters, with the budget left", async () => {
+  test("passages sent to the reranker are capped at 350 characters, with the budget left", async () => {
     const results = [
       ...Array.from({ length: HELD_MEMORIES }, (_, i) => mem(i + 1, 0.9)),
       mem(6, 0.8, "keep ".repeat(300)),
@@ -122,7 +122,7 @@ describe("preTurnContext", () => {
     });
     await preTurnContext(client, "q", signal);
     const rerank = rerankCall(calls);
-    expect(rerank.documents[0].length).toBeLessThanOrEqual(600);
+    expect(rerank.documents[0].length).toBeLessThanOrEqual(350);
     expect(rerank.budget_ms).toBeGreaterThan(0);
     expect(rerank.budget_ms).toBeLessThanOrEqual(4000);
   });

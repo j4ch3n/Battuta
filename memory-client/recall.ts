@@ -18,7 +18,7 @@ const WEB_POOL = 3;
 const SNIPPET_POOL = 3;
 /** Rest-of-memory and web candidates must reach this share of their channel's best score. */
 const RELATIVE_FLOOR = 0.5;
-const RERANK_CHARS = 600;
+const RERANK_CHARS = 350;
 /** Time kept back from the reranker budget for the reply's assembly and return. */
 const RERANK_MARGIN_MS = 300;
 const RERANK_GRACE_MS = 500;
