@@ -1,5 +1,7 @@
 """Worker instances copy prepared public configuration, never private state."""
 
+import base64
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -13,6 +15,7 @@ from bot_setup.configure import configure_source, configure_worker
 from bot_setup.manifest import load_manifest
 from bot_setup.setup_mcp import configure_bot_mcp, write_harness_config
 from skill_fixtures import write_delegate_templates, write_manifest
+from unit.test_install import fake_web_access_install, packed_defuddle
 
 
 class WorkerSource:
@@ -73,6 +76,17 @@ def test_source_preparation_registers_shared_native_resources_without_starting_p
     assert not (worker.profile / ".pi/skills/execute-assignment").is_symlink()
     assert (worker.profile / ".pi/skills/execute-assignment/SKILL.md").is_file()
     assert (Path(os.environ["CLAUDE_CONFIG_DIR"]) / "skills/research/SKILL.md").is_file()
+
+
+def test_source_preparation_pins_defuddle_after_installs(worker):
+    tarball = packed_defuddle()
+    target, fake_run = fake_web_access_install(worker.profile, tarball)
+    integrity = "sha512-" + base64.b64encode(hashlib.sha512(tarball).digest()).decode()
+    with patch("bot_setup.install.DEFUDDLE_INTEGRITY", integrity), \
+            patch("bot_setup.install.subprocess.run", side_effect=fake_run):
+        configure_source(worker.root, role="worker", env_file=worker.env)
+    assert json.loads((target / "package.json").read_text())["version"] == "0.19.13"
+    assert not (target / "dist").exists()
 
 
 def test_research_preload_has_real_files_and_references(worker):
