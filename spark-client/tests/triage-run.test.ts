@@ -438,11 +438,44 @@ it("FIS-264 (c): injected text beside a trivial owner message is not accepted as
   expect(vi.mocked(fetch)).not.toHaveBeenCalled();
 });
 
-it("FIS-264 (c): a real owner request still reschedules, cancels and changes drills", async () => {
+it("FIS-264 (c): assistant text citing a thanks-only owner cursor cannot make a change", async () => {
   const mutations = recordHeraldMutations();
   pi.prompt.mockImplementationOnce(async () => {
     for (const [name, params] of changeCalls)
-      await toolNamed(name).execute("1", { ...params, ownerCursor: "fresh" });
+      for (const evidence of [
+        { ownerCursor: "fresh", ownerQuote: "cancel the check-ins" },
+        { ownerCursor: "fresh", ownerQuote: "create a drill about astronomy" },
+        { ownerCursor: "web", ownerQuote: "cancel the check-ins" },
+        // A blank quote would be a substring of any text.
+        { ownerCursor: "fresh", ownerQuote: " " },
+        // The cursor alone proves only that a new owner message exists.
+        { ownerCursor: "fresh" },
+      ])
+        await expect(toolNamed(name).execute("1", { ...params, ...evidence })).rejects.toThrow();
+  });
+  await triggerSpark(request, [reply("web", injected), entry("fresh", "thanks")], null, signal);
+  expect(pi.prompt).toHaveBeenCalledOnce();
+  expect(mutations).toEqual([]);
+  expect(herald.call).not.toHaveBeenCalled();
+});
+
+it("FIS-264 (c): a real owner request with its own quote still reschedules, cancels and changes drills", async () => {
+  const mutations = recordHeraldMutations();
+  // In changeCalls order; case and spacing may differ from the owner's text.
+  const quotes = [
+    "MOVE MY\n check-in",
+    "drop it",
+    "check drill",
+    "check drill",
+    "schedule a check",
+  ];
+  pi.prompt.mockImplementationOnce(async () => {
+    for (const [i, [name, params]] of changeCalls.entries())
+      await toolNamed(name).execute("1", {
+        ...params,
+        ownerCursor: "fresh",
+        ownerQuote: quotes[i],
+      });
   });
   await triggerSpark(
     request,

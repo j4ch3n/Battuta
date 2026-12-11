@@ -58,13 +58,14 @@ export async function runSparkTriage(
       },
     };
     const ownerTimes = new Map(turns.map((turn) => [turn.cursor, turn.timestamp]));
+    const ownerTexts = new Map(turns.map((turn) => [turn.cursor, turn.text]));
     // create_follow_up checks its own source cursor and listing changes nothing; the rest are gated.
     tools.push(
       ...[...followUpTriageTools(tracked, ownerTimes), ...sparkDrillTools({ call, escalate })].map(
         (tool) =>
           tool.name === "create_follow_up" || tool.name === "list_follow_ups"
             ? tool
-            : requireOwnerCursor(tool, ownerTimes),
+            : requireOwnerQuote(tool, ownerTexts),
       ),
     );
   }
@@ -77,8 +78,10 @@ export async function runSparkTriage(
   return changes;
 }
 
-// A change runs only when it cites a new owner message; assistant turns are never in `owner`.
-function requireOwnerCursor(tool: AgentTool, owner: ReadonlyMap<string, unknown>): AgentTool {
+const collapsed = (text: string) => text.toLowerCase().replace(/\s+/g, " ").trim();
+
+// A change runs only when it quotes a new owner message; assistant turns are never in `owner`.
+function requireOwnerQuote(tool: AgentTool, owner: ReadonlyMap<string, string>): AgentTool {
   return {
     ...tool,
     parameters: Type.Object(
@@ -89,13 +92,23 @@ function requireOwnerCursor(tool: AgentTool, owner: ReadonlyMap<string, unknown>
           maxLength: 256,
           description: "Cursor of the new owner message that asks for this change.",
         }),
+        ownerQuote: Type.String({
+          minLength: 1,
+          maxLength: 500,
+          description: "Words copied from that owner message that ask for this change.",
+        }),
       },
       { additionalProperties: false },
     ),
     async execute(id, params, signal, onUpdate) {
-      const { ownerCursor, ...rest } = params as { ownerCursor?: string };
-      if (!ownerCursor || !owner.has(ownerCursor))
-        throw new Error("A new owner message cursor is required");
+      const { ownerCursor, ownerQuote, ...rest } = params as {
+        ownerCursor?: string;
+        ownerQuote?: string;
+      };
+      const text = ownerCursor ? owner.get(ownerCursor) : undefined;
+      const quote = collapsed(ownerQuote ?? "");
+      if (text === undefined || !quote || !collapsed(text).includes(quote))
+        throw new Error("A new owner message cursor and a quote from that message are required");
       return tool.execute(id, rest, signal, onUpdate);
     },
   };
