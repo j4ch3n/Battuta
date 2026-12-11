@@ -1,17 +1,7 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { randomUUID } from "node:crypto";
 import { Type } from "typebox";
-import { abortable } from "./abortable.ts";
 import { MemoryClient, type MemoryApi } from "./mcp-client.ts";
-import { redact } from "./privacy.ts";
-import {
-  renderSnippets,
-  saveSnippet,
-  SNIPPET_CONTEXT,
-  snippetUrl,
-  type Complete,
-  type SnippetHit,
-} from "./snippet.ts";
+import { saveSnippet, snippetUrl, type Complete } from "./snippet.ts";
 import { connectCaller, docTransport, type ToolCaller } from "./source-keep.ts";
 
 const SAVE_DEADLINE_MS = 300_000;
@@ -52,13 +42,12 @@ const failed = (error: unknown) =>
     true,
   );
 
-/** CoS reference snippets: explicit saves into the vault, and situation-based recall before each owner message. */
+/** CoS reference snippets: explicit save, search and read tools. Pre-turn snippet recall lives in the memory client. */
 export default function snippets(pi: ExtensionAPI, deps?: Partial<SnippetDeps>) {
   if (process.env.AGENT_ROLE !== "cos") return;
   const client = deps?.snippets ?? new MemoryClient(snippetUrl(), SAVE_DEADLINE_MS);
   const openDoc = deps?.doc ?? ((signal: AbortSignal) => connectCaller(docTransport(), signal));
   const complete = deps?.complete ?? modelComplete;
-  const latest = new Map<string, string>();
 
   pi.registerTool({
     name: "snippet_save",
@@ -144,49 +133,5 @@ export default function snippets(pi: ExtensionAPI, deps?: Partial<SnippetDeps>) 
         return failed(error);
       }
     },
-  });
-
-  // Only owner messages: mail and scheduled prompts are not situations the owner is in.
-  pi.on("before_agent_start", async (event, ctx) => {
-    if (event.messageType !== "user") return;
-    const query = (event.prompt ?? "").trim();
-    if (!query) return;
-    const id = randomUUID();
-    const session = ctx.sessionManager.getSessionId();
-    latest.set(session, id);
-    const signal = AbortSignal.timeout(SEARCH_DEADLINE_MS);
-    let content: string | undefined;
-    try {
-      const data = (await abortable(
-        client.call("snippet_search", { query: redact(query).slice(0, 2000), limit: 2 }, signal),
-        signal,
-      )) as { results?: SnippetHit[] };
-      content = renderSnippets(data.results ?? []);
-      ctx.ui.setStatus("snippets", undefined);
-    } catch {
-      ctx.ui.setStatus("snippets", "Snippets unavailable");
-    }
-    if (!content || latest.get(session) !== id) return;
-    return {
-      message: {
-        customType: SNIPPET_CONTEXT,
-        content,
-        display: false,
-        details: { request_id: id },
-      },
-    };
-  });
-
-  // Only the newest snippet context stays; older ones belong to earlier situations.
-  pi.on("context", (event, ctx) => {
-    const id = latest.get(ctx.sessionManager.getSessionId());
-    return {
-      messages: event.messages.filter(
-        (message) =>
-          message.role !== "custom" ||
-          message.customType !== SNIPPET_CONTEXT ||
-          (message.details as { request_id?: string } | undefined)?.request_id === id,
-      ),
-    };
   });
 }

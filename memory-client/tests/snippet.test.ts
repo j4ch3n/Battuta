@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MemoryApi } from "../mcp-client.ts";
-import { renderSnippets, saveSnippet, snippetUrl, type Complete } from "../snippet.ts";
+import { saveSnippet, snippetUrl, type Complete } from "../snippet.ts";
 
 const signal = new AbortController().signal;
 const ORIGIN = "https://x.test/osmani";
@@ -85,30 +85,6 @@ describe("saveSnippet", () => {
       saveSnippet({ doc_id: "0123456789abcdef", origin: ORIGIN }, fake, signal),
     ).rejects.toThrow(/not ready/);
     expect(fake.complete).not.toHaveBeenCalled();
-  });
-});
-
-describe("renderSnippets", () => {
-  const hit = (score: number) => ({
-    id: "abc123def456",
-    title: "Small steps",
-    origin: ORIGIN,
-    summary: "Break work into small steps.",
-    score,
-    matched: { kind: "useful_when", text: "an agent keeps breaking the build" },
-  });
-
-  it("injects nothing below the threshold", () => {
-    expect(renderSnippets([hit(0.4)], 0.5)).toBeUndefined();
-    expect(renderSnippets([], 0.5)).toBeUndefined();
-  });
-
-  it("names the matched situation, the summary and the source above the threshold", () => {
-    const text = renderSnippets([hit(0.7), hit(0.3)], 0.5)!;
-    expect(text).toContain("an agent keeps breaking the build");
-    expect(text).toContain(ORIGIN);
-    expect(text).toContain("abc123def456");
-    expect(text.match(/abc123def456/g)).toHaveLength(1);
   });
 });
 

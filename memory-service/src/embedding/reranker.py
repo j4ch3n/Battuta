@@ -1,9 +1,12 @@
 """In-process Qwen3-Reranker: one yes/no judgement per query and document pair."""
+import time
 from pathlib import Path
 
 import numpy as np
 
 MAX_TOKENS = 8192
+# Estimate for one pair before any has been timed; the running average replaces it after the first pair.
+INITIAL_PAIR_SECONDS = 0.8
 INSTRUCTION = "Given a question, retrieve passages that answer it"
 SYSTEM = ('Judge whether the Document meets the requirements based on the Query and the Instruct provided. '
           'Note that the answer can only be "yes" or "no".')
@@ -23,10 +26,24 @@ class QwenReranker:
         self._cache = [(item.name, item.shape) for item in session.get_inputs() if item.name.startswith("past_key_values")]
         self._yes = tokenizer.token_to_id("yes")
         self._no = tokenizer.token_to_id("no")
+        self._pair_seconds = INITIAL_PAIR_SECONDS
 
     def score(self, query: str, documents: list[str]) -> list[float]:
         """Probability that each document answers the query. One sequence per run: batching with padding skews results."""
         return [self._score(query, document) for document in documents]
+
+    def score_within(self, query: str, documents: list[str], deadline: float, clock=time.monotonic) -> list[float | None]:
+        """Score documents in order until the deadline. A pair starts only if its estimated duration fits before the deadline;
+        documents not scored get None. Every document after the first skipped one is also None."""
+        scores: list[float | None] = [None] * len(documents)
+        for index, document in enumerate(documents):
+            started = clock()
+            if started + self._pair_seconds > deadline:
+                break
+            scores[index] = self._score(query, document)
+            elapsed = clock() - started
+            self._pair_seconds = (self._pair_seconds + elapsed) / 2
+        return scores
 
     def _prompt(self, query: str, document: str) -> str:
         return (f"<|im_start|>system\n{SYSTEM}<|im_end|>\n"

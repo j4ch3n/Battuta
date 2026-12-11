@@ -51,6 +51,41 @@ def test_no_documents_runs_nothing():
     assert session.feeds == []
 
 
+class Clock:
+    def __init__(self):
+        self.now = 0.0
+
+
+class TimedSession(FakeSession):
+    """Each pair takes half a second of the fake clock."""
+
+    def __init__(self, clock, margins):
+        super().__init__(margins)
+        self.clock = clock
+
+    def run(self, outputs, feeds):
+        self.clock.now += 0.5
+        return super().run(outputs, feeds)
+
+
+def test_scores_stop_before_a_pair_that_would_overrun_the_deadline():
+    clock = Clock()
+    session = TimedSession(clock, [2.0, 2.0, 2.0])
+    reranker = QwenReranker(None, session=session, tokenizer=FakeTokenizer())
+    scores = reranker.score_within("question", ["a", "b", "c"], deadline=1.2, clock=lambda: clock.now)
+    assert scores[:2] == pytest.approx([1 / (1 + np.exp(-2.0))] * 2)
+    assert scores[2] is None
+    assert len(session.feeds) == 2
+
+
+def test_no_pair_runs_when_the_deadline_has_passed():
+    clock = Clock()
+    session = TimedSession(clock, [2.0])
+    reranker = QwenReranker(None, session=session, tokenizer=FakeTokenizer())
+    assert reranker.score_within("question", ["a"], deadline=0.0, clock=lambda: clock.now) == [None]
+    assert session.feeds == []
+
+
 def test_missing_reranker_loads_as_none(tmp_path):
     assert load_reranker(tmp_path) is None
 
