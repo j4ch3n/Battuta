@@ -91,8 +91,8 @@ export interface Coordinator {
   restoreBinding(binding: Binding): Promise<void>;
   /** Records the TODO now, then dispatches the next one or finishes the assignment. */
   acceptReport(value: unknown): Promise<{ accepted: true }>;
-  /** The agent ended with an error or was aborted: block with this explanation. */
-  agentFailed(blocker: string): Promise<void>;
+  /** The agent ended with an error or was aborted: block with this explanation. False: nothing was executing. */
+  agentFailed(blocker: string): Promise<boolean>;
   /** The agent went idle: remind once, then block, when the TODO has no report. */
   agentIdle(): Promise<void>;
   /** The claim is gone: stop the run and the agent, drop the binding. */
