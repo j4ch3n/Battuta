@@ -418,6 +418,35 @@ async def test_drill_error_surfaces_throttled_alert_to_target_role(tmp_path: Pat
         await store.close()
 
 
+@pytest.mark.parametrize("drill_id", ["spark-triage", "spark-explore", "spark-check"])
+async def test_fis264_success_keeps_the_spark_failure_alert_cooldown(tmp_path: Path, drill_id: str) -> None:
+    error = SubprocessOutcome(
+        exit_status="succeeded",
+        result=InvokeResult(status="error", error_code="spark_unreachable", message="no answer"),
+    )
+    ok = SubprocessOutcome(exit_status="succeeded", result=InvokeResult(status="ok", notify=False))
+    engine, store, registry, _, _, mail, clock = await _make_env(tmp_path, outcomes=[error, ok, error])
+    try:
+        await _register_script_drill(registry, drill_id)
+        job, _ = await store.create_job(
+            JobCreate(
+                name=f"job-{drill_id}",
+                target_role="cos",
+                drill_id=drill_id,
+                schedule=IntervalSchedule(type="interval", seconds=300),
+            ),
+            now_utc=clock.now,
+        )
+        statuses = []
+        for _ in range(3):
+            statuses.append((await engine.execute_job(job)).status)
+            clock.now += timedelta(minutes=1)
+        assert statuses == ["failed", "succeeded", "failed"]
+        assert len(mail.sent) == 1
+    finally:
+        await store.close()
+
+
 async def test_dry_run_and_test_drill_do_not_send_mail_or_mutate_jobs(tmp_path: Path) -> None:
     outcomes = [
         SubprocessOutcome(

@@ -110,12 +110,12 @@ async def test_negative_decisions_ack_only_observed_cursor(api):
     assert calls[-1] == ("ack", {"cursor": "old"})
 
 
-@pytest.mark.parametrize("decisions", [(RuntimeError(),), (True, RuntimeError())])
-async def test_decision_failure_does_not_ack(api, decisions):
+@pytest.mark.parametrize("decisions", [(RuntimeError(),), (True, RuntimeError())], ids=["first", "second"])
+async def test_fis264_decision_failure_is_a_failed_run_without_ack(api, decisions):
     _, calls = api
-    result = await load("spark-triage").invoke(Context(decisions), {})
-    assert result == {"status": "ok", "notify": False}
-    assert len(calls) == 1
+    result = InvokeResult.model_validate(await load("spark-triage").invoke(Context(decisions), {}))
+    assert (result.status, result.notify) == ("error", False)
+    assert [path for path, _ in calls] == ["state"]
 
 
 @pytest.mark.parametrize("failure", [409, 401, 500, "timeout"])

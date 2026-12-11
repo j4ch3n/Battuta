@@ -854,29 +854,36 @@ async def _spark_job(herald_env, monkeypatch, drill_id, fake_request):
     return job
 
 
-@pytest.mark.parametrize("drill_id,failure", [("spark-triage", "transport"), ("spark-explore", "transport"), ("spark-triage", "decision")])
-async def test_spark_failure_reporting(herald_env, monkeypatch, drill_id, failure):
+@pytest.mark.parametrize("drill_id", ["spark-triage", "spark-explore"])
+async def test_spark_failure_reporting(herald_env, monkeypatch, drill_id):
     import urllib.error
 
     engine = herald_env["engine"]
     calls = []
     def failing_request(*args):
         calls.append(args)
-        if failure == "transport":
-            raise urllib.error.URLError("unavailable")
-        return {"idleMinutes": 20, "lastOwnerCursor": "old", "workerRunning": False, "hasUnprocessed": True,
-                "turns": [{"role": "owner", "text": "hello", "cursor": "old"}], "unprocessedOwnerCursors": ["old"]}
+        raise urllib.error.URLError("unavailable")
 
     job = await _spark_job(herald_env, monkeypatch, drill_id, failing_request)
     run = await engine.execute_job(job)
     assert len(calls) == 1
-    if failure == "decision":
-        assert run.status == "succeeded", run.error_message
-        assert herald_env["mail"].sent == []
-        return
     # An unreachable Spark API is a recorded failure, alerted once within the cooldown.
     assert (run.status, run.error_code) == ("failed", "spark_unreachable")
     assert (await engine.execute_job(job)).status == "failed"
+    assert len(herald_env["mail"].sent) == 1
+
+
+async def test_fis264_a_persistent_decision_failure_fails_and_alerts_once(herald_env, monkeypatch):
+    engine = herald_env["engine"]
+
+    def new_owner_text(*args):
+        return {"idleMinutes": 20, "lastOwnerCursor": "old", "workerRunning": False, "hasUnprocessed": True,
+                "turns": [{"role": "owner", "text": "hello", "cursor": "old"}], "unprocessedOwnerCursors": ["old"]}
+
+    # _spark_job's decision always raises.
+    job = await _spark_job(herald_env, monkeypatch, "spark-triage", new_owner_text)
+    runs = [await engine.execute_job(job) for _ in range(3)]
+    assert [run.status for run in runs] == ["failed"] * 3
     assert len(herald_env["mail"].sent) == 1
 
 

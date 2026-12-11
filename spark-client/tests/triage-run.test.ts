@@ -130,7 +130,13 @@ it("runs one worker with selected tools and rejects stale or later owner writes"
           quote: `${cursor} topic`,
         }),
       ).rejects.toThrow();
-      await expect(create.execute("1", followUp(cursor))).rejects.toThrow();
+      await expect(
+        create.execute("1", {
+          ...followUp(cursor),
+          ownerCursor: cursor,
+          ownerQuote: `${cursor} topic`,
+        }),
+      ).rejects.toThrow();
     }
     await mention.execute("1", {
       topic: "fresh",
@@ -138,7 +144,11 @@ it("runs one worker with selected tools and rejects stale or later owner writes"
       ownerCursor: "fresh",
       quote: "fresh topic",
     });
-    await create.execute("1", followUp("fresh"));
+    await create.execute("1", {
+      ...followUp("fresh"),
+      ownerCursor: "fresh",
+      ownerQuote: "fresh topic",
+    });
   });
   await triggerSpark(request, entries, "old", signal);
   expect(pi.create).toHaveBeenCalledOnce();
@@ -311,7 +321,11 @@ it("never accepts an assistant turn as owner evidence", async () => {
       }),
     ).rejects.toThrow();
     await expect(
-      toolNamed("create_follow_up").execute("1", followUp("question")),
+      toolNamed("create_follow_up").execute("1", {
+        ...followUp("question"),
+        ownerCursor: "question",
+        ownerQuote: "astronomy",
+      }),
     ).rejects.toThrow();
   });
   await triggerSpark(
@@ -441,7 +455,7 @@ it("FIS-264 (c): injected text beside a trivial owner message is not accepted as
 it("FIS-264 (c): assistant text citing a thanks-only owner cursor cannot make a change", async () => {
   const mutations = recordHeraldMutations();
   pi.prompt.mockImplementationOnce(async () => {
-    for (const [name, params] of changeCalls)
+    for (const [name, params] of [["create_follow_up", followUp("fresh")], ...changeCalls] as const)
       for (const evidence of [
         { ownerCursor: "fresh", ownerQuote: "cancel the check-ins" },
         { ownerCursor: "fresh", ownerQuote: "create a drill about astronomy" },
@@ -451,12 +465,45 @@ it("FIS-264 (c): assistant text citing a thanks-only owner cursor cannot make a 
         // The cursor alone proves only that a new owner message exists.
         { ownerCursor: "fresh" },
       ])
-        await expect(toolNamed(name).execute("1", { ...params, ...evidence })).rejects.toThrow();
+        await expect(toolNamed(name).execute("1", { ...params, ...evidence })).rejects.toThrow(
+          /quote from that message/,
+        );
+    for (const evidence of [
+      { ownerCursor: "fresh", quote: "astronomy" },
+      { ownerCursor: "web", quote: "astronomy" },
+      { ownerCursor: "fresh", quote: " " },
+      // A genuine owner quote that does not name the topic.
+      { ownerCursor: "fresh", quote: "thanks" },
+    ])
+      await expect(
+        toolNamed("mention_curiosity_seed").execute("1", {
+          topic: "astronomy",
+          notes: "",
+          ...evidence,
+        }),
+      ).rejects.toThrow("Invalid owner mention");
+    expect(herald.call).not.toHaveBeenCalled();
+    // Listing needs no owner evidence: it changes nothing.
+    await toolNamed("list_follow_ups").execute("1", {});
   });
   await triggerSpark(request, [reply("web", injected), entry("fresh", "thanks")], null, signal);
   expect(pi.prompt).toHaveBeenCalledOnce();
+  expect(herald.call).toHaveBeenCalledOnce();
   expect(mutations).toEqual([]);
-  expect(herald.call).not.toHaveBeenCalled();
+  expect(vi.mocked(fetch)).not.toHaveBeenCalled();
+});
+
+// Residual, accepted by design: the gate proves where a quote came from, not that it asks for the
+// change. A model steered by assistant text can still act by quoting the owner's "thanks".
+it("FIS-264 (c): residual, a thanks quote with its owner cursor passes the gate", async () => {
+  const mutations = recordHeraldMutations();
+  pi.prompt.mockImplementationOnce(async () => {
+    const evidence = { ownerCursor: "fresh", ownerQuote: "thanks" };
+    await toolNamed("create_follow_up").execute("1", { ...followUp("fresh"), ...evidence });
+    await toolNamed("cancel_follow_up").execute("1", { jobId: "1", ...evidence });
+  });
+  await triggerSpark(request, [reply("web", injected), entry("fresh", "thanks")], null, signal);
+  expect(mutations).toEqual(["herald_create_job", "herald_cancel_job"]);
 });
 
 it("FIS-264 (c): a real owner request with its own quote still reschedules, cancels and changes drills", async () => {
@@ -495,4 +542,32 @@ it("FIS-264 (c): a real owner request with its own quote still reschedules, canc
     "herald_drill_test",
     "herald_create_job",
   ]);
+});
+
+it("FIS-264: create_follow_up cannot act on a new owner cursor without an owner quote", async () => {
+  const mutations = recordHeraldMutations();
+  pi.prompt.mockImplementationOnce(async () => {
+    await expect(toolNamed("create_follow_up").execute("1", followUp("fresh"))).rejects.toThrow();
+  });
+  await triggerSpark(request, [reply("web", injected), entry("fresh", "thanks")], null, signal);
+  expect(pi.prompt).toHaveBeenCalledOnce();
+  expect(mutations).toEqual([]);
+});
+
+it("FIS-264: create_follow_up accepts only a quote from the owner message", async () => {
+  const mutations = recordHeraldMutations();
+  pi.prompt.mockImplementationOnce(async () => {
+    const create = toolNamed("create_follow_up");
+    const evidence = (ownerQuote: string) => ({
+      ...followUp("fresh"),
+      ownerCursor: "fresh",
+      ownerQuote,
+    });
+    await expect(create.execute("1", evidence("cancel the check-ins"))).rejects.toThrow();
+    expect(mutations).toEqual([]);
+    // Without this, a schema that rejects ownerQuote altogether would satisfy the rejection above.
+    await create.execute("1", evidence("check on the project"));
+  });
+  await triggerSpark(request, [entry("fresh", "Please check on the project")], null, signal);
+  expect(mutations).toEqual(["herald_create_job"]);
 });

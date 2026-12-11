@@ -59,13 +59,10 @@ export async function runSparkTriage(
     };
     const ownerTimes = new Map(turns.map((turn) => [turn.cursor, turn.timestamp]));
     const ownerTexts = new Map(turns.map((turn) => [turn.cursor, turn.text]));
-    // create_follow_up checks its own source cursor and listing changes nothing; the rest are gated.
+    // Listing changes nothing; every change tool is gated.
     tools.push(
       ...[...followUpTriageTools(tracked, ownerTimes), ...sparkDrillTools({ call, escalate })].map(
-        (tool) =>
-          tool.name === "create_follow_up" || tool.name === "list_follow_ups"
-            ? tool
-            : requireOwnerQuote(tool, ownerTexts),
+        (tool) => (tool.name === "list_follow_ups" ? tool : requireOwnerQuote(tool, ownerTexts)),
       ),
     );
   }
@@ -182,14 +179,18 @@ const contentWords = (text: string) =>
     .filter((part) => part.isWordLike && part.segment.length > 1 && !COMMON_WORDS.has(part.segment))
     .map((part) => part.segment.replace(/(?<=\p{L}{3})s$/u, ""));
 
-// A topic is a normalized name, so the quote need not contain it verbatim: one shared distinctive word grounds it.
+// Words that classify a subject rather than name it, so the owner need not say them.
+const GENERIC_TOPIC_WORDS = new Set("lang language programming stuff thing topic".split(" "));
+
+// A topic is a normalized name, so the quote need not contain it verbatim, only each of its distinctive words.
 function grounds(quote: string, topic: string): boolean {
   const escaped = topicKey(topic).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   if (!escaped) return false;
   if (new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, "u").test(topicKey(quote)))
     return true;
   const quoted = new Set(contentWords(quote));
-  return contentWords(topic).some((word) => quoted.has(word));
+  const named = contentWords(topic).filter((word) => !GENERIC_TOPIC_WORDS.has(word));
+  return named.length > 0 && named.every((word) => quoted.has(word));
 }
 
 // Identity is resolved by the database from the normalized topic, so the model only supplies the quote.
@@ -199,7 +200,7 @@ export function seedTriageTools(turns: readonly SparkTurn[], tools: SeedTools): 
       name: "mention_curiosity_seed",
       label: "Record owner mention",
       description:
-        "Record a fresh owner mention. Copy the quote exactly from the owner's message. The topic is a short name for the subject and must use at least one distinctive word from the quote.",
+        "Record a fresh owner mention. Copy the quote exactly from the owner's message. The topic is a short name for the subject; every distinctive word in it must appear in the quote.",
       parameters: mentionParameters,
       async execute(_id, params) {
         if (

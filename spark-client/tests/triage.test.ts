@@ -116,7 +116,7 @@ const mentionFrom = (text: string) => {
 
 it.each([
   ["a plural name", "I fell down a mechanical keyboard rabbit hole", "mechanical keyboards"],
-  ["a reworded name", "why did sequencing DNA get so cheap?", "DNA sequencing costs"],
+  ["a reworded name", "why did sequencing DNA get so cheap?", "DNA sequencing"],
   [
     "extra spacing and punctuation",
     "been reading about  sourdough\nstarters",
@@ -133,6 +133,12 @@ it.each([
 it.each([
   ["only common words are shared", "tell me about the weather", "the history of astronomy"],
   ["only part of a word matches", "that was a startling result", "star charts"],
+  ["only one of two named subjects is quoted", "I've been reading about rust", "Rust Haskell"],
+  [
+    "the quote does not name its distinctive word: cost",
+    "why did sequencing DNA get so cheap?",
+    "DNA sequencing costs",
+  ],
 ])("rejects a topic when %s", async (_name, text, topic) => {
   const { mention, call } = mentionFrom(text);
   await expect(call(topic)).rejects.toThrow();

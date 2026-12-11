@@ -64,8 +64,8 @@ async def invoke(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                 false_when="No follow-up needs attention.",
                 data=data,
             )
-        except Exception:
-            return {"status": "ok", "notify": False}
+        except Exception as error:
+            return failed("spark_decision_failed", f"Spark triage decision failed ({type(error).__name__}).")
         categories = [name for name, decision in (("curiosity_seed", seed), ("follow_up", follow_up)) if decision.notify]
         if categories:
             request("/trigger", {"mode": "triage", "observedCursor": cursor, "categories": categories})
