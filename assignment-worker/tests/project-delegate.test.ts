@@ -272,10 +272,10 @@ test("an unregistered project cannot delegate", async () => {
   );
 });
 
-test("the run tool schema requires a mode, gains an optional cwd and keeps the package's task", async () => {
+test("the run tool schema requires a mode, gains an optional cwd and addDirs and keeps the package's task", async () => {
   const { tools } = await install();
   const { parameters, description } = tools.get("delegate")!;
-  expect(Object.keys(parameters.properties)).toEqual(["task", "mode", "cwd"]);
+  expect(Object.keys(parameters.properties)).toEqual(["task", "mode", "cwd", "addDirs"]);
   expect(parameters.required).toEqual(["task", "mode"]);
   expect(description).toContain("delegate tool.");
 });

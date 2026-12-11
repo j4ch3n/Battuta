@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   FIXED_DIRS,
   preapprovedDirs,
+  resolveAddDirs,
   resolveDelegationCwd,
   sanitizedGitEnv,
 } from "../delegation-cwd.ts";
@@ -258,5 +259,34 @@ describe("preapprovedDirs", () => {
         "/home/w/Library/Caches",
       ]),
     );
+  });
+});
+
+describe("resolveAddDirs", () => {
+  test("an existing folder outside the project is pre-approved, resolved through symlinks and listed once", async () => {
+    const drills = join(fixture.home, "herald-drills", "antigravity-recovery-check");
+    await fs.mkdir(drills, { recursive: true });
+    const link = join(fixture.home, "drills-link");
+    await fs.symlink(drills, link);
+    const real = await fs.realpath(drills);
+    expect(await resolveAddDirs([drills, link])).toEqual([real]);
+  });
+
+  test("no entries means no extra folders", async () => {
+    expect(await resolveAddDirs(undefined)).toEqual([]);
+    expect(await resolveAddDirs([])).toEqual([]);
+  });
+
+  test.each([
+    ["a relative path", "drills"],
+    ["a missing folder", "/does/not/exist/anywhere"],
+  ])("%s is refused before launch", async (_label, dir) => {
+    await expect(resolveAddDirs([dir])).rejects.toThrow("Delegation cannot start");
+  });
+
+  test("a file is refused, since only folders can be pre-approved", async () => {
+    const file = join(fixture.home, "note.txt");
+    await fs.writeFile(file, "x");
+    await expect(resolveAddDirs([file])).rejects.toThrow("is not a directory");
   });
 });
