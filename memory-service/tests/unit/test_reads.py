@@ -95,12 +95,18 @@ def without_score(item):
 class FakeReranker:
     def __init__(self, scores=None, fails=False):
         self.scores, self.fails, self.calls = scores, fails, []
+        self.deadlines = []
 
     def score(self, query, documents):
         self.calls.append((query, list(documents)))
         if self.fails:
             raise RuntimeError("model unavailable")
         return self.scores(documents) if callable(self.scores) else self.scores
+
+    def score_within(self, query, documents, deadline):
+        self.deadlines.append(deadline)
+        scores = self.score(query, documents)
+        return [None] * len(documents) if scores is None else list(scores)
 
 
 @pytest.mark.parametrize("filters", [{}, {"projects": ["mocktest"]}, {"types": ["entity"]}, {"projects": ["mocktest"], "types": ["entity"]}])
@@ -152,6 +158,34 @@ def test_reranked_pairs_put_the_best_passage_first(store):
     assert [pair["item"]["document_id"] for pair in result["results"]] == ["high", "low"]
     assert result["results"][0]["source"] == "ephemeral"
     assert "Page\nstrong" in reranker.calls[0][1]
+
+
+def test_recall_without_rerank_never_calls_the_reranker(store):
+    ephemeral = SimpleNamespace(search=lambda query, limit: [passage("low", "weak", 0.2), passage("high", "strong", 0.9)])
+    reranker = FakeReranker(scores=[0.99, 0.01])
+    result = Reads(store, ephemeral, reranker).recall(query="Acme", limit=2, rerank=False)
+    assert result["reranked"] is False
+    assert reranker.calls == []
+    assert [pair["item"]["document_id"] for pair in result["results"]] == ["high", "low"]
+
+
+def test_rerank_scores_caller_passages_within_the_budget(store):
+    reranker = FakeReranker(scores=lambda documents: [0.9 if "good" in text else 0.1 for text in documents])
+    result = Reads(store, None, reranker).rerank("Acme", ["good passage", "weak passage"], budget_ms=4000)
+    assert result == {"status": "ok", "reranked": True, "scores": [0.9, 0.1]}
+    assert reranker.deadlines and reranker.deadlines[0] > 0
+
+
+def test_rerank_without_a_reranker_or_on_failure_returns_nulls(store, caplog):
+    assert Reads(store, None, None).rerank("Acme", ["a", "b"], budget_ms=10) == {"status": "ok", "reranked": False, "scores": [None, None]}
+    assert Reads(store, None, FakeReranker(fails=True)).rerank("Acme", ["a"], budget_ms=10) == {"status": "ok", "reranked": False, "scores": [None]}
+    assert "model unavailable" not in caplog.text
+
+
+@pytest.mark.parametrize("documents", ["text", [1], ["ok"] * 11])
+def test_rerank_rejects_malformed_or_oversized_documents(store, documents):
+    with pytest.raises(ValueError, match="documents must be"):
+        Reads(store, None, FakeReranker(scores=[0.5])).rerank("Acme", documents, budget_ms=10)
 
 
 def test_reranker_failure_falls_back_to_retrieval_similarity(store, caplog):

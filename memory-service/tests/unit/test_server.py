@@ -85,7 +85,7 @@ def test_protocol_full_endpoint_tools_and_dream_start(store, tmp_path):
             return names, started, await client.call_tool("memory_dream_status", {})
 
     names, started, status = asyncio.run(scenario())
-    assert {"memory_dream_start", "memory_dream_status", "memory_profile"} <= names
+    assert {"memory_dream_start", "memory_dream_status", "memory_profile", "memory_rerank"} <= names
     assert started.structuredContent["data"] == {"status": "already_running"}
     assert status.structuredContent["data"]["status"] == "idle"
 

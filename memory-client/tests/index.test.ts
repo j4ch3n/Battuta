@@ -9,6 +9,10 @@ import { fakeMemory } from "./fake-memory.ts";
 
 afterEach(() => vi.unstubAllEnvs());
 
+/** Snippet search stub, so no test reaches the real snippet service. */
+const snippetService = (results: unknown[] = []) =>
+  fakeMemory({ snippet_search: { results } }).client;
+
 type Handler = (event: unknown, ctx: unknown) => unknown;
 interface Injected {
   message: { content: string; details: { request_id: string } };
@@ -83,7 +87,7 @@ test("injects the owner card and recalls before each owner message", async () =>
     },
   });
   const { pi, tools, handle } = fakePi();
-  memoryClient(pi, client as MemoryClient);
+  memoryClient(pi, client as MemoryClient, snippetService());
   expect([...tools.keys()]).toEqual(["memory_recall", "memory_types"]);
   await handle("session_start", {});
   const sections: Record<string, string> = {};
@@ -97,7 +101,7 @@ test("injects the owner card and recalls before each owner message", async () =>
   expect(result.message.content).toContain("Acme Ltd is the client [entity/mocktest]");
   expect(calls.at(-1)).toEqual([
     "memory_recall",
-    { query: "who is the MockTest client?", limit: 5 },
+    { query: "who is the MockTest client?", limit: 10, rerank: false },
   ]);
   const context = handle("context", {
     messages: [
@@ -126,7 +130,7 @@ test("a newer turn cancels the previous recall", async () => {
   vi.stubEnv("AGENT_ROLE", "cos");
   const { pi, handle } = fakePi();
   const client = hangingClient();
-  memoryClient(pi, client as unknown as MemoryClient);
+  memoryClient(pi, client as unknown as MemoryClient, snippetService());
   const event = { messageType: "user", prompt: "current", systemPromptOptions: { sections: {} } };
   const first = handle("before_agent_start", event);
   await vi.waitFor(() => expect(client.call).toHaveBeenCalledTimes(1));
@@ -157,7 +161,7 @@ test("the shared deadline cancels recall and reports an unavailable memory", asy
     vi.stubEnv("AGENT_ROLE", "cos");
     const { pi, handle } = fakePi();
     const client = hangingClient();
-    memoryClient(pi, client as unknown as MemoryClient);
+    memoryClient(pi, client as unknown as MemoryClient, snippetService());
     const pending = handle("before_agent_start", {
       messageType: "user",
       prompt: "current",

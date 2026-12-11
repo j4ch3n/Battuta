@@ -3,14 +3,17 @@ import { randomUUID } from "node:crypto";
 import { Type } from "typebox";
 import { captureFetchResult, localCaptureClient } from "../web-capture/index.ts";
 import { abortable } from "./abortable.ts";
-import { MemoryClient } from "./mcp-client.ts";
+import { MemoryClient, type MemoryApi } from "./mcp-client.ts";
 import { ownerCard } from "./owner-card.ts";
 import { loadProjectCatalog } from "./projects.ts";
-import { failureReason, runRecall } from "./recall.ts";
+import { failureReason, PRE_TURN_BUDGET_MS, preTurnContext } from "./recall.ts";
+import { snippetUrl } from "./snippet.ts";
 import { transcribeTelegramVoice } from "./voice-input.ts";
 
-const RECALL_DEADLINE_MS = 60_000;
 const CARD_DEADLINE_MS = 30_000;
+/** The model-driven memory_recall and memory_types tools keep the longer tool deadline. */
+const TOOL_DEADLINE_MS = 60_000;
+const SNIPPET_CLIENT_TIMEOUT_MS = 10_000;
 const MEMORY_CONTEXT = "memory-context";
 
 function promptText(event: {
@@ -28,7 +31,11 @@ function promptText(event: {
 }
 
 /** CoS memory: owner card at session start and after compaction, recall before each reply. */
-export default function memoryClient(pi: ExtensionAPI, client = new MemoryClient()) {
+export default function memoryClient(
+  pi: ExtensionAPI,
+  client = new MemoryClient(),
+  snippets: MemoryApi = new MemoryClient(snippetUrl(), SNIPPET_CLIENT_TIMEOUT_MS),
+) {
   if (process.env.AGENT_ROLE !== "cos") return;
   let card = "Owner profile not loaded yet.";
   const latest = new Map<string, string>();
@@ -71,10 +78,18 @@ export default function memoryClient(pi: ExtensionAPI, client = new MemoryClient
     const controller = new AbortController();
     pending.set(session, controller);
     latest.set(session, id);
-    const signal = ctx.signal
-      ? AbortSignal.any([ctx.signal, controller.signal, AbortSignal.timeout(RECALL_DEADLINE_MS)])
-      : AbortSignal.any([controller.signal, AbortSignal.timeout(RECALL_DEADLINE_MS)]);
-    const content = await abortable(runRecall(client, query, signal), signal).catch(
+    const signal = AbortSignal.any([
+      ...(ctx.signal ? [ctx.signal] : []),
+      controller.signal,
+      AbortSignal.timeout(PRE_TURN_BUDGET_MS),
+    ]);
+    const content = await abortable(
+      preTurnContext(client, query, signal, {
+        budgetMs: PRE_TURN_BUDGET_MS,
+        snippets: event.messageType === "user" ? snippets : undefined,
+      }),
+      signal,
+    ).catch(
       (error: unknown) =>
         `Memory unavailable: ${failureReason(error)}. Continue without it and tell the owner if it matters.`,
     );
@@ -134,7 +149,7 @@ export default function memoryClient(pi: ExtensionAPI, client = new MemoryClient
         const data = await client.call(
           "memory_recall",
           params,
-          signal ?? AbortSignal.timeout(RECALL_DEADLINE_MS),
+          signal ?? AbortSignal.timeout(TOOL_DEADLINE_MS),
         );
         return { content: [{ type: "text", text: JSON.stringify(data) }], details: data };
       } catch (error) {
@@ -158,7 +173,7 @@ export default function memoryClient(pi: ExtensionAPI, client = new MemoryClient
         const data = await client.call(
           "memory_types",
           {},
-          signal ?? AbortSignal.timeout(RECALL_DEADLINE_MS),
+          signal ?? AbortSignal.timeout(TOOL_DEADLINE_MS),
         );
         return { content: [{ type: "text", text: JSON.stringify(data) }], details: data };
       } catch (error) {

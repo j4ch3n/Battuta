@@ -6,17 +6,23 @@ Errors never include internal paths or raw exceptions.
 
 ## Read tools (`/mcp` and `/mcp/read`)
 
-| Tool                          | Description                                                                                                                                                                                                                                           | Arguments                                                                  | `data`                                                                                                                       |
-| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `memory_recall`               | `projects` alone returns each project's overview; with `query` it searches those projects, optionally narrowed by `types`; `query` alone searches everything. `limit` is the long-term output size, 1–30, default 10; ephemeral output is fixed at 4. | `projects?: string[]`, `types?: string[]`, `query?: string`, `limit?: int` | `{status: "ok", memories: [{name, type, project, abstract, body, updated}]}` or `{status: "invalid", projects, types}`       |
-| `memory_types`                | Lists memory types and when each is written, for choosing recall `types`.                                                                                                                                                                             | none                                                                       | `{types: [{type, description}]}` (overview excluded)                                                                         |
-| `memory_project_overview`     | Reads one project's overview.                                                                                                                                                                                                                         | `project: string`                                                          | `{status: "ok", overview: {abstract, body, created}}`, `{status: "not_written"}`, or `{status: "unknown_project", projects}` |
-| `memory_project_descriptions` | One-line descriptions of the requested (or all) projects; `null` when no overview exists yet.                                                                                                                                                         | `projects?: string[]`                                                      | `{descriptions: {<project>: abstract or null}}`                                                                              |
+| Tool                          | Description                                                                                                                                                                                                                                           | Arguments                                                                                      | `data`                                                                                                                       |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `memory_recall`               | `projects` alone returns each project's overview; with `query` it searches those projects, optionally narrowed by `types`; `query` alone searches everything. `limit` is the long-term output size, 1–30, default 10; ephemeral output is fixed at 4. | `projects?: string[]`, `types?: string[]`, `query?: string`, `limit?: int`, `rerank?: boolean` | `{status: "ok", memories: [{name, type, project, abstract, body, updated}]}` or `{status: "invalid", projects, types}`       |
+| `memory_types`                | Lists memory types and when each is written, for choosing recall `types`.                                                                                                                                                                             | none                                                                                           | `{types: [{type, description}]}` (overview excluded)                                                                         |
+| `memory_project_overview`     | Reads one project's overview.                                                                                                                                                                                                                         | `project: string`                                                                              | `{status: "ok", overview: {abstract, body, created}}`, `{status: "not_written"}`, or `{status: "unknown_project", projects}` |
+| `memory_project_descriptions` | One-line descriptions of the requested (or all) projects; `null` when no overview exists yet.                                                                                                                                                         | `projects?: string[]`                                                                          | `{descriptions: {<project>: abstract or null}}`                                                                              |
 
 For successful recall, `data` includes `results`: a ranked list of
 `{source: "memory" | "ephemeral", score, item}` pairs, with `item` holding the
 matched chunk. `memories` and `ephemeral` hold the same items by source.
 `reranked` is `false` when retrieval similarity was used instead of the reranker.
+`rerank: false` (CoS pre-turn only) skips the reranker and returns retrieval scores.
+
+`memory_rerank` (`/mcp` only) scores caller-chosen passages within `budget_ms`
+(1–10000). It takes up to 10 `documents` and returns `{status: "ok", reranked,
+scores}`, one score per document in order; `null` marks a document the budget or a
+missing reranker left unscored.
 Query responses include `sources: {memories: "ok" | "unavailable", ephemeral:
 "ok" | "unavailable"}`. A failed source contributes no items, but the other
 source's results remain available. Failure is not the same as no matches.
@@ -53,6 +59,7 @@ with the change still applied.
 The CoS memory client registers these for CoS's model:
 
 - `memory_recall {projects?, types?, query?}` and `memory_types`: the read tools above.
+  CoS's pre-turn context uses `memory_recall` with `rerank: false` and `memory_rerank`.
 - `memory_dream {force_clear_lock?}`: take the dream lock, start the dream in
   the background and return `started` at once. It returns `already_running`
   while this CoS's dream runs, and `lock_found` with the lock's `pid` and

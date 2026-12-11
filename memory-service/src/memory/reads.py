@@ -1,5 +1,6 @@
 """Read side shared by both MCP endpoints: recall mapping, project overviews and the owner card."""
 import logging
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 from agent_memory.core.chunking import chunks
@@ -12,6 +13,7 @@ from .store import GLOBAL, project_of
 BODY_LIMIT = 2000
 ABSTRACT_LIMIT = 50
 EPHEMERAL_POOL = 8
+RERANK_LIMIT = 10
 logger = logging.getLogger(__name__)
 
 
@@ -59,7 +61,7 @@ class Reads:
         return {"name": record.name, "type": record.type, "project": project_of(record), "abstract": record.abstract,
             "body": record.body.strip()[:BODY_LIMIT], "updated": record.updated}
 
-    def recall(self, projects=None, types=None, query=None, limit: int = 10) -> dict:
+    def recall(self, projects=None, types=None, query=None, limit: int = 10, rerank: bool = True) -> dict:
         projects, types, query = projects or [], types or [], (query or "").strip()
         unknown = [name for name in projects if self._resolve(name) is None]
         bad_types = [name for name in types if name not in CONVERSATION_TYPES]
@@ -78,9 +80,9 @@ class Reads:
                     memories.extend({**self._memory(record), "body": ""} for record in sorted(active, key=lambda r: (r.type, r.name))[:ABSTRACT_LIMIT])
             result = {"status": "ok", "memories": memories}
             return result | {"ephemeral": []} if self.ephemeral else result
-        return self._query_recall(segments, types, query, limit)
+        return self._query_recall(segments, types, query, limit, rerank)
 
-    def _query_recall(self, segments, types, query, limit):
+    def _query_recall(self, segments, types, query, limit, rerank=True):
         pool = limit * RECALL_POOL_MULTIPLIER
         tasks = {"memories": lambda: self._long_term(segments, types, query, pool)}
         if self.ephemeral is not None:
@@ -100,12 +102,27 @@ class Reads:
                                f"{passage['title']}\n{passage['text']}"[:BODY_LIMIT], passage["score"],
                                f"{passage['document_id']}:{passage['chunk']}", document_id=passage["document_id"])
                      for passage in found.get("ephemeral", [])]
-        probabilities = self._rerank(query, [candidate.text for candidate in long_term + ephemeral])
+        probabilities = self._rerank(query, [candidate.text for candidate in long_term + ephemeral]) if rerank else None
         pairs = rank(long_term, ephemeral, limit, probabilities)
         return {"status": "ok", "sources": sources, "reranked": probabilities is not None,
                 "results": [{"source": source, "score": round(score, 6), "item": item} for source, score, item in pairs],
                 "memories": [item for source, _, item in pairs if source == "memory"],
                 "ephemeral": [item for source, _, item in pairs if source == "ephemeral"]}
+
+    def rerank(self, query: str, documents: list[str], budget_ms: int) -> dict:
+        """Scores for caller-chosen passages within a time budget; null where the budget ran out or no reranker runs."""
+        if not isinstance(documents, list) or len(documents) > RERANK_LIMIT or not all(isinstance(text, str) for text in documents):
+            raise ValueError(f"documents must be a list of at most {RERANK_LIMIT} strings")
+        unscored = {"status": "ok", "reranked": False, "scores": [None] * len(documents)}
+        if self.reranker is None or not documents or not query.strip():
+            return unscored
+        deadline = time.monotonic() + budget_ms / 1000
+        try:
+            scores = self.reranker.score_within(query, documents, deadline)
+        except Exception as error:
+            logger.warning("Reranking failed (%s); returning no scores", type(error).__name__)
+            return unscored
+        return {"status": "ok", "reranked": True, "scores": [None if score is None else round(score, 6) for score in scores]}
 
     def _rerank(self, query, texts):
         """Probabilities aligned with texts, or None when no reranker is available or it fails."""

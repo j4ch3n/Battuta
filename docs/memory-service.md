@@ -66,9 +66,16 @@ maps its inputs:
 | `query` only         | Search all projects                               |
 | `types`              | Narrows any of the above                          |
 
-Unknown projects or types return `status: invalid` with the valid lists. CoS
-recalls once before each reply to an owner message, with an unscoped query built
-from that message, and injects only the newest result as context. The owner card
+Unknown projects or types return `status: invalid` with the valid lists. Before
+each reply CoS runs one pre-turn context build with a 4-second budget. It asks
+`memory_recall` for 10 long-term memories with `rerank: false`, and searches
+snippets for owner messages only, both concurrently. The top 5 long-term memories
+are held as given. From the rest of memory, web passages and snippets, the
+client takes at most 6 candidates, round-robin across channels so each channel's
+best is scored first, and sends them to `memory_rerank` with 350-character
+passages. The reranker gets the budget that remains; candidates it does not reach
+are dropped, and at most 4 reranked extras are added to the held memories. Only the
+newest pre-turn context stays in the conversation. The owner card
 (global overview plus one line per project) is injected at session start and after
 compaction.
 
@@ -198,5 +205,6 @@ conversation situation\nQuery: <text>` and scores each snippet by its best
   entry; `exact` matches a quote or name in the content instead.
 
 CoS's snippet extension drafts the title, summary and useful-when lines with one
-completion on CoS's model, and before each owner message searches snippets,
-adding a hidden context only when the best score clears its threshold.
+completion on CoS's model. Its `snippet_search` results feed the pre-turn context
+described under Recall, where a snippet is offered only when its score clears the
+snippet threshold.
