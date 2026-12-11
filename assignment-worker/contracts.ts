@@ -92,6 +92,8 @@ export const TodoSchema = Type.Object(
     outcome: Type.String(),
     evidence: Type.Array(text),
     blocker: Type.Union([text, Type.Null()]),
+    // What a held TODO waits for; null or absent when it is not held.
+    held_for: Type.Optional(Type.Union([text, Type.Null()])),
     created_at: time,
     updated_at: time,
   },
@@ -266,6 +268,11 @@ export const ExecutionResultSchema = Type.Union([
     { ...report, outcome: Type.Literal("blocked"), blocker: text },
     { additionalProperties: false },
   ),
+  // The TODO stays open until the Manager answers; blocker names what is awaited.
+  Type.Object(
+    { ...report, outcome: Type.Literal("held"), blocker: text },
+    { additionalProperties: false },
+  ),
 ]);
 export type ExecutionResult = Static<typeof ExecutionResultSchema>;
 // Model-facing parameters for report_execution_result. Flat on purpose: the Claude
@@ -274,11 +281,11 @@ export type ExecutionResult = Static<typeof ExecutionResultSchema>;
 const nonBlank = { minLength: 1, pattern: "\\S" } as const;
 export const ExecutionResultParameters = Type.Object(
   {
-    outcome: Type.Unsafe<"completed" | "blocked">({
+    outcome: Type.Unsafe<"completed" | "blocked" | "held">({
       type: "string",
-      enum: ["completed", "blocked"],
+      enum: ["completed", "blocked", "held"],
       description:
-        'Use "completed" only when the TODO goal is done and verified. Use "blocked" when it cannot be finished; then also send blocker.',
+        'Use "completed" only when the TODO goal is done and verified. Use "blocked" when it cannot be finished. Use "held" to keep the TODO open on purpose while you wait for the Manager. "blocked" and "held" also need blocker.',
     }),
     summary: Type.String({
       ...nonBlank,
@@ -292,7 +299,7 @@ export const ExecutionResultParameters = Type.Object(
       Type.String({
         ...nonBlank,
         description:
-          'Required when outcome is "blocked": the specific missing input, decision or access. Omit when outcome is "completed".',
+          'Required when outcome is "blocked" or "held": the specific missing input, decision or access. Omit when outcome is "completed".',
       }),
     ),
   },
@@ -321,17 +328,17 @@ function reportProblem(value: unknown): string | undefined {
   if (extra !== undefined)
     return `Unknown report field "${extra}". Send only outcome, summary, evidence and, when blocked, blocker.`;
   if (fields.outcome === undefined) return 'outcome is required: send "completed" or "blocked".';
-  if (fields.outcome !== "completed" && fields.outcome !== "blocked")
-    return `outcome must be "completed" or "blocked"; got ${JSON.stringify(fields.outcome)}.`;
+  if (!["completed", "blocked", "held"].includes(fields.outcome as string))
+    return `outcome must be "completed" or "blocked"; got ${JSON.stringify(fields.outcome)}. Use "held" only to wait for the Manager.`;
   if (blank(fields.summary))
     return "summary is required: send a non-empty string saying what was done, or what stopped the TODO.";
   if (!Array.isArray(fields.evidence) || fields.evidence.some((item: unknown) => blank(item)))
     return "evidence is required: send an array of non-empty strings, or [] when there is none.";
-  if (fields.outcome === "blocked") {
+  if (fields.outcome !== "completed") {
     if (blank(fields.blocker))
-      return 'blocker is required when outcome is "blocked": send a non-empty string naming the missing input, decision or access.';
+      return `blocker is required when outcome is "${fields.outcome as string}": send a non-empty string naming the missing input, decision or access.`;
   } else if ("blocker" in fields)
-    return 'blocker is only allowed when outcome is "blocked": remove blocker from this completed report.';
+    return 'blocker is only allowed when outcome is "blocked" or "held": remove blocker from this completed report.';
   return undefined;
 }
 export function parseExecutionResult(value: unknown): ExecutionResult {
@@ -341,7 +348,7 @@ export function parseExecutionResult(value: unknown): ExecutionResult {
   const values = [
     result.summary,
     ...result.evidence,
-    ...(result.outcome === "blocked" ? [result.blocker] : []),
+    ...(result.outcome === "completed" ? [] : [result.blocker]),
   ];
   if (values.some((text) => text.includes("\0")))
     throw new Error("Report text must not contain NUL");

@@ -94,7 +94,11 @@ See [bot setup manifests](bot-setup.md) for the fixed private base, worker
 substitution and create-only model/thinking defaults.
 
 Startup creates a fresh idle conversation, never automatically resumes an old
-claimed crash session. An assignment change wakes `/worker-next`, a registered control
+claimed crash session. The one exception is a held TODO: the first board read
+looks for an `in_process` assignment this worker claimed with a held TODO, and
+binds it in a new conversation without starting the TODO again. This works only
+while the lease is live; a longer outage blocks the assignment as usual, and the
+TODO keeps `held_for`. An assignment change wakes `/worker-next`, a registered control
 command that does not require a model call. Busy/pending contexts do not claim.
 One serialized coordinator owns at most one binding and one running TODO.
 
@@ -127,12 +131,17 @@ turn triggering. Pi owns execution, provider retries, errors, and terminal
 interaction; the extension adds no awaitable sender bridge or prompt-failure
 supervisor. A failure before a turn starts may leave the claim/TODO unfinished
 for manual inspection. Message delivery is not execution success. The model's strict
-`report_execution_result` tool has no identity/token fields and accepts completed
-or blocked, nonblank summary, real evidence references, and a required blocker
-for blocked. A report is recorded in the tool call: a completed report
+`report_execution_result` tool has no identity/token fields and accepts completed,
+blocked or held, nonblank summary, real evidence references, and a required blocker
+for blocked and held. A report is recorded in the tool call: a completed report
 dispatches the next TODO as a follow-up message or finishes the assignment; a
 blocked report blocks it and mails Manager. Reports for a TODO that is no longer
 executing are refused.
+
+A held report keeps the TODO `in_progress` and stores what is awaited in its
+`held_for`. The worker keeps the claim and the lease, and an idle agent is neither
+reminded nor blocked until a completed or blocked report ends the hold. Holding
+sends no mail; the worker asks through `ask_manager`.
 
 The coordinator reacts to events, never to a turn ending. An agent run that ends
 in a provider error or abort blocks the TODO with the described error (a retry

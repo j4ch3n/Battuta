@@ -63,7 +63,7 @@ const operations: Record<ToolName, { rpc: string; description: string }> = {
   record_todo_result: {
     rpc: "assignment_record_todo_result",
     description:
-      "Code-owned execution: record a completed/blocked result; blocked result also blocks the assignment atomically.",
+      "Code-owned execution: record a completed/blocked/held result; blocked also blocks the assignment atomically, held keeps the TODO in progress.",
   },
   block_assignment: {
     rpc: "assignment_block",

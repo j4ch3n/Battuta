@@ -54,6 +54,7 @@ const todo = z.object({
   outcome: z.string(),
   evidence: z.array(text),
   blocker: text.nullable(),
+  held_for: text.nullable().optional(),
   created_at: timestamp,
   updated_at: timestamp,
 });
@@ -275,6 +276,7 @@ export const toolContracts = {
         outcome: z.literal("blocked"),
         blocker: text,
       }),
+      z.strictObject({ ...report, outcome: z.literal("held"), blocker: text }),
     ]),
     output: z.union([progressed, failure]),
   },

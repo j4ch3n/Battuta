@@ -157,7 +157,7 @@ export class AssignmentService implements AssignmentClient {
         outcome,
         summary,
         evidence,
-        ...(input.outcome === "blocked" ? { blocker: input.blocker } : {}),
+        ...(input.outcome === "completed" ? {} : { blocker: input.blocker }),
       },
       ProgressSchema,
     );

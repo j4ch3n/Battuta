@@ -142,6 +142,12 @@ exists; do not embellish. For `outcome: "blocked"`, also provide a nonblank
 `blocker` explanation and describe actual progress in `summary`. Identity and
 claim tokens are supplied automatically; do not include them in this report.
 
+Use `outcome: "held"`, with `blocker` naming what you await, when the TODO must
+stay open on purpose pending Manager: Manager told you to hold, or you need an
+answer before you can finish. Ask with `ask_manager` if Manager does not already
+know. A TODO message whose `current_todo` has `held_for` is still held, for
+example after a restart. Report completed or blocked once the hold ends.
+
 ## Boundaries and recovery
 
 - Do not claim, start, complete, cancel, reactivate, or edit execution state through

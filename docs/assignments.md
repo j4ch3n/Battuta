@@ -36,6 +36,9 @@ order by creation time then ID, descending.
 
 Assignment states are `active`, `in_process`, `blocked`, `done`, `cancelled`.
 TODO states are `todo`, `in_progress`, `blocked`, `done`, `cancelled`.
+An `in_progress` TODO with `held_for` set is held: the worker is waiting for
+Manager on purpose. A later completed or blocked report clears the marker; a
+runtime or lease block leaves it.
 
 An atomic claim locks a ready active assignment and returns the full plan with
 an exact `claimed_at` version and server-computed `lease_expired_at` one lease
@@ -120,7 +123,7 @@ Workers read the same settings with `get_lifecycle_settings`.
 | `renew_assignment`                    | Code-owned heartbeat: extends the current claim's lease; refuses a replaced claim or a lapsed lease                                            |
 | `get_lifecycle_settings`              | Read the synced lease, heartbeat, progress, ask and message settings                                                                           |
 | `start_todo`                          | Code-owned current-claim operation; exact item token, first unfinished position, no parallel TODO                                              |
-| `record_todo_result`                  | Code-owned completed/blocked report, summary/evidence and required blocker for blocked; block assignment and TODO atomically                   |
+| `record_todo_result`                  | Code-owned completed/blocked/held report; blocker required unless completed; blocked blocks assignment and TODO, held sets `held_for`          |
 | `block_assignment`                    | Code-owned claim-bound runtime blocker, also blocking a running TODO                                                                           |
 | `finish_assignment`                   | Code-owned current-claim completion only for a nonempty all-done/cancelled TODO set                                                            |
 | `prepare_notes` / `locate_notes`      | Return actionable caller-local note guidance; project/assignment ID only                                                                       |

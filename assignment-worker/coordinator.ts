@@ -20,6 +20,15 @@ import type {
 
 type Phase = "idle" | "claiming" | "switching" | "executing" | "persisting" | "reporting";
 
+// shortcut: a phrase rule over free text catches the usual wording only; if summaries still slip
+// through, have the report declare which TODOs it covers.
+const WHOLE_ASSIGNMENT = [
+  /\ball (?:of )?(?:the )?(?:\d+ )?todos\b/i,
+  /\b(?:whole|entire) assignment (?:is |was |has been )?(?:complete|completed|done|finished)\b/i,
+  /(?:^|[.;]\s*)(?:the )?assignment (?:is )?(?:now )?(?:complete|completed)\b/i,
+  /\btodo (\d+)\s*:[\s\S]*\btodo (?!\1\b)\d+\s*:/i, // line items for two different TODOs
+];
+
 /**
  * The worker's only writer of assignment and TODO state. It reacts to events (a report, an agent error, an
  * idle agent, a lost lease) and never infers an outcome from a turn ending. When a write cannot be
@@ -32,6 +41,9 @@ export function createCoordinator(options: CoordinatorOptions): Coordinator {
     stopped = false;
   let binding: Binding | undefined, current: TodoRow | undefined, workspace: Workspace | undefined;
   let reminded = false;
+  let todoCount = 0;
+  // True until this process has either looked for a held TODO left behind or restored a binding.
+  let startup = true;
   let tail: Promise<unknown> = Promise.resolve();
   let reconciling: Promise<void> | undefined;
   const workerType = parseWorkerType(options.workerType);
@@ -190,6 +202,11 @@ export function createCoordinator(options: CoordinatorOptions): Coordinator {
       await finish();
       return;
     }
+    // A held TODO was started before the restart: dispatch it again without a second start.
+    if (next.status === "in_progress" && next.held_for) {
+      dispatch(next, latest, ready);
+      return;
+    }
     phase = "persisting";
     let started;
     try {
@@ -207,21 +224,28 @@ export function createCoordinator(options: CoordinatorOptions): Coordinator {
       return;
     }
     if (stopped) return;
-    current = started.todo;
+    dispatch(started.todo, latest, ready);
+  }
+  function dispatch(todo: TodoRow, detail: Detail, ready: Workspace) {
+    if (!binding) return;
+    current = todo;
+    todoCount = detail.todos.filter((row) => row.status !== "cancelled").length;
     reminded = false;
     phase = "executing";
-    sessions.runTodo({ ...binding }, structuredClone(current), latest, ready);
+    sessions.runTodo({ ...binding }, structuredClone(todo), detail, ready);
   }
+  const todoStatusFor = { completed: "done", blocked: "blocked", held: "in_progress" } as const;
   function matchesReport(todo: TodoRow, row: AssignmentView, report: ExecutionResult) {
     return (
       matches(row) &&
-      todo.status === (report.outcome === "completed" ? "done" : "blocked") &&
+      todo.status === todoStatusFor[report.outcome] &&
       todo.outcome === report.summary &&
       isDeepStrictEqual(todo.evidence, report.evidence) &&
       todo.blocker === (report.outcome === "blocked" ? report.blocker : null) &&
-      (report.outcome === "completed"
-        ? row.status === "in_process"
-        : row.status === "blocked" && row.blocker === report.blocker)
+      (report.outcome !== "held" || todo.held_for === report.blocker) &&
+      (report.outcome === "blocked"
+        ? row.status === "blocked" && row.blocker === report.blocker
+        : row.status === "in_process")
     );
   }
   async function record(report: ExecutionResult) {
@@ -254,8 +278,62 @@ export function createCoordinator(options: CoordinatorOptions): Coordinator {
       await release("Stored result did not match the submitted report");
       return;
     }
-    if (report.outcome === "blocked") await deliver(await assignments.get(binding));
+    if (report.outcome === "held") {
+      current = stored.todo;
+      phase = "executing";
+    } else if (report.outcome === "blocked") await deliver(await assignments.get(binding));
     else await advance();
+  }
+  /** The assignment on which this worker still holds a TODO, left by a stopped process. */
+  async function findHeld(rows: AssignmentView[]) {
+    for (const row of rows) {
+      if (
+        row.status !== "in_process" ||
+        row.claimed_by !== options.workerId ||
+        row.worker_type !== workerType
+      )
+        continue;
+      const detail = await assignments.get({ project: row.project, assignment_id: row.id });
+      if (detail.todos.some((todo) => todo.status === "in_progress" && todo.held_for))
+        return detail;
+    }
+  }
+  /** Binds a claim this worker holds and opens its conversation. */
+  async function open(detail: Claimed) {
+    if (!detail.assignment.claimed_at || detail.assignment.claimed_by !== options.workerId) {
+      await release("Claim response omitted its version; inspect ownership");
+      return;
+    }
+    binding = {
+      project: detail.assignment.project,
+      assignment_id: detail.assignment.id,
+      claimed_at: detail.assignment.claimed_at,
+      claimed_by: detail.assignment.claimed_by,
+      difficulty: detail.assignment.difficulty,
+      session_file: "",
+    };
+    phase = "switching";
+    emit("bound", binding);
+    if (!(await prepareWorkspace())) return;
+    let live: Detail;
+    try {
+      live = await assignments.get(binding);
+    } catch (error) {
+      await release("Claim could not be verified after workspace preparation", error);
+      return;
+    }
+    if (!matches(live.assignment) || live.assignment.status !== "in_process") {
+      await release("Execution claim was superseded; progression stopped");
+      return;
+    }
+    try {
+      const opened = await sessions.openAssignmentSession(detail);
+      if (!stopped) binding = opened;
+    } catch (error) {
+      if (stopped) return;
+      diagnostics("Fresh assignment conversation failed", error);
+      await blockRun("Assignment conversation did not initialize; no work was dispatched");
+    }
   }
   const coordinator: Coordinator = {
     reconcile() {
@@ -265,8 +343,18 @@ export function createCoordinator(options: CoordinatorOptions): Coordinator {
           return;
         phase = "claiming";
         try {
-          const board = await assignments.list({ status: "active" });
+          // The first read after a process start covers every status, to find a TODO left held.
+          const board = await assignments.list(startup ? {} : { status: "active" });
           if (stopped) return;
+          if (startup) {
+            const held = await findHeld(board.assignments);
+            if (stopped) return;
+            startup = false;
+            if (held) {
+              await open(held);
+              return;
+            }
+          }
           for (const candidate of board.assignments
             .filter((row) => row.ready && row.worker_type === workerType)
             .reverse()) {
@@ -291,43 +379,7 @@ export function createCoordinator(options: CoordinatorOptions): Coordinator {
               return;
             }
             if (stopped) return;
-            if (
-              !detail.assignment.claimed_at ||
-              detail.assignment.claimed_by !== options.workerId
-            ) {
-              await release("Claim response omitted its version; inspect ownership");
-              return;
-            }
-            binding = {
-              project: detail.assignment.project,
-              assignment_id: detail.assignment.id,
-              claimed_at: detail.assignment.claimed_at,
-              claimed_by: detail.assignment.claimed_by,
-              difficulty: detail.assignment.difficulty,
-              session_file: "",
-            };
-            phase = "switching";
-            emit("bound", binding);
-            if (!(await prepareWorkspace())) return;
-            let live: Detail;
-            try {
-              live = await assignments.get(binding);
-            } catch (error) {
-              await release("Claim could not be verified after workspace preparation", error);
-              return;
-            }
-            if (!matches(live.assignment) || live.assignment.status !== "in_process") {
-              await release("Execution claim was superseded; progression stopped");
-              return;
-            }
-            try {
-              const opened = await sessions.openAssignmentSession(detail);
-              if (!stopped) binding = opened;
-            } catch (error) {
-              if (stopped) return;
-              diagnostics("Fresh assignment conversation failed", error);
-              await blockRun("Assignment conversation did not initialize; no work was dispatched");
-            }
+            await open(detail);
             return;
           }
           phase = "idle";
@@ -353,6 +405,7 @@ export function createCoordinator(options: CoordinatorOptions): Coordinator {
         )
           throw new Error("Cannot replace a live assignment binding");
         if (binding && phase !== "switching" && phase !== "idle") return;
+        startup = false;
         binding = { ...next };
         phase = "switching";
         emit("bound", binding);
@@ -369,6 +422,10 @@ export function createCoordinator(options: CoordinatorOptions): Coordinator {
         const report = structuredClone(parseExecutionResult(value));
         if (stopped || phase !== "executing" || !current || !binding)
           throw new Error("No bound executing TODO accepts this report");
+        if (todoCount > 1 && WHOLE_ASSIGNMENT.some((claim) => claim.test(report.summary)))
+          throw new Error(
+            `This summary reports on the whole assignment, but it would be recorded against TODO ${current.position} only. Resend a summary of what TODO ${current.position} did; the system tells the Manager when the assignment finishes.`,
+          );
         sessions.appendEntry("assignment-report", {
           assignment_id: binding.assignment_id,
           position: current.position,
@@ -395,6 +452,8 @@ export function createCoordinator(options: CoordinatorOptions): Coordinator {
       return serial(async () => {
         if (stopped || phase !== "executing" || !binding || !current) return;
         if (runs?.isRunActive() || sessions.hasPendingMessages() || asks?.waiting) return;
+        // A held TODO is waiting for the Manager on purpose, not missing a report.
+        if (current.held_for) return;
         const values = { position: String(current.position), assignment_id: binding.assignment_id };
         if (!reminded) {
           reminded = true;
