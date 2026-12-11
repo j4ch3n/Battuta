@@ -278,3 +278,64 @@ it("lets the API acknowledge only its observed cursor after success and not afte
     await api.close();
   }
 });
+
+const reply = (id: string, content: string): Entry => ({
+  id,
+  type: "message",
+  message: { role: "assistant", content },
+});
+
+it("gives triage the assistant turns that short owner follow-ups answer", async () => {
+  const entries = [
+    reply("stale-reply", "stale chatter"),
+    entry("old", "old topic"),
+    reply("question", "Shall I check the tax return on Friday?"),
+    entry("fresh", "yes please"),
+  ];
+  await triggerSpark(request, entries, "old", signal);
+  const prompt = pi.prompt.mock.calls[0][0];
+  expect(prompt).toContain("Shall I check the tax return on Friday?");
+  expect(prompt).toContain("yes please");
+  expect(prompt).not.toContain("old topic");
+  expect(prompt).not.toContain("stale chatter");
+});
+
+it("never accepts an assistant turn as owner evidence", async () => {
+  pi.prompt.mockImplementationOnce(async () => {
+    await expect(
+      toolNamed("mention_curiosity_seed").execute("1", {
+        topic: "astronomy",
+        notes: "",
+        ownerCursor: "question",
+        quote: "astronomy",
+      }),
+    ).rejects.toThrow();
+    await expect(
+      toolNamed("create_follow_up").execute("1", followUp("question")),
+    ).rejects.toThrow();
+  });
+  await triggerSpark(
+    request,
+    [reply("question", "Want to hear about astronomy?"), entry("fresh", "yes")],
+    null,
+    signal,
+  );
+  expect(pi.prompt).toHaveBeenCalledOnce();
+  expect(pi.prompt.mock.calls[0][0]).toContain("Want to hear about astronomy?");
+});
+
+it("triages every owner turn of a conversation longer than the snapshot budget", async () => {
+  const entries = Array.from({ length: 12 }, (_, i) =>
+    entry(`owner-${i}`, `topic-${i} ${"x".repeat(3000)}`),
+  );
+  let cursor: string | null = null;
+  for (let run = 0; run < entries.length; run++) {
+    const snapshot = collectSparkSnapshot(entries, cursor, Date.now());
+    if (!snapshot.hasUnprocessed) break;
+    const observedCursor = snapshot.lastOwnerCursor as string;
+    await triggerSpark({ ...request, observedCursor }, entries, cursor, signal);
+    cursor = observedCursor;
+  }
+  const prompts = pi.prompt.mock.calls.map(([prompt]) => prompt).join("\n");
+  for (let i = 0; i < entries.length; i++) expect(prompts).toContain(`topic-${i} `);
+});

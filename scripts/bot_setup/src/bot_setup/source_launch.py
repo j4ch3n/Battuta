@@ -55,7 +55,7 @@ def run_source_bot(root: Path, *, bot: str, env_file: Path) -> None:
     if manifest.defaults is None:
         raise click.ClickException("Bot manifest requires defaults")
     values = read_env(env_file)
-    for key in ("SUPABASE_URL", "SUPABASE_SECRET_KEY", "LINEAR_API_TOKEN"):
+    for key in ("SUPABASE_URL", "SUPABASE_SECRET_KEY", "LINEAR_API_TOKEN", *(["SPARK_LOCAL_TOKEN"] if role == "cos" else [])):
         required(values, key, env_file)
     fresh = not (private / ".pi/settings.json").exists()
     initialize_settings_if_missing(private / ".pi", manifest.defaults)

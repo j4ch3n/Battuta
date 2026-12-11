@@ -825,7 +825,7 @@ async def test_invalid_timezone_does_not_block_other_cli_commands(tmp_path: Path
 
 
 @pytest.mark.parametrize("drill_id,failure", [("spark-triage", "transport"), ("spark-explore", "transport"), ("spark-triage", "decision")])
-async def test_spark_failure_does_not_alert_herald(herald_env, monkeypatch, drill_id, failure):
+async def test_spark_failure_reporting(herald_env, monkeypatch, drill_id, failure):
     import urllib.error
 
     engine = herald_env["engine"]
@@ -841,8 +841,10 @@ async def test_spark_failure_does_not_alert_herald(herald_env, monkeypatch, dril
         calls.append(args)
         if failure == "transport":
             raise urllib.error.URLError("unavailable")
-        return {"idleMinutes": 20, "lastOwnerCursor": "old", "workerRunning": False, "hasUnprocessed": True}
+        return {"idleMinutes": 20, "lastOwnerCursor": "old", "workerRunning": False, "hasUnprocessed": True,
+                "turns": [{"role": "owner", "text": "hello", "cursor": "old"}], "unprocessedOwnerCursors": ["old"]}
     monkeypatch.setattr(module, "request", failing_request)
+    monkeypatch.setenv("SPARK_LOCAL_TOKEN", "test-secret")
 
     class FailedDecision:
         async def decide(self, *args, **kwargs):
@@ -858,9 +860,15 @@ async def test_spark_failure_does_not_alert_herald(herald_env, monkeypatch, dril
         now_utc=datetime.now(timezone.utc),
     )
     run = await engine.execute_job(job)
-    assert run.status == "succeeded", run.error_message
-    assert herald_env["mail"].sent == []
     assert len(calls) == 1
+    if failure == "decision":
+        assert run.status == "succeeded", run.error_message
+        assert herald_env["mail"].sent == []
+        return
+    # An unreachable Spark API is a recorded failure, alerted once within the cooldown.
+    assert (run.status, run.error_code) == ("failed", "spark_unreachable")
+    assert (await engine.execute_job(job)).status == "failed"
+    assert len(herald_env["mail"].sent) == 1
 
 
 async def test_mcp_drill_sync_force_remove_and_error_responses(herald_env: dict[str, Any]) -> None:

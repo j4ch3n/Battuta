@@ -38,7 +38,7 @@ def run_bot(root: Path, *, bot: str, env_file: Path, node: Path, mode: str) -> N
     metadata = check_node(root, node)
     check_packages(root, profile, metadata)
     validate_private_home(private)
-    for key in ("SUPABASE_URL", "SUPABASE_SECRET_KEY", *(["LINEAR_API_TOKEN"] if role != "worker" else [])):
+    for key in ("SUPABASE_URL", "SUPABASE_SECRET_KEY", *(["LINEAR_API_TOKEN"] if role != "worker" else []), *(["SPARK_LOCAL_TOKEN"] if role == "cos" else [])):
         required(values, key, env_file)
     for name in ("mcp.json", *(["telegram.json"] if role == "cos" else []), *(["harness-mcp.json"] if role == "worker" else [])):
         if not (private / ".pi" / name).is_file():

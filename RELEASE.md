@@ -269,7 +269,8 @@ chmod 600 "$env_file"
 If the file already existed, continue without asking for it. Otherwise have the
 owner fill credentials in a private editor, never chat: both bundles need
 the Supabase URL and secret key. The main bundle also needs the CoS Telegram token
-and allowed user ID and Linear token. Confirm the intended
+and allowed user ID, Linear token, and `SPARK_LOCAL_TOKEN` (a shared secret, see
+[Spark setup](docs/spark.md)). Confirm the intended
 remote backend. Use literal shell-compatible values, quoted when needed; do not
 use command substitution or variable expansion. Keep optional service overrides
 here too.
@@ -308,7 +309,7 @@ source "$env_file"
 set +a
 required="SUPABASE_URL SUPABASE_SECRET_KEY"
 if [[ "${deployment:?Choose main or influencer}" == main ]]; then
-  required+=" COS_TELEGRAM_TOKEN TELEGRAM_ALLOWED_USER_ID LINEAR_API_TOKEN"
+  required+=" COS_TELEGRAM_TOKEN TELEGRAM_ALLOWED_USER_ID LINEAR_API_TOKEN SPARK_LOCAL_TOKEN"
 fi
 for key in $required; do
   [[ -n "${!key:-}" ]] || { printf 'STOP: %s is not set in %s\n' "$key" "$env_file" >&2; exit 1; }

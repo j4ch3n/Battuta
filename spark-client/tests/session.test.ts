@@ -1,6 +1,6 @@
 import { credentialRules, redact } from "@visulima/redact";
 import { expect, it, vi } from "vitest";
-import { collectSparkSnapshot } from "../session.ts";
+import { collectSparkSnapshot, SNAPSHOT_CHAR_BUDGET } from "../session.ts";
 
 vi.mock("@visulima/redact", () => ({
   credentialRules: ["credential-rules"],
@@ -14,7 +14,7 @@ const entry = (id: string, role: string, content: unknown, timestamp = "2026-12-
   message: { role, content },
 });
 
-it("cuts the oldest turns over the character budget and reports how many", () => {
+it("cuts the oldest processed turns over the character budget and reports how many", () => {
   const long = "x".repeat(4000);
   const entries = [
     entry("a", "user", long),
@@ -22,7 +22,7 @@ it("cuts the oldest turns over the character budget and reports how many", () =>
     entry("c", "user", long),
     entry("d", "user", long),
   ];
-  const snapshot = collectSparkSnapshot(entries, null, 0);
+  const snapshot = collectSparkSnapshot(entries, "a", 0);
   expect(snapshot.turns.map((turn) => turn.cursor)).toEqual(["b", "c", "d"]);
   expect(snapshot.unprocessedOwnerCursors).toEqual(["c", "d"]);
   expect(snapshot.droppedTurns).toBe(1);
@@ -92,8 +92,8 @@ it("bounds the serialized snapshot even with oversized entry identities", () => 
   );
   entries.push(entry("x".repeat(1_000_000), "user", "invalid identity"));
   const result = collectSparkSnapshot(entries, null, 0);
-  expect(result.lastOwnerCursor).toBe("id-39");
-  expect(result.turns.map((turn) => turn.cursor)).toEqual(["id-37", "id-38", "id-39"]);
+  expect(result.lastOwnerCursor).toBe("id-2");
+  expect(result.turns.map((turn) => turn.cursor)).toEqual(["id-0", "id-1", "id-2"]);
   expect(result.droppedTurns).toBe(37);
   expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThan(1_000_000);
 });
@@ -116,4 +116,70 @@ it.each([
   });
   expect(snapshot.turns.map((turn) => turn.cursor)).toEqual(["a"]);
   expect(collectSparkSnapshot(entries, "b", Date.now()).hasUnprocessed).toBe(false);
+});
+
+// Acknowledges chunk by chunk, as the triage drill does, until nothing is left unprocessed.
+function drain(entries: ReturnType<typeof entry>[]) {
+  const chunks: ReturnType<typeof collectSparkSnapshot>[] = [];
+  let ack: string | null = null;
+  for (let run = 0; run <= entries.length; run++) {
+    const snapshot = collectSparkSnapshot(entries, ack, 0);
+    if (!snapshot.hasUnprocessed) return chunks;
+    chunks.push(snapshot);
+    ack = snapshot.lastOwnerCursor;
+  }
+  throw new Error("Unprocessed history never drained");
+}
+
+const size = (snapshot: ReturnType<typeof collectSparkSnapshot>) =>
+  snapshot.turns.reduce((sum, turn) => sum + turn.text.length, 0);
+
+it("works through a long unprocessed history in bounded, overlapping chunks", () => {
+  const entries = Array.from({ length: 40 }, (_, i) =>
+    entry(`${i}`, i % 2 ? "assistant" : "user", "x".repeat(1000), "2026-12-08T10:00:00Z"),
+  );
+  const chunks = drain(entries);
+  expect(chunks.length).toBeGreaterThan(1);
+  expect(chunks.flatMap((chunk) => chunk.unprocessedOwnerCursors)).toEqual(
+    entries.filter((item) => item.message.role === "user").map((item) => item.id),
+  );
+  for (const [index, chunk] of chunks.entries()) {
+    expect(size(chunk)).toBeLessThanOrEqual(SNAPSHOT_CHAR_BUDGET);
+    if (index === 0) continue;
+    const previous = chunks[index - 1].turns.map((turn) => turn.cursor);
+    expect(previous).toContain(chunk.turns[0].cursor);
+  }
+});
+
+it("points the owner cursor at the end of the oldest pending chunk, keeping real idle time", () => {
+  const entries = Array.from({ length: 8 }, (_, i) =>
+    entry(`${i}`, "user", "x".repeat(4000), `2026-12-08T10:0${i}:00Z`),
+  );
+  const now = Date.parse("2026-12-08T10:17:00Z");
+  const snapshot = collectSparkSnapshot(entries, null, now);
+  expect(snapshot.unprocessedOwnerCursors).toEqual(["0", "1", "2"]);
+  expect(snapshot).toMatchObject({
+    lastOwnerCursor: "2",
+    lastOwnerTime: "2026-12-08T10:07:00Z",
+    idleMinutes: 10,
+    hasUnprocessed: true,
+  });
+  // Triage reads the branch only up to the observed cursor and must find the same chunk there.
+  expect(collectSparkSnapshot(entries.slice(0, 3), null, now).unprocessedOwnerCursors).toEqual(
+    snapshot.unprocessedOwnerCursors,
+  );
+});
+
+it("keeps owner turns separated by assistant output longer than the budget", () => {
+  const long = "x".repeat(4000);
+  const entries = [
+    entry("first", "user", "first question"),
+    ...Array.from({ length: 5 }, (_, i) => entry(`reply-${i}`, "assistant", long)),
+    entry("second", "user", "second question"),
+    ...Array.from({ length: 5 }, (_, i) => entry(`later-${i}`, "assistant", long)),
+  ];
+  const chunks = drain(entries);
+  expect(chunks.flatMap((chunk) => chunk.unprocessedOwnerCursors)).toEqual(["first", "second"]);
+  expect(chunks[1].turns.map((turn) => turn.cursor)).toContain("reply-4");
+  for (const chunk of chunks) expect(size(chunk)).toBeLessThanOrEqual(SNAPSHOT_CHAR_BUDGET);
 });

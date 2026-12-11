@@ -60,7 +60,7 @@ def installed(tmp_path):
     (root / "bots/release.json").write_text(json.dumps({"node": version, "skills": {p: [] for p in PROFILES}, "packages": {p: ["npm:@example/extension@1.2.3"] for p in PROFILES}}))
     (root / "bots/runtime.json").write_text(json.dumps({"node": str(node)}))
     env = tmp_path / ".env.prod"
-    env.write_text("BATTUTA_WORKER_1_TYPE=coder\nBATTUTA_WORKER_2_TYPE=influencer\nSUPABASE_URL=https://example.com\nSUPABASE_SECRET_KEY=private-key\nLINEAR_API_TOKEN=private-linear\nCOS_TELEGRAM_TOKEN=private-telegram\n")
+    env.write_text("BATTUTA_WORKER_1_TYPE=coder\nBATTUTA_WORKER_2_TYPE=influencer\nSUPABASE_URL=https://example.com\nSUPABASE_SECRET_KEY=private-key\nLINEAR_API_TOKEN=private-linear\nCOS_TELEGRAM_TOKEN=private-telegram\nSPARK_LOCAL_TOKEN=private-spark\n")
     for name in ("cos-bot", "manager-bot", "worker-1", "worker-2"):
         pi = home / ".battuta/pi-bots" / name / ".pi"
         pi.mkdir(parents=True)
@@ -231,3 +231,25 @@ def test_maintenance_refuses_active_service(installed, monkeypatch):
     monkeypatch.setattr(launch.subprocess, "run", lambda *a, **k: SimpleNamespace(returncode=0, stdout="active\n"))
     with pytest.raises(click.ClickException, match="inactive"):
         launch.run_bot(root, bot="worker-2", env_file=env_file, node=node, mode="foreground-maintenance")
+
+
+@pytest.mark.parametrize("launcher", ["installed", "source"])
+def test_cos_launch_without_spark_token_fails_by_name(installed, monkeypatch, launcher):
+    from battuta_packaging import launch
+    from bot_setup import source_launch
+    root, home, env_file, node = installed
+    env_file.write_text(env_file.read_text().replace("SPARK_LOCAL_TOKEN=private-spark\n", ""))
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.chdir(home)
+    monkeypatch.setattr(os, "umask", lambda mask: 0)
+    monkeypatch.setattr(launch, "acquire_instance_lock", lambda private: None)
+
+    def execve(path, args, env):
+        raise AssertionError("CoS must not start without the Spark token")
+
+    monkeypatch.setattr(os, "execve", execve)
+    with pytest.raises(click.ClickException, match="SPARK_LOCAL_TOKEN"):
+        if launcher == "installed":
+            launch.run_bot(root, bot="cos-bot", env_file=env_file, node=node, mode="service")
+        else:
+            source_launch.run_source_bot(root, bot="cos-bot", env_file=env_file)

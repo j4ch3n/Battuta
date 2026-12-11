@@ -103,3 +103,44 @@ it("rejects an unrelated topic even when the owner quote is genuine", async () =
   ).rejects.toThrow();
   expect(mention).not.toHaveBeenCalled();
 });
+
+const mentionFrom = (text: string) => {
+  const mention = vi.fn().mockResolvedValue(seed("saved"));
+  const [tool] = seedTriageTools([{ cursor: "1", role: "owner", text, timestamp: null }], {
+    upsertOwnerMention: mention,
+  });
+  const call = (topic: string, quote = text) =>
+    tool.execute("call", { topic, notes: "", ownerCursor: "1", quote }, undefined, undefined);
+  return { mention, call };
+};
+
+it.each([
+  ["a plural name", "I fell down a mechanical keyboard rabbit hole", "mechanical keyboards"],
+  ["a reworded name", "why did sequencing DNA get so cheap?", "DNA sequencing costs"],
+  [
+    "extra spacing and punctuation",
+    "been reading about  sourdough\nstarters",
+    "Sourdough starters.",
+  ],
+  ["a longer name", "I've been into Rust lately", "Rust programming language"],
+  ["unspaced script", "我最近在研究量子计算", "量子计算"],
+])("accepts %s that the owner's quote grounds", async (_name, text, topic) => {
+  const { mention, call } = mentionFrom(text);
+  await call(topic);
+  expect(mention).toHaveBeenCalledWith({ topic, notes: "" });
+});
+
+it.each([
+  ["only common words are shared", "tell me about the weather", "the history of astronomy"],
+  ["only part of a word matches", "that was a startling result", "star charts"],
+])("rejects a topic when %s", async (_name, text, topic) => {
+  const { mention, call } = mentionFrom(text);
+  await expect(call(topic)).rejects.toThrow();
+  expect(mention).not.toHaveBeenCalled();
+});
+
+it("still requires the quote itself to come from the owner turn", async () => {
+  const { mention, call } = mentionFrom("book the dentist");
+  await expect(call("mechanical keyboards", "I love my mechanical keyboard")).rejects.toThrow();
+  expect(mention).not.toHaveBeenCalled();
+});

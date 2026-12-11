@@ -125,7 +125,7 @@ for value in data['requires']:
         configure()
         assert not (root / "skills-hub").exists()
     else:
-        env_file.write_text(template + "\nBATTUTA_WORKER_1_TYPE=coder\nBATTUTA_WORKER_2_TYPE=coder\nSUPABASE_URL=https://example.com\nSUPABASE_SECRET_KEY=fixture\nLINEAR_API_TOKEN=fixture\nCOS_TELEGRAM_TOKEN=101:fixture\nTELEGRAM_ALLOWED_USER_ID=123\n")
+        env_file.write_text(template + "\nBATTUTA_WORKER_1_TYPE=coder\nBATTUTA_WORKER_2_TYPE=coder\nSUPABASE_URL=https://example.com\nSUPABASE_SECRET_KEY=fixture\nLINEAR_API_TOKEN=fixture\nCOS_TELEGRAM_TOKEN=101:fixture\nTELEGRAM_ALLOWED_USER_ID=123\nSPARK_LOCAL_TOKEN=fixture\n")
         agent = Path(env["HOME"]) / ".battuta/pi-bots/cos-bot/.pi"
         agent.mkdir(parents=True)
         (agent / "settings.json").write_text("{}")

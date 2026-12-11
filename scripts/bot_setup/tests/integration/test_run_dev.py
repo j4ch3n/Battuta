@@ -259,3 +259,14 @@ def test_existing_session_only_attaches(launcher_env, mode):
         ["has-session", "-t", f"=battuta-{mode}"],
         ["attach-session", "-t", f"=battuta-{mode}"],
     ]
+
+
+def test_launcher_without_spark_token_fails_by_name_before_creating_session(launcher_env, monkeypatch):
+    env = launcher_env
+    monkeypatch.delenv("SPARK_LOCAL_TOKEN", raising=False)
+    path = env.root / ".env"
+    path.write_text(path.read_text().replace("SPARK_LOCAL_TOKEN=spark-test\n", ""))
+    result = env.run_launcher("dev", existing=False)
+    assert result.returncode != 0
+    assert "SPARK_LOCAL_TOKEN" in result.stderr
+    assert not any(c[0] == "new-session" for c in env.commands())

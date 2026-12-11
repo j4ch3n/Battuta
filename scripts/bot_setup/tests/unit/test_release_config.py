@@ -16,7 +16,7 @@ from skill_fixtures import manifest_text, write_delegate_templates, write_manife
 def deployment(tmp_path, monkeypatch):
     root, home = tmp_path / "install", tmp_path / "home"
     env_file = tmp_path / ".env.prod"
-    env_file.write_text("BATTUTA_WORKER_1_TYPE=researcher\nBATTUTA_WORKER_2_TYPE=researcher\nSUPABASE_URL=https://backend.example\nSUPABASE_SECRET_KEY=private-key\nLINEAR_API_TOKEN=private-linear\nCOS_TELEGRAM_TOKEN=101:private-token\nTELEGRAM_ALLOWED_USER_ID=123\n")
+    env_file.write_text("BATTUTA_WORKER_1_TYPE=researcher\nBATTUTA_WORKER_2_TYPE=researcher\nSUPABASE_URL=https://backend.example\nSUPABASE_SECRET_KEY=private-key\nLINEAR_API_TOKEN=private-linear\nCOS_TELEGRAM_TOKEN=101:private-token\nTELEGRAM_ALLOWED_USER_ID=123\nSPARK_LOCAL_TOKEN=private-spark\n")
     for role in ("cos-bot", "manager-bot", "worker-researcher"):
         bot = root / "bots" / role
         (bot / ".pi/skills").mkdir(parents=True)
@@ -274,3 +274,13 @@ def test_influencer_release_omits_studio_and_speech_and_does_not_configure_other
     assert "studio" not in servers and "speech" not in servers
     for bot in ("cos-bot", "manager-bot"):
         assert not (home / ".battuta/pi-bots" / bot / ".pi/mcp.json").exists()
+
+
+@pytest.mark.parametrize("line", ["", "SPARK_LOCAL_TOKEN=\n"], ids=["absent", "empty"])
+def test_main_release_without_spark_token_fails_before_writes(deployment, line):
+    root, home, env_file = deployment
+    env_file.write_text(env_file.read_text().replace("SPARK_LOCAL_TOKEN=private-spark\n", line))
+    with pytest.raises(click.ClickException, match="SPARK_LOCAL_TOKEN") as error:
+        release.configure_release(root, env_file=env_file, home=home)
+    assert "private-" not in str(error.value)
+    assert not home.exists()

@@ -49,7 +49,7 @@ def configure_release(root: Path, *, env_file: Path, home: Path, deployment: str
     for bot in workers:
         worker_environment(root, values, env_file, bot)
     names = (["cos-bot", "manager-bot"] if deployment == "main" else []) + workers
-    for key in ("SUPABASE_URL", "SUPABASE_SECRET_KEY", *(["LINEAR_API_TOKEN"] if deployment == "main" else [])):
+    for key in ("SUPABASE_URL", "SUPABASE_SECRET_KEY", *(["LINEAR_API_TOKEN", "SPARK_LOCAL_TOKEN"] if deployment == "main" else [])):
         required(values, key, env_file)
     url = validate_memory_url(values.get("BATTUTA_MEMORY_URL"))
     if deployment == "main":
