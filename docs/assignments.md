@@ -89,6 +89,7 @@ are synced.
   with its exact claim. Renewal changes only `lease_expired_at`; it refuses
   (`stale_claim`) once the claim was replaced or the lease already lapsed, and the
   worker then stops its run and drops the binding.
+- **Dependents notice.** Any change of an assignment into `blocked` (a worker block, a reported block, or lease expiry) mails the Manager the `dependents_blocked_notice` in the blocked claim's conversation, listing the direct dependents still `active` or `blocked`. Done and cancelled dependents are skipped, no notice is sent when none remain, and a failed mail never undoes the block. Dependents are not blocked.
 - **Lifecycle scan.** pg_cron job `assignment-lifecycle-scan` runs every
   `expiry.check_interval`. It first blocks each `in_process` row whose lease has
   passed, with the `expiry_blocker` text, and mails the Manager the

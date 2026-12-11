@@ -195,6 +195,7 @@ const lifecycleSettings = z.object({
   messages: z.object({
     expiry_blocker: message,
     manager_expiry_notice: message,
+    dependents_blocked_notice: message,
     progress_request: message,
     idle_reminder: message,
     no_report_blocker: message,

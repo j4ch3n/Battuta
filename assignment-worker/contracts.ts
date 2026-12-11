@@ -236,6 +236,7 @@ export const LifecycleSettingsSchema = strict({
   messages: strict({
     expiry_blocker: LifecycleMessageSchema,
     manager_expiry_notice: LifecycleMessageSchema,
+    dependents_blocked_notice: LifecycleMessageSchema,
     progress_request: LifecycleMessageSchema,
     idle_reminder: LifecycleMessageSchema,
     no_report_blocker: LifecycleMessageSchema,

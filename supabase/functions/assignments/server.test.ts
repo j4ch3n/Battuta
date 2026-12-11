@@ -445,6 +445,7 @@ const settings = {
     [
       "expiry_blocker",
       "manager_expiry_notice",
+      "dependents_blocked_notice",
       "progress_request",
       "idle_reminder",
       "no_report_blocker",
