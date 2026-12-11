@@ -650,6 +650,134 @@ test.each(["a run active", "pending messages", "a waiting question", "no bound T
   },
 );
 
+const hold = {
+  outcome: "held" as const,
+  summary: "Draft ready",
+  evidence: [],
+  blocker: "Waiting for the Manager's approval",
+};
+
+/** Reports a hold on the first TODO, answering the write as the database stores a held TODO. */
+async function holdFirstTodo(h: ReturnType<typeof harness>) {
+  h.assignments.record.mockImplementationOnce(() => {
+    const todo = h.state.todos[0];
+    todo.outcome = hold.summary;
+    todo.held_for = hold.blocker;
+    todo.updated_at = "2026-11-04T12:00:00.900000Z";
+    return Promise.resolve({
+      ok: true as const,
+      assignment: structuredClone(h.state.assignment),
+      todo: structuredClone(todo),
+    });
+  });
+  await h.coordinator.acceptReport(hold);
+}
+
+test.each([false, true])(
+  "a held TODO is not auto-blocked when the worker stops (reminded first: %s)",
+  async (reminded) => {
+    const h = harness(2);
+    await h.begin();
+    if (reminded) await h.coordinator.agentIdle();
+    await holdFirstTodo(h);
+    await h.coordinator.agentIdle();
+    await h.coordinator.agentIdle();
+    expect(h.assignments.block).not.toHaveBeenCalled();
+    expect(h.sessions.remind).toHaveBeenCalledTimes(reminded ? 1 : 0);
+    expect(h.state.assignment.status).toBe("in_process");
+    expect(h.turns.map((t) => t.position)).toEqual([1]);
+    expect(h.unbound).toHaveLength(0);
+  },
+);
+
+test("a hold does not exempt the next open TODO from the no-report block", async () => {
+  const h = harness(2);
+  await h.begin();
+  await holdFirstTodo(h);
+  await h.complete();
+  expect(h.assignments.record).toHaveBeenLastCalledWith(
+    expect.objectContaining({ position: 1, expected_updated_at: "2026-11-04T12:00:00.900000Z" }),
+  );
+  await h.coordinator.agentIdle();
+  await h.coordinator.agentIdle();
+  expect(h.state.assignment.status).toBe("blocked");
+  expect(h.state.assignment.blocker).toBe("no_report_blocker 2\n\nno_report_blocker body");
+});
+
+/** What a stopped worker process leaves behind: a claimed assignment with its first TODO started. */
+function leftByStoppedWorker(
+  h: ReturnType<typeof harness>,
+  claimedBy: string,
+  heldFor: string | null,
+) {
+  Object.assign(h.state.assignment, {
+    status: "in_process",
+    ready: false,
+    claimed_at: "2026-11-04T12:00:00.000002Z",
+    claimed_by: claimedBy,
+  });
+  Object.assign(h.state.todos[0], { status: "in_progress", held_for: heldFor });
+  h.assignments.list.mockResolvedValueOnce({
+    ok: true,
+    assignments: [structuredClone(h.state.assignment)],
+  });
+}
+
+test("a restarted worker resumes its held TODO without starting or blocking it", async () => {
+  const h = harness(2);
+  leftByStoppedWorker(h, "test-worker", hold.blocker);
+  await h.coordinator.reconcile("startup");
+  expect(h.opened).toHaveLength(1);
+  await h.coordinator.restoreBinding(h.opened[0]);
+  await h.coordinator.agentIdle();
+  await h.coordinator.agentIdle();
+  expect(h.turns.map((t) => t.position)).toEqual([1]);
+  expect(h.assignments.claim).not.toHaveBeenCalled();
+  expect(h.assignments.start).not.toHaveBeenCalled();
+  expect(h.sessions.remind).not.toHaveBeenCalled();
+  expect(h.assignments.block).not.toHaveBeenCalled();
+});
+
+test.each([
+  ["another worker's held", "other-worker", hold.blocker],
+  ["its own unheld", "test-worker", null],
+])("a restarted worker does not take over %s TODO", async (_case, claimedBy, heldFor) => {
+  const h = harness(2);
+  leftByStoppedWorker(h, claimedBy, heldFor);
+  await h.coordinator.reconcile("startup");
+  expect(h.opened).toHaveLength(0);
+  expect(h.bound).toHaveLength(0);
+});
+
+test.each([
+  "All TODOs are complete: parser, tests and docs.",
+  "Completed all 2 TODOs and pushed the branch.",
+  "The whole assignment is done and verified.",
+  "Assignment complete. Tests pass.",
+  "TODO 1: added the parser. TODO 2: added its tests.",
+])("a whole-assignment summary is rejected on one TODO: %s", async (summary) => {
+  const h = harness(2);
+  await h.begin();
+  await expect(
+    h.coordinator.acceptReport({ outcome: "completed", summary, evidence: [] }),
+  ).rejects.toThrow(/whole assignment.*TODO 1 only/);
+  expect(h.assignments.record).not.toHaveBeenCalled();
+  expect(h.entries.filter((entry) => entry.kind === "assignment-report")).toHaveLength(0);
+});
+
+test.each([
+  [2, "TODO 1: added the parser."],
+  [2, "Added the parser the assignment asks for; TODO 2 will test it."],
+  [2, "Removed all TODO comments from the parser."],
+  [2, "Read the whole assignment brief and listed its inputs."],
+  [1, "The whole assignment is done and verified."],
+])("a per-TODO summary is still recorded (%i TODOs): %s", async (count, summary) => {
+  const h = harness(count);
+  await h.begin();
+  await h.coordinator.acceptReport({ outcome: "completed", summary, evidence: [] });
+  expect(h.state.todos[0]).toMatchObject({ status: "done", outcome: summary });
+});
+
 test("a lost lease stops the run and the agent, cancels the question and unbinds", async () => {
   const h = harness(1);
   await h.begin();

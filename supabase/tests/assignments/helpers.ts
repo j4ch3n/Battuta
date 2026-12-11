@@ -183,6 +183,10 @@ export function testSettings(
         "Assignment {assignment_id} blocked: lease expired for {worker}",
         "assignment_id: {assignment_id}. Claim version: {claimed_at}.",
       ),
+      dependents_blocked_notice: message(
+        "Assignment {assignment_id} blocked: {dependents} waiting on it",
+        "Waiting: {dependents}.",
+      ),
       progress_request: message(
         "Report your status on assignment {assignment_id}",
         "Tell the Manager now.",

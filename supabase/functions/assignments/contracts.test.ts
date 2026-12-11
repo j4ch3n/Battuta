@@ -294,6 +294,25 @@ Deno.test("execution requires exact bound tokens and actionable refusal metadata
   );
 });
 
+Deno.test("a held TODO result names what it waits for", () => {
+  const input = {
+    ...target,
+    claimed_by: "worker-1",
+    claimed_at: "2026-11-04T12:00:00.123456+00:00",
+    position: 1,
+    expected_updated_at: "2026-11-04T12:00:01.654321+00:00",
+    outcome: "held",
+    summary: "Draft ready",
+    evidence: [],
+  };
+  assert.equal(
+    toolContracts.record_todo_result.input.safeParse({ ...input, blocker: "Manager approval" })
+      .success,
+    true,
+  );
+  assert.equal(toolContracts.record_todo_result.input.safeParse(input).success, false);
+});
+
 Deno.test("claim earlier notes need a folder that matches the project and assignment", () => {
   const assignment = {
     id: "a3f91c2e",

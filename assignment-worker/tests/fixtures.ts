@@ -69,6 +69,7 @@ export function settings(): LifecycleSettings {
     messages: {
       expiry_blocker: message("expiry_blocker"),
       manager_expiry_notice: message("manager_expiry_notice"),
+      dependents_blocked_notice: message("dependents_blocked_notice"),
       progress_request: message("progress_request"),
       idle_reminder: message("idle_reminder"),
       no_report_blocker: message("no_report_blocker"),

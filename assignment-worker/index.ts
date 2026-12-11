@@ -81,7 +81,7 @@ export default async function worker(pi: ExtensionAPI) {
     name: "report_execution_result",
     label: "Report execution result",
     description:
-      "Submit this bound TODO's completed or blocked outcome; it is recorded immediately and the next TODO arrives as a message.",
+      "Submit this bound TODO's completed, blocked or held outcome; it is recorded immediately. After completed, the next TODO arrives as a message; a held TODO stays open.",
     parameters: ExecutionResultParameters,
     async execute(_id, value) {
       if (!coordinator || stopped) throw new Error("Worker execution is not available");

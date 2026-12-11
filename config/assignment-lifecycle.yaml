@@ -38,6 +38,12 @@ messages:
     body: >-
       assignment_id: {assignment_id}. Claim version: {claimed_at}. The worker stopped
       renewing its lease. Inspect the assignment before reactivating.
+  dependents_blocked_notice:
+    objective: "Assignment {assignment_id} blocked: {dependents} waiting on it"
+    body: >-
+      Dependent assignments waiting on assignment {assignment_id}: {dependents}. Claim
+      version: {claimed_at}. They stay unclaimable until it is done. Inspect it before
+      reactivating.
   progress_request:
     objective: "Report your status on assignment {assignment_id}"
     body: >-
