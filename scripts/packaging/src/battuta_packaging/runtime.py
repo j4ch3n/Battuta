@@ -6,6 +6,7 @@ import shutil
 import subprocess
 
 import click
+from bot_setup.install import pin_defuddle
 from bot_setup.json_config import read_config
 
 from .bundle import bot_profiles, validate_bundle, write_json
@@ -46,6 +47,7 @@ def install_runtime(root: Path, *, node: Path) -> None:
         local_env = {**env, "PI_CODING_AGENT_DIR": str(bot / ".pi")}
         for package in metadata["packages"][profile]:
             subprocess.run([pnpm, "exec", "pi", "install", "-l", "--approve", package], cwd=bot, env=local_env, check=True)
+        pin_defuddle(bot, env=env)  # Once per profile, after all of its installs.
     write_json(root / "bots/runtime.json", {"node": str(node)})
 
 

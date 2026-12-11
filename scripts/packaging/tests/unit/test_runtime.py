@@ -20,12 +20,16 @@ def test_install_is_frozen_and_install_local(tmp_path, monkeypatch):
         return SimpleNamespace(returncode=0)
     monkeypatch.setattr(runtime.subprocess, "run", command)
     monkeypatch.setattr(runtime.shutil, "which", lambda name, **kwargs: "/tools/" + name)
+    monkeypatch.setattr(runtime, "pin_defuddle", lambda bot, **kwargs: calls.append((["pin", bot.name], {})))
     for profile in ("cos-bot", "manager-bot", "worker-coder", "worker-influencer"):
         pi = tmp_path / "bots" / profile / ".pi"
         pi.mkdir(parents=True)
         (pi / "settings.json").write_text("{}")
         (pi.parent / "bot.toml").touch()
     runtime.install_runtime(tmp_path, node=Path("/tools/node"))
+    # One pin per profile, after that profile's installs and before the next profile.
+    steps = [args[1] if args[0] == "pin" else args[-1] for args, _ in calls if args[0] == "pin" or "-l" in args]
+    assert steps == ["npm:example@1.2.3", "cos-bot", "manager-bot", "worker-coder", "worker-influencer"]
     installs = [(args, options) for args, options in calls if "install" in args]
     assert any("--frozen-lockfile" in args and "--prod" in args for args, _ in installs)
     pi_args, options = next((args, opts) for args, opts in installs if "npm:example@1.2.3" in args)

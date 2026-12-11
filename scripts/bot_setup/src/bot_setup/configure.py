@@ -10,7 +10,7 @@ import click
 from .harness_skills import install_harness_skills
 from .browser import browser_defaults, browser_settings, configure_browser
 from .env import read_env, required
-from .install import install_packages, run, warn_running_session
+from .install import install_packages, pin_defuddle, run, warn_running_session
 from .instances import agy_home_environment
 from .files import prepare_files, safe_path
 from .manifest import BotManifest, load_profile
@@ -175,3 +175,4 @@ def configure_worker(root: Path, *, profile: Path, bot_dir: Path | None = None, 
         for package in manifest.packages.pi:
             run(str(runtime / "node_modules/.bin/pi"), "install", "-l", "--approve",
                 package, cwd=bot_dir, env=agent_env)
+        pin_defuddle(bot_dir)
