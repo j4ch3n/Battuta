@@ -384,10 +384,11 @@ export function createCoordinator(options: CoordinatorOptions): Coordinator {
     },
     agentFailed(blocker) {
       return serial(async () => {
-        if (stopped || phase !== "executing" || !binding) return;
+        if (stopped || phase !== "executing" || !binding) return false;
         if (runs?.isRunActive())
           await runs.stop().catch((error: unknown) => diagnostics("Run stop failed", error));
         await blockRun(blocker);
+        return true;
       });
     },
     agentIdle() {

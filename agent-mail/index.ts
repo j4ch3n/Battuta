@@ -36,7 +36,7 @@ import {
   type OwnerUpdate,
 } from "./owner-updates.ts";
 import { checkSendRoute } from "./routing.ts";
-import { invokeMail, UncertainWriteError } from "./transport.ts";
+import { invokeMail, sendProgrammaticMail, UncertainWriteError } from "./transport.ts";
 
 const required = (key: string) => {
   const value = process.env[key];
@@ -122,6 +122,10 @@ export default function (pi: ExtensionAPI) {
   const deliveryOwnerUpdates = new Map<string, OwnerUpdateRecord>();
   const pendingOwnerUpdates = new Map<string, OwnerUpdateRecord & { corrections: number }>();
   let ownerLedger: Ledger = new Map();
+  // Manager only: the last agent loop's failed message, the mail it was handling, and recent escalations.
+  let failed: { provider?: string; model?: string; errorMessage?: string } | undefined;
+  let source: Message | undefined;
+  const escalated = new Map<string, number>();
 
   async function ownerUpdateFor(
     row: Message,
@@ -298,6 +302,7 @@ export default function (pi: ExtensionAPI) {
     const token = generation;
     const row = deliveryRows.get(key);
     if (row && row.response_due !== null) obligations.set(key, row);
+    source = row;
     deliveryRows.delete(key);
     delivering.delete(key);
     const ownerUpdate = deliveryOwnerUpdates.get(key);
@@ -537,6 +542,40 @@ export default function (pi: ExtensionAPI) {
     }
     if (!entries.length) return;
     return { continue: true, entries };
+  });
+
+  // A failed model turn cannot send mail itself, so the runner boundary tells CoS.
+  pi.on("agent_end", (event) => {
+    const last = [...event.messages].reverse().find((message) => message.role === "assistant");
+    failed = last?.stopReason === "error" ? last : undefined;
+  });
+  // Pi's retries have finished by now, so a recovered error never gets here.
+  pi.on("agent_settled", async (event, context) => {
+    const failure = event.aborted ? undefined : failed;
+    const from = source;
+    failed = source = undefined;
+    if (role !== "manager" || !failure || !db || !live) return;
+    const error = failure.errorMessage?.trim().slice(0, 1000) || "no error text";
+    const origin = from && referenceKey(reference(from));
+    // One per failure signature and three in total per ten minutes.
+    const now = Date.now();
+    for (const [key, at] of escalated) if (now - at >= 600_000) escalated.delete(key);
+    if (escalated.has(origin ?? error) || escalated.size >= 3) return;
+    escalated.set(origin ?? error, now);
+    try {
+      await sendProgrammaticMail(db, {
+        senderRole: role,
+        recipientRole: "cos",
+        conversationId: context.sessionManager.getSessionId(),
+        content: {
+          project: from?.content.project ?? "battuta",
+          objective: "A Manager turn failed after retries; its work may be incomplete.",
+          body: `provider: ${failure.provider ?? "unknown"}\nmodel: ${failure.model ?? "unknown"}\nerror: ${error}\nsource message: ${origin ?? "none"}\ntime: ${new Date(now).toISOString()}`,
+        },
+      });
+    } catch (error) {
+      log("Failure escalation to CoS failed", error);
+    }
   });
 
   async function stop() {

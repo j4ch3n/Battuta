@@ -63,6 +63,12 @@ export default async function worker(pi: ExtensionAPI) {
     ask: Ask | undefined;
   // The last agent loop's error; a retry that recovers ends with a later agent_end that clears it.
   let lastError: string | undefined;
+  // For a failure with no executing assignment: the failed message, the mail it was handling, and the sender.
+  type Failed = { provider?: string; model?: string; errorMessage?: string };
+  type Source = { id: string; project: string };
+  let failed: Failed | undefined, source: Source | undefined;
+  let escalate: ((failure: Failed, from?: Source) => Promise<void>) | undefined;
+  const escalated = new Map<string, number>();
   // Set once the delegate package loads (last, below); a run in progress keeps the worker busy.
   const delegation: { runs?: RunTracker } = {};
   const RUN_ACTIVE = "a delegated run is still active; wait for its finished message or stop it";
@@ -203,6 +209,28 @@ export default async function worker(pi: ExtensionAPI) {
     const assignments = client;
     const conversationId = ctx.sessionManager.getSessionId();
     const manager = settings.roles.manager;
+    escalate = async (failure, from) => {
+      const error = failure.errorMessage?.trim().slice(0, 1000) || "no error text";
+      // One per failure signature and three in total per ten minutes.
+      const now = Date.now();
+      for (const [key, at] of escalated) if (now - at >= 600_000) escalated.delete(key);
+      if (escalated.has(from?.id ?? error) || escalated.size >= 3) return;
+      escalated.set(from?.id ?? error, now);
+      try {
+        await sendProgrammaticMail(mail, {
+          senderRole: workerId,
+          recipientRole: manager,
+          conversationId,
+          content: {
+            project: from?.project ?? "battuta",
+            objective: `A ${workerId} turn failed after retries with no executing assignment.`,
+            body: `provider: ${failure.provider ?? "unknown"}\nmodel: ${failure.model ?? "unknown"}\nerror: ${error}\nsource message: ${from?.id ?? "none"}\ntime: ${new Date(now).toISOString()}`,
+          },
+        });
+      } catch (cause) {
+        diagnostic(`Failure escalation to the Manager failed: ${String(cause)}`);
+      }
+    };
     const notifier = createNotifier({
       client: mail,
       conversationId,
@@ -344,8 +372,17 @@ export default async function worker(pi: ExtensionAPI) {
     if (message.role !== "custom" || message.customType !== "agent-mail" || !settings) return;
     if (typeof message.content !== "string") return;
     try {
-      const mail = JSON.parse(message.content) as { sender?: unknown };
+      const mail = JSON.parse(message.content) as {
+        sender?: unknown;
+        message_ref?: { conversation_id: string; id: string };
+        content?: { project: string };
+      };
       if (mail.sender === settings.roles.manager) ask?.answered();
+      if (mail.message_ref && mail.content)
+        source = {
+          id: `${mail.message_ref.conversation_id}:${mail.message_ref.id}`,
+          project: mail.content.project,
+        };
     } catch {
       // Malformed mail is the agent-mail extension's concern; it never ends a wait.
     }
@@ -359,13 +396,18 @@ export default async function worker(pi: ExtensionAPI) {
         : stop === "aborted"
           ? ABORTED
           : undefined;
+    failed = stop === "error" ? last : undefined;
   });
   pi.on("agent_settled", async (event, ctx) => {
     context = ctx;
     const failure = event.aborted ? ABORTED : lastError;
-    lastError = undefined;
-    if (failure) await coordinator?.agentFailed(failure);
-    else await coordinator?.agentIdle();
+    const unreported = event.aborted ? undefined : failed;
+    const from = source;
+    lastError = failed = source = undefined;
+    if (!failure) await coordinator?.agentIdle();
+    // An executing assignment reports by blocking; otherwise mail is the only way upstream.
+    else if (!(await coordinator?.agentFailed(failure)) && unreported)
+      await escalate?.(unreported, from);
     wake();
   });
   const shutdown = () => {

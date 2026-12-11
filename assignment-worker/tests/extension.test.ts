@@ -587,6 +587,90 @@ test("a retried run that recovers does not block", async () => {
   await shutdown();
 });
 
+// With no bound TODO there is no assignment record to block, so mail is the only way upstream.
+// Pi turns a thrown run into the same failed assistant message as a provider error.
+test.each([
+  ["the turn ends with stopReason error", [], "429 insufficient_quota"],
+  ["the runner throws", [{ type: "text", text: "" }], "No API key found for provider"],
+])(
+  "a failed run with no bound assignment is escalated to the Manager: %s",
+  async (_case, content, errorMessage) => {
+    const { handlers, ctx } = await bootWorker();
+    const message = { role: "assistant", content, stopReason: "error", errorMessage };
+    await handlers.get("agent_end")!({ messages: [message] }, ctx);
+    await handlers.get("agent_settled")!({ aborted: false }, ctx);
+    await vi.waitFor(() =>
+      expect(backend.mail).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ senderRole: "worker-1", recipientRole: "manager" }),
+      ),
+    );
+    await handlers.get("session_shutdown")!({}, ctx);
+  },
+);
+
+/** One failed run as Pi reports it: each attempt ends a loop, and the run settles once after retries. */
+async function failRun(
+  { handlers, ctx }: Pick<Awaited<ReturnType<typeof bootWorker>>, "handlers" | "ctx">,
+  attempts: { stopReason: string; errorMessage?: string }[],
+  aborted = false,
+) {
+  for (const attempt of attempts)
+    await handlers.get("agent_end")!({ messages: [{ role: "assistant", ...attempt }] }, ctx);
+  await handlers.get("agent_settled")!({ aborted }, ctx);
+}
+const failedWith = (errorMessage: string) => ({ stopReason: "error", errorMessage });
+
+test.each([
+  ["a final error after retries", [failedWith("a"), failedWith("b")], false, 1],
+  ["an error that a retry recovered", [failedWith("a"), { stopReason: "stop" }], false, 0],
+  ["a deliberate abort", [failedWith("a")], true, 0],
+])("with no bound assignment, %s", async (_case, attempts, aborted, sent) => {
+  const booted = await bootWorker();
+  await failRun(booted, attempts, aborted);
+  expect(backend.mail).toHaveBeenCalledTimes(sent);
+  await booted.handlers.get("session_shutdown")!({}, booted.ctx);
+});
+
+test("repeated failures with no bound assignment are deduplicated and capped per window", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const booted = await bootWorker();
+  await failRun(booted, [failedWith("offline")]);
+  await failRun(booted, [failedWith("offline")]);
+  expect(backend.mail).toHaveBeenCalledTimes(1);
+  for (const error of ["a", "b", "c", "d"]) await failRun(booted, [failedWith(error)]);
+  expect(backend.mail).toHaveBeenCalledTimes(3);
+  vi.advanceTimersByTime(600_000);
+  await failRun(booted, [failedWith("offline")]);
+  expect(backend.mail).toHaveBeenCalledTimes(4);
+  await booted.handlers.get("session_shutdown")!({}, booted.ctx);
+});
+
+test("the escalation names the source mail and its project", async () => {
+  const booted = await bootWorker();
+  const content = JSON.stringify({
+    message_ref: { conversation_id: "c-1", id: "bbbbbbbbbbbb" },
+    content: { project: "atlas" },
+  });
+  await booted.handlers.get("message_start")!(
+    { message: { role: "custom", customType: "agent-mail", content } },
+    booted.ctx,
+  );
+  await failRun(booted, [failedWith("offline")]);
+  const sent = backend.mail.mock.calls[0][1] as { content: { project: string; body: string } };
+  expect(sent.content.project).toBe("atlas");
+  expect(sent.content.body).toContain("c-1:bbbbbbbbbbbb");
+  await booted.handlers.get("session_shutdown")!({}, booted.ctx);
+});
+
+test("a failure on a bound assignment is reported once, by its blocked report", async () => {
+  const booted = await bootBound();
+  await failRun(booted, [failedWith("offline")]);
+  expect(backend.block).toHaveBeenCalledTimes(1);
+  expect(backend.mail).toHaveBeenCalledTimes(1);
+  await booted.shutdown();
+});
+
 test("the heartbeat renews while bound and stops at shutdown", async () => {
   const { shutdown } = await bootBound();
   await vi.advanceTimersByTimeAsync(settings().heartbeat.interval * 1000);
