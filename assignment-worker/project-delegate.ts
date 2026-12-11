@@ -8,7 +8,7 @@ import { currentBinding, type DelegateSettings, type WorkerType } from "./contra
 import { agyHarness, type Harness } from "./agy-harness.ts";
 import { delegatePlan } from "./delegation.ts";
 import type { RunTracker } from "./types.ts";
-import { preapprovedDirs, resolveDelegationCwd } from "./delegation-cwd.ts";
+import { preapprovedDirs, resolveAddDirs, resolveDelegationCwd } from "./delegation-cwd.ts";
 import {
   createDelegateRuns,
   interruptedNotice,
@@ -99,6 +99,12 @@ function inProject(
           description:
             "Absolute path to run in: the commissioned worktree or this assignment's work folder. Omit for the project code folder.",
         }),
+        addDirs: Type.Optional(
+          Type.Array(Type.String(), {
+            description:
+              "Absolute paths of existing folders the harness may edit and use, pre-approved for this run, wherever they are (for example a folder under ~/.battuta). Each must exist.",
+          }),
+        ),
       },
     },
     async execute(id, params, _signal, _onUpdate, ctx) {
@@ -109,12 +115,14 @@ function inProject(
       const {
         cwd: requested,
         mode,
+        addDirs,
         ...rest
       } = withoutTableParams(params as object) as {
         cwd?: string;
         sessionId?: string;
         mode: string;
         resumeFanout?: string;
+        addDirs?: string[];
       };
       // Fan-out members would share one run's token and process group.
       if (rest.resumeFanout !== undefined)
@@ -147,7 +155,8 @@ function inProject(
         throw new Error(
           `Delegation cannot start: session ${rest.sessionId} ran in ${resumed.cwd}; a resumed run stays in its original folder.`,
         );
-      const dirs = await preapprovedDirs({ codeFolder, workFolder, cwd });
+      const extra = await resolveAddDirs(addDirs);
+      const dirs = await preapprovedDirs({ codeFolder, workFolder, cwd, extra });
       // No UI for the package: its confirmations (outside addDirs, danger) refuse at once instead of waiting.
       const projectCtx = Object.create(ctx, {
         cwd: { value: cwd },

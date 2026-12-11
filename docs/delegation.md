@@ -137,8 +137,8 @@ Runs use the `edit` tier for implementing and research, and `readonly` for plann
 - A request that is not pre-approved goes to the worker. Examples are a shell command that the harness
   does not allow, a folder outside the pre-approved list, web access, or a question from the run.
 - An unanswered request is denied after 3 minutes, and the run continues with its best judgment.
-- Extra directories that a model passes in `addDirs` outside the run's folder are refused at once,
-  because no one is there to confirm them.
+- Directories a model passes in `addDirs` are pre-approved for the run, wherever they are. Each must be
+  an absolute path to an existing folder, or the call is refused before launch. Nobody is asked to confirm them.
 
 Project-level Claude settings are ignored for an untrusted workspace, so to pre-approve
 commands the host operator must add them to the user-level Claude Code settings or trust

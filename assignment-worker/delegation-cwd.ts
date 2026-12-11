@@ -147,6 +147,24 @@ export async function resolveDelegationCwd(input: {
   return { cwd, codeFolder, workFolder };
 }
 
+/**
+ * The folders a delegate call names in `addDirs`, each resolved to a real directory. They are pre-approved for the
+ * run (edits and path-checked commands), so every entry must be an absolute path to an existing directory; anything
+ * else refuses the call before launch. Nothing is confirmed interactively: a worker has no UI to ask.
+ */
+export async function resolveAddDirs(addDirs: string[] | undefined): Promise<string[]> {
+  const dirs: string[] = [];
+  for (const dir of addDirs ?? []) {
+    if (!isAbsolute(dir)) refuse(`addDirs entry "${dir}" must be an absolute path`);
+    const real = await fs
+      .realpath(dir)
+      .catch(() => refuse(`addDirs entry "${dir}" does not exist`));
+    if (!(await fs.stat(real)).isDirectory()) refuse(`addDirs entry "${dir}" is not a directory`);
+    if (!dirs.includes(real)) dirs.push(real);
+  }
+  return dirs;
+}
+
 /** Temp and cache folders Claude Code and the tools it runs commonly write to, on Linux hosts and macOS. */
 export const FIXED_DIRS = (home: string, uid: number): string[] => [
   tmpdir(),
@@ -170,6 +188,8 @@ export async function preapprovedDirs(input: {
   codeFolder: string;
   workFolder: string;
   cwd: string;
+  /** Folders the worker's delegate call names in `addDirs`, already checked by `resolveAddDirs`. */
+  extra?: string[];
   home?: string;
   uid?: number;
   candidates?: string[];
@@ -178,7 +198,7 @@ export async function preapprovedDirs(input: {
     input.candidates ?? FIXED_DIRS(input.home ?? homedir(), input.uid ?? process.getuid!());
   const cwd = await fs.realpath(input.cwd);
   const dirs: string[] = [];
-  for (const dir of [input.codeFolder, input.workFolder, ...candidates]) {
+  for (const dir of [input.codeFolder, input.workFolder, ...(input.extra ?? []), ...candidates]) {
     const real = await fs.realpath(dir).catch(() => undefined);
     if (real && real !== cwd && !dirs.includes(real)) dirs.push(real);
   }
