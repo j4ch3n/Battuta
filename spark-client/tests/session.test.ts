@@ -183,3 +183,44 @@ it("keeps owner turns separated by assistant output longer than the budget", () 
   expect(chunks[1].turns.map((turn) => turn.cursor)).toContain("reply-4");
   for (const chunk of chunks) expect(size(chunk)).toBeLessThanOrEqual(SNAPSHOT_CHAR_BUDGET);
 });
+
+it("FIS-264 (b): a first run on an existing chat takes recent messages only, still in chunks", () => {
+  const now = Date.parse("2026-12-08T12:00:00Z");
+  const turns = (prefix: string, count: number, minutesAgo: number) =>
+    Array.from({ length: count }, (_, i) =>
+      entry(
+        `${prefix}-${i}`,
+        "user",
+        "x".repeat(1000),
+        new Date(now - (minutesAgo - i) * 60_000).toISOString(),
+      ),
+    );
+  // 90 days old against under an hour old; the recent messages alone exceed one snapshot.
+  const entries = [...turns("old", 20, 90 * 24 * 60), ...turns("recent", 20, 50)];
+  const chunks: ReturnType<typeof collectSparkSnapshot>[] = [];
+  let ack: string | null = null;
+  for (let run = 0; run < entries.length; run++) {
+    const snapshot = collectSparkSnapshot(entries, ack, now);
+    if (!snapshot.hasUnprocessed) break;
+    chunks.push(snapshot);
+    ack = snapshot.lastOwnerCursor;
+  }
+  const seen = chunks.flatMap((chunk) => chunk.turns.map((turn) => turn.cursor));
+  expect(seen.filter((cursor) => cursor.startsWith("old"))).toEqual([]);
+  expect(chunks.length).toBeGreaterThan(1);
+  expect(chunks.flatMap((chunk) => chunk.unprocessedOwnerCursors)).toEqual(
+    entries.slice(20).map((item) => item.id),
+  );
+});
+
+it("limits only the first run to recent chat and still reports a cursor to acknowledge", () => {
+  const now = Date.parse("2026-12-11T10:00:00Z");
+  const entries = [entry("a", "user", "older"), entry("b", "user", "old too")];
+  expect(collectSparkSnapshot(entries, null, now)).toMatchObject({
+    turns: [],
+    unprocessedOwnerCursors: [],
+    lastOwnerCursor: "b",
+    hasUnprocessed: true,
+  });
+  expect(collectSparkSnapshot(entries, "a", now).unprocessedOwnerCursors).toEqual(["b"]);
+});

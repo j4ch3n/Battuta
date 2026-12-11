@@ -500,6 +500,21 @@ systemctl --user start battuta-worker@2.service
 
 Stop/launch/exit failures require an owner decision; no automatic restart or repair.
 
+## Upgrading Spark hosts (FIS-264)
+
+Hosts already running Spark must do both steps before restarting CoS. Without
+them the fixes do not take effect, and CoS will not start.
+
+1. Add `SPARK_LOCAL_TOKEN` to the private environment file if it is missing. Use
+   a shared secret such as `openssl rand -hex 32`, and keep the file private
+   (`chmod 600`). Both CoS and the Herald Spark drills read it.
+2. Replace both Spark drill folders, `spark-triage` and `spark-explore`, under the
+   Herald drills directory with the new versions. Updating only the code does not
+   change the drills that Herald already has.
+
+After the upgrade, a failed Spark drill run alerts CoS, at most once per six
+hours for each job and error.
+
 ## Human acceptance
 
 The human owns provider login/model selection and an authorized worker assignment

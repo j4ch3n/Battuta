@@ -30,6 +30,8 @@ CoS does not run without `SPARK_LOCAL_TOKEN`. Source and release configuration, 
 
 Spark can write simple one-off script drills for owner-requested checks. It uses Herald's drill tools through its own tool set: it creates a `spark-<slug>` drill, revises its code, and schedules it once. Spark never schedules recurring work; recurring checks and bigger drills go to Manager.
 
+A triage run creates or changes a follow-up or drill only when the call cites a new owner message; assistant text never counts. The check does not judge whether that message asked for the change.
+
 - Drill code is kept to one short `drill.py`, around 150 lines at most, with no extra modules. This is a prompt rule; the code does not enforce a line limit.
 - After two failed prepare or test attempts for one drill in one triage run, Spark stops on that drill and sends CoS an escalation. CoS hands it to Manager, which repairs or removes it.
 - Spark has no mailbox and no Telegram access. Its drills, escalations and schedule notes reach the owner only through CoS.
@@ -56,6 +58,6 @@ Live product behavior (owner chat, real model replies, Telegram delivery) is che
 
 Spark writes one file per UTC day to `<CoS private .pi>/spark/logs/spark-YYYY-MM-DD.log`, keeping 30 days. Entries name events, job and seed identifiers, and sanitized errors; they never include chat text or secrets. If a run stops early, check the day's file for `trigger_failed` or `request_rejected` events. A busy run is reported as `trigger_busy`, which is normal when triage and exploration overlap.
 
-The two Spark drill jobs record a failed run when `SPARK_LOCAL_TOKEN` is missing, or CoS rejects the request or does not answer. Herald alerts CoS about it, at most once per cooldown (6 hours by default) for each job and error. Check that CoS is running and that both services read the same token.
+The two Spark drill jobs record a failed run when `SPARK_LOCAL_TOKEN` is missing, or CoS rejects the request or does not answer. Herald alerts CoS about it, at most once per cooldown (6 hours by default) for each job and error, even if a run succeeds in between. Check that CoS is running and that both services read the same token.
 
-When unprocessed chat is longer than one snapshot, Spark works through it oldest first, one chunk per triage run, with a little earlier conversation repeated for context. Nothing unprocessed is skipped, so a long backlog takes several runs.
+When unprocessed chat is longer than one snapshot, Spark works through it oldest first, one chunk per triage run, with a little earlier conversation repeated for context. Nothing unprocessed is skipped, so a long backlog takes several runs. The one exception is the first run on a chat Spark has not processed before: it reads only the last 24 hours (messages without a timestamp count as recent) and never replays older history.

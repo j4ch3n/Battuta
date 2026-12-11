@@ -11,6 +11,8 @@ export interface SparkTurn {
 export const SNAPSHOT_CHAR_BUDGET = 12_000;
 // Earlier text repeated ahead of a backlog chunk; at least the preceding turn is always repeated.
 const SNAPSHOT_OVERLAP_CHARS = 2_000;
+// With no acknowledged cursor yet, only chat this recent is read, so older history is never replayed.
+export const FIRST_RUN_LOOKBACK_MS = 24 * 60 * 60_000;
 
 export interface SparkSnapshot {
   turns: SparkTurn[];
@@ -139,6 +141,9 @@ export function collectSparkSnapshot(
       timestamp = new Date(message.timestamp).toISOString();
     if (message.role === "user") last = { cursor: entry.id, timestamp };
     if (!text) continue;
+    // Untimed messages count as recent.
+    if (ackCursor === null && timestamp && now - Date.parse(timestamp) > FIRST_RUN_LOOKBACK_MS)
+      continue;
     const turn: SparkTurn = {
       cursor: entry.id,
       role: message.role === "user" ? "owner" : "assistant",

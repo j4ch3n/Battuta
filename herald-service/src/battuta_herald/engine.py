@@ -618,7 +618,9 @@ class HeraldEngine:
             run_finished = True
 
             if not dry_run and not is_test:
-                await self.store.clear_failure_alerts(job.id)
+                # Spark drills keep the cooldown across successes, so a flapping CoS cannot re-alert.
+                if job.drill_id not in ("spark-triage", "spark-explore"):
+                    await self.store.clear_failure_alerts(job.id)
                 await self._maybe_mark_completed(job, invoke_result)
 
             return _ExecutionDetails(

@@ -1,5 +1,5 @@
 import type { AgentTool } from "@earendil-works/pi-agent-core";
-import { Type } from "typebox";
+import { Type, type TObject } from "typebox";
 import { Value } from "typebox/value";
 import {
   call,
@@ -57,9 +57,15 @@ export async function runSparkTriage(
         changes.push({ kind: "cancelled", topic });
       },
     };
+    const ownerTimes = new Map(turns.map((turn) => [turn.cursor, turn.timestamp]));
+    // create_follow_up checks its own source cursor and listing changes nothing; the rest are gated.
     tools.push(
-      ...followUpTriageTools(tracked, new Map(turns.map((turn) => [turn.cursor, turn.timestamp]))),
-      ...sparkDrillTools({ call, escalate }),
+      ...[...followUpTriageTools(tracked, ownerTimes), ...sparkDrillTools({ call, escalate })].map(
+        (tool) =>
+          tool.name === "create_follow_up" || tool.name === "list_follow_ups"
+            ? tool
+            : requireOwnerCursor(tool, ownerTimes),
+      ),
     );
   }
   await runSparkWorker({
@@ -69,6 +75,30 @@ export async function runSparkTriage(
     signal,
   });
   return changes;
+}
+
+// A change runs only when it cites a new owner message; assistant turns are never in `owner`.
+function requireOwnerCursor(tool: AgentTool, owner: ReadonlyMap<string, unknown>): AgentTool {
+  return {
+    ...tool,
+    parameters: Type.Object(
+      {
+        ...(tool.parameters as TObject).properties,
+        ownerCursor: Type.String({
+          minLength: 1,
+          maxLength: 256,
+          description: "Cursor of the new owner message that asks for this change.",
+        }),
+      },
+      { additionalProperties: false },
+    ),
+    async execute(id, params, signal, onUpdate) {
+      const { ownerCursor, ...rest } = params as { ownerCursor?: string };
+      if (!ownerCursor || !owner.has(ownerCursor))
+        throw new Error("A new owner message cursor is required");
+      return tool.execute(id, rest, signal, onUpdate);
+    },
+  };
 }
 
 // Only simple script drills for owner-requested checks; anything bigger or recurring goes to CoS.
