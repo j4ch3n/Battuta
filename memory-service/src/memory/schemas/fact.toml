@@ -1,5 +1,5 @@
 type = "fact"
-description = """A standing fact about a project: a constraint, a value, a date, a configuration, a rule. Write one when a specific value or rule is stated that a later task will need; a changed value is a successor of the earlier fact."""
+description = """A standing fact about a project: a constraint, a value, a date, a configuration, a rule. Write one when a specific value or rule is stated that a later task will need; a changed value is a successor of the earlier fact. Name any other label or abbreviation the owner uses for the subject in a body section headed "Also known as", so later searches in that wording find it."""
 key = ["project", "subject"]
 group = "project"
 mode = "upsert"

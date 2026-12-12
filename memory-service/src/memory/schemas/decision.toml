@@ -1,5 +1,5 @@
 type = "decision"
-description = """A choice made in a project and why. Write one when the conversation settles on an approach, rejects an alternative, or changes an earlier choice; a changed choice is a successor of the earlier decision."""
+description = """A choice made in a project and why. Write one when the conversation settles on an approach, rejects an alternative, or changes an earlier choice; a changed choice is a successor of the earlier decision. Name any other label or abbreviation the owner uses for the subject in a body section headed "Also known as", so later searches in that wording find it."""
 key = ["project", "subject"]
 group = "project"
 mode = "upsert"

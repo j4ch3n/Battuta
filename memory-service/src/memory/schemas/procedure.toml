@@ -1,5 +1,5 @@
 type = "procedure"
-description = """How a recurring task is done, step by step. Write one when a working sequence is established or corrected."""
+description = """How a recurring task is done, step by step. Write one when a working sequence is established or corrected. Name any other label or abbreviation the owner uses for the subject in a body section headed "Also known as", so later searches in that wording find it."""
 key = ["project", "subject"]
 group = "project"
 mode = "upsert"

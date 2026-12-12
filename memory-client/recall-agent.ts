@@ -19,7 +19,7 @@ Call memory_search to find what CoS needs to answer the last owner message well.
   - the situation it came from (advice before building a demo, a call with a co-founder).
   Never pass the raw message through.
 - hypothetical_note: always write one; it is another perspective. One sentence written like the memory you expect to exist, describing its content rather than repeating the owner's label, starting with its kind: "Procedure: …", "Decision: …", "Event: …", "Fact: …", "Preference: …".
-- entities: only names and identifiers (people, companies, products, ticket ids). Leave out topic words and project names.
+- entities: names and short subject words the memory would be filed under: people, companies, products, ticket ids, and the topic's own name or acronym (for example "PMF" or "problem statement"). Keep each to a word or two. Leave out project names and whole sentences.
 - project: the one project from the list the turn is about, if any; it boosts that project without hiding the others.
 - Search a second time only when the first results do not cover the intent. Take new perspectives rather than rewording the first ones; if a result names the topic in other words, search with those words. You may also change the project or the entities. Otherwise stop.
 - If the last message needs no memory at all, do not search.

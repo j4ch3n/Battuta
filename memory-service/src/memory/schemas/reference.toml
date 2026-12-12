@@ -1,5 +1,5 @@
 type = "reference"
-description = """Outside material worth keeping: a link, a title, a recommendation, a quoted source. Write one when the conversation names material someone may return to."""
+description = """Outside material worth keeping: a link, a title, a recommendation, a quoted source. Write one when the conversation names material someone may return to. Name any other label or abbreviation the owner uses for the subject in a body section headed "Also known as", so later searches in that wording find it."""
 key = ["project", "subject"]
 group = "project"
 mode = "upsert"
