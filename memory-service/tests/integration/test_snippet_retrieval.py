@@ -29,7 +29,7 @@ SNIPPET = dict(title="Small verified steps for coding agents",
 MATCH = "Claude rewrote half the payments module overnight and now nothing passes. How should I run it next time?"
 NEAR_MISS = "Which unit testing framework should I pick for a new TypeScript library?"
 UNRELATED = "Can you book a table for two at an Italian place on Friday evening?"
-THRESHOLD = 0.45  # memory-client SNIPPET_THRESHOLD; keep both in step when recalibrating
+THRESHOLD = 0.45  # separation bar for snippet_search on a raw message; snippet_find (rewritten queries) uses FIND_FLOOR
 
 
 @pytest.fixture(scope="module")

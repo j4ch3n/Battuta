@@ -85,7 +85,8 @@ Before each reply CoS builds the pre-turn context within a 12-second budget:
 3. Every result of those searches is shown, at most 8 memories, 2 web passages and
    2 snippets per turn. The supplement's results come first. Snippets are searched
    with the same queries, note and entities through `snippet_find`, for owner
-   messages only.
+   messages only. Each source is its own section of the context (long-term
+   memories, web passages, snippets); a source with no results leaves no section.
 4. When the sub-agent's model fails or sends no valid search, the current message is
    searched once directly. A memory service failure or the deadline is reported as
    unavailable memory, never as no matches.
@@ -109,7 +110,7 @@ BM25 runs over the rows their vector scan already loads (the same tokenizer and
 stopwords as long-term search), fused with the vector rank per query; entity names
 match by keyword only. Each passage or snippet keeps its best score across queries,
 and a snippet counts once at its best entry. One qualifies when its vector
-similarity reaches 0.45 or it matches an entity name; a plain keyword match improves
+similarity reaches 0.6 or it matches an entity name; a plain keyword match improves
 its rank but does not qualify it. At most 2 of each are returned per search.
 
 The rest of this section describes `memory_recall`, which the model calls directly.

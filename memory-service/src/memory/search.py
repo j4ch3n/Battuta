@@ -27,8 +27,8 @@ HELD = 5
 LIST_POOL = 20
 RERANK_MEMORIES = 3
 WEB_LIMIT = 2
-# Web passages are not reranked: one qualifies on vector similarity (the snippet threshold) or an entity match.
-WEB_FLOOR = 0.45
+# Web passages are not reranked: one qualifies on vector similarity or an entity match.
+WEB_FLOOR = 0.6
 RERANK_BUDGET_MS = 2500
 TEXT_CHARS = 600
 RERANK_CHARS = 800

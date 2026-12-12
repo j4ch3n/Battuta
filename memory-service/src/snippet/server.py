@@ -16,8 +16,8 @@ from .store import SnippetStore
 
 STRING_LIST = {"type": "array", "items": {"type": "string"}}
 MAX_FIND_QUERIES = 4
-# Lowest vector similarity worth offering without a reranker; test_snippet_retrieval.py calibrates it (match 0.49, near miss 0.35).
-FIND_FLOOR = 0.45
+# Lowest vector similarity worth offering without a reranker; above most unrelated snippets (0.45–0.58 on recall probes).
+FIND_FLOOR = 0.6
 TOOLS = {
     "snippet_add": ("Save a reference snippet as an Obsidian note and index it. Saving the same origin again replaces it.",
                     {"type": "object", "additionalProperties": False, "required": ["title", "summary", "useful_when", "origin", "markdown"],

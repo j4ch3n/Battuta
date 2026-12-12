@@ -192,6 +192,26 @@ describe("preTurnContext", () => {
     expect(text).toContain("snippet_read");
   });
 
+  test.each([
+    ["memories only", [mem("a")], [], 1],
+    ["memories and web", [mem("a"), web("w1")], [], 2],
+    ["snippets only", [], [snip("s1", 0.7)], 1],
+    ["all three", [mem("a"), web("w1")], [snip("s1", 0.7)], 3],
+  ])(
+    "a source with no results leaves no section: %s",
+    async (_, results, snippetResults, sections) => {
+      const memory = service(() => found(results));
+      const snippets = service(() => ({ results: snippetResults }));
+      const text = (await preTurnContext(
+        { memory: memory.client, snippets: snippets.client },
+        input,
+        signal,
+      ))!;
+      const [, , ...body] = text.split("\n");
+      expect(body.filter((line) => line.endsWith(":"))).toHaveLength(sections);
+    },
+  );
+
   test("web passages have their own cap beside the memories", async () => {
     const { client } = service(() =>
       found([
