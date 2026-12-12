@@ -257,7 +257,7 @@ function render(outcomes: SearchOutcome<Searched>[], snippetsAsked: boolean): st
 
 export interface RecallDeps {
   memory: MemoryApi;
-  /** Snippets are searched only for owner messages; mail and scheduled prompts ask for none. */
+  /** Snippets are asked for by default; callers outside the owner conversation (mail, scheduled prompts) pass false. */
   snippetsAsked?: boolean;
   /** The recall sub-agent's model; without one the message itself is searched once. */
   complete?: AgentComplete;
@@ -281,7 +281,8 @@ export async function preTurnContext(
   input: RecallInput,
   signal: AbortSignal,
 ): Promise<string | undefined> {
-  const search = searcher(deps.memory, Boolean(deps.snippetsAsked));
+  const snippetsAsked = deps.snippetsAsked ?? true;
+  const search = searcher(deps.memory, snippetsAsked);
   let outcomes: SearchOutcome<Searched>[] | undefined;
   try {
     if (deps.complete)
@@ -303,5 +304,5 @@ export async function preTurnContext(
     }
   }
   if (!outcomes.length) return undefined;
-  return render(outcomes, Boolean(deps.snippetsAsked));
+  return render(outcomes, snippetsAsked);
 }

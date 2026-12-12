@@ -97,6 +97,7 @@ describe("preTurnContext", () => {
         {
           intent: "who is the client?",
           queries: ["who is the client?"],
+          snippets: true,
           exclude: [],
           limit: MEMORY_CAP,
         },
@@ -132,6 +133,7 @@ describe("preTurnContext", () => {
         hypothetical_note: "Fact: x.",
         entities: ["Acme"],
         project: "mocktest",
+        snippets: true,
         exclude: [],
         limit: MEMORY_CAP,
       },
@@ -199,10 +201,12 @@ describe("preTurnContext", () => {
     expect(text).toContain("snippet_read");
   });
 
-  test("snippets are not requested unless the owner's message asks for them", async () => {
+  test("snippets are requested by default and left out only when the caller says so", async () => {
     const memory = service(() => found([mem("a")]));
     await preTurnContext({ memory: memory.client }, input, signal);
-    expect(memory.calls[0][1]).not.toHaveProperty("snippets");
+    await preTurnContext({ memory: memory.client, snippetsAsked: false }, input, signal);
+    expect(memory.calls[0][1]).toHaveProperty("snippets", true);
+    expect(memory.calls[1][1]).not.toHaveProperty("snippets");
   });
 
   test.each([

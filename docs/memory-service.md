@@ -86,7 +86,7 @@ them. The reply must not wait on memory for longer than that.
    snippets). A line that does not fit is left out whole, never cut. Rationale: the
    block is read on every reply, so the budget bounds prompt size, while the
    per-memory limit keeps one long file from using it all. Snippets are searched
-   with the same queries, note and entities, for owner messages only. Each source is
+   with the same queries, note and entities, by default. Mail and scheduled prompts opt out. Each source is
    its own section; a source with nothing to show leaves no heading.
 4. **Fallback.** If the sub-agent's model fails or sends no valid search, the
    current message is searched once directly. A memory service failure or the
@@ -222,6 +222,6 @@ never read them.
 - **The index** is `~/.battuta/snippet/index.db` (SQLite) and can be rebuilt from
   the notes with `snippet_rebuild`.
 - **Search** is not a tool. Snippets reach CoS only through pre-turn recall, which
-  gets them from `memory_search` when the owner's message asks for them, as described
+  gets them from `memory_search` by default, as described
   under [pre-turn recall](#pre-turn-recall). CoS can open a snippet it saw in that
   context with `snippet_read`; there is no model-facing snippet search.
