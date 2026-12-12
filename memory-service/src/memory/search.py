@@ -2,11 +2,14 @@
 
 Built for CoS's recall sub-agent. Long-term lists are hybrid (BM25 + vectors) per query; entity names are matched by
 keyword only and scored on the fused scale as a single-channel match, so every list shares one scale. Each memory keeps
-its best score across lists. The top memories are held as retrieved; only the next few are reranked against the intent.
+its best score across lists and remembers the query (or note, or entity names) that gave it. The top memories are held as
+retrieved; only the next few are reranked, each against the text that found it joined with the note, so a badly worded
+intent cannot push down a memory another perspective found.
 Web passages are ranked the same way (keyword plus vector per query, entities by keyword) but never reranked.
 """
 import dataclasses
 import re
+import time
 
 from agent_memory.core.access_log import KIND_RECALL, AccessEntry, AccessLog
 from agent_memory.core.database import Database
@@ -76,6 +79,7 @@ class _Hit:
     anchor: str
     heading: str
     recency: float
+    found_by: str
 
 
 class Search:
@@ -111,7 +115,7 @@ class Search:
                 web, sources["ephemeral"] = [], "unavailable"
 
         held = memories[:min(HELD, limit)]
-        extras = self._rerank(intent, memories[len(held):len(held) + RERANK_MEMORIES])[:limit - len(held)]
+        extras = self._rerank(note, memories[len(held):len(held) + RERANK_MEMORIES])[:limit - len(held)]
         results = [self._memory_result(hit, "held") for hit in held]
         results += [self._memory_result(hit, "reranked", score) for score, hit in extras]
         results += [self._web_result(passage) for passage in web]
@@ -122,20 +126,21 @@ class Search:
     def _memories(self, texts, entities, segment, exclude) -> list[_Hit]:
         best: dict[str, _Hit] = {}
 
-        def keep(hit, score):
+        def keep(hit, score, found_by):
             if hit.type == OVERVIEW or hit.name in exclude:
                 return
             if hit.name not in best or score > best[hit.name].score:
-                best[hit.name] = _Hit(score, hit.name, hit.anchor, hit.heading, hit.recency)
+                best[hit.name] = _Hit(score, hit.name, hit.anchor, hit.heading, hit.recency, found_by)
 
         hybrid = Recall(self.store)
         for text in texts:
             for hit in hybrid.recall(text, limit=LIST_POOL, log=False):
-                keep(hit, hit.relevance)
+                keep(hit, hit.relevance, text)
         if entities:
+            names = " ".join(entities)
             keyword = Recall(_KeywordStore(self.store))
-            for rank, hit in enumerate(keyword.recall(" ".join(entities), limit=LIST_POOL, log=False), 1):
-                keep(hit, single_channel(rank))
+            for rank, hit in enumerate(keyword.recall(names, limit=LIST_POOL, log=False), 1):
+                keep(hit, single_channel(rank), names)
         hits = []
         for hit in best.values():
             record = self.store.find(hit.name)
@@ -146,12 +151,22 @@ class Search:
             hits.append(hit)
         return sorted(hits, key=lambda hit: (-hit.score, hit.name))
 
-    def _rerank(self, intent, hits) -> list[tuple[float, _Hit]]:
+    def _rerank(self, note, hits) -> list[tuple[float, _Hit]]:
+        """Scores each hit, in rank order, against the text that found it joined with the note; one shared time budget,
+        so when it runs out the lower-ranked hits go unscored."""
         if not hits or self.reads.reranker is None:
             return []
-        documents = [f"{hit.name}\n{self._text(self.store.find(hit.name), hit)}"[:RERANK_CHARS] for hit in hits]
-        scores = self.reads.rerank(intent, documents, RERANK_BUDGET_MS)["scores"]
-        scored = [(score, hit) for score, hit in zip(scores, hits) if score is not None and score >= MIN_RERANK_SCORE]
+        deadline = time.monotonic() + RERANK_BUDGET_MS / 1000
+        scored = []
+        for hit in hits:
+            remaining = int((deadline - time.monotonic()) * 1000)
+            if remaining <= 0:
+                break
+            query = hit.found_by if not note or hit.found_by == note else f"{hit.found_by}\n{note}"
+            document = f"{hit.name}\n{self._text(self.store.find(hit.name), hit)}"[:RERANK_CHARS]
+            [score] = self.reads.rerank(query, [document], remaining)["scores"]
+            if score is not None and score >= MIN_RERANK_SCORE:
+                scored.append((score, hit))
         return sorted(scored, key=lambda entry: -entry[0])
 
     def _text(self, record, hit) -> str:

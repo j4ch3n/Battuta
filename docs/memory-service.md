@@ -79,8 +79,11 @@ Before each reply CoS builds the pre-turn context within a 12-second budget:
    between them (the current message last, channel metadata such as `[telegram]`,
    `[time]` and `[reply|from:…]` removed, at most 4,000 characters) and the project
    list. It runs on the session's model with one tool, `memory_search`, and makes at
-   most two searches: the main search and, only when the first results do not cover
-   the intent, a supplement. It may also decide no memory is needed, and then the
+   most two searches. Each search takes queries from deliberately different
+   perspectives (the owner's label, what the memory would contain, the situation it
+   came from) and a hypothetical note, because a memory is often stored in words the
+   owner never used. The searches are the main search and, only when the first
+   results do not cover the intent, a supplement. It may also decide no memory is needed, and then the
    previous context stays. No model turn follows the second search.
 3. Every result of those searches is shown, at most 8 memories, 2 web passages and
    2 snippets per turn. The supplement's results come first. Snippets are searched
@@ -95,15 +98,20 @@ Only the newest pre-turn context stays in the conversation. The owner card
 (global overview plus one line per project) is injected at session start and after
 compaction.
 
-`memory_search` runs each query and the hypothetical note through hybrid search,
-and the entity names through keyword search only, scored as a single-channel match
-on the fused scale so all lists share one scale. Each memory keeps its best score
-across the lists. `project` multiplies that project's scores by 1.2 without hiding
-other projects; overviews are never returned and `exclude` drops ids already shown.
-The top 5 memories are held as retrieved. The next 3 are reranked against `intent`,
-and those scoring at least 0.1 fill the rest of `limit`; the reranker reads at most
-800 characters of each. Only returned memories are written to the access log, with
-the intent as the query.
+`memory_search` runs each query and the hypothetical note through hybrid search, and
+the entity names through keyword search only, scored as a single-channel match on
+the fused scale so all lists share one scale. Each memory keeps its best score
+across the lists and remembers which query, note or entity list gave it. `project`
+multiplies that project's scores by 1.2 without hiding other projects; overviews are
+never returned and `exclude` drops ids already shown. The top 5 memories are held as
+retrieved. Each of the next 3 is reranked against the text that found it joined with
+the hypothetical note (the note alone when the note found it), not against `intent`,
+so a badly worded intent cannot cut a memory that another perspective found. Those
+scoring at least 0.1 fill the rest of `limit`. The reranker reads at most 800
+characters of each memory, and all rerank pairs of one search are scored in rank
+order within a shared 2.5-second budget, so the lowest-ranked go unscored when it
+runs out. Only returned memories are written to the access log, with the intent as
+the query.
 
 Web passages and snippets are never reranked. Neither store has a keyword index, so
 BM25 runs over the rows their vector scan already loads (the same tokenizer and

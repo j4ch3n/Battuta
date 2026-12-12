@@ -4,6 +4,7 @@ from unittest import mock
 import pytest
 from agent_memory.core.database import Database
 
+from memory import search as search_module
 from memory.reads import Reads
 from memory.search import HELD, Search, clean
 from helpers import FakeReranker, entity, passage
@@ -38,10 +39,36 @@ def test_holds_best_matches_then_adds_reranked_extras_within_limit(store):
     vias = [item["via"] for item in result["results"]]
     assert vias[:HELD] == ["held"] * HELD
     assert len(result["results"]) <= 6
-    assert reranker.calls[0][0] == "find the client"
+    assert {query for query, _ in reranker.calls} == {"Acme client"}
     reranked = [item for item in result["results"] if item["via"] == "reranked"]
     assert all(item["score"] >= 0.1 for item in reranked)
     assert result["status"] == "ok"
+
+
+def test_each_pooled_memory_is_reranked_against_the_text_that_found_it(store):
+    store.record(**fact("mocktest", "kiwi", "Kiwi orchard harvest"))
+    store.record(**fact("mocktest", "violin", "Violin lessons weekly"))
+    store.record(**entity("mocktest", "zephyrine", "Zephyrine signed"))
+    reranker = FakeReranker(scores=lambda documents: [0.9] * len(documents))
+    note = "Fact: violin lessons happen weekly."
+    with mock.patch.object(search_module, "HELD", 0):
+        result = search(store, reranker=reranker, queries=["kiwi orchard harvest"], hypothetical_note=note, entities=["Zephyrine"])
+    asked = {(query, document.split("\n")[0]) for query, documents in reranker.calls for document in documents}
+    assert {query for query, _ in asked} <= {"kiwi orchard harvest\n" + note, note, "Zephyrine\n" + note}
+    assert ("kiwi orchard harvest\n" + note, "mocktest-fact-kiwi") in asked
+    assert (note, "mocktest-fact-violin") in asked
+    assert {item["via"] for item in result["results"]} == {"reranked"}
+
+
+def test_rerank_pairs_share_one_budget_in_rank_order(store):
+    store.record(**fact("mocktest", "kiwi", "Kiwi orchard harvest"))
+    store.record(**fact("mocktest", "violin", "Violin lessons weekly"))
+    reranker = FakeReranker(scores=lambda documents: [0.9] * len(documents))
+    clock = iter([0.0, 0.0, 100.0])
+    with mock.patch.object(search_module, "HELD", 0), mock.patch.object(search_module, "time", SimpleNamespace(monotonic=lambda: next(clock))):
+        result = search(store, reranker=reranker, queries=["kiwi orchard harvest", "violin lessons weekly"])
+    assert len(reranker.calls) == 1
+    assert [item["id"] for item in result["results"]] == [reranker.calls[0][1][0].split("\n")[0]]
 
 
 def test_memory_keeps_its_best_score_across_queries(store):

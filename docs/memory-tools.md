@@ -25,9 +25,10 @@ scores}`, one score per document in order; `null` marks a document the budget or
 missing reranker left unscored.
 
 `memory_search` (`/mcp` only) serves CoS's pre-turn recall sub-agent. It takes
-`intent` (required, what the turn is looking for and what the reranker scores
-against), `queries` (1–3), an optional `hypothetical_note` (one sentence written
-like the expected memory), `entities` (up to 5 names or ids, keyword match only),
+`intent` (required, what the turn is looking for; it labels the access log),
+`queries` (1–3, each from a different perspective), a `hypothetical_note` (one
+sentence written like the expected memory; optional, but the sub-agent always sends
+one), `entities` (up to 5 names or ids, keyword match only),
 an optional `project` (a score boost, not a filter; unknown names are ignored),
 `exclude` (ids already shown) and `limit` (1–8 memories, default 8). It returns
 `{status: "ok" | "no_match", sources, project, results}`: up to `limit` memories,
