@@ -72,7 +72,7 @@ exposure, endpoint settings, and diagnostics.
 ## Bot exposure
 
 - **CoS** loads the memory client extension: owner card, pre-reply recall, the
-  `memory_recall` and `memory_types` tools, and `memory_dream`. Its MCP
+  `memory_search` and `memory_types` tools, and `memory_dream`. Its MCP
   configuration disables the memory server, so the model cannot call write or
   dream tools directly.
 - **Manager** selects the `project-memory` skill and connects to the read-only

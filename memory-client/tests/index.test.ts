@@ -84,7 +84,7 @@ test("injects the owner card and recalls before each owner message", async () =>
   });
   const { pi, tools, handle } = fakePi();
   memoryClient(pi, client as MemoryClient, () => undefined);
-  expect([...tools.keys()]).toEqual(["memory_recall", "memory_types"]);
+  expect([...tools.keys()]).toEqual(["memory_search", "memory_types"]);
   await handle("session_start", {});
   const sections: Record<string, string> = {};
   const event = {

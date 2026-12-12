@@ -195,17 +195,17 @@ physical cleanup may be retried on startup.
 
 ## Endpoints
 
-| Endpoint                    | Clients                    | Tools                                                                                         |
-| --------------------------- | -------------------------- | --------------------------------------------------------------------------------------------- |
-| `/mcp`                      | CoS memory client, CoS MCP | All, including `memory_profile`, `memory_dream_start`, `memory_dream_status`, `memory_health` |
-| `/mcp/read` (stateless)     | Manager, `battuta-project` | `memory_recall`, `memory_types`, `memory_project_overview`, `memory_project_descriptions`     |
-| `POST /archive`             | CoS memory client          | NDJSON conversation upload, at most 8 MiB, loopback only                                      |
-| `POST /ephemeral/documents` | CoS and Spark capture      | Internal textual source capture, at most 9 MiB per request, loopback only                     |
-| `/snippet/mcp` (stateless)  | CoS snippet extension      | `snippet_add`, `snippet_read`, `snippet_rebuild`                                              |
+| Endpoint                    | Clients                    | Tools                                                                                                      |
+| --------------------------- | -------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `/mcp`                      | CoS memory client, CoS MCP | All, including `memory_profile`, `memory_dream_start`, `memory_dream_status`, `memory_health`              |
+| `/mcp/read` (stateless)     | Manager, `battuta-project` | `memory_search`, `memory_recall`, `memory_types`, `memory_project_overview`, `memory_project_descriptions` |
+| `POST /archive`             | CoS memory client          | NDJSON conversation upload, at most 8 MiB, loopback only                                                   |
+| `POST /ephemeral/documents` | CoS and Spark capture      | Internal textual source capture, at most 9 MiB per request, loopback only                                  |
+| `/snippet/mcp` (stateless)  | CoS snippet extension      | `snippet_add`, `snippet_read`, `snippet_rebuild`                                                           |
 
 CoS's MCP entry uses `/mcp` but exposes only `memory_forget`,
 `memory_project_overview` and `memory_project_descriptions`; the CoS memory client
-already provides `memory_recall` and `memory_types`. CoS calls `memory_forget` only
+already provides `memory_search` and `memory_types`. CoS calls `memory_forget` only
 on the owner's confirmation or instruction. Manager stays read-only on `/mcp/read`.
 See the [tool reference](memory-tools.md) for arguments and results.
 

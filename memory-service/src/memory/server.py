@@ -63,7 +63,7 @@ TOOLS = {
                                                                     "successor": {"type": "string", "minLength": 1}}}},
                                "reason": {"type": "string", "minLength": 1}, "owner_confirmation": {"type": "string", "minLength": 1}}}),
 }
-READ_TOOLS = ("recall", "types", "project_overview", "project_descriptions")
+READ_TOOLS = ("recall", "search", "types", "project_overview", "project_descriptions")
 
 
 class MemoryApi:
