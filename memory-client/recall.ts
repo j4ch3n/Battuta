@@ -19,7 +19,10 @@ export const MEMORY_CAP = 8;
 export const WEB_CAP = 2;
 /** Saved snippets shown across all searches of one turn; they are not reranked. */
 export const SNIPPET_CAP = 2;
-const LINE_CHARS = 600;
+/** Most text a saved snippet's summary line carries. Memory and web lines arrive already capped by the service. */
+const SNIPPET_CHARS = 600;
+/** Whole memory block CoS reads per turn: lines are kept in rank order and never cut mid-line. */
+export const TURN_CHARS = 4_000;
 const SUMMARY_CHARS = 160;
 const SENSITIVE_PARAM = /token|key|secret|password|passwd|auth|credential|session|signature|sig/i;
 
@@ -90,22 +93,37 @@ export function failureReason(error: unknown): string {
   return "the memory service returned an unexpected response";
 }
 
+function flatten(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}
+
 function clip(text: string, chars: number): string {
-  const flat = text.replace(/\s+/g, " ").trim();
+  const flat = flatten(text);
   return flat.length > chars ? `${flat.slice(0, chars - 1)}…` : flat;
 }
 
 function resultLine(result: Found["results"][number]): string {
   if (result.source === "ephemeral")
-    return `- ${clip(result.item.text, LINE_CHARS)} [${result.item.title} (${sourceUrl(result.item.url)})]`;
+    return `- ${flatten(result.item.text)} [${result.item.title} (${sourceUrl(result.item.url)})]`;
   const { abstract, text, type, project } = result.item;
   const body = text && !text.includes(abstract) ? `${abstract} — ${text}` : text || abstract;
-  return `- ${clip(body, LINE_CHARS)} [${type}/${project}]`;
+  return `- ${flatten(body)} [${type}/${project}]`;
 }
 
 function snippetLine(hit: SnippetHit): string {
   const when = hit.matched.kind === "useful_when" ? ` Useful when: ${hit.matched.text}.` : "";
-  return `- ${hit.title} (snippet ${hit.id}, ${hit.origin}).${when} ${clip(hit.summary, LINE_CHARS)}`;
+  return `- ${hit.title} (snippet ${hit.id}, ${hit.origin}).${when} ${clip(hit.summary, SNIPPET_CHARS)}`;
+}
+
+/** Keeps lines in order while they fit the remaining budget; the first that does not fit ends the list. */
+function take(lines: string[], budget: { left: number }): string[] {
+  const kept: string[] = [];
+  for (const line of lines) {
+    if (line.length > budget.left) break;
+    kept.push(line);
+    budget.left -= line.length;
+  }
+  return kept;
 }
 
 /** A heading and its lines; an empty section is left out entirely. */
@@ -235,13 +253,15 @@ function render(outcomes: SearchOutcome<Searched>[], snippetsAsked: boolean): st
   const warning = unavailable.size
     ? `Memory incomplete: ${[...unavailable].join(", ")} search unavailable. Do not treat missing results as no matches.`
     : "";
+  // One budget for the whole block, spent in source order: memories, then web passages, then snippets.
+  const budget = { left: TURN_CHARS };
   // Each source is its own section; a source with nothing to show leaves no heading behind.
   const sections = [
-    ...section("Long-term memories:", memories.map(resultLine)),
-    ...section("Web passages (pages read earlier):", web.map(resultLine)),
+    ...section("Long-term memories:", take(memories.map(resultLine), budget)),
+    ...section("Web passages (pages read earlier):", take(web.map(resultLine), budget)),
     ...section(
       "Snippets (the owner's saved sources; open one with snippet_read before relying on it and cite its source):",
-      snippets.map(snippetLine),
+      take(snippets.map(snippetLine), budget),
     ),
   ];
   const context = sections.length

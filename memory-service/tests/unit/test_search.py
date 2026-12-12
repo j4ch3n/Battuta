@@ -174,3 +174,31 @@ def test_access_log_records_only_returned_memories(store):
 def test_rejects_invalid_arguments(store, arguments):
     with pytest.raises(ValueError):
         Search(Reads(store)).search(arguments)
+
+
+PAYMENT_TERMS = "Payment terms apply to every invoice. " * 30
+MATCHED_SECTION = "## Terms\n" + "Net thirty days after invoice. " * 80
+
+
+def test_rerank_reads_a_shorter_window_than_the_result_returns(store):
+    store.record(**entity("mocktest", "acme-terms", "Acme payment terms", body=PAYMENT_TERMS))
+    assert search_module.RERANK_CHARS < len(PAYMENT_TERMS.strip()) <= search_module.RESULT_CHARS
+    reranker = FakeReranker(scores=lambda documents: [0.9] * len(documents))
+    with mock.patch.object(search_module, "HELD", 0):
+        result = search(store, reranker=reranker, queries=["Acme payment terms"])
+    documents = [document for _, batch in reranker.calls for document in batch]
+    assert documents and all(len(document) <= search_module.RERANK_CHARS for document in documents)
+    assert result["results"][0]["item"]["text"] == PAYMENT_TERMS.strip()
+
+
+@pytest.mark.parametrize(("body", "shown"), [
+    ("Acme signed in March. Payment is net 30.", "Acme signed in March. Payment is net 30."),
+    (MATCHED_SECTION, MATCHED_SECTION),
+], ids=["fits-whole", "matched-section-clipped"])
+def test_result_text_is_the_full_body_within_the_generation_limit(store, body, shown):
+    store.record(**entity("mocktest", "acme-ltd", "Acme Ltd is the client", body=body))
+    text = search(store, queries=["Acme Ltd"])["results"][0]["item"]["text"]
+    assert len(text) <= search_module.RESULT_CHARS
+    assert shown.startswith(text) or text in shown
+    if len(body) <= search_module.RESULT_CHARS:
+        assert text == body

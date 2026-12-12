@@ -33,8 +33,11 @@ WEB_LIMIT = 2
 # Web passages are not reranked: one qualifies on vector similarity or an entity match.
 WEB_FLOOR = 0.6
 RERANK_BUDGET_MS = 2500
-TEXT_CHARS = 600
+# Reranker input per candidate: the reranker's cost grows with passage length, so it reads a short window only.
 RERANK_CHARS = 800
+# Generation limit: the most text one returned memory or web passage carries. A memory whose full body fits is returned
+# whole; a longer one returns its matched section, clipped to this limit.
+RESULT_CHARS = 1500
 PROJECT_BOOST = 1.2
 # Channel metadata the bot runtime adds to owner messages; it carries no meaning for search.
 MARKERS = re.compile(r"\[(?:telegram|reply\|from:[^\]]*)\]|\[time\][^\n]*", re.IGNORECASE)
@@ -172,15 +175,25 @@ class Search:
     def _text(self, record, hit) -> str:
         return self.reads._matched_text(record, hit) if record else ""
 
+    def _result_text(self, record, hit) -> str:
+        body = record.body.strip()
+        if body and len(body) <= RESULT_CHARS:
+            return body
+        matched = self._text(record, hit)
+        # A match on the abstract alone has no body section to show, so the body's opening stands in for it.
+        if not body or not matched or matched == record.abstract:
+            return body[:RESULT_CHARS] or matched[:RESULT_CHARS]
+        return matched[:RESULT_CHARS]
+
     def _memory_result(self, hit, via, score=None) -> dict:
         record = self.store.find(hit.name)
         return {"source": "memory", "id": hit.name, "via": via, "score": round(hit.score if score is None else score, 6),
                 "item": {"name": record.name, "type": record.type, "project": project_of(record), "abstract": record.abstract,
-                         "updated": record.updated, "text": self._text(record, hit)[:TEXT_CHARS]}}
+                         "updated": record.updated, "text": self._result_text(record, hit)}}
 
     def _web_result(self, passage) -> dict:
         return {"source": "ephemeral", "id": passage["id"], "via": "retrieved", "score": round(passage["score"], 6),
-                "item": {"title": passage["title"], "url": passage["url"], "text": passage["text"][:TEXT_CHARS]}}
+                "item": {"title": passage["title"], "url": passage["url"], "text": passage["text"][:RESULT_CHARS]}}
 
     def _log(self, names, intent):
         if not names:

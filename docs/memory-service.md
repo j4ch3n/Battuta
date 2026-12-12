@@ -80,9 +80,14 @@ them. The reply must not wait on memory for longer than that.
    second search.
 3. **What is shown.** Every result of those searches is shown, capped at 8
    memories, 2 web passages and 2 snippets per turn. The supplement's results come
-   first. Snippets are searched with the same queries, note and entities, for owner
-   messages only. Each source is its own section; a source with nothing to show
-   leaves no heading.
+   first. Each memory returns its full body when the body fits **1,500 characters**;
+   a longer one returns its matched section, clipped to that limit. The whole block
+   is held to a **4,000-character budget**, spent in source order (memories, web,
+   snippets). A line that does not fit is left out whole, never cut. Rationale: the
+   block is read on every reply, so the budget bounds prompt size, while the
+   per-memory limit keeps one long file from using it all. Snippets are searched
+   with the same queries, note and entities, for owner messages only. Each source is
+   its own section; a source with nothing to show leaves no heading.
 4. **Fallback.** If the sub-agent's model fails or sends no valid search, the
    current message is searched once directly. A memory service failure or the
    deadline is reported as unavailable memory, never as no matches.
@@ -106,6 +111,10 @@ Overviews are never returned, and `exclude` drops ids already shown.
   memory that another perspective found. A reranked memory is kept only at a
   reranker score of **0.1 or higher**. The threshold applies only when the reranker
   ran, because retrieval similarity is on a different scale.
+- **Reranker input:** the reranker reads only the first **800 characters** of each
+  candidate. That window is separate from what is returned, so a memory can be
+  ranked on its opening and shown in full. Rationale: the reranker's cost grows
+  with passage length.
 - **Rerank budget:** reranking shares one **2.5-second budget** per search, and
   lower-ranked candidates go unscored when it runs out. This keeps the 12-second
   turn budget intact.

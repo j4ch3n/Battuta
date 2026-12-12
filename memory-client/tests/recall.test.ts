@@ -1,7 +1,14 @@
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { describe, expect, test, vi } from "vitest";
 import { MemoryError, type MemoryApi } from "../mcp-client.ts";
-import { MEMORY_CAP, NO_MEMORY, preTurnContext, SNIPPET_CAP, WEB_CAP } from "../recall.ts";
+import {
+  MEMORY_CAP,
+  NO_MEMORY,
+  preTurnContext,
+  SNIPPET_CAP,
+  TURN_CHARS,
+  WEB_CAP,
+} from "../recall.ts";
 
 const signal = new AbortController().signal;
 const input = {
@@ -258,4 +265,18 @@ describe("preTurnContext", () => {
       "invalid source",
     );
   });
+});
+
+test("memory lines stop at the per-turn budget, whole and in rank order", async () => {
+  const long = "x".repeat(1_500);
+  const { client } = service(() =>
+    found(Array.from({ length: MEMORY_CAP }, (_, i) => mem(`m${i}`, `abstract m${i}`, long))),
+  );
+  const text = (await preTurnContext({ memory: client }, input, signal))!;
+  const lines = text.split("\n").filter((line) => line.startsWith("- "));
+  expect(lines.length).toBeGreaterThan(0);
+  expect(lines.length).toBeLessThan(MEMORY_CAP);
+  expect(lines[0]).toContain("abstract m0");
+  expect(lines.every((line) => line.endsWith("[entity/mocktest]"))).toBe(true);
+  expect(lines.reduce((sum, line) => sum + line.length, 0)).toBeLessThanOrEqual(TURN_CHARS);
 });
