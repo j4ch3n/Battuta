@@ -19,7 +19,6 @@ QUERY_CHARS = 500
 NOTE_CHARS = 1000
 ENTITY_CHARS = 80
 WEB_LIMIT = 2
-WEB_FLOOR = 0.6
 SNIPPET_LIMIT = 2
 SNIPPET_FLOOR = 0.6
 # Channel metadata the bot runtime adds to owner messages; it carries no meaning for search.
@@ -67,7 +66,7 @@ class Search:
         # The sources are independent stores, so they run at the same time; a failure in one is its own.
         tasks = {"memories": lambda: self.reads.memories(texts, entities, exclude, segment, note, limit)}
         if self.reads.ephemeral is not None:
-            tasks["ephemeral"] = lambda: self.reads.ephemeral.find(texts, entities, exclude, WEB_LIMIT, WEB_FLOOR)
+            tasks["ephemeral"] = lambda: self.reads.ephemeral.find(texts, entities, exclude, WEB_LIMIT)
         if arguments.get("snippets") is True and self.reads.snippets is not None:
             tasks["snippets"] = lambda: self.reads.snippets.find(texts, entities, exclude, SNIPPET_LIMIT, SNIPPET_FLOOR)
         sources.update({name: "ok" for name in tasks if name not in sources})

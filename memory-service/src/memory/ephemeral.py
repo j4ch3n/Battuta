@@ -322,7 +322,8 @@ class EphemeralStore:
                 return False
         return True
 
-    def find(self, queries, entities=(), exclude=(), limit=2, floor=0.0):
+    # The web passage vector floor: a passage qualifies on vector similarity this high, or on an entity name match.
+    def find(self, queries, entities=(), exclude=(), limit=2, floor=0.6):
         """Passages for several queries at once, keyword plus vector, best first. A passage qualifies when its vector
         similarity reaches `floor` or it matches an entity name; `score` is the fused rank score, `similarity` the vector one."""
         with self._locked():

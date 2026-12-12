@@ -48,8 +48,7 @@ def test_web_passages_are_added_without_reranking(store):
     assert result["results"][-1] == {"source": "ephemeral", "id": "page:0", "via": "retrieved", "score": 0.4,
                                      "item": {"title": "Page", "url": "https://example.org/page", "text": "Acme pricing page"}}
     assert all("pricing page" not in text for _, documents in reranker.calls for text in documents)
-    texts, entities, exclude, limit, floor = asked[0]
-    assert (texts, entities, exclude, limit) == (["Acme pricing"], ["Acme"], {"old:1"}, 2)
+    assert asked[0] == (["Acme pricing"], ["Acme"], {"old:1"}, 2)
 
 
 def test_access_log_records_only_returned_memories(store):

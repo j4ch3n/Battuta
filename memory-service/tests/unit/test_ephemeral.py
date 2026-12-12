@@ -4,6 +4,7 @@ import os
 import sqlite3
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from unittest import mock
 
 import pytest
 
@@ -362,3 +363,6 @@ def test_find_ranks_by_keyword_and_vector_with_floor_entities_exclude_and_limit(
     assert found[0]["similarity"] == pytest.approx(1.0)
     assert [hit["document_id"] for hit in store.find(["Acme pricing"], ["Zephyrine"], floor=2.0)] == [ids["person"]]
     assert store.find(["Acme pricing"], exclude=[found[0]["id"]], limit=1)[0]["document_id"] == ids["person"]
+    with mock.patch.object(store.embedder, "embed_query", return_value=[0.0, 1.0]):
+        assert store.find(["Acme pricing"], limit=8) == []
+        assert [hit["document_id"] for hit in store.find(["Acme pricing"], ["Zephyrine"], limit=8)] == [ids["person"]]
