@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from memory.reads import Reads
-from helpers import entity
+from helpers import FakeReranker, entity, passage
 
 
 def overview(store, project, day, abstract, body):
@@ -84,29 +84,8 @@ def test_types_lists_conversation_types_only(reads):
     assert "overview" not in [item["type"] for item in reads.types()]
 
 
-def passage(document, text, score=0.5, title="Page"):
-    return {"document_id": document, "chunk": 0, "title": title, "url": f"https://example.org/{document}", "text": text, "score": score}
-
-
 def without_score(item):
     return {key: value for key, value in item.items() if key != "score"}
-
-
-class FakeReranker:
-    def __init__(self, scores=None, fails=False):
-        self.scores, self.fails, self.calls = scores, fails, []
-        self.deadlines = []
-
-    def score(self, query, documents):
-        self.calls.append((query, list(documents)))
-        if self.fails:
-            raise RuntimeError("model unavailable")
-        return self.scores(documents) if callable(self.scores) else self.scores
-
-    def score_within(self, query, documents, deadline):
-        self.deadlines.append(deadline)
-        scores = self.score(query, documents)
-        return [None] * len(documents) if scores is None else list(scores)
 
 
 @pytest.mark.parametrize("filters", [{}, {"projects": ["mocktest"]}, {"types": ["entity"]}, {"projects": ["mocktest"], "types": ["entity"]}])

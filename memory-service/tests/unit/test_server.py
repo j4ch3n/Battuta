@@ -29,6 +29,13 @@ def rpc(client, path, method, params=None, headers=None):
                        headers={**MCP_HEADERS, **(headers or {})})
 
 
+def full_session(client):
+    init = rpc(client, "/mcp", "initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}})
+    session = {"mcp-session-id": init.headers["mcp-session-id"]}
+    client.post("/mcp", json={"jsonrpc": "2.0", "method": "notifications/initialized"}, headers={**MCP_HEADERS, **session})
+    return session
+
+
 def test_read_endpoint_lists_only_read_tools_and_answers_single_post(client):
     tools = {tool["name"] for tool in rpc(client, "/mcp/read", "tools/list").json()["result"]["tools"]}
     assert tools == {"memory_recall", "memory_types", "memory_project_overview", "memory_project_descriptions"}
@@ -46,9 +53,7 @@ def test_forget_is_on_full_endpoint_only(client, store):
     refused = rpc(client, "/mcp/read", "tools/call", {"name": "memory_forget", "arguments": arguments}).json()
     assert refused["result"]["structuredContent"]["error"]["code"] == "invalid_request"
     assert store.find(slug).is_active()
-    init = rpc(client, "/mcp", "initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}})
-    session = {"mcp-session-id": init.headers["mcp-session-id"]}
-    client.post("/mcp", json={"jsonrpc": "2.0", "method": "notifications/initialized"}, headers={**MCP_HEADERS, **session})
+    session = full_session(client)
     full_tools = {tool["name"] for tool in rpc(client, "/mcp", "tools/list", headers=session).json()["result"]["tools"]}
     assert "memory_forget" in full_tools
     reply = rpc(client, "/mcp", "tools/call", {"name": "memory_forget", "arguments": arguments}, headers=session).json()
@@ -88,6 +93,19 @@ def test_protocol_full_endpoint_tools_and_dream_start(store, tmp_path):
     assert {"memory_dream_start", "memory_dream_status", "memory_profile", "memory_rerank"} <= names
     assert started.structuredContent["data"] == {"status": "already_running"}
     assert status.structuredContent["data"]["status"] == "idle"
+
+
+def test_search_is_on_full_endpoint_only(client, store):
+    store.record(**entity("mocktest", "acme-ltd", "Acme Ltd is the client"))
+    session = full_session(client)
+    full = {tool["name"] for tool in rpc(client, "/mcp", "tools/list", headers=session).json()["result"]["tools"]}
+    assert "memory_search" in full
+    found = rpc(client, "/mcp", "tools/call", {"name": "memory_search", "arguments": {"intent": "client", "queries": ["Acme client"]}}, headers=session).json()
+    assert [item["id"] for item in found["result"]["structuredContent"]["data"]["results"]] == ["mocktest-entity-acme-ltd"]
+    invalid = rpc(client, "/mcp", "tools/call", {"name": "memory_search", "arguments": {"intent": "client", "queries": []}}, headers=session).json()
+    assert invalid["result"]["structuredContent"]["error"]["code"] == "invalid_request"
+    refused = rpc(client, "/mcp/read", "tools/call", {"name": "memory_search", "arguments": {"intent": "client", "queries": ["Acme"]}}).json()
+    assert refused["result"]["structuredContent"]["error"]["code"] == "invalid_request"
 
 
 def test_protocol_unexpected_errors_do_not_leak():

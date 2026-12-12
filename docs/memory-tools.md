@@ -17,12 +17,24 @@ For successful recall, `data` includes `results`: a ranked list of
 `{source: "memory" | "ephemeral", score, item}` pairs, with `item` holding the
 matched chunk. `memories` and `ephemeral` hold the same items by source.
 `reranked` is `false` when retrieval similarity was used instead of the reranker.
-`rerank: false` (CoS pre-turn only) skips the reranker and returns retrieval scores.
+`rerank: false` skips the reranker and returns retrieval scores.
 
 `memory_rerank` (`/mcp` only) scores caller-chosen passages within `budget_ms`
 (1–10000). It takes up to 10 `documents` and returns `{status: "ok", reranked,
 scores}`, one score per document in order; `null` marks a document the budget or a
 missing reranker left unscored.
+
+`memory_search` (`/mcp` only) serves CoS's pre-turn recall sub-agent. It takes
+`intent` (required, what the turn is looking for and what the reranker scores
+against), `queries` (1–3), an optional `hypothetical_note` (one sentence written
+like the expected memory), `entities` (up to 5 names or ids, keyword match only),
+an optional `project` (a score boost, not a filter; unknown names are ignored),
+`exclude` (ids already shown) and `limit` (1–8, default 8). It returns `{status:
+"ok" | "no_match", sources, project, results}`; each result is `{source: "memory" |
+"ephemeral", id, via: "held" | "reranked", score, item}`, memory items carrying
+`{name, type, project, abstract, updated, text}` and web items `{title, url, text}`.
+`no_match` means every source answered and nothing matched. See
+[pre-turn recall](memory-service.md#pre-turn-recall) for how results are chosen.
 Query responses include `sources: {memories: "ok" | "unavailable", ephemeral:
 "ok" | "unavailable"}`. A failed source contributes no items, but the other
 source's results remain available. Failure is not the same as no matches.
@@ -59,7 +71,7 @@ with the change still applied.
 The CoS memory client registers these for CoS's model:
 
 - `memory_recall {projects?, types?, query?}` and `memory_types`: the read tools above.
-  CoS's pre-turn context uses `memory_recall` with `rerank: false` and `memory_rerank`.
+  CoS's pre-turn context does not use them: its recall sub-agent calls `memory_search`.
 - `memory_dream {force_clear_lock?}`: take the dream lock, start the dream in
   the background and return `started` at once. It returns `already_running`
   while this CoS's dream runs, and `lock_found` with the lock's `pid` and

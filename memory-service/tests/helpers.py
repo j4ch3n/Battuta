@@ -79,3 +79,24 @@ def mounted(mount):
             yield
 
     return Starlette(routes=routes, lifespan=lifespan)
+
+
+def passage(document, text, score=0.5, title="Page"):
+    return {"document_id": document, "chunk": 0, "title": title, "url": f"https://example.org/{document}", "text": text, "score": score}
+
+
+class FakeReranker:
+    def __init__(self, scores=None, fails=False):
+        self.scores, self.fails, self.calls = scores, fails, []
+        self.deadlines = []
+
+    def score(self, query, documents):
+        self.calls.append((query, list(documents)))
+        if self.fails:
+            raise RuntimeError("model unavailable")
+        return self.scores(documents) if callable(self.scores) else self.scores
+
+    def score_within(self, query, documents, deadline):
+        self.deadlines.append(deadline)
+        scores = self.score(query, documents)
+        return [None] * len(documents) if scores is None else list(scores)

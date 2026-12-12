@@ -1,0 +1,143 @@
+from types import SimpleNamespace
+from unittest import mock
+
+import pytest
+from agent_memory.core.database import Database
+
+from memory.reads import Reads
+from memory.search import HELD, Search, clean
+from helpers import FakeReranker, entity, passage
+
+
+def fact(project, subject, abstract):
+    return {"type": "fact", "fields": {"project": project, "subject": subject}, "abstract": abstract}
+
+
+def search(store, ephemeral=None, reranker=None, **arguments):
+    return Search(Reads(store, ephemeral, reranker)).search({"intent": "find the client", **arguments})
+
+
+def ids(result):
+    return [item["id"] for item in result["results"]]
+
+
+@pytest.mark.parametrize(("text", "expected"), [
+    ("[telegram] What about Acme?\n\n[time] 2026-12-12 01:47:53 +00:00", "What about Acme?"),
+    ("[telegram] ok\n\n[reply|from:7236046159] earlier note", "ok earlier note"),
+    ("plain text", "plain text"),
+], ids=["telegram-and-time", "reply-marker", "plain"])
+def test_clean_strips_channel_metadata(text, expected):
+    assert clean(text) == expected
+
+
+def test_holds_best_matches_then_adds_reranked_extras_within_limit(store):
+    for index in range(8):
+        store.record(**fact("mocktest", f"acme-{index}", f"Acme client note {index}"))
+    reranker = FakeReranker(scores=lambda documents: [0.9 if "note-5" in text or "acme-5" in text else 0.05 for text in documents])
+    result = search(store, reranker=reranker, queries=["Acme client"], limit=6)
+    vias = [item["via"] for item in result["results"]]
+    assert vias[:HELD] == ["held"] * HELD
+    assert len(result["results"]) <= 6
+    assert reranker.calls[0][0] == "find the client"
+    reranked = [item for item in result["results"] if item["via"] == "reranked"]
+    assert all(item["score"] >= 0.1 for item in reranked)
+    assert result["status"] == "ok"
+
+
+def test_memory_keeps_its_best_score_across_queries(store):
+    store.record(**entity("mocktest", "acme-ltd", "Acme Ltd is the client"))
+    store.record(**fact("mocktest", "invoice", "Invoices go out monthly"))
+    result = search(store, queries=["Acme Ltd client", "monthly invoices"])
+    assert ids(result).count("mocktest-entity-acme-ltd") == 1
+    assert set(ids(result)) == {"mocktest-entity-acme-ltd", "mocktest-fact-invoice"}
+
+
+def test_exclude_drops_returned_ids(store):
+    store.record(**entity("mocktest", "acme-ltd", "Acme Ltd is the client"))
+    store.record(**fact("mocktest", "acme-contract", "The Acme contract runs to 2027"))
+    result = search(store, queries=["Acme"], exclude=["mocktest-entity-acme-ltd"])
+    assert ids(result) == ["mocktest-fact-acme-contract"]
+
+
+@pytest.mark.parametrize(("project", "first"), [(None, "battuta-entity-acme-ltd"), ("mocktest", "mocktest-entity-acme-ltd")],
+                         ids=["no-project", "project-boost"])
+def test_project_boosts_without_excluding_others(store, project, first):
+    store.record(**entity("battuta", "acme-ltd", "Acme Ltd is the client"))
+    store.record(**entity("mocktest", "acme-ltd", "Acme Ltd is the client"))
+    result = search(store, queries=["Acme Ltd client"], **({"project": project} if project else {}))
+    assert ids(result)[0] == first
+    assert len(ids(result)) == 2
+    assert result["project"] == project
+
+
+def test_unknown_project_is_ignored(store):
+    store.record(**entity("mocktest", "acme-ltd", "Acme Ltd is the client"))
+    result = search(store, queries=["Acme"], project="atlas")
+    assert ids(result) == ["mocktest-entity-acme-ltd"]
+    assert result["project"] is None
+
+
+def test_entities_match_by_keyword_only(store):
+    store.record(**entity("mocktest", "zephyrine", "Zephyrine signed the pilot"))
+    queried = []
+    original = store.embedder.embed_query
+    with mock.patch.object(store.embedder, "embed_query", side_effect=lambda text: queried.append(text) or original(text)):
+        result = search(store, queries=["unrelated words entirely"], entities=["Zephyrine"])
+    assert "mocktest-entity-zephyrine" in ids(result)
+    assert all("Zephyrine" not in text for text in queried)
+
+
+def test_overviews_are_never_returned(store):
+    with store.overview_writes():
+        store.record(type="overview", fields={"project": "mocktest", "subject": "2026-12-01"}, abstract="Acme client overview", body="Acme.")
+    store.record(**entity("mocktest", "acme-ltd", "Acme Ltd is the client"))
+    assert ids(search(store, queries=["Acme client"])) == ["mocktest-entity-acme-ltd"]
+
+
+def test_no_match_only_when_every_source_answered(store):
+    assert search(store, queries=["Acme"]) | {"sources": None} == {"status": "no_match", "sources": None, "project": None, "results": []}
+    ephemeral = mock.Mock()
+    ephemeral.search.side_effect = RuntimeError("private failure")
+    failed = search(store, ephemeral, queries=["Acme"])
+    assert failed["status"] == "ok"
+    assert failed["sources"] == {"memories": "ok", "ephemeral": "unavailable"}
+    assert "private" not in str(failed)
+
+
+def test_web_passage_competes_in_the_rerank_pool(store):
+    ephemeral = SimpleNamespace(search=lambda query, limit: [passage("page", "Acme pricing page", 0.4)])
+    reranker = FakeReranker(scores=lambda documents: [0.8] * len(documents))
+    result = search(store, ephemeral, reranker, queries=["Acme pricing"])
+    assert result["results"] == [{"source": "ephemeral", "id": "page:0", "via": "reranked", "score": 0.8,
+                                  "item": {"title": "Page", "url": "https://example.org/page", "text": "Acme pricing page"}}]
+
+
+def test_without_reranker_only_held_memories_return(store):
+    for index in range(HELD + 2):
+        store.record(**fact("mocktest", f"acme-{index}", f"Acme client note {index}"))
+    assert [item["via"] for item in search(store, queries=["Acme client"])["results"]] == ["held"] * HELD
+
+
+def test_access_log_records_only_returned_memories(store):
+    store.record(**entity("mocktest", "acme-ltd", "Acme Ltd is the client"))
+    store.record(**fact("mocktest", "invoice", "Invoices go out monthly"))
+    with Database(store.layout).connect() as connection:
+        before = connection.execute("SELECT count(*) FROM access_log").fetchone()[0]
+    search(store, queries=["Acme Ltd", "Acme client"], exclude=["mocktest-fact-invoice"])
+    with Database(store.layout).connect() as connection:
+        rows = connection.execute("SELECT name, query FROM access_log").fetchall()[before:]
+    assert [(row["name"], row["query"]) for row in rows] == [("mocktest-entity-acme-ltd", "find the client")]
+
+
+@pytest.mark.parametrize("arguments", [
+    {"intent": "", "queries": ["Acme"]},
+    {"intent": "x", "queries": []},
+    {"intent": "x", "queries": ["a", "b", "c", "d"]},
+    {"intent": "x", "queries": "Acme"},
+    {"intent": "x", "queries": ["Acme"], "entities": ["a"] * 6},
+    {"intent": "x", "queries": ["Acme"], "limit": 9},
+    {"intent": "x", "queries": ["Acme"], "limit": True},
+], ids=["no-intent", "no-queries", "too-many-queries", "queries-not-list", "too-many-entities", "limit-high", "limit-bool"])
+def test_rejects_invalid_arguments(store, arguments):
+    with pytest.raises(ValueError):
+        Search(Reads(store)).search(arguments)

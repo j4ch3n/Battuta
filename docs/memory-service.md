@@ -66,18 +66,44 @@ maps its inputs:
 | `query` only         | Search all projects                               |
 | `types`              | Narrows any of the above                          |
 
-Unknown projects or types return `status: invalid` with the valid lists. Before
-each reply CoS runs one pre-turn context build with a 4-second budget. It asks
-`memory_recall` for 10 long-term memories with `rerank: false`, and searches
-snippets for owner messages only, both concurrently. The top 5 long-term memories
-are held as given. From the rest of memory, web passages and snippets, the
-client takes at most 6 candidates, round-robin across channels so each channel's
-best is scored first, and sends them to `memory_rerank` with 350-character
-passages. The reranker gets the budget that remains; candidates it does not reach
-are dropped, and at most 4 reranked extras are added to the held memories. Only the
-newest pre-turn context stays in the conversation. The owner card
+Unknown projects or types return `status: invalid` with the valid lists.
+
+### Pre-turn recall
+
+Before each reply CoS builds the pre-turn context within a 12-second budget:
+
+1. Messages too short to carry meaning (`ok`, `thanks`, `好的`) skip recall, and the
+   previous context stays. Letters and digits count once, CJK characters three
+   times; below 9 the message is skipped.
+2. The recall sub-agent reads the last three owner turns with the assistant replies
+   between them (the current message last, channel metadata such as `[telegram]`,
+   `[time]` and `[reply|from:…]` removed, at most 4,000 characters) and the project
+   list. It runs on the session's model with one tool, `memory_search`, and makes at
+   most two searches: the main search and, only when the first results do not cover
+   the intent, a supplement. It may also decide no memory is needed, and then the
+   previous context stays. No model turn follows the second search.
+3. Every result of those searches is shown, at most 8 memories or web passages and
+   2 snippets. The supplement's results come first. Snippets are searched with the
+   same queries for owner messages only.
+4. When the sub-agent's model fails or sends no valid search, the current message is
+   searched once directly. A memory service failure or the deadline is reported as
+   unavailable memory, never as no matches.
+
+Only the newest pre-turn context stays in the conversation. The owner card
 (global overview plus one line per project) is injected at session start and after
 compaction.
+
+`memory_search` runs each query and the hypothetical note through hybrid search,
+and the entity names through keyword search only, scored as a single-channel match
+on the fused scale so all lists share one scale. Each memory keeps its best score
+across the lists. `project` multiplies that project's scores by 1.2 without hiding
+other projects; overviews are never returned and `exclude` drops ids already shown.
+The top 5 memories are held as retrieved. The next 3 memories and the best web
+passage are reranked against `intent`, and those scoring at least 0.1 fill the rest
+of `limit`. Only returned memories are written to the access log, with the intent as
+the query.
+
+The rest of this section describes `memory_recall`, which the model calls directly.
 
 Every query searches long-term memory and the ephemeral index concurrently. Each
 search returns twice its output size: long-term returns `2 × limit` matched chunks
@@ -103,9 +129,9 @@ service logs the fallback without query or page text.
 Project and type filters constrain only long-term search. Ephemeral passages
 belong to the global scope, so they are always included. The response reports
 each source as `ok` or `unavailable`, preserving the other source's results on
-failure. An unavailable source is not treated as having no matches. Recall
-never calls a language model, so pre-turn latency is the search plus one
-reranker pass per candidate.
+failure. An unavailable source is not treated as having no matches.
+`memory_recall` never calls a language model, so its latency is the search plus
+one reranker pass per candidate.
 
 CoS and Spark capture successful textual direct `fetch_content` results into
 the ephemeral store, including authenticated results. Credentials, headers,

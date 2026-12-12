@@ -16,6 +16,7 @@ from .dream import DreamState, catalog_from_cli, start_dream
 from .ephemeral import EphemeralStore
 from .forget import SOFT_MAX_FORGET, forget
 from .reads import Reads
+from .search import Search
 
 MAX_ARCHIVE_BYTES = 8 * 1024 * 1024
 MAX_DOCUMENT_REQUEST_BYTES = 9 * 1024 * 1024
@@ -33,6 +34,15 @@ TOOLS = {
                "or no reranker runs. Scores are relevance probabilities. Used by the CoS pre-turn context.",
                {"type": "object", "properties": {"query": {"type": "string", "minLength": 1}, "documents": {"type": "array", "items": {"type": "string"}, "maxItems": 10},
                 "budget_ms": {"type": "integer", "minimum": 1, "maximum": 10000}}, "required": ["query", "documents", "budget_ms"], "additionalProperties": False}),
+    "search": ("Search long-term memory and web passages for one intent with up to 3 queries, an optional hypothetical memory note "
+               "and entity names (keyword match only). project boosts that project's memories without excluding others; exclude drops "
+               "ids already returned. Returns at most limit results: the best memories as retrieved, then reranked extras. "
+               "Status ok, or no_match when every source answered and nothing matched. Used by the CoS pre-turn recall.",
+               {"type": "object", "required": ["intent", "queries"], "additionalProperties": False,
+                "properties": {"intent": {"type": "string", "minLength": 1}, "queries": {**STRING_LIST, "minItems": 1, "maxItems": 3},
+                               "hypothetical_note": {"type": "string"}, "entities": {**STRING_LIST, "maxItems": 5},
+                               "project": {"type": "string"}, "exclude": {**STRING_LIST, "maxItems": 50},
+                               "limit": {"type": "integer", "minimum": 1, "maximum": 8}}}),
     "types": ("List the memory types and when each is written, for choosing recall types.", EMPTY),
     "project_overview": ("Read one project's overview. Status ok, not_written, or unknown_project with the valid projects.",
                          {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"], "additionalProperties": False}),
@@ -72,6 +82,8 @@ class MemoryApi:
                                      arguments.get("rerank", True) is not False)
         if name == "rerank":
             return self.reads.rerank(str(arguments.get("query") or ""), arguments.get("documents"), int(arguments.get("budget_ms") or 0))
+        if name == "search":
+            return Search(self.reads).search(arguments)
         if name == "types":
             return {"types": self.reads.types()}
         if name == "project_overview":
