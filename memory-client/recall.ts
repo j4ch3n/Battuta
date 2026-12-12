@@ -33,11 +33,20 @@ const memoryItem = z.object({
   text: z.string(),
 });
 const webItem = z.object({ title: z.string(), url: z.string(), text: z.string() });
+const snippetHit = z.object({
+  id: z.string(),
+  title: z.string(),
+  origin: z.string(),
+  summary: z.string(),
+  score: z.number(),
+  matched: z.object({ kind: z.string(), text: z.string() }),
+});
 const searchSchema = z.object({
   status: z.enum(["ok", "no_match"]),
   sources: z.object({
     memories: z.enum(["ok", "unavailable"]),
     ephemeral: z.enum(["ok", "unavailable"]).optional(),
+    snippets: z.enum(["ok", "unavailable"]).optional(),
   }),
   results: z.array(
     z.discriminatedUnion("source", [
@@ -45,18 +54,7 @@ const searchSchema = z.object({
       z.object({ source: z.literal("ephemeral"), id: z.string(), item: webItem }),
     ]),
   ),
-});
-const snippetSchema = z.object({
-  results: z.array(
-    z.object({
-      id: z.string(),
-      title: z.string(),
-      origin: z.string(),
-      summary: z.string(),
-      score: z.number(),
-      matched: z.object({ kind: z.string(), text: z.string() }),
-    }),
-  ),
+  snippets: z.array(snippetHit).optional(),
 });
 
 type Found = z.infer<typeof searchSchema>;
@@ -167,57 +165,36 @@ function summarize(searched: Searched): string {
   ].join("\n");
 }
 
-async function findSnippets(
-  snippets: MemoryApi,
-  texts: string[],
-  entities: string[],
-  exclude: string[],
-  signal: AbortSignal,
-): Promise<SnippetHit[]> {
-  const data = await snippets.call(
-    "snippet_find",
-    {
-      queries: texts.map((text) => redact(text)),
-      ...(entities.length ? { entities } : {}),
-      exclude,
-      limit: SNIPPET_CAP,
-    },
-    signal,
-  );
-  return snippetSchema.parse(data).results;
-}
-
-/** One memory_search, plus a snippet_find on the same texts and entities when snippets are asked for. */
-function searcher(memory: MemoryApi, snippets?: MemoryApi) {
+/** One memory_search; snippets come back on the same call when the owner's message asks for them. */
+function searcher(memory: MemoryApi, snippetsAsked: boolean) {
   return async (
     args: SearchArgs,
     exclude: string[],
     signal: AbortSignal,
   ): Promise<SearchOutcome<Searched>> => {
-    const texts = [...args.queries, ...(args.hypothetical_note ? [args.hypothetical_note] : [])];
     const request = {
       intent: redact(args.intent),
       queries: args.queries.map((query) => redact(query)),
       ...(args.hypothetical_note ? { hypothetical_note: redact(args.hypothetical_note) } : {}),
       ...(args.entities?.length ? { entities: args.entities } : {}),
       ...(args.project ? { project: args.project } : {}),
+      ...(snippetsAsked ? { snippets: true } : {}),
       exclude,
       limit: MEMORY_CAP,
     };
-    let searched: Searched;
+    let found: Found;
     try {
-      const [found, hits] = await Promise.all([
-        memory.call("memory_search", request, signal).then((data) => searchSchema.parse(data)),
-        snippets
-          ? findSnippets(snippets, texts, args.entities ?? [], exclude, signal).catch(
-              () => undefined,
-            )
-          : Promise.resolve([] as SnippetHit[]),
-      ]);
-      searched = { found, snippets: hits };
+      found = searchSchema.parse(await memory.call("memory_search", request, signal));
     } catch (error) {
       throw new SearchFailure(error);
     }
+    // Snippets that were asked for but not searched are unavailable, not empty.
+    const snippets = snippetsAsked
+      ? found.sources.snippets === "ok"
+        ? (found.snippets ?? [])
+        : undefined
+      : [];
+    const searched: Searched = { found, snippets };
     return {
       args,
       ids: [
@@ -280,8 +257,8 @@ function render(outcomes: SearchOutcome<Searched>[], snippetsAsked: boolean): st
 
 export interface RecallDeps {
   memory: MemoryApi;
-  /** Snippets are searched only for owner messages; mail and scheduled prompts pass none. */
-  snippets?: MemoryApi;
+  /** Snippets are searched only for owner messages; mail and scheduled prompts ask for none. */
+  snippetsAsked?: boolean;
   /** The recall sub-agent's model; without one the message itself is searched once. */
   complete?: AgentComplete;
 }
@@ -304,7 +281,7 @@ export async function preTurnContext(
   input: RecallInput,
   signal: AbortSignal,
 ): Promise<string | undefined> {
-  const search = searcher(deps.memory, deps.snippets);
+  const search = searcher(deps.memory, Boolean(deps.snippetsAsked));
   let outcomes: SearchOutcome<Searched>[] | undefined;
   try {
     if (deps.complete)
@@ -326,5 +303,5 @@ export async function preTurnContext(
     }
   }
   if (!outcomes.length) return undefined;
-  return render(outcomes, Boolean(deps.snippets));
+  return render(outcomes, Boolean(deps.snippetsAsked));
 }

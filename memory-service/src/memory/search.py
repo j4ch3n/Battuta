@@ -10,6 +10,7 @@ Web passages are ranked the same way (keyword plus vector per query, entities by
 import dataclasses
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 from agent_memory.core.access_log import KIND_RECALL, AccessEntry, AccessLog
 from agent_memory.core.database import Database
@@ -39,8 +40,19 @@ RERANK_CHARS = 800
 # whole; a longer one returns its matched section, clipped to this limit.
 RESULT_CHARS = 1500
 PROJECT_BOOST = 1.2
+# Share of a fused score that recency can take away: a memory at the recency floor keeps 1 - share * (1 - floor) of its score.
+RECENCY_SHARE = 0.5
+# Pre-turn snippets: at most 2, each needing vector similarity of at least the floor or an entity match. The floor matches
+# the snippet store's own pre-turn floor; it is kept here so memory does not import the snippet package.
+SNIPPET_LIMIT = 2
+SNIPPET_FLOOR = 0.6
 # Channel metadata the bot runtime adds to owner messages; it carries no meaning for search.
 MARKERS = re.compile(r"\[(?:telegram|reply\|from:[^\]]*)\]|\[time\][^\n]*", re.IGNORECASE)
+
+
+def recency_factor(recency: float) -> float:
+    """Softens the fused score toward newer memories; a strong older match still outranks a weak new one."""
+    return 1 - RECENCY_SHARE * (1 - recency)
 
 
 def clean(text: str) -> str:
@@ -106,25 +118,34 @@ class Search:
 
         texts = [*queries, *([note] if note else [])]
         sources = {"memories": "ok", **({"ephemeral": "ok"} if self.reads.ephemeral is not None else {})}
-        try:
-            memories = self._memories(texts, entities, segment, exclude)
-        except Exception:
-            memories, sources["memories"] = [], "unavailable"
-        web = []
+        # Long-term and web lookups are independent stores, so they run at the same time; a failure in one is its own.
+        tasks = {"memories": lambda: self._memories(texts, entities, segment, exclude)}
         if self.reads.ephemeral is not None:
-            try:
-                web = self.reads.ephemeral.find(texts, entities, exclude, WEB_LIMIT, WEB_FLOOR)
-            except Exception:
-                web, sources["ephemeral"] = [], "unavailable"
+            tasks["ephemeral"] = lambda: self.reads.ephemeral.find(texts, entities, exclude, WEB_LIMIT, WEB_FLOOR)
+        if arguments.get("snippets") is True and self.reads.snippets is not None:
+            tasks["snippets"] = lambda: self.reads.snippets.find(texts, entities, exclude, SNIPPET_LIMIT, SNIPPET_FLOOR)
+        sources.update({name: "ok" for name in tasks if name not in sources})
+        found = {}
+        with ThreadPoolExecutor(max_workers=len(tasks)) as workers:
+            futures = {name: workers.submit(task) for name, task in tasks.items()}
+            for name, future in futures.items():
+                try:
+                    found[name] = future.result()
+                except Exception:
+                    found[name] = []
+                    sources[name] = "unavailable"
+        memories, web, snippets = found["memories"], found.get("ephemeral", []), found.get("snippets", [])
 
         held = memories[:min(HELD, limit)]
-        extras = self._rerank(note, memories[len(held):len(held) + RERANK_MEMORIES])[:limit - len(held)]
+        extras, reranked = self._rerank(note, memories[len(held):len(held) + RERANK_MEMORIES])
+        extras = extras[:limit - len(held)]
         results = [self._memory_result(hit, "held") for hit in held]
         results += [self._memory_result(hit, "reranked", score) for score, hit in extras]
         results += [self._web_result(passage) for passage in web]
         self._log([result["id"] for result in results if result["source"] == "memory"], intent)
-        status = "ok" if results or "unavailable" in sources.values() else "no_match"
-        return {"status": status, "sources": sources, "project": self.store.segment(project) if segment else None, "results": results}
+        status = "ok" if results or snippets or "unavailable" in sources.values() else "no_match"
+        return {"status": status, "sources": sources, "reranked": reranked, "project": self.store.segment(project) if segment else None,
+                "results": results, "snippets": snippets}
 
     def _memories(self, texts, entities, segment, exclude) -> list[_Hit]:
         best: dict[str, _Hit] = {}
@@ -151,16 +172,17 @@ class Search:
                 continue
             if segment and project_of(record) == segment:
                 hit.score *= PROJECT_BOOST
+            hit.score *= recency_factor(hit.recency)
             hits.append(hit)
         return sorted(hits, key=lambda hit: (-hit.score, hit.name))
 
-    def _rerank(self, note, hits) -> list[tuple[float, _Hit]]:
+    def _rerank(self, note, hits) -> tuple[list[tuple[float, _Hit]], bool]:
         """Scores each hit, in rank order, against the text that found it joined with the note; one shared time budget,
-        so when it runs out the lower-ranked hits go unscored."""
+        so when it runs out the lower-ranked hits go unscored. Also reports whether any hit actually received a score."""
         if not hits or self.reads.reranker is None:
-            return []
+            return [], False
         deadline = time.monotonic() + RERANK_BUDGET_MS / 1000
-        scored = []
+        scored, reranked = [], False
         for hit in hits:
             remaining = int((deadline - time.monotonic()) * 1000)
             if remaining <= 0:
@@ -168,9 +190,12 @@ class Search:
             query = hit.found_by if not note or hit.found_by == note else f"{hit.found_by}\n{note}"
             document = f"{hit.name}\n{self._text(self.store.find(hit.name), hit)}"[:RERANK_CHARS]
             [score] = self.reads.rerank(query, [document], remaining)["scores"]
-            if score is not None and score >= MIN_RERANK_SCORE:
+            if score is None:
+                continue
+            reranked = True
+            if score >= MIN_RERANK_SCORE:
                 scored.append((score, hit))
-        return sorted(scored, key=lambda entry: -entry[0])
+        return sorted(scored, key=lambda entry: -entry[0]), reranked
 
     def _text(self, record, hit) -> str:
         return self.reads._matched_text(record, hit) if record else ""
@@ -189,7 +214,7 @@ class Search:
         record = self.store.find(hit.name)
         return {"source": "memory", "id": hit.name, "via": via, "score": round(hit.score if score is None else score, 6),
                 "item": {"name": record.name, "type": record.type, "project": project_of(record), "abstract": record.abstract,
-                         "updated": record.updated, "text": self._result_text(record, hit)}}
+                         "updated": record.updated, "heading": hit.heading, "text": self._result_text(record, hit)}}
 
     def _web_result(self, passage) -> dict:
         return {"source": "ephemeral", "id": passage["id"], "via": "retrieved", "score": round(passage["score"], 6),

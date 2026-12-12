@@ -36,7 +36,7 @@ def test_one_model_load_serves_both_parts(tmp_path, monkeypatch):
         memory, snippets = tools(client, "/mcp/read"), tools(client, "/snippet/mcp")
     assert len(loaded) == 1 and opened["snippets"] is loaded[0]
     assert "memory_recall" in memory and not any(name.startswith("snippet_") for name in memory)
-    assert snippets == {"snippet_add", "snippet_search", "snippet_find", "snippet_read", "snippet_rebuild"}
+    assert snippets == {"snippet_add", "snippet_read", "snippet_rebuild"}
 
 
 @pytest.mark.parametrize("package,forbidden", [

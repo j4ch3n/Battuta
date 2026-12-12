@@ -13,13 +13,15 @@ def create_app(config, load_embedder, open_memory=open_memory_store, open_snippe
     security = TransportSecuritySettings(enable_dns_rebinding_protection=True, allowed_hosts=["127.0.0.1:*", "localhost:*", "[::1]:*"],
                                          allowed_origins=[])
     memory_routes, run_memory = memory_mount(config, lambda: open_memory(config, holder["embedder"]), security, lambda: holder["embedder"],
-                                             lambda: holder.get("reranker"))
-    snippet_routes, run_snippets = snippet_mount(lambda: open_snippets(holder["embedder"]), security)
+                                             lambda: holder.get("reranker"), lambda: holder.get("snippets"))
+    snippet_routes, run_snippets = snippet_mount(lambda: holder["snippets"], security)
 
     @asynccontextmanager
     async def lifespan(_app):
         holder["embedder"] = load_embedder()
         holder["reranker"] = load_reranker()
+        # One snippet store serves both the /snippet/mcp route and memory_search, so both see the same index.
+        holder["snippets"] = open_snippets(holder["embedder"])
         try:
             async with run_memory(), run_snippets():
                 yield

@@ -102,6 +102,11 @@ Each query and the note run through hybrid search; entity names run through
 keyword search only. All lists are scored on one fused scale so they can be
 compared. Each memory keeps its best score and remembers the perspective that found
 it. A project's matches get a score boost, but other projects are not hidden.
+Recency then softens each score toward newer memories. Recency is the library's
+age factor (half-life 180 days, floor 0.25); the score keeps `1 - 0.5 × (1 - recency)` of
+itself, so a memory at the floor keeps 62.5%. Rationale: a strong older match still
+outranks a weak new one. The adjustment runs before the top-5 cut, so held memories
+and the reranked pool follow the same order.
 Overviews are never returned, and `exclude` drops ids already shown.
 
 - **Held:** the top 5 memories are kept as retrieved. Rationale: the strongest
@@ -196,7 +201,7 @@ physical cleanup may be retried on startup.
 | `/mcp/read` (stateless)     | Manager, `battuta-project` | `memory_recall`, `memory_types`, `memory_project_overview`, `memory_project_descriptions`     |
 | `POST /archive`             | CoS memory client          | NDJSON conversation upload, at most 8 MiB, loopback only                                      |
 | `POST /ephemeral/documents` | CoS and Spark capture      | Internal textual source capture, at most 9 MiB per request, loopback only                     |
-| `/snippet/mcp` (stateless)  | CoS snippet extension      | `snippet_add`, `snippet_search`, `snippet_find`, `snippet_read`, `snippet_rebuild`            |
+| `/snippet/mcp` (stateless)  | CoS snippet extension      | `snippet_add`, `snippet_read`, `snippet_rebuild`                                              |
 
 CoS's MCP entry uses `/mcp` but exposes only `memory_forget`,
 `memory_project_overview` and `memory_project_descriptions`; the CoS memory client
@@ -216,6 +221,7 @@ never read them.
   fails and nothing is indexed.
 - **The index** is `~/.battuta/snippet/index.db` (SQLite) and can be rebuilt from
   the notes with `snippet_rebuild`.
-- **Search** is hybrid. Pre-turn recall uses `snippet_find`, which takes several
-  queries and entity names at once, as described under
-  [pre-turn recall](#pre-turn-recall).
+- **Search** is not a tool. Snippets reach CoS only through pre-turn recall, which
+  gets them from `memory_search` when the owner's message asks for them, as described
+  under [pre-turn recall](#pre-turn-recall). CoS can open a snippet it saw in that
+  context with `snippet_read`; there is no model-facing snippet search.

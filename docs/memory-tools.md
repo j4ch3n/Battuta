@@ -30,15 +30,18 @@ missing reranker left unscored.
 sentence written like the expected memory; optional, but the sub-agent always sends
 one), `entities` (up to 5 names or ids, keyword match only),
 an optional `project` (a score boost, not a filter; unknown names are ignored),
-`exclude` (ids already shown) and `limit` (1–8 memories, default 8). It returns
-`{status: "ok" | "no_match", sources, project, results}`: up to `limit` memories,
+`exclude` (ids already shown), `limit` (1–8 memories, default 8) and `snippets` (`true` also
+returns up to 2 saved snippets scoring at least 0.6 on vector similarity or matching an entity).
+It returns `{status: "ok" | "no_match", sources, reranked, project, results, snippets}`: up to `limit` memories,
 then up to 2 web passages that are not reranked. Each result is `{source: "memory" |
 "ephemeral", id, via: "held" | "reranked" | "retrieved", score, item}`, memory items carrying
-`{name, type, project, abstract, updated, text}` and web items `{title, url, text}`.
+`{name, type, project, abstract, updated, heading, text}` and web items `{title, url, text}`.
+`heading` is the matched section's heading. `reranked` is `true` when the reranker scored at least one
+candidate, and `false` when it was unavailable or no candidate was reranked.
 `no_match` means every source answered and nothing matched. See
 [pre-turn recall](memory-service.md#pre-turn-recall) for how results are chosen.
 Query responses include `sources: {memories: "ok" | "unavailable", ephemeral:
-"ok" | "unavailable"}`. A failed source contributes no items, but the other
+"ok" | "unavailable"}`, plus `snippets` when snippets were asked for. A failed source contributes no items, but the other
 source's results remain available. Failure is not the same as no matches.
 Ephemeral passages are global, so project and type filters do not remove them.
 Project-only overview requests return no `results` and an empty `ephemeral`

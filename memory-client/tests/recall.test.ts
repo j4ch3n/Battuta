@@ -33,12 +33,14 @@ const web = (id: string, url = "https://example.org/p?sig=abc&lang=en#part") => 
 });
 const found = (
   results: unknown[],
-  sources: Record<string, string> = { memories: "ok", ephemeral: "ok" },
+  sources: Record<string, string> = { memories: "ok", ephemeral: "ok", snippets: "ok" },
+  snippets: unknown[] = [],
 ) => ({
-  status: results.length ? "ok" : "no_match",
+  status: results.length || snippets.length ? "ok" : "no_match",
   sources,
   project: null,
   results,
+  snippets,
 });
 const snip = (id: string, score: number) => ({
   id,
@@ -173,30 +175,34 @@ describe("preTurnContext", () => {
     expect(calls).toHaveLength(1);
   });
 
-  test("snippets are found once per search with its queries, note, entities and exclusions", async () => {
-    const memory = service(() => found([mem("a")]));
+  test("snippets come back on each memory_search, with exclusions carried into the supplement", async () => {
     let call = 0;
-    const snippets = service(() => ({
-      results: call++ ? [snip("s3", 0.6)] : [snip("s1", 0.9), snip("s2", 0.5)],
-    }));
+    const memory = service(() =>
+      call++
+        ? found([mem("a")], undefined, [snip("s3", 0.6)])
+        : found([mem("a")], undefined, [snip("s1", 0.9), snip("s2", 0.5)]),
+    );
     const complete = agent(
       { intent: "main", queries: ["q1"], hypothetical_note: "Fact: y.", entities: ["Acme"] },
       { intent: "supplement", queries: ["q2"] },
     );
     const text = (await preTurnContext(
-      { memory: memory.client, snippets: snippets.client, complete },
+      { memory: memory.client, snippetsAsked: true, complete },
       input,
       signal,
     ))!;
-    expect(snippets.calls[0]).toEqual([
-      "snippet_find",
-      { queries: ["q1", "Fact: y."], entities: ["Acme"], exclude: [], limit: SNIPPET_CAP },
-    ]);
-    expect(snippets.calls[1][1].exclude).toEqual(["a", "s1", "s2"]);
+    expect(memory.calls[0][1]).toMatchObject({ snippets: true, entities: ["Acme"] });
+    expect(memory.calls[1][1].exclude).toEqual(["a", "s1", "s2"]);
     expect(text.match(/\(snippet /g)).toHaveLength(SNIPPET_CAP);
     expect(text.indexOf("Snippet s3")).toBeLessThan(text.indexOf("Snippet s1"));
     expect(text).not.toContain("Snippet s2");
     expect(text).toContain("snippet_read");
+  });
+
+  test("snippets are not requested unless the owner's message asks for them", async () => {
+    const memory = service(() => found([mem("a")]));
+    await preTurnContext({ memory: memory.client }, input, signal);
+    expect(memory.calls[0][1]).not.toHaveProperty("snippets");
   });
 
   test.each([
@@ -207,10 +213,9 @@ describe("preTurnContext", () => {
   ])(
     "a source with no results leaves no section: %s",
     async (_, results, snippetResults, sections) => {
-      const memory = service(() => found(results));
-      const snippets = service(() => ({ results: snippetResults }));
+      const memory = service(() => found(results, undefined, snippetResults));
       const text = (await preTurnContext(
-        { memory: memory.client, snippets: snippets.client },
+        { memory: memory.client, snippetsAsked: true },
         input,
         signal,
       ))!;
@@ -236,19 +241,19 @@ describe("preTurnContext", () => {
   test.each([
     [
       "an unavailable memory source",
-      found([], { memories: "unavailable", ephemeral: "ok" }),
-      {},
+      found([], { memories: "unavailable", ephemeral: "ok", snippets: "ok" }),
+      false,
       "memories",
     ],
-    ["a failed snippet search", found([]), { snippets: true }, "snippets"],
-  ])("%s is reported, not read as no matches", async (_label, reply, options, name) => {
+    [
+      "a failed snippet search",
+      found([], { memories: "ok", ephemeral: "ok", snippets: "unavailable" }),
+      true,
+      "snippets",
+    ],
+  ])("%s is reported, not read as no matches", async (_label, reply, snippetsAsked, name) => {
     const memory = service(() => reply);
-    const snippets = service(() => Promise.reject(new Error("down")));
-    const text = await preTurnContext(
-      { memory: memory.client, ...("snippets" in options ? { snippets: snippets.client } : {}) },
-      input,
-      signal,
-    );
+    const text = await preTurnContext({ memory: memory.client, snippetsAsked }, input, signal);
     expect(text).toBe(
       `Memory incomplete: ${name} search unavailable. Do not treat missing results as no matches.`,
     );

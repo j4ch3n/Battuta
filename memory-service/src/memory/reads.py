@@ -18,8 +18,8 @@ logger = logging.getLogger(__name__)
 
 
 class Reads:
-    def __init__(self, store, ephemeral=None, reranker=None):
-        self.store, self.ephemeral, self.reranker = store, ephemeral, reranker
+    def __init__(self, store, ephemeral=None, reranker=None, snippets=None):
+        self.store, self.ephemeral, self.reranker, self.snippets = store, ephemeral, reranker, snippets
 
     def types(self) -> list[dict]:
         return [{"type": schema.type, "description": schema.description} for schema in self.store.schemas.all() if schema.type in CONVERSATION_TYPES]
