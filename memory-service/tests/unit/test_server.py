@@ -38,7 +38,7 @@ def full_session(client):
 
 def test_read_endpoint_lists_only_read_tools_and_answers_single_post(client):
     tools = {tool["name"] for tool in rpc(client, "/mcp/read", "tools/list").json()["result"]["tools"]}
-    assert tools == {"memory_recall", "memory_search", "memory_types", "memory_project_overview", "memory_project_descriptions"}
+    assert tools == {"memory_search", "memory_types", "memory_project_overview", "memory_project_descriptions"}
     reply = rpc(client, "/mcp/read", "tools/call", {"name": "memory_project_overview", "arguments": {"project": "mocktest"}}).json()
     assert reply["result"]["structuredContent"] == {"ok": True, "data": {"status": "not_written"}}
     refused = rpc(client, "/mcp/read", "tools/call", {"name": "memory_dream_start", "arguments": {}}).json()
@@ -115,7 +115,7 @@ def test_protocol_unexpected_errors_do_not_leak():
 
     async def scenario():
         async with create_connected_server_and_client_session(server.create_protocol_server(lambda: api)) as client:
-            return await client.call_tool("memory_recall", {"query": "x"})
+            return await client.call_tool("memory_types", {})
 
     result = asyncio.run(scenario())
     assert "private" not in json.dumps(result.structuredContent)
@@ -129,13 +129,15 @@ def test_capture_and_recall_ephemeral(client):
     assert result.status_code == 200
     assert result.json()["data"]["created"]
     assert client.post("/ephemeral/documents", json=document).json()["data"]["created"] is False
-    reply = rpc(client, "/mcp/read", "tools/call", {"name": "memory_recall", "arguments": {"query": "useful"}})
-    data = reply.json()["result"]["structuredContent"]["data"]
+    arguments = {"intent": "useful page", "queries": ["useful"]}
+    data = rpc(client, "/mcp/read", "tools/call", {"name": "memory_search", "arguments": arguments}).json()["result"]["structuredContent"]["data"]
     assert data["sources"] == {"memories": "ok", "ephemeral": "ok"}
-    assert data["ephemeral"][0]["text"] == "useful page"
-    assert "secret" not in data["ephemeral"][0]["url"]
-    reply = rpc(client, "/mcp/read", "tools/call", {"name": "memory_recall", "arguments": {"query": "useful", "projects": ["mocktest"]}})
-    assert reply.json()["result"]["structuredContent"]["data"]["ephemeral"][0]["text"] == "useful page"
+    web = [result["item"] for result in data["results"] if result["source"] == "ephemeral"]
+    assert web[0]["text"] == "useful page"
+    assert "secret" not in web[0]["url"]
+    scoped = {**arguments, "project": "mocktest"}
+    data = rpc(client, "/mcp/read", "tools/call", {"name": "memory_search", "arguments": scoped}).json()["result"]["structuredContent"]["data"]
+    assert any(result["source"] == "ephemeral" and result["item"]["text"] == "useful page" for result in data["results"])
 
 
 def test_capture_limits_inflight_work(store, tmp_path, monkeypatch):

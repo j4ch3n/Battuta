@@ -19,7 +19,7 @@ they run without the server.
 The default endpoint is `http://127.0.0.1:8901/mcp`. `BATTUTA_MEMORY_HOST`,
 `BATTUTA_MEMORY_PORT` and `BATTUTA_MEMORY_DATA_DIR` override binding and storage;
 remote binding is unsupported. `BATTUTA_MEMORY_DREAM_MODEL` selects only the
-nightly dream model. Recall uses no language model. Only one server owns a data
+nightly dream model. Search uses no language model. Only one server owns a data
 directory. Bots want memory but do not require it: a memory failure must not stop
 conversations. Diagnose with `journalctl --user -u battuta-memory`.
 
@@ -52,11 +52,10 @@ rebuilt from the files.
 ## Recall
 
 Long-term candidates come from hybrid search: BM25 with the `cjk` tokenizer
-(English and Chinese) plus local Qwen3-Embedding-0.6B vectors. `memory_recall`
-maps `projects` alone to each project's overview, `projects` with `query` to a
-search within those projects, and `query` alone to a search of all projects;
-`types` narrows any of these. Unknown projects or types return `status: invalid`.
-The full contract is in the [tool reference](memory-tools.md).
+(English and Chinese) plus local Qwen3-Embedding-0.6B vectors, run for each query.
+`memory_search` takes `project` only as a boost, never a filter, and ignores unknown
+projects. Project overviews are read with `memory_project_overview`. The full
+contract is in the [tool reference](memory-tools.md).
 
 ### Pre-turn recall
 
@@ -107,7 +106,9 @@ age factor (half-life 180 days, floor 0.25); the score keeps `1 - 0.5 × (1 - re
 itself, so a memory at the floor keeps 62.5%. Rationale: a strong older match still
 outranks a weak new one. The adjustment runs before the top-5 cut, so held memories
 and the reranked pool follow the same order.
-Overviews are never returned, and `exclude` drops ids already shown.
+Overviews are never returned, and `exclude` drops ids already shown. Each source
+reports `ok` or `unavailable`, and an unavailable source is never treated as having
+no matches. The call never invokes a language model.
 
 - **Held:** the top 5 memories are kept as retrieved. Rationale: the strongest
   candidates should not depend on the reranker.
@@ -130,18 +131,6 @@ rank per query. A passage or snippet qualifies at vector similarity **0.6** or
 higher, or by an entity match. A keyword match alone improves its rank but does not
 qualify it. Rationale: 0.6 is above most unrelated snippets on recall probes. Only
 returned memories are written to the access log.
-
-### `memory_recall`
-
-The model-facing `memory_recall` runs long-term and ephemeral searches concurrently
-and reranks every query–chunk pair once with the local Qwen3-Reranker-0.6B, so both
-sources share one scale. Long-term scores are adjusted for recency; ephemeral
-chunks are short-term and are not. Ephemeral passages are not filtered by project
-and are always included. Each source reports `ok` or `unavailable`, and an
-unavailable source is never treated as having no matches. If the reranker fails,
-results are ranked by retrieval similarity with `reranked: false` and no recency.
-The call never invokes a language model. Arguments and result shape are in the
-[tool reference](memory-tools.md).
 
 CoS and Spark capture successful textual direct `fetch_content` results into the
 ephemeral store, including authenticated ones. Source URLs keep no fragment, and
@@ -195,13 +184,13 @@ physical cleanup may be retried on startup.
 
 ## Endpoints
 
-| Endpoint                    | Clients                    | Tools                                                                                                      |
-| --------------------------- | -------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `/mcp`                      | CoS memory client, CoS MCP | All, including `memory_profile`, `memory_dream_start`, `memory_dream_status`, `memory_health`              |
-| `/mcp/read` (stateless)     | Manager, `battuta-project` | `memory_search`, `memory_recall`, `memory_types`, `memory_project_overview`, `memory_project_descriptions` |
-| `POST /archive`             | CoS memory client          | NDJSON conversation upload, at most 8 MiB, loopback only                                                   |
-| `POST /ephemeral/documents` | CoS and Spark capture      | Internal textual source capture, at most 9 MiB per request, loopback only                                  |
-| `/snippet/mcp` (stateless)  | CoS snippet extension      | `snippet_add`, `snippet_read`, `snippet_rebuild`                                                           |
+| Endpoint                    | Clients                    | Tools                                                                                         |
+| --------------------------- | -------------------------- | --------------------------------------------------------------------------------------------- |
+| `/mcp`                      | CoS memory client, CoS MCP | All, including `memory_profile`, `memory_dream_start`, `memory_dream_status`, `memory_health` |
+| `/mcp/read` (stateless)     | Manager, `battuta-project` | `memory_search`, `memory_types`, `memory_project_overview`, `memory_project_descriptions`     |
+| `POST /archive`             | CoS memory client          | NDJSON conversation upload, at most 8 MiB, loopback only                                      |
+| `POST /ephemeral/documents` | CoS and Spark capture      | Internal textual source capture, at most 9 MiB per request, loopback only                     |
+| `/snippet/mcp` (stateless)  | CoS snippet extension      | `snippet_add`, `snippet_read`, `snippet_rebuild`                                              |
 
 CoS's MCP entry uses `/mcp` but exposes only `memory_forget`,
 `memory_project_overview` and `memory_project_descriptions`; the CoS memory client
@@ -212,8 +201,8 @@ See the [tool reference](memory-tools.md) for arguments and results.
 ## Snippets
 
 Snippets are long-term sources the owner asked CoS to keep. They are stored apart
-from memory entries and ephemeral documents, and the dream and `memory_recall`
-never read them.
+from memory entries and ephemeral documents. The dream never reads them, and
+`memory_search` returns them only through its snippet option.
 
 - **Notes are the record:** `$OBSIDIAN_FOLDER/snippet/<slug>.md`, with YAML
   frontmatter and `## Summary`, `## Source` and `## Content` sections. Saving the

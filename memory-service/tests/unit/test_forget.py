@@ -9,6 +9,7 @@ from agent_memory.core.store import Store
 from memory.dream import DreamState
 from memory.forget import SOFT_MAX_FORGET, forget
 from memory.reads import Reads
+from memory.search import Search
 from helpers import entity
 
 CONFIRM = {"reason": "Acme left the project", "owner_confirmation": "Owner said: forget Acme"}
@@ -138,15 +139,17 @@ def test_file_is_kept(store):
     assert slug not in [record.name for record in store.records()]
 
 
-def test_recall_hides_forgotten(store):
+def searched(search, query):
+    return [item["id"] for item in search.search({"intent": query, "queries": [query]})["results"]]
+
+
+def test_search_hides_forgotten(store):
     slug, other = add(store, "acme-ltd", "Acme Ltd is the client"), add(store, "beta-ltd", "Beta Ltd is a supplier")
-    reads = Reads(store)
-    assert slug in [m["name"] for m in reads.recall(query="Acme client")["memories"]]
+    search = Search(Reads(store))
+    assert slug in searched(search, "Acme client")
     call(store, [{"slug": slug}])
-    assert slug not in [m["name"] for m in reads.recall(query="Acme client")["memories"]]
-    names = [m["name"] for m in reads.recall(projects=["mocktest"])["memories"]]
-    assert slug not in names
-    assert other in names
+    assert slug not in searched(search, "Acme client")
+    assert other in searched(search, "Beta supplier")
 
 
 def test_ledger_audit_line(store):

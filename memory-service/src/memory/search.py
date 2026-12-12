@@ -17,7 +17,6 @@ from agent_memory.core.database import Database
 from agent_memory.core.recall import RRF_K, RRF_SOURCE_COUNT, Recall
 
 from .layout import OVERVIEW
-from .ranking import MIN_RERANK_SCORE
 from .store import project_of
 
 MAX_QUERIES = 3
@@ -34,6 +33,8 @@ WEB_LIMIT = 2
 # Web passages are not reranked: one qualifies on vector similarity or an entity match.
 WEB_FLOOR = 0.6
 RERANK_BUDGET_MS = 2500
+# Minimum reranker score for a reranked memory to be returned.
+MIN_RERANK_SCORE = 0.1
 # Reranker input per candidate: the reranker's cost grows with passage length, so it reads a short window only.
 RERANK_CHARS = 800
 # Generation limit: the most text one returned memory or web passage carries. A memory whose full body fits is returned

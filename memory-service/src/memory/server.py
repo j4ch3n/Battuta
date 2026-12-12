@@ -26,10 +26,6 @@ STRING_LIST = {"type": "array", "items": {"type": "string"}}
 EMPTY = {"type": "object", "properties": {}, "additionalProperties": False}
 
 TOOLS = {
-    "recall": ("Recall memories. Pick projects from the project list (global is the owner's personal scope; add it only when relevant) and types from memory_types. "
-               "projects only: each project's overview. projects + query: search within those projects, optionally narrowed by types. query only: search everything.",
-               {"type": "object", "properties": {"projects": STRING_LIST, "types": STRING_LIST, "query": {"type": "string"},
-                "limit": {"type": "integer", "minimum": 1, "maximum": 30}, "rerank": {"type": "boolean"}}, "additionalProperties": False}),
     "rerank": ("Score passages against a query with the reranker, within a time budget. Returns one score per document in order; null where the budget ran out "
                "or no reranker runs. Scores are relevance probabilities. Used by the CoS pre-turn context.",
                {"type": "object", "properties": {"query": {"type": "string", "minLength": 1}, "documents": {"type": "array", "items": {"type": "string"}, "maxItems": 10},
@@ -44,7 +40,7 @@ TOOLS = {
                                "hypothetical_note": {"type": "string"}, "entities": {**STRING_LIST, "maxItems": 5},
                                "project": {"type": "string"}, "exclude": {**STRING_LIST, "maxItems": 50},
                                "limit": {"type": "integer", "minimum": 1, "maximum": 8}}}),
-    "types": ("List the memory types and when each is written, for choosing recall types.", EMPTY),
+    "types": ("List the memory types and when each is written.", EMPTY),
     "project_overview": ("Read one project's overview. Status ok, not_written, or unknown_project with the valid projects.",
                          {"type": "object", "properties": {"project": {"type": "string"}}, "required": ["project"], "additionalProperties": False}),
     "project_descriptions": ("One-line descriptions for the requested (or all) projects; null when no overview exists yet.",
@@ -63,7 +59,7 @@ TOOLS = {
                                                                     "successor": {"type": "string", "minLength": 1}}}},
                                "reason": {"type": "string", "minLength": 1}, "owner_confirmation": {"type": "string", "minLength": 1}}}),
 }
-READ_TOOLS = ("recall", "search", "types", "project_overview", "project_descriptions")
+READ_TOOLS = ("search", "types", "project_overview", "project_descriptions")
 
 
 class MemoryApi:
@@ -78,9 +74,6 @@ class MemoryApi:
             write_catalog(self.store.root, [name for name in projects if name != "global"])
 
     def call(self, name: str, arguments: dict):
-        if name == "recall":
-            return self.reads.recall(arguments.get("projects"), arguments.get("types"), arguments.get("query"), int(arguments.get("limit") or 10),
-                                     arguments.get("rerank", True) is not False)
         if name == "rerank":
             return self.reads.rerank(str(arguments.get("query") or ""), arguments.get("documents"), int(arguments.get("budget_ms") or 0))
         if name == "search":

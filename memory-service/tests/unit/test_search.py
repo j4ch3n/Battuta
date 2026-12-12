@@ -223,6 +223,33 @@ def test_result_text_is_the_full_body_within_the_generation_limit(store, body, s
         assert text == body
 
 
+@pytest.mark.parametrize(("memory_fails", "web_fails"), [(False, False), (True, False), (False, True), (True, True)])
+def test_lookups_fail_independently_and_keep_the_other_results(store, memory_fails, web_fails):
+    store.record(**entity("mocktest", "acme-ltd", "Acme Ltd is the client"))
+    gate = threading.Barrier(2, timeout=5)
+
+    def lookup(fails, value):
+        gate.wait()
+        if fails:
+            raise RuntimeError("private path and credentials")
+        return value
+
+    ephemeral = SimpleNamespace(find=lambda *args: lookup(web_fails, [{**passage("web", "Acme web page", 0.7), "id": "web:0"}]))
+    original = Search._memories
+
+    def memories(self, *args):
+        gate.wait()
+        if memory_fails:
+            raise RuntimeError("private path and credentials")
+        return original(self, *args)
+
+    with mock.patch.object(Search, "_memories", memories):
+        result = search(store, ephemeral, queries=["Acme client"])
+    assert ids(result) == ([] if memory_fails else ["mocktest-entity-acme-ltd"]) + ([] if web_fails else ["web:0"])
+    assert result["sources"] == {"memories": "unavailable" if memory_fails else "ok", "ephemeral": "unavailable" if web_fails else "ok"}
+    assert "private" not in str(result)
+
+
 def test_long_term_and_web_lookups_run_at_the_same_time(store):
     gate = threading.Barrier(2, timeout=5)
     original = Search._memories

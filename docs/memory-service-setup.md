@@ -41,7 +41,7 @@ verifies each file's SHA256:
 
 The cache follows HOME, not the data directory. A verified cache is reused offline;
 the server never downloads at runtime. If the reranker is missing, the service
-still starts and recall ranks by retrieval similarity (`reranked: false`). To
+still starts and search ranks by retrieval similarity (`reranked: false`). To
 install without network access, copy `onnx/model_int8.onnx` and `tokenizer.json`
 from the embedder repository into one directory and pass it as `--from-dir`, then
 copy `onnx/model_quantized.onnx` and `tokenizer.json` from

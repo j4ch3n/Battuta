@@ -38,7 +38,7 @@ def test_add_read_rebuild_round_trip(client):
     ("snippet_add", {**ADD, "useful_when": []}),
     ("snippet_read", {"id": "missing"}),
     ("snippet_search", {"query": "x"}),
-    ("memory_recall", {"query": "x"}),
+    ("memory_search", {"intent": "x", "queries": ["x"]}),
 ], ids=["add-invalid", "read-unknown", "removed-search-tool", "memory-tool-not-served"])
 def test_errors_use_the_memory_envelope(client, name, arguments):
     result = call(client, name, arguments)

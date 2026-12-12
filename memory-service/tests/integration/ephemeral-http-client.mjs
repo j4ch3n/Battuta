@@ -62,7 +62,10 @@ for (const path of ["/mcp", "/mcp/read"]) {
       jsonrpc: "2.0",
       id: 2,
       method: "tools/call",
-      params: { name: "memory_recall", arguments: { query: "quasars", limit: 8 } },
+      params: {
+        name: "memory_search",
+        arguments: { intent: "quasars", queries: ["quasars"], entities: ["quasars"] },
+      },
     }),
   });
   assert.equal(response.status, 200);
@@ -71,7 +74,9 @@ for (const path of ["/mcp", "/mcp/read"]) {
   assert.equal(payload.data.status, "ok");
   assert.deepEqual(payload.data.sources, { memories: "ok", ephemeral: "ok" });
   assert.deepEqual(
-    payload.data.ephemeral.map(({ title, url: source, text }) => ({ title, source, text })),
+    payload.data.results
+      .filter((result) => result.source === "ephemeral")
+      .map(({ item: { title, url: source, text } }) => ({ title, source, text })),
     [
       {
         title: "Research",
