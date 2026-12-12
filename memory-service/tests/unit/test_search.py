@@ -100,6 +100,22 @@ def test_project_boosts_without_excluding_others(store, project, first):
     assert result["project"] == project
 
 
+@pytest.mark.parametrize("chosen", ["mocktest", "battuta"], ids=["mocktest-chosen", "battuta-chosen"])
+def test_scope_marks_memories_against_the_chosen_project(store, chosen):
+    store.record(**entity("mocktest", "acme-ltd", "Acme Ltd is the client"))
+    store.record(**entity("battuta", "acme-ltd", "Acme Ltd is the client"))
+    other = "battuta" if chosen == "mocktest" else "mocktest"
+    result = search(store, queries=["Acme Ltd client"], project=chosen)
+    scopes = {item["id"]: item["item"]["scope"] for item in result["results"]}
+    assert scopes == {f"{chosen}-entity-acme-ltd": "chosen", f"{other}-entity-acme-ltd": "other"}
+
+
+def test_scope_is_absent_without_a_project(store):
+    store.record(**entity("mocktest", "acme-ltd", "Acme Ltd is the client"))
+    result = search(store, queries=["Acme Ltd client"])
+    assert result["results"] and all("scope" not in item["item"] for item in result["results"])
+
+
 def test_unknown_project_is_ignored(store):
     store.record(**entity("mocktest", "acme-ltd", "Acme Ltd is the client"))
     result = search(store, queries=["Acme"], project="atlas")

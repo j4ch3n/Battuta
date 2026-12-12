@@ -268,6 +268,25 @@ describe("preTurnContext", () => {
     expect(await preTurnContext({ memory: client }, input, signal)).toBe(NO_MEMORY);
   });
 
+  test("a memory from another project is tagged with that project and an invitation to brainstorm", async () => {
+    const base = mem("o", "Linth uses Postgres", "Chosen in 2026.");
+    const other = { ...base, item: { ...base.item, project: "linth", scope: "other" } };
+    const { client } = service(() => found([other]));
+    const text = (await preTurnContext({ memory: client }, input, signal))!;
+    expect(text).toContain(
+      "- Linth uses Postgres — Chosen in 2026. [entity/linth — from linth, brainstorm if helpful]",
+    );
+  });
+
+  test("a memory from the chosen project keeps the plain tag", async () => {
+    const base = mem("c", "Acme Ltd is the client", "Signed in 2026.");
+    const chosen = { ...base, item: { ...base.item, scope: "chosen" } };
+    const { client } = service(() => found([chosen]));
+    const text = (await preTurnContext({ memory: client }, input, signal))!;
+    expect(text).toContain("- Acme Ltd is the client — Signed in 2026. [entity/mocktest]");
+    expect(text).not.toContain("brainstorm");
+  });
+
   test("a credentialed source URL is rejected", async () => {
     const { client } = service(() => found([web("w", "https://user:pass@example.org/")]));
     await expect(preTurnContext({ memory: client }, input, signal)).rejects.toThrow(

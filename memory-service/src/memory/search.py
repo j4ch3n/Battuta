@@ -139,8 +139,8 @@ class Search:
         held = memories[:min(HELD, limit)]
         extras, reranked = self._rerank(note, memories[len(held):len(held) + RERANK_MEMORIES])
         extras = extras[:limit - len(held)]
-        results = [self._memory_result(hit, "held") for hit in held]
-        results += [self._memory_result(hit, "reranked", score) for score, hit in extras]
+        results = [self._memory_result(hit, "held", segment) for hit in held]
+        results += [self._memory_result(hit, "reranked", segment, score) for score, hit in extras]
         results += [self._web_result(passage) for passage in web]
         self._log([result["id"] for result in results if result["source"] == "memory"], intent)
         status = "ok" if results or snippets or "unavailable" in sources.values() else "no_match"
@@ -210,11 +210,13 @@ class Search:
             return body[:RESULT_CHARS] or matched[:RESULT_CHARS]
         return matched[:RESULT_CHARS]
 
-    def _memory_result(self, hit, via, score=None) -> dict:
+    def _memory_result(self, hit, via, segment, score=None) -> dict:
         record = self.store.find(hit.name)
+        # With a chosen project, each memory says whether it belongs to that project or to another one.
+        scope = {} if not segment else {"scope": "chosen" if project_of(record) == segment else "other"}
         return {"source": "memory", "id": hit.name, "via": via, "score": round(hit.score if score is None else score, 6),
                 "item": {"name": record.name, "type": record.type, "project": project_of(record), "abstract": record.abstract,
-                         "updated": record.updated, "heading": hit.heading, "text": self._result_text(record, hit)}}
+                         "updated": record.updated, "heading": hit.heading, "text": self._result_text(record, hit), **scope}}
 
     def _web_result(self, passage) -> dict:
         return {"source": "ephemeral", "id": passage["id"], "via": "retrieved", "score": round(passage["score"], 6),

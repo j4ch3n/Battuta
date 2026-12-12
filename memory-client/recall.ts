@@ -31,6 +31,7 @@ const memoryItem = z.object({
   project: z.string(),
   abstract: z.string(),
   text: z.string(),
+  scope: z.enum(["chosen", "other"]).optional(),
 });
 const webItem = z.object({ title: z.string(), url: z.string(), text: z.string() });
 const snippetHit = z.object({
@@ -103,9 +104,13 @@ function clip(text: string, chars: number): string {
 function resultLine(result: Found["results"][number]): string {
   if (result.source === "ephemeral")
     return `- ${flatten(result.item.text)} [${result.item.title} (${sourceUrl(result.item.url)})]`;
-  const { abstract, text, type, project } = result.item;
+  const { abstract, text, type, project, scope } = result.item;
   const body = text && !text.includes(abstract) ? `${abstract} — ${text}` : text || abstract;
-  return `- ${flatten(body)} [${type}/${project}]`;
+  const tag =
+    scope === "other"
+      ? `${type}/${project} — from ${project}, brainstorm if helpful`
+      : `${type}/${project}`;
+  return `- ${flatten(body)} [${tag}]`;
 }
 
 function snippetLine(hit: SnippetHit): string {
