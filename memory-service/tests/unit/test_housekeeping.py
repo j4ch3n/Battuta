@@ -5,6 +5,7 @@ from agent_memory.core.clock import FrozenClock
 
 from memory.housekeeping import purge_retired
 from memory.reads import Reads
+from memory.search import Search
 from helpers import entity
 
 
@@ -67,7 +68,7 @@ def test_purged_memory_leaves_search_and_embedding_index(store):
     store.clock.advance(days=31)
     purge_retired(store)
     assert set(index_rows(store, path).values()) == {0}
-    assert slug not in [memory["name"] for memory in Reads(store).recall(query="acme contact")["memories"]]
+    assert slug not in [item["id"] for item in Search(Reads(store)).search({"intent": "acme contact", "queries": ["acme contact"]})["results"]]
 
 
 def test_prunes_empty_folders_but_keeps_type_folder_and_occupied_folders(store):

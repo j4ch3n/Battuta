@@ -35,6 +35,14 @@ def entity(project, subject, abstract, body="", **extra):
     return {"type": "entity", "fields": {"project": project, "subject": subject}, "abstract": abstract, "body": body, **extra}
 
 
+def fact(project, subject, abstract):
+    return {"type": "fact", "fields": {"project": project, "subject": subject}, "abstract": abstract}
+
+
+def ids(result):
+    return [item["id"] for item in result["results"]]
+
+
 class SnippetEmbedder:
     """Stand-in with the snippet interface: word-overlap vectors, paragraph chunks with offsets."""
 

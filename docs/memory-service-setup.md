@@ -41,7 +41,7 @@ verifies each file's SHA256:
 
 The cache follows HOME, not the data directory. A verified cache is reused offline;
 the server never downloads at runtime. If the reranker is missing, the service
-still starts and recall ranks by retrieval similarity (`reranked: false`). To
+still starts and search ranks by retrieval similarity (`reranked: false`). To
 install without network access, copy `onnx/model_int8.onnx` and `tokenizer.json`
 from the embedder repository into one directory and pass it as `--from-dir`, then
 copy `onnx/model_quantized.onnx` and `tokenizer.json` from
@@ -72,7 +72,7 @@ exposure, endpoint settings, and diagnostics.
 ## Bot exposure
 
 - **CoS** loads the memory client extension: owner card, pre-reply recall, the
-  `memory_recall` and `memory_types` tools, and `memory_dream`. Its MCP
+  `memory_search` and `memory_types` tools, and `memory_dream`. Its MCP
   configuration disables the memory server, so the model cannot call write or
   dream tools directly.
 - **Manager** selects the `project-memory` skill and connects to the read-only

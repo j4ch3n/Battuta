@@ -1,24 +1,18 @@
+import threading
 from types import SimpleNamespace
 from unittest import mock
 
 import pytest
 from agent_memory.core.database import Database
 
+from memory import search as search_module
 from memory.reads import Reads
-from memory.search import HELD, Search, clean
-from helpers import FakeReranker, entity, passage
-
-
-def fact(project, subject, abstract):
-    return {"type": "fact", "fields": {"project": project, "subject": subject}, "abstract": abstract}
+from memory.search import Search, clean
+from helpers import FakeReranker, entity, fact, ids, passage
 
 
 def search(store, ephemeral=None, reranker=None, **arguments):
     return Search(Reads(store, ephemeral, reranker)).search({"intent": "find the client", **arguments})
-
-
-def ids(result):
-    return [item["id"] for item in result["results"]]
 
 
 @pytest.mark.parametrize(("text", "expected"), [
@@ -30,78 +24,18 @@ def test_clean_strips_channel_metadata(text, expected):
     assert clean(text) == expected
 
 
-def test_holds_best_matches_then_adds_reranked_extras_within_limit(store):
-    for index in range(8):
-        store.record(**fact("mocktest", f"acme-{index}", f"Acme client note {index}"))
-    reranker = FakeReranker(scores=lambda documents: [0.9 if "note-5" in text or "acme-5" in text else 0.05 for text in documents])
-    result = search(store, reranker=reranker, queries=["Acme client"], limit=6)
-    vias = [item["via"] for item in result["results"]]
-    assert vias[:HELD] == ["held"] * HELD
-    assert len(result["results"]) <= 6
-    assert reranker.calls[0][0] == "find the client"
-    reranked = [item for item in result["results"] if item["via"] == "reranked"]
-    assert all(item["score"] >= 0.1 for item in reranked)
-    assert result["status"] == "ok"
-
-
-def test_memory_keeps_its_best_score_across_queries(store):
-    store.record(**entity("mocktest", "acme-ltd", "Acme Ltd is the client"))
-    store.record(**fact("mocktest", "invoice", "Invoices go out monthly"))
-    result = search(store, queries=["Acme Ltd client", "monthly invoices"])
-    assert ids(result).count("mocktest-entity-acme-ltd") == 1
-    assert set(ids(result)) == {"mocktest-entity-acme-ltd", "mocktest-fact-invoice"}
-
-
-def test_exclude_drops_returned_ids(store):
-    store.record(**entity("mocktest", "acme-ltd", "Acme Ltd is the client"))
-    store.record(**fact("mocktest", "acme-contract", "The Acme contract runs to 2027"))
-    result = search(store, queries=["Acme"], exclude=["mocktest-entity-acme-ltd"])
-    assert ids(result) == ["mocktest-fact-acme-contract"]
-
-
-@pytest.mark.parametrize(("project", "first"), [(None, "battuta-entity-acme-ltd"), ("mocktest", "mocktest-entity-acme-ltd")],
-                         ids=["no-project", "project-boost"])
-def test_project_boosts_without_excluding_others(store, project, first):
-    store.record(**entity("battuta", "acme-ltd", "Acme Ltd is the client"))
-    store.record(**entity("mocktest", "acme-ltd", "Acme Ltd is the client"))
-    result = search(store, queries=["Acme Ltd client"], **({"project": project} if project else {}))
-    assert ids(result)[0] == first
-    assert len(ids(result)) == 2
-    assert result["project"] == project
-
-
-def test_unknown_project_is_ignored(store):
-    store.record(**entity("mocktest", "acme-ltd", "Acme Ltd is the client"))
-    result = search(store, queries=["Acme"], project="atlas")
-    assert ids(result) == ["mocktest-entity-acme-ltd"]
-    assert result["project"] is None
-
-
-def test_entities_match_by_keyword_only(store):
-    store.record(**entity("mocktest", "zephyrine", "Zephyrine signed the pilot"))
-    queried = []
-    original = store.embedder.embed_query
-    with mock.patch.object(store.embedder, "embed_query", side_effect=lambda text: queried.append(text) or original(text)):
-        result = search(store, queries=["unrelated words entirely"], entities=["Zephyrine"])
-    assert "mocktest-entity-zephyrine" in ids(result)
-    assert all("Zephyrine" not in text for text in queried)
-
-
-def test_overviews_are_never_returned(store):
-    with store.overview_writes():
-        store.record(type="overview", fields={"project": "mocktest", "subject": "2026-12-01"}, abstract="Acme client overview", body="Acme.")
-    store.record(**entity("mocktest", "acme-ltd", "Acme Ltd is the client"))
-    assert ids(search(store, queries=["Acme client"])) == ["mocktest-entity-acme-ltd"]
-
-
-def test_no_match_only_when_every_source_answered(store):
-    assert search(store, queries=["Acme"]) | {"sources": None} == {"status": "no_match", "sources": None, "project": None, "results": []}
+def test_status_sources_and_project_report_what_answered(store):
+    assert search(store, queries=["Acme"]) | {"sources": None} == {"status": "no_match", "sources": None, "reranked": False, "project": None, "results": [], "snippets": []}
     ephemeral = mock.Mock()
     ephemeral.find.side_effect = RuntimeError("private failure")
     failed = search(store, ephemeral, queries=["Acme"])
     assert failed["status"] == "ok"
     assert failed["sources"] == {"memories": "ok", "ephemeral": "unavailable"}
     assert "private" not in str(failed)
+    store.record(**entity("mocktest", "acme-ltd", "Acme Ltd is the client"))
+    answered = search(store, queries=["Acme Ltd client"], project="mocktest")
+    assert (answered["status"], answered["project"]) == ("ok", "mocktest")
+    assert search(store, queries=["Acme Ltd client"], project="atlas")["project"] is None
 
 
 def test_web_passages_are_added_without_reranking(store):
@@ -114,14 +48,7 @@ def test_web_passages_are_added_without_reranking(store):
     assert result["results"][-1] == {"source": "ephemeral", "id": "page:0", "via": "retrieved", "score": 0.4,
                                      "item": {"title": "Page", "url": "https://example.org/page", "text": "Acme pricing page"}}
     assert all("pricing page" not in text for _, documents in reranker.calls for text in documents)
-    texts, entities, exclude, limit, floor = asked[0]
-    assert (texts, entities, exclude, limit) == (["Acme pricing"], ["Acme"], {"old:1"}, 2)
-
-
-def test_without_reranker_only_held_memories_return(store):
-    for index in range(HELD + 2):
-        store.record(**fact("mocktest", f"acme-{index}", f"Acme client note {index}"))
-    assert [item["via"] for item in search(store, queries=["Acme client"])["results"]] == ["held"] * HELD
+    assert asked[0] == (["Acme pricing"], ["Acme"], {"old:1"}, 2)
 
 
 def test_access_log_records_only_returned_memories(store):
@@ -147,3 +74,88 @@ def test_access_log_records_only_returned_memories(store):
 def test_rejects_invalid_arguments(store, arguments):
     with pytest.raises(ValueError):
         Search(Reads(store)).search(arguments)
+
+
+@pytest.mark.parametrize(("memory_fails", "web_fails"), [(False, False), (True, False), (False, True), (True, True)])
+def test_lookups_fail_independently_and_keep_the_other_results(store, memory_fails, web_fails):
+    store.record(**entity("mocktest", "acme-ltd", "Acme Ltd is the client"))
+    gate = threading.Barrier(2, timeout=5)
+
+    def lookup(fails, value):
+        gate.wait()
+        if fails:
+            raise RuntimeError("private path and credentials")
+        return value
+
+    ephemeral = SimpleNamespace(find=lambda *args: lookup(web_fails, [{**passage("web", "Acme web page", 0.7), "id": "web:0"}]))
+    original = Reads.memories
+
+    def memories(self, *args):
+        gate.wait()
+        if memory_fails:
+            raise RuntimeError("private path and credentials")
+        return original(self, *args)
+
+    with mock.patch.object(Reads, "memories", memories):
+        result = search(store, ephemeral, queries=["Acme client"])
+    assert ids(result) == ([] if memory_fails else ["mocktest-entity-acme-ltd"]) + ([] if web_fails else ["web:0"])
+    assert result["sources"] == {"memories": "unavailable" if memory_fails else "ok", "ephemeral": "unavailable" if web_fails else "ok"}
+    assert "private" not in str(result)
+
+
+def test_long_term_and_web_lookups_run_at_the_same_time(store):
+    gate = threading.Barrier(2, timeout=5)
+    original = Reads.memories
+
+    class Ephemeral:
+        def find(self, *args):
+            gate.wait()
+            return []
+
+    def memories(self, *args):
+        gate.wait()
+        return original(self, *args)
+
+    with mock.patch.object(Reads, "memories", memories):
+        result = Search(Reads(store, Ephemeral(), None)).search({"intent": "find the client", "queries": ["Acme client"]})
+    assert result["sources"] == {"memories": "ok", "ephemeral": "ok"}
+
+
+def test_snippets_come_only_when_asked_for_and_are_capped_at_two(store):
+    asked = []
+    hit = {"id": "snip:1", "title": "Pricing", "origin": "https://x.test", "summary": "s", "score": 0.7, "matched": {"kind": "summary", "text": "s"}}
+    snippets = SimpleNamespace(find=lambda *args: asked.append(args) or [hit])
+    result = Search(Reads(store, None, None, snippets)).search({"intent": "pricing", "queries": ["Acme pricing"], "snippets": True})
+    assert result["snippets"] == [hit]
+    assert result["sources"]["snippets"] == "ok"
+    texts, entities, exclude, limit = asked[0]
+    assert limit == search_module.SNIPPET_LIMIT == 2
+    assert search(store, snippets=snippets, queries=["Acme pricing"])["snippets"] == []
+    assert len(asked) == 1 and "snippets" not in search(store, snippets=snippets, queries=["Acme pricing"])["sources"]
+
+
+def test_a_failed_snippet_lookup_is_unavailable_not_no_match(store):
+    store.record(**entity("mocktest", "acme-ltd", "Acme Ltd is the client"))
+    failing = SimpleNamespace(find=mock.Mock(side_effect=RuntimeError("private failure")))
+    result = Search(Reads(store, None, None, failing)).search({"intent": "x", "queries": ["Acme Ltd"], "snippets": True})
+    assert result["status"] == "ok"
+    assert result["sources"]["snippets"] == "unavailable"
+    assert "private" not in str(result)
+
+
+def test_snippet_lookup_runs_at_the_same_time_as_the_memory_lookup(store):
+    gate = threading.Barrier(2, timeout=5)
+    original = Reads.memories
+
+    def memories(self, *args):
+        gate.wait()
+        return original(self, *args)
+
+    class Snippets:
+        def find(self, *args):
+            gate.wait()
+            return []
+
+    with mock.patch.object(Reads, "memories", memories):
+        result = Search(Reads(store, None, None, Snippets())).search({"intent": "x", "queries": ["Acme"], "snippets": True})
+    assert result["sources"]["snippets"] == "ok"

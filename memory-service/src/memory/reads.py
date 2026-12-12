@@ -1,25 +1,68 @@
-"""Read side shared by both MCP endpoints: recall mapping, project overviews and the owner card."""
+"""Read side shared by both MCP endpoints: project overviews, the owner card, long-term memory recall for memory_search and
+reranking of caller passages."""
+import dataclasses
 import logging
 import time
-from concurrent.futures import ThreadPoolExecutor
 
 from agent_memory.core.chunking import chunks
-from agent_memory.core.recall import Recall
+from agent_memory.core.recall import RRF_K, RRF_SOURCE_COUNT, Recall
 
 from .layout import CONVERSATION_TYPES, OVERVIEW
-from .ranking import RECALL_POOL_MULTIPLIER, Candidate, rank
 from .store import GLOBAL, project_of
 
 BODY_LIMIT = 2000
-ABSTRACT_LIMIT = 50
-EPHEMERAL_POOL = 8
 RERANK_LIMIT = 10
+HELD = 5
+LIST_POOL = 20
+RERANK_MEMORIES = 3
+RERANK_BUDGET_MS = 2500
+# Minimum reranker score for a reranked memory to be returned.
+MIN_RERANK_SCORE = 0.1
+# Reranker input per candidate: the reranker's cost grows with passage length, so it reads a short window only.
+RERANK_CHARS = 800
+# Generation limit: the most text one returned memory carries. A memory whose full body fits is returned whole; a longer
+# one returns its matched section, clipped to this limit.
+RESULT_CHARS = 1500
+PROJECT_BOOST = 1.2
+# Share of a fused score that recency can take away: a memory at the recency floor keeps 1 - share * (1 - floor) of its score.
+RECENCY_SHARE = 0.5
 logger = logging.getLogger(__name__)
 
 
+def recency_factor(recency: float) -> float:
+    """Softens the fused score toward newer memories; a strong older match still outranks a weak new one."""
+    return 1 - RECENCY_SHARE * (1 - recency)
+
+
+def single_channel(rank: int) -> float:
+    """The fused score of a chunk found at `rank` in one channel only (fused scores run 0..1)."""
+    return (1 / (RRF_K + rank)) / (RRF_SOURCE_COUNT / (RRF_K + 1))
+
+
+class _KeywordStore:
+    """The store as Recall sees it, with vector search turned off: entity names match by keyword only."""
+
+    def __init__(self, store):
+        self._store = store
+        self.config = dataclasses.replace(store.config, index=dataclasses.replace(store.config.index, vector_enabled=False))
+
+    def __getattr__(self, name):
+        return getattr(self._store, name)
+
+
+@dataclasses.dataclass
+class _Hit:
+    score: float
+    name: str
+    anchor: str
+    heading: str
+    recency: float
+    found_by: str
+
+
 class Reads:
-    def __init__(self, store, ephemeral=None, reranker=None):
-        self.store, self.ephemeral, self.reranker = store, ephemeral, reranker
+    def __init__(self, store, ephemeral=None, reranker=None, snippets=None):
+        self.store, self.ephemeral, self.reranker, self.snippets = store, ephemeral, reranker, snippets
 
     def types(self) -> list[dict]:
         return [{"type": schema.type, "description": schema.description} for schema in self.store.schemas.all() if schema.type in CONVERSATION_TYPES]
@@ -57,57 +100,88 @@ class Reads:
         result = self.project_overview(GLOBAL)
         return {"status": "ok", "body": result["overview"]["body"]} if result["status"] == "ok" else {"status": "not_written"}
 
-    def _memory(self, record) -> dict:
-        return {"name": record.name, "type": record.type, "project": project_of(record), "abstract": record.abstract,
-            "body": record.body.strip()[:BODY_LIMIT], "updated": record.updated}
+    def memories(self, texts: list[str], entities: list[str], exclude: set[str], segment: str | None, note: str,
+                 limit: int) -> tuple[list[dict], bool]:
+        """Long-term memory results for memory_search: the best few held as retrieved, then the next few reranked, at most
+        `limit` in all. Also reports whether reranking scored anything."""
+        memories = self._memories(texts, entities, segment, exclude)
+        held = memories[:min(HELD, limit)]
+        extras, reranked = self._rerank(note, memories[len(held):len(held) + RERANK_MEMORIES])
+        extras = extras[:limit - len(held)]
+        results = [self._memory_result(hit, "held", segment) for hit in held]
+        results += [self._memory_result(hit, "reranked", segment, score) for score, hit in extras]
+        return results, reranked
 
-    def recall(self, projects=None, types=None, query=None, limit: int = 10, rerank: bool = True) -> dict:
-        projects, types, query = projects or [], types or [], (query or "").strip()
-        unknown = [name for name in projects if self._resolve(name) is None]
-        bad_types = [name for name in types if name not in CONVERSATION_TYPES]
-        if unknown or bad_types or not (projects or query):
-            return {"status": "invalid", "error": "unknown projects or types, or nothing to look up",
-                "unknown_projects": unknown, "unknown_types": bad_types, "projects": self.store.catalog(), "types": list(CONVERSATION_TYPES)}
-        segments = [self._resolve(name) for name in projects]
-        if not query:
-            memories = []
-            for segment in segments:
-                overviews = self._overviews(segment)
-                if overviews:
-                    memories.extend(self._memory(record) for record in overviews)
-                else:
-                    active = [record for record in self.store.records() if project_of(record) == segment and record.type != OVERVIEW]
-                    memories.extend({**self._memory(record), "body": ""} for record in sorted(active, key=lambda r: (r.type, r.name))[:ABSTRACT_LIMIT])
-            result = {"status": "ok", "memories": memories}
-            return result | {"ephemeral": []} if self.ephemeral else result
-        return self._query_recall(segments, types, query, limit, rerank)
+    def _memories(self, texts, entities, segment, exclude) -> list[_Hit]:
+        best: dict[str, _Hit] = {}
 
-    def _query_recall(self, segments, types, query, limit, rerank=True):
-        pool = limit * RECALL_POOL_MULTIPLIER
-        tasks = {"memories": lambda: self._long_term(segments, types, query, pool)}
-        if self.ephemeral is not None:
-            tasks["ephemeral"] = lambda: self.ephemeral.search(query, EPHEMERAL_POOL)
-        found, sources = {}, {}
-        with ThreadPoolExecutor(max_workers=len(tasks)) as workers:
-            futures = {name: workers.submit(task) for name, task in tasks.items()}
-            for name, future in futures.items():
-                try:
-                    found[name] = future.result()
-                    sources[name] = "ok"
-                except Exception:
-                    found[name] = []
-                    sources[name] = "unavailable"
-        long_term = found["memories"]
-        ephemeral = [Candidate("ephemeral", {key: value for key, value in passage.items() if key != "score"},
-                               f"{passage['title']}\n{passage['text']}"[:BODY_LIMIT], passage["score"],
-                               f"{passage['document_id']}:{passage['chunk']}", document_id=passage["document_id"])
-                     for passage in found.get("ephemeral", [])]
-        probabilities = self._rerank(query, [candidate.text for candidate in long_term + ephemeral]) if rerank else None
-        pairs = rank(long_term, ephemeral, limit, probabilities)
-        return {"status": "ok", "sources": sources, "reranked": probabilities is not None,
-                "results": [{"source": source, "score": round(score, 6), "item": item} for source, score, item in pairs],
-                "memories": [item for source, _, item in pairs if source == "memory"],
-                "ephemeral": [item for source, _, item in pairs if source == "ephemeral"]}
+        def keep(hit, score, found_by):
+            if hit.type == OVERVIEW or hit.name in exclude:
+                return
+            if hit.name not in best or score > best[hit.name].score:
+                best[hit.name] = _Hit(score, hit.name, hit.anchor, hit.heading, hit.recency, found_by)
+
+        hybrid = Recall(self.store)
+        for text in texts:
+            for hit in hybrid.recall(text, limit=LIST_POOL, log=False):
+                keep(hit, hit.relevance, text)
+        if entities:
+            names = " ".join(entities)
+            keyword = Recall(_KeywordStore(self.store))
+            for rank, hit in enumerate(keyword.recall(names, limit=LIST_POOL, log=False), 1):
+                keep(hit, single_channel(rank), names)
+        hits = []
+        for hit in best.values():
+            record = self.store.find(hit.name)
+            if record is None:
+                continue
+            if segment and project_of(record) == segment:
+                hit.score *= PROJECT_BOOST
+            hit.score *= recency_factor(hit.recency)
+            hits.append(hit)
+        return sorted(hits, key=lambda hit: (-hit.score, hit.name))
+
+    def _rerank(self, note, hits) -> tuple[list[tuple[float, _Hit]], bool]:
+        """Scores each hit, in rank order, against the text that found it joined with the note; one shared time budget,
+        so when it runs out the lower-ranked hits go unscored. Also reports whether any hit actually received a score."""
+        if not hits or self.reranker is None:
+            return [], False
+        deadline = time.monotonic() + RERANK_BUDGET_MS / 1000
+        scored, reranked = [], False
+        for hit in hits:
+            remaining = int((deadline - time.monotonic()) * 1000)
+            if remaining <= 0:
+                break
+            query = hit.found_by if not note or hit.found_by == note else f"{hit.found_by}\n{note}"
+            document = f"{hit.name}\n{self._text(self.store.find(hit.name), hit)}"[:RERANK_CHARS]
+            [score] = self.rerank(query, [document], remaining)["scores"]
+            if score is None:
+                continue
+            reranked = True
+            if score >= MIN_RERANK_SCORE:
+                scored.append((score, hit))
+        return sorted(scored, key=lambda entry: -entry[0]), reranked
+
+    def _text(self, record, hit) -> str:
+        return self._matched_text(record, hit) if record else ""
+
+    def _result_text(self, record, hit) -> str:
+        body = record.body.strip()
+        if body and len(body) <= RESULT_CHARS:
+            return body
+        matched = self._text(record, hit)
+        # A match on the abstract alone has no body section to show, so the body's opening stands in for it.
+        if not body or not matched or matched == record.abstract:
+            return body[:RESULT_CHARS] or matched[:RESULT_CHARS]
+        return matched[:RESULT_CHARS]
+
+    def _memory_result(self, hit, via, segment, score=None) -> dict:
+        record = self.store.find(hit.name)
+        # With a chosen project, each memory says whether it belongs to that project or to another one.
+        scope = {} if not segment else {"scope": "chosen" if project_of(record) == segment else "other"}
+        return {"source": "memory", "id": hit.name, "via": via, "score": round(hit.score if score is None else score, 6),
+                "item": {"name": record.name, "type": record.type, "project": project_of(record), "abstract": record.abstract,
+                         "updated": record.updated, "heading": hit.heading, "text": self._result_text(record, hit), **scope}}
 
     def rerank(self, query: str, documents: list[str], budget_ms: int) -> dict:
         """Scores for caller-chosen passages within a time budget; null where the budget ran out or no reranker runs."""
@@ -123,38 +197,6 @@ class Reads:
             logger.warning("Reranking failed (%s); returning no scores", type(error).__name__)
             return unscored
         return {"status": "ok", "reranked": True, "scores": [None if score is None else round(score, 6) for score in scores]}
-
-    def _rerank(self, query, texts):
-        """Probabilities aligned with texts, or None when no reranker is available or it fails."""
-        if self.reranker is None:
-            return None
-        if not texts:
-            return []
-        try:
-            return self.reranker.score(query, texts)
-        except Exception as error:
-            logger.warning("Reranking failed (%s); ranking by retrieval similarity", type(error).__name__)
-            return None
-
-    def _long_term(self, segments, types, query, pool):
-        recall = Recall(self.store)
-        if segments:
-            hits = [hit for segment in segments for kind in (types or CONVERSATION_TYPES) for hit in recall.recall(query, scope=f"{kind}/{segment}", limit=pool)]
-        else:
-            hits = [hit for hit in recall.recall(query, limit=pool * 2) if hit.type != OVERVIEW and (not types or hit.type in types)]
-        best = {}
-        for hit in sorted(hits, key=lambda hit: hit.relevance, reverse=True):
-            best.setdefault(hit.name, hit)
-        candidates = []
-        for hit in list(best.values())[:pool]:
-            record = self.store.find(hit.name)
-            if record is None:
-                continue
-            text = self._matched_text(record, hit)
-            item = {"name": record.name, "type": record.type, "project": project_of(record), "abstract": record.abstract,
-                    "updated": record.updated, "heading": hit.heading, "text": text}
-            candidates.append(Candidate("memory", item, f"{record.name}\n{text}"[:BODY_LIMIT], hit.relevance, record.name, recency=hit.recency))
-        return candidates
 
     def _matched_text(self, record, hit) -> str:
         for chunk in chunks(record, self.store.config):

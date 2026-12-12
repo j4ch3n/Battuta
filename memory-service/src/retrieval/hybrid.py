@@ -1,9 +1,9 @@
 """Keyword (BM25) plus vector ranking over rows already loaded for a vector scan, for stores without a keyword index.
 
 Several queries for one intent are ranked separately; each item keeps its best score. Within one query the vector and
-keyword ranks are fused by reciprocal rank and normalised so an item first in both scores 1. Entity names are matched by
-keyword only and scored as a single-channel match on the same scale. Rows sharing a key (a snippet's entries) count as
-one item, at their best row.
+keyword ranks are fused by reciprocal rank, the vector term scaled by the item's positive cosine, and normalised so an
+item first in both scores 1. Entity names are matched by keyword only and scored as a single-channel match on the same
+scale. Rows sharing a key (a snippet's entries) count as one item, at their best row.
 """
 from collections import Counter
 from dataclasses import dataclass
@@ -75,12 +75,16 @@ def rank(keys: list[str], texts: list[str], vectors: np.ndarray, queries: list[s
 
     for query, query_vector in zip(queries, query_vectors):
         dense = vectors @ np.asarray(query_vector, dtype=vectors.dtype)
+        best_dense: dict[str, float] = {}
         for key, value in zip(keys, dense.tolist()):
+            best_dense[key] = max(best_dense.get(key, -1.0), value)
+        for key, value in best_dense.items():
             similarity[key] = max(similarity.get(key, -1.0), value)
         fused: dict[str, float] = {}
-        for ordering in (_per_key(keys, dense, False), _per_key(keys, _bm25(terms(query, tokenizer), documents), True)):
-            for position, key in enumerate(ordering, 1):
-                fused[key] = fused.get(key, 0.0) + 1 / (RRF_K + position)
+        for position, key in enumerate(_per_key(keys, dense, True), 1):
+            fused[key] = fused.get(key, 0.0) + best_dense[key] / (RRF_K + position)
+        for position, key in enumerate(_per_key(keys, _bm25(terms(query, tokenizer), documents), True), 1):
+            fused[key] = fused.get(key, 0.0) + 1 / (RRF_K + position)
         for key, value in fused.items():
             keep(key, value / (CHANNELS / (RRF_K + 1)))
     matched = set()

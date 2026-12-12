@@ -14,6 +14,7 @@ from memory.ephemeral import EphemeralStore
 from memory.manage import BattutaManage
 from memory.overview import active_overviews
 from memory.reads import Reads
+from memory.search import Search
 from helpers import SnippetEmbedder, entity, make_store
 
 
@@ -96,7 +97,7 @@ def test_dream_clears_ephemeral_after_success_without_distilling_page(dream_stor
         return ""
     run_dream(dream_store, state, write_reasoner=reasoner, manage_reasoner=reasoner, ask=reasoner,
               catalog=lambda: [], ephemeral=ephemeral)
-    assert ephemeral.search("private", 8) == []
+    assert ephemeral.find(["private"], limit=8, floor=0.0) == []
     assert all("private page body" not in prompt for prompt in prompts)
     assert state.read()["status"] == "succeeded"
 
@@ -167,7 +168,7 @@ def test_recall_cooccurrence_links_stay_within_one_project(store):
     with store.overview_writes():
         store.record(type="overview", fields={"project": "mocktest", "subject": "2026-11-26"}, abstract="Acme Ltd invoices digest", body="Acme Ltd invoices")
     for _ in range(3):
-        Reads(store).recall(query="Acme Ltd invoices")
+        Search(Reads(store)).search({"intent": "Acme Ltd invoices", "queries": ["Acme Ltd invoices"]})
     BattutaManage(store).sleep(reasoner=no_review)
     links = {record.name: set(record.links) for record in store.records()}
     assert links["mocktest-entity-acme"] == {"mocktest-entity-invoices"}

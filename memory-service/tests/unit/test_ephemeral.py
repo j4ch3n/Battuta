@@ -4,6 +4,7 @@ import os
 import sqlite3
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from unittest import mock
 
 import pytest
 
@@ -33,7 +34,7 @@ def test_capture_is_idempotent_and_searchable_across_restart(tmp_path):
     assert store.put(document()) == {"id": first["id"], "created": False}
     assert store.put(document(content="Different content"))["id"] != first["id"]
     reopened = EphemeralStore(tmp_path, Embedder())
-    assert any(hit["text"] == "Useful content" for hit in reopened.search("Useful", 8))
+    assert any(hit["text"] == "Useful content" for hit in reopened.find(["Useful"], limit=8, floor=0.0))
     records = list(tmp_path.rglob("*.json"))
     assert len(records) == 2
     assert all(stat.S_IMODE(path.stat().st_mode) == 0o600 for path in records)
@@ -51,7 +52,7 @@ def test_url_secrets_do_not_reach_disk(tmp_path):
 def test_oauth_code_is_redacted(tmp_path, key):
     store = EphemeralStore(tmp_path, Embedder())
     store.put(document(url=f"https://example.org/?{key}=oauth-secret&foo=a%20b"))
-    assert store.search("content", 1)[0]["url"] == f"https://example.org/?{key}=%5Bredacted%5D&foo=a%20b"
+    assert store.find(["content"], limit=1, floor=0.0)[0]["url"] == f"https://example.org/?{key}=%5Bredacted%5D&foo=a%20b"
 
 
 @pytest.mark.parametrize("value", [
@@ -74,7 +75,7 @@ def test_invalid_documents_are_rejected_without_persisting(tmp_path, value):
 def test_url_preserves_non_sensitive_query_encoding(tmp_path):
     store = EphemeralStore(tmp_path, Embedder())
     store.put(document(url="https://example.org/page?q=a%20b&token=secret#part"))
-    result = store.search("content", 1)[0]
+    result = store.find(["content"], limit=1, floor=0.0)[0]
     assert result["url"] == "https://example.org/page?q=a%20b&token=%5Bredacted%5D"
 
 
@@ -93,7 +94,7 @@ def test_failed_index_is_repaired_on_retry(tmp_path):
         store.put(document())
     embedder.fail = False
     assert store.put(document())["created"] is False
-    assert store.search("content", 1)[0]["text"] == "Useful content"
+    assert store.find(["content"], limit=1, floor=0.0)[0]["text"] == "Useful content"
 
 
 def test_restart_rebuilds_corrupt_index(tmp_path):
@@ -101,7 +102,7 @@ def test_restart_rebuilds_corrupt_index(tmp_path):
     store.put(document())
     (tmp_path / "active" / "index.db").write_bytes(b"not sqlite")
     reopened = EphemeralStore(tmp_path, Embedder())
-    assert reopened.search("content", 1)[0]["text"] == "Useful content"
+    assert reopened.find(["content"], limit=1, floor=0.0)[0]["text"] == "Useful content"
 
 
 def test_restart_reuses_healthy_index_and_repairs_only_missing_records(tmp_path):
@@ -124,7 +125,7 @@ def test_restart_reuses_healthy_index_and_repairs_only_missing_records(tmp_path)
         db.execute("delete from chunks where document_id = ?", (missing["id"],))
     reopened = EphemeralStore(tmp_path, embedder)
     assert embedder.calls == ["missing"]
-    assert {item["document_id"] for item in reopened.search("anything", 8)} == {first["id"], missing["id"]}
+    assert {item["document_id"] for item in reopened.find(["anything"], limit=8, floor=0.0)} == {first["id"], missing["id"]}
 
 
 def test_restart_repairs_invalid_vector(tmp_path):
@@ -132,7 +133,7 @@ def test_restart_repairs_invalid_vector(tmp_path):
     store.put(document())
     with sqlite3.connect(tmp_path / "active" / "index.db") as db:
         db.execute("update chunks set vector = x'00'")
-    assert EphemeralStore(tmp_path, Embedder()).search("content", 1)[0]["text"] == "Useful content"
+    assert EphemeralStore(tmp_path, Embedder()).find(["content"], limit=1, floor=0.0)[0]["text"] == "Useful content"
 
 
 def test_duplicate_retry_repairs_invalid_index_entry(tmp_path):
@@ -141,7 +142,7 @@ def test_duplicate_retry_repairs_invalid_index_entry(tmp_path):
     with sqlite3.connect(tmp_path / "active" / "index.db") as db:
         db.execute("update chunks set vector = x'00'")
     assert store.put(document())["created"] is False
-    assert store.search("content", 1)[0]["text"] == "Useful content"
+    assert store.find(["content"], limit=1, floor=0.0)[0]["text"] == "Useful content"
 
 
 def test_capture_embedding_does_not_block_dream_or_search(tmp_path):
@@ -167,12 +168,12 @@ def test_capture_embedding_does_not_block_dream_or_search(tmp_path):
         try:
             assert embedder.started.wait(2)
             reader = pool.submit(EphemeralStore, root, embedder).result(timeout=2)
-            assert pool.submit(reader.search, "before", 8).result(timeout=2)
+            assert pool.submit(reader.find, ["before"], limit=8, floor=0.0).result(timeout=2)
             assert pool.submit(reader.clear_after_dream, state, {}).result(timeout=2)
         finally:
             embedder.release.set()
         assert capture.result(timeout=2)["created"] is True
-    assert [item["text"] for item in store.search("pending", 8)] == ["pending"]
+    assert [item["text"] for item in store.find(["pending"], limit=8, floor=0.0)] == ["pending"]
 
 
 def test_restart_indexes_record_left_by_failed_embedding(tmp_path):
@@ -184,7 +185,7 @@ def test_restart_indexes_record_left_by_failed_embedding(tmp_path):
     with pytest.raises(RuntimeError):
         store.put(document())
     reopened = EphemeralStore(tmp_path, Embedder())
-    assert reopened.search("content", 1)[0]["text"] == "Useful content"
+    assert reopened.find(["content"], limit=1, floor=0.0)[0]["text"] == "Useful content"
 
 
 def test_failed_dream_does_not_embed_pending_capture_during_recovery(tmp_path):
@@ -217,7 +218,7 @@ def test_failed_dream_does_not_embed_pending_capture_during_recovery(tmp_path):
         finally:
             embedder.release.set()
         capture.result(timeout=2)
-    assert {item["text"] for item in store.search("any", 8)} == {"before", "pending"}
+    assert {item["text"] for item in store.find(["any"], limit=8, floor=0.0)} == {"before", "pending"}
 
 
 def test_clear_records_success_and_keeps_later_capture(tmp_path):
@@ -228,7 +229,7 @@ def test_clear_records_success_and_keeps_later_capture(tmp_path):
     store.clear_after_dream(state, {})
     store.put(document(content="after"))
     assert state.read()["status"] == "succeeded"
-    assert [hit["text"] for hit in store.search("after", 8)] == ["after"]
+    assert [hit["text"] for hit in store.find(["after"], limit=8, floor=0.0)] == ["after"]
 
 
 def test_failed_success_update_retains_documents(tmp_path):
@@ -243,7 +244,7 @@ def test_failed_success_update_retains_documents(tmp_path):
     state.finish = fail
     with pytest.raises(RuntimeError):
         store.clear_after_dream(state, {})
-    assert store.search("before", 8)[0]["text"] == "before"
+    assert store.find(["before"], limit=8, floor=0.0)[0]["text"] == "before"
 
 
 @pytest.mark.parametrize("success", [False, True], ids=["failed", "succeeded"])
@@ -265,7 +266,7 @@ def test_restart_recovers_detached_generation_and_new_capture(tmp_path, success)
     for path in (other / "active" / "documents").glob("*.json"):
         path.rename(root / "active" / "documents" / path.name)
     reopened = EphemeralStore(root, Embedder())
-    assert {hit["text"] for hit in reopened.search("content", 8)} == ({"new"} if success else {"old", "new"})
+    assert {hit["text"] for hit in reopened.find(["content"], limit=8, floor=0.0)} == ({"new"} if success else {"old", "new"})
 
 
 @pytest.mark.parametrize("corrupt", ["detached", "active", "both"])
@@ -285,7 +286,7 @@ def test_recovery_rebuilds_corrupt_generation_indexes(tmp_path, corrupt):
     if corrupt in ("active", "both"):
         (root / "active" / "index.db").write_bytes(b"corrupt")
     restored = EphemeralStore(root, Embedder())
-    assert {hit["text"] for hit in restored.search("any", 8)} == {"old", "new"}
+    assert {hit["text"] for hit in restored.find(["any"], limit=8, floor=0.0)} == {"old", "new"}
 
 
 @pytest.mark.parametrize("table", ["documents", "chunks"])
@@ -303,7 +304,7 @@ def test_recovery_rebuilds_detached_index_with_missing_schema(tmp_path, table):
     other.put(document(content="new"))
     (tmp_path / "other" / "active").rename(root / "active")
     restored = EphemeralStore(root, Embedder())
-    assert {hit["text"] for hit in restored.search("any", 8)} == {"old", "new"}
+    assert {hit["text"] for hit in restored.find(["any"], limit=8, floor=0.0)} == {"old", "new"}
 
 
 def test_identical_concurrent_captures_embed_once(tmp_path):
@@ -345,7 +346,7 @@ def test_successful_cleanup_failure_keeps_new_data_searchable_and_blocks_next_dr
     assert store.clear_after_dream(state, {}) is False
     assert state.read()["report"]["warnings"]
     store.put(document(content="new"))
-    assert [hit["text"] for hit in store.search("new", 8)] == ["new"]
+    assert [hit["text"] for hit in store.find(["new"], limit=8, floor=0.0)] == ["new"]
     with pytest.raises(RuntimeError, match="cleanup"):
         store.prepare_dream()
     monkeypatch.setattr(ephemeral.shutil, "rmtree", original)
@@ -362,3 +363,6 @@ def test_find_ranks_by_keyword_and_vector_with_floor_entities_exclude_and_limit(
     assert found[0]["similarity"] == pytest.approx(1.0)
     assert [hit["document_id"] for hit in store.find(["Acme pricing"], ["Zephyrine"], floor=2.0)] == [ids["person"]]
     assert store.find(["Acme pricing"], exclude=[found[0]["id"]], limit=1)[0]["document_id"] == ids["person"]
+    with mock.patch.object(store.embedder, "embed_query", return_value=[0.0, 1.0]):
+        assert store.find(["Acme pricing"], limit=8) == []
+        assert [hit["document_id"] for hit in store.find(["Acme pricing"], ["Zephyrine"], limit=8)] == [ids["person"]]

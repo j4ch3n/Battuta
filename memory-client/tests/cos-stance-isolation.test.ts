@@ -18,7 +18,12 @@ afterEach(() => temp.cleanup());
 const replies = {
   memory_profile: { status: "ok", body: "Synthetic owner overview for tests." },
   memory_project_descriptions: { descriptions: { mocktest: "Synthetic prototype" } },
-  memory_recall: { status: "ok", memories: [] },
+  memory_search: {
+    status: "ok",
+    sources: { memories: "ok", ephemeral: "ok" },
+    project: null,
+    results: [],
+  },
 };
 const signal = new AbortController().signal;
 

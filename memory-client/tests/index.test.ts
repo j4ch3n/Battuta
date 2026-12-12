@@ -9,10 +9,6 @@ import { fakeMemory } from "./fake-memory.ts";
 
 afterEach(() => vi.unstubAllEnvs());
 
-/** Snippet search stub, so no test reaches the real snippet service. */
-const snippetService = (results: unknown[] = []) =>
-  fakeMemory({ snippet_find: { results } }).client;
-
 type Handler = (event: unknown, ctx: unknown) => unknown;
 interface Injected {
   message: { content: string; details: { request_id: string } };
@@ -87,8 +83,8 @@ test("injects the owner card and recalls before each owner message", async () =>
     },
   });
   const { pi, tools, handle } = fakePi();
-  memoryClient(pi, client as MemoryClient, snippetService(), () => undefined);
-  expect([...tools.keys()]).toEqual(["memory_recall", "memory_types"]);
+  memoryClient(pi, client as MemoryClient, () => undefined);
+  expect([...tools.keys()]).toEqual(["memory_search", "memory_types"]);
   await handle("session_start", {});
   const sections: Record<string, string> = {};
   const event = {
@@ -104,6 +100,7 @@ test("injects the owner card and recalls before each owner message", async () =>
     {
       intent: "who is the MockTest client?",
       queries: ["who is the MockTest client?"],
+      snippets: true,
       exclude: [],
       limit: 8,
     },
@@ -135,7 +132,7 @@ test("a newer turn cancels the previous recall", async () => {
   vi.stubEnv("AGENT_ROLE", "cos");
   const { pi, handle } = fakePi();
   const client = hangingClient();
-  memoryClient(pi, client as unknown as MemoryClient, snippetService(), () => undefined);
+  memoryClient(pi, client as unknown as MemoryClient, () => undefined);
   const event = {
     messageType: "user",
     prompt: "current question about Acme",
@@ -147,9 +144,10 @@ test("a newer turn cancels the previous recall", async () => {
   client.call.mockImplementation(() =>
     Promise.resolve({
       status: "no_match",
-      sources: { memories: "ok" },
+      sources: { memories: "ok", snippets: "ok" },
       project: null,
       results: [],
+      snippets: [],
     }),
   );
   const second = handle("before_agent_start", event);
@@ -169,7 +167,7 @@ test("the shared deadline cancels recall and reports an unavailable memory", asy
     vi.stubEnv("AGENT_ROLE", "cos");
     const { pi, handle } = fakePi();
     const client = hangingClient();
-    memoryClient(pi, client as unknown as MemoryClient, snippetService(), () => undefined);
+    memoryClient(pi, client as unknown as MemoryClient, () => undefined);
     const pending = handle("before_agent_start", {
       messageType: "user",
       prompt: "current question about Acme",
@@ -192,7 +190,7 @@ test("a message too short to mean anything skips recall", async () => {
   vi.stubEnv("AGENT_ROLE", "cos");
   const { client, calls } = fakeMemory({});
   const { pi, handle } = fakePi();
-  memoryClient(pi, client as MemoryClient, snippetService(), () => undefined);
+  memoryClient(pi, client as MemoryClient, () => undefined);
   const event = {
     messageType: "user",
     prompt: "[telegram] ok thanks",
@@ -217,7 +215,13 @@ test("the sub-agent reads the conversation; when it searches nothing the previou
     },
   ];
   const { client } = fakeMemory({
-    memory_search: { status: "no_match", sources: { memories: "ok" }, project: null, results: [] },
+    memory_search: {
+      status: "no_match",
+      sources: { memories: "ok", snippets: "ok" },
+      project: null,
+      results: [],
+      snippets: [],
+    },
   });
   const { pi, handle } = fakePi(branch);
   const seen: string[] = [];
@@ -239,7 +243,7 @@ test("the sub-agent reads the conversation; when it searches nothing the previou
       stopReason: search ? "toolUse" : "stop",
     });
   });
-  memoryClient(pi, client as MemoryClient, snippetService(), () => complete as never);
+  memoryClient(pi, client as MemoryClient, () => complete as never);
   const event = (prompt: string) => ({
     messageType: "user",
     prompt,

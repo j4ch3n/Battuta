@@ -39,22 +39,14 @@ def test_add_writes_the_note_and_indexes_each_kind(store, tmp_path):
     assert kinds == ["chunk"] * 3 + ["summary"] + ["useful_when"] * 2
 
 
-def test_search_ranks_by_best_entry_and_reports_the_match(store):
+def test_find_ranks_by_best_entry_and_reports_the_match(store):
     saved = store.add(**SNIPPET)
     store.add(**{**SNIPPET, "title": "Sourdough", "summary": "Bread baking.", "useful_when": ["baking bread at home"],
                  "origin": "https://x.test/bread", "markdown": "Flour water salt."})
-    [best, other] = store.search("the agent keeps producing broken code, what should we do", limit=2)
+    [best] = store.find(["the agent keeps producing broken code, what should we do"], limit=2, floor=0.0)
     assert best["id"] == saved["id"] and best["matched"]["kind"] == "useful_when"
-    assert best["matched"]["text"] == "an agent keeps producing broken code" and best["score"] > other["score"]
+    assert best["matched"]["text"] == "an agent keeps producing broken code"
     assert store.embedder.tasks[-1] == SNIPPET_TASK
-
-
-def test_search_can_be_limited_to_chunks_and_can_match_exact_text(store):
-    store.add(**SNIPPET)
-    assert {r["matched"]["kind"] for r in store.search("small verified steps", kinds=["chunk"])} == {"chunk"}
-    [hit] = store.search("", exact="review every DIFF")
-    assert hit["matched"] == {"kind": "chunk", "text": "Review every diff before merging it."} and hit["score"] == 1.0
-    assert store.search("", exact="not in any note") == []
 
 
 def test_read_returns_passages_closest_to_the_query(store):
@@ -68,7 +60,7 @@ def test_read_returns_passages_closest_to_the_query(store):
 def test_same_title_different_origin_gets_distinct_notes(store):
     first = store.add(**SNIPPET)
     second = store.add(**{**SNIPPET, "origin": "https://x.test/other"})
-    assert first["note_path"] != second["note_path"] and len({r["id"] for r in store.search("agent", limit=5)}) == 2
+    assert first["note_path"] != second["note_path"] and len({r["id"] for r in store.find(["agent"], limit=5, floor=0.0)}) == 2
 
 
 def test_resave_replaces_entries(store, tmp_path):
@@ -83,11 +75,11 @@ def test_resave_replaces_entries(store, tmp_path):
 def test_rebuild_reproduces_results(store, tmp_path):
     store.add(**SNIPPET)
     store.add(**{**SNIPPET, "origin": "https://x.test/other", "title": "Other"})
-    before = store.search("broken code agent", limit=5)
+    before = store.find(["broken code agent"], limit=5)
     (tmp_path / "index/index.db").unlink()
     fresh = SnippetStore(tmp_path / "index", tmp_path / "vault" / "snippet", SnippetEmbedder())
     assert fresh.rebuild() == {"indexed": 2, "skipped": []}
-    assert fresh.search("broken code agent", limit=5) == before
+    assert fresh.find(["broken code agent"], limit=5) == before
 
 
 def test_add_requires_vault(tmp_path):
@@ -101,7 +93,7 @@ def test_add_requires_vault(tmp_path):
 def test_add_rejects_missing_fields(store, field, value):
     with pytest.raises(ValueError):
         store.add(**{**SNIPPET, field: value})
-    assert store.search("agent") == []
+    assert store.find(["agent"]) == []
 
 
 def test_find_merges_queries_matches_entities_and_respects_floor_exclude_limit(store):
@@ -115,3 +107,5 @@ def test_find_merges_queries_matches_entities_and_respects_floor_exclude_limit(s
     assert [hit["id"] for hit in store.find(["an agent keeps producing broken code", "baking bread at home"], exclude=[agents])] == [bread]
     assert len(store.find(["an agent keeps producing broken code", "baking bread at home"], limit=1)) == 1
     assert store.embedder.tasks[-1] == SNIPPET_TASK
+    assert store.find(["quantum chromodynamics"]) == []
+    assert [hit["id"] for hit in store.find(["quantum chromodynamics"], ["Zephyrine"])] == [bread]

@@ -15,26 +15,11 @@ from starlette.routing import Route
 from .store import SnippetStore
 
 STRING_LIST = {"type": "array", "items": {"type": "string"}}
-MAX_FIND_QUERIES = 4
-# Lowest vector similarity worth offering without a reranker; above most unrelated snippets (0.45–0.58 on recall probes).
-FIND_FLOOR = 0.6
 TOOLS = {
     "snippet_add": ("Save a reference snippet as an Obsidian note and index it. Saving the same origin again replaces it.",
                     {"type": "object", "additionalProperties": False, "required": ["title", "summary", "useful_when", "origin", "markdown"],
                      "properties": {"title": {"type": "string"}, "summary": {"type": "string"}, "useful_when": STRING_LIST,
                                     "origin": {"type": "string"}, "doc_id": {"type": "string"}, "markdown": {"type": "string"}}}),
-    "snippet_search": ("Find saved snippets useful in a situation. Results carry a score, the matched line and the summary. "
-                       "exact finds a quote or name in the saved text instead.",
-                       {"type": "object", "additionalProperties": False,
-                        "properties": {"query": {"type": "string"}, "limit": {"type": "integer", "minimum": 1, "maximum": 20},
-                                       "kinds": {"type": "array", "items": {"enum": ["useful_when", "summary", "chunk"]}},
-                                       "exact": {"type": "string"}}}),
-    "snippet_find": ("For CoS's pre-turn recall: snippets for several queries at once, keyword plus vector, with entity names matched by "
-                     "keyword. A snippet qualifies on vector similarity or an entity match; exclude drops ids already shown.",
-                     {"type": "object", "additionalProperties": False, "required": ["queries"],
-                      "properties": {"queries": {**STRING_LIST, "minItems": 1, "maxItems": MAX_FIND_QUERIES},
-                                     "entities": {**STRING_LIST, "maxItems": 5}, "exclude": {**STRING_LIST, "maxItems": 50},
-                                     "limit": {"type": "integer", "minimum": 1, "maximum": 5}}}),
     "snippet_read": ("Read a snippet's source passages, the closest to query first, with its origin for citation.",
                      {"type": "object", "additionalProperties": False, "required": ["id"],
                       "properties": {"id": {"type": "string"}, "query": {"type": "string"},
@@ -43,36 +28,10 @@ TOOLS = {
 }
 
 
-def _strings(value, name, most, least=0) -> list[str]:
-    value = [] if value is None else value
-    if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
-        raise ValueError(f"{name} must be a list of strings")
-    items = [item.strip() for item in value if item.strip()]
-    if not least <= len(items) <= most:
-        raise ValueError(f"{name} takes {least} to {most} non-empty strings")
-    return items
-
-
-def _limit(value, most) -> int:
-    if not isinstance(value, int) or isinstance(value, bool) or not 1 <= value <= most:
-        raise ValueError(f"limit must be 1 to {most}")
-    return value
-
-
 def call(store, name: str, arguments: dict):
     if name == "snippet_add":
         return store.add(arguments.get("title"), arguments.get("summary"), arguments.get("useful_when"), arguments.get("origin"),
                          arguments.get("doc_id"), arguments.get("markdown"))
-    if name == "snippet_search":
-        try:
-            limit = int(arguments.get("limit") or 3)
-        except (TypeError, ValueError):
-            raise ValueError("limit must be an integer") from None
-        return {"results": store.search(str(arguments.get("query") or ""), limit, arguments.get("kinds"), arguments.get("exact"))}
-    if name == "snippet_find":
-        return {"results": store.find(_strings(arguments.get("queries"), "queries", MAX_FIND_QUERIES, least=1),
-                                      _strings(arguments.get("entities"), "entities", 5), _strings(arguments.get("exclude"), "exclude", 50),
-                                      _limit(arguments.get("limit", 2), 5), FIND_FLOOR)}
     if name == "snippet_read":
         return store.read(str(arguments.get("id") or ""), arguments.get("query"), int(arguments.get("limit") or 2))
     if name == "snippet_rebuild":

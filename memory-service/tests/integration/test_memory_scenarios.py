@@ -54,8 +54,8 @@ class Memory:
         assert json.load(urlopen(request, timeout=10))["ok"]
 
     def recall(self, query, project):
-        types = [item["type"] for item in self.call("types")["types"]]
-        return self.call("recall", projects=[project], types=types, query=query)["memories"]
+        found = self.call("search", intent=query, queries=[query], project=project)["results"]
+        return [result["item"] for result in found if result["source"] == "memory"]
 
     def slug(self, fact, project="mocktest"):
         return next(memory["name"] for memory in self.recall(fact, project) if memory["abstract"] == fact)

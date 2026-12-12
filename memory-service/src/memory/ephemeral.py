@@ -322,13 +322,8 @@ class EphemeralStore:
                 return False
         return True
 
-    def search(self, query, limit):
-        with self._locked():
-            self._recover()
-            self.documents.mkdir(parents=True, exist_ok=True, mode=0o700)
-            return self._search(query, limit)
-
-    def find(self, queries, entities=(), exclude=(), limit=2, floor=0.0):
+    # The web passage vector floor: a passage qualifies on vector similarity this high, or on an entity name match.
+    def find(self, queries, entities=(), exclude=(), limit=2, floor=0.6):
         """Passages for several queries at once, keyword plus vector, best first. A passage qualifies when its vector
         similarity reaches `floor` or it matches an entity name; `score` is the fused rank score, `similarity` the vector one."""
         with self._locked():
@@ -356,15 +351,3 @@ class EphemeralStore:
             if len(found) == limit:
                 break
         return found
-
-    def _search(self, query, limit):
-        with closing(self._db()) as db:
-            rows = db.execute("select documents.id, documents.title, documents.url, chunks.ordinal, chunks.text, chunks.vector "
-                              "from chunks join documents on documents.id = chunks.document_id").fetchall()
-            if not rows or not query.strip():
-                return []
-            vector = np.asarray(self.embedder.embed_query(query, task=MEMORY_TASK), dtype=np.float32)
-            scores = np.stack([np.frombuffer(row["vector"], dtype=np.float32) for row in rows]) @ vector
-            order = sorted(range(len(rows)), key=lambda i: (-scores[i], rows[i]["id"], rows[i]["ordinal"]))[:limit]
-            return [{"document_id": rows[i]["id"], "chunk": rows[i]["ordinal"], "title": rows[i]["title"],
-                     "url": rows[i]["url"], "text": rows[i]["text"][:2000], "score": float(scores[i])} for i in order]

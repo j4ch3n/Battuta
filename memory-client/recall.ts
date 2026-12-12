@@ -19,7 +19,10 @@ export const MEMORY_CAP = 8;
 export const WEB_CAP = 2;
 /** Saved snippets shown across all searches of one turn; they are not reranked. */
 export const SNIPPET_CAP = 2;
-const LINE_CHARS = 600;
+/** Most text a saved snippet's summary line carries. Memory and web lines arrive already capped by the service. */
+const SNIPPET_CHARS = 600;
+/** Whole memory block CoS reads per turn: lines are kept in rank order and never cut mid-line. */
+export const TURN_CHARS = 4_000;
 const SUMMARY_CHARS = 160;
 const SENSITIVE_PARAM = /token|key|secret|password|passwd|auth|credential|session|signature|sig/i;
 
@@ -28,13 +31,23 @@ const memoryItem = z.object({
   project: z.string(),
   abstract: z.string(),
   text: z.string(),
+  scope: z.enum(["chosen", "other"]).optional(),
 });
 const webItem = z.object({ title: z.string(), url: z.string(), text: z.string() });
+const snippetHit = z.object({
+  id: z.string(),
+  title: z.string(),
+  origin: z.string(),
+  summary: z.string(),
+  score: z.number(),
+  matched: z.object({ kind: z.string(), text: z.string() }),
+});
 const searchSchema = z.object({
   status: z.enum(["ok", "no_match"]),
   sources: z.object({
     memories: z.enum(["ok", "unavailable"]),
     ephemeral: z.enum(["ok", "unavailable"]).optional(),
+    snippets: z.enum(["ok", "unavailable"]).optional(),
   }),
   results: z.array(
     z.discriminatedUnion("source", [
@@ -42,18 +55,7 @@ const searchSchema = z.object({
       z.object({ source: z.literal("ephemeral"), id: z.string(), item: webItem }),
     ]),
   ),
-});
-const snippetSchema = z.object({
-  results: z.array(
-    z.object({
-      id: z.string(),
-      title: z.string(),
-      origin: z.string(),
-      summary: z.string(),
-      score: z.number(),
-      matched: z.object({ kind: z.string(), text: z.string() }),
-    }),
-  ),
+  snippets: z.array(snippetHit).optional(),
 });
 
 type Found = z.infer<typeof searchSchema>;
@@ -90,22 +92,52 @@ export function failureReason(error: unknown): string {
   return "the memory service returned an unexpected response";
 }
 
+function flatten(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}
+
 function clip(text: string, chars: number): string {
-  const flat = text.replace(/\s+/g, " ").trim();
+  const flat = flatten(text);
   return flat.length > chars ? `${flat.slice(0, chars - 1)}…` : flat;
 }
 
 function resultLine(result: Found["results"][number]): string {
   if (result.source === "ephemeral")
-    return `- ${clip(result.item.text, LINE_CHARS)} [${result.item.title} (${sourceUrl(result.item.url)})]`;
+    return `- ${flatten(result.item.text)} [${result.item.title} (${sourceUrl(result.item.url)})]`;
   const { abstract, text, type, project } = result.item;
   const body = text && !text.includes(abstract) ? `${abstract} — ${text}` : text || abstract;
-  return `- ${clip(body, LINE_CHARS)} [${type}/${project}]`;
+  return `- ${flatten(body)} [${type}/${project}]`;
+}
+
+function isOtherProject(result: Found["results"][number]): boolean {
+  return result.source === "memory" && result.item.scope === "other";
+}
+
+/** Other-project memories, one group per project name, in the order the projects first appear. */
+function byProject(results: Found["results"][number][]): string[] {
+  const groups = new Map<string, string[]>();
+  for (const result of results) {
+    if (result.source !== "memory") continue;
+    const project = result.item.project;
+    groups.set(project, [...(groups.get(project) ?? []), resultLine(result)]);
+  }
+  return [...groups].flatMap(([project, lines]) => [`(${project})`, ...lines]);
 }
 
 function snippetLine(hit: SnippetHit): string {
   const when = hit.matched.kind === "useful_when" ? ` Useful when: ${hit.matched.text}.` : "";
-  return `- ${hit.title} (snippet ${hit.id}, ${hit.origin}).${when} ${clip(hit.summary, LINE_CHARS)}`;
+  return `- ${hit.title} (snippet ${hit.id}, ${hit.origin}).${when} ${clip(hit.summary, SNIPPET_CHARS)}`;
+}
+
+/** Keeps lines in order while they fit the remaining budget; the first that does not fit ends the list. */
+function take(lines: string[], budget: { left: number }): string[] {
+  const kept: string[] = [];
+  for (const line of lines) {
+    if (line.length > budget.left) break;
+    kept.push(line);
+    budget.left -= line.length;
+  }
+  return kept;
 }
 
 /** A heading and its lines; an empty section is left out entirely. */
@@ -149,57 +181,36 @@ function summarize(searched: Searched): string {
   ].join("\n");
 }
 
-async function findSnippets(
-  snippets: MemoryApi,
-  texts: string[],
-  entities: string[],
-  exclude: string[],
-  signal: AbortSignal,
-): Promise<SnippetHit[]> {
-  const data = await snippets.call(
-    "snippet_find",
-    {
-      queries: texts.map((text) => redact(text)),
-      ...(entities.length ? { entities } : {}),
-      exclude,
-      limit: SNIPPET_CAP,
-    },
-    signal,
-  );
-  return snippetSchema.parse(data).results;
-}
-
-/** One memory_search, plus a snippet_find on the same texts and entities when snippets are asked for. */
-function searcher(memory: MemoryApi, snippets?: MemoryApi) {
+/** One memory_search; snippets come back on the same call when the owner's message asks for them. */
+function searcher(memory: MemoryApi, snippetsAsked: boolean) {
   return async (
     args: SearchArgs,
     exclude: string[],
     signal: AbortSignal,
   ): Promise<SearchOutcome<Searched>> => {
-    const texts = [...args.queries, ...(args.hypothetical_note ? [args.hypothetical_note] : [])];
     const request = {
       intent: redact(args.intent),
       queries: args.queries.map((query) => redact(query)),
       ...(args.hypothetical_note ? { hypothetical_note: redact(args.hypothetical_note) } : {}),
       ...(args.entities?.length ? { entities: args.entities } : {}),
       ...(args.project ? { project: args.project } : {}),
+      ...(snippetsAsked ? { snippets: true } : {}),
       exclude,
       limit: MEMORY_CAP,
     };
-    let searched: Searched;
+    let found: Found;
     try {
-      const [found, hits] = await Promise.all([
-        memory.call("memory_search", request, signal).then((data) => searchSchema.parse(data)),
-        snippets
-          ? findSnippets(snippets, texts, args.entities ?? [], exclude, signal).catch(
-              () => undefined,
-            )
-          : Promise.resolve([] as SnippetHit[]),
-      ]);
-      searched = { found, snippets: hits };
+      found = searchSchema.parse(await memory.call("memory_search", request, signal));
     } catch (error) {
       throw new SearchFailure(error);
     }
+    // Snippets that were asked for but not searched are unavailable, not empty.
+    const snippets = snippetsAsked
+      ? found.sources.snippets === "ok"
+        ? (found.snippets ?? [])
+        : undefined
+      : [];
+    const searched: Searched = { found, snippets };
     return {
       args,
       ids: [
@@ -235,13 +246,22 @@ function render(outcomes: SearchOutcome<Searched>[], snippetsAsked: boolean): st
   const warning = unavailable.size
     ? `Memory incomplete: ${[...unavailable].join(", ")} search unavailable. Do not treat missing results as no matches.`
     : "";
+  // One budget for the whole block, spent in source order: memories, then web passages, then snippets.
+  const budget = { left: TURN_CHARS };
   // Each source is its own section; a source with nothing to show leaves no heading behind.
   const sections = [
-    ...section("Long-term memories:", memories.map(resultLine)),
-    ...section("Web passages (pages read earlier):", web.map(resultLine)),
+    ...section(
+      "Long-term memories:",
+      take(memories.filter((r) => !isOtherProject(r)).map(resultLine), budget),
+    ),
+    ...section(
+      "Ideas from other projects you can bring into the discussion to help the owner think more creatively:",
+      take(byProject(memories.filter(isOtherProject)), budget),
+    ),
+    ...section("Web passages (pages read earlier):", take(web.map(resultLine), budget)),
     ...section(
       "Snippets (the owner's saved sources; open one with snippet_read before relying on it and cite its source):",
-      snippets.map(snippetLine),
+      take(snippets.map(snippetLine), budget),
     ),
   ];
   const context = sections.length
@@ -260,8 +280,8 @@ function render(outcomes: SearchOutcome<Searched>[], snippetsAsked: boolean): st
 
 export interface RecallDeps {
   memory: MemoryApi;
-  /** Snippets are searched only for owner messages; mail and scheduled prompts pass none. */
-  snippets?: MemoryApi;
+  /** Snippets are asked for by default; callers outside the owner conversation (mail, scheduled prompts) pass false. */
+  snippetsAsked?: boolean;
   /** The recall sub-agent's model; without one the message itself is searched once. */
   complete?: AgentComplete;
 }
@@ -284,7 +304,8 @@ export async function preTurnContext(
   input: RecallInput,
   signal: AbortSignal,
 ): Promise<string | undefined> {
-  const search = searcher(deps.memory, deps.snippets);
+  const snippetsAsked = deps.snippetsAsked ?? true;
+  const search = searcher(deps.memory, snippetsAsked);
   let outcomes: SearchOutcome<Searched>[] | undefined;
   try {
     if (deps.complete)
@@ -306,5 +327,5 @@ export async function preTurnContext(
     }
   }
   if (!outcomes.length) return undefined;
-  return render(outcomes, Boolean(deps.snippets));
+  return render(outcomes, snippetsAsked);
 }

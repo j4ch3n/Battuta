@@ -1,11 +1,16 @@
-from unittest import mock
-from threading import Barrier
+import datetime as dt
 from types import SimpleNamespace
+from unittest import mock
 
 import pytest
+from agent_memory.core.clock import FrozenClock
 
-from memory.reads import Reads
-from helpers import FakeReranker, entity, passage
+from memory import reads as reads_module
+from memory.reads import HELD, Reads
+from helpers import FakeReranker, entity, fact, ids
+
+PAYMENT_TERMS = "Payment terms apply to every invoice. " * 30
+MATCHED_SECTION = "## Terms\n" + "Net thirty days after invoice. " * 80
 
 
 def overview(store, project, day, abstract, body):
@@ -43,37 +48,6 @@ def test_descriptions_none_for_missing(store, reads):
     assert reads.project_descriptions()["descriptions"] == {"battuta": "AI team project", "global": None, "mocktest": None}
 
 
-def test_recall_projects_types_query_scopes_to_pair(store, reads):
-    store.record(**entity("mocktest", "acme-ltd", "Acme Ltd is the client for MockTest"))
-    store.record(type="fact", fields={"project": "mocktest", "subject": "client-contract"}, abstract="The Acme client contract runs to 2027")
-    store.record(**entity("battuta", "acme-ltd", "Acme Ltd also advises battuta"))
-    result = reads.recall(projects=["mocktest"], types=["entity"], query="who is the client")
-    assert [memory["name"] for memory in result["memories"]] == ["mocktest-entity-acme-ltd"]
-
-
-def test_recall_projects_only_returns_overview_or_abstracts(store, reads):
-    store.record(**entity("mocktest", "acme-ltd", "Acme Ltd is the client", "Signed 2026."))
-    abstracts = reads.recall(projects=["mocktest"])["memories"]
-    assert [(m["name"], m["body"]) for m in abstracts] == [("mocktest-entity-acme-ltd", "")]
-    overview(store, "mocktest", "2026-11-26", "Banking prototype", "Client Acme Ltd.")
-    assert [m["type"] for m in reads.recall(projects=["mocktest"])["memories"]] == ["overview"]
-
-
-@pytest.mark.parametrize("arguments", [{"projects": ["atlas"], "query": "x"}, {"types": ["person"], "query": "x"}, {}],
-                         ids=["unknown-project", "unknown-type", "no-filter"])
-def test_recall_rejects_unknown_project_or_type_with_lists(reads, arguments):
-    result = reads.recall(**arguments)
-    assert result["status"] == "invalid"
-    assert "mocktest" in result["projects"]
-    assert "entity" in result["types"]
-
-
-def test_query_recall_skips_overviews(store, reads):
-    store.record(**entity("mocktest", "acme-ltd", "Acme Ltd is the client for MockTest"))
-    overview(store, "mocktest", "2026-11-26", "Acme client banking prototype", "Acme Ltd is the client.")
-    assert [m["type"] for m in reads.recall(query="Acme client")["memories"]] == ["entity"]
-
-
 def test_profile_reads_global_overview(store, reads):
     assert reads.profile() == {"status": "not_written"}
     overview(store, "global", "2026-11-26", "Jason, CEO of Fiscum", "Jason Chen is the founder and CEO of Fiscum.")
@@ -82,70 +56,6 @@ def test_profile_reads_global_overview(store, reads):
 
 def test_types_lists_conversation_types_only(reads):
     assert "overview" not in [item["type"] for item in reads.types()]
-
-
-def without_score(item):
-    return {key: value for key, value in item.items() if key != "score"}
-
-
-@pytest.mark.parametrize("filters", [{}, {"projects": ["mocktest"]}, {"types": ["entity"]}, {"projects": ["mocktest"], "types": ["entity"]}])
-def test_scoped_recall_includes_web_passages(store, filters):
-    store.record(**entity("mocktest", "acme-ltd", "Acme Ltd is the client"))
-    ephemeral = SimpleNamespace(search=lambda query, limit: [passage("page", "Acme web page")])
-    result = Reads(store, ephemeral).recall(query="Acme", **filters)
-    assert [without_score(item) for item in result["ephemeral"]] == [without_score(passage("page", "Acme web page"))]
-    assert result["sources"] == {"memories": "ok", "ephemeral": "ok"}
-    assert any(pair["source"] == "ephemeral" for pair in result["results"])
-
-
-@pytest.mark.parametrize(("memory_fails", "web_fails"), [(False, False), (True, False), (False, True), (True, True)])
-def test_searches_overlap_and_fail_independently(store, memory_fails, web_fails):
-    gate = Barrier(2, timeout=3)
-    def search(fails, value):
-        gate.wait()
-        if fails:
-            raise RuntimeError("private path and credentials")
-        return value
-
-    ephemeral = SimpleNamespace(search=lambda query, limit: search(web_fails, [passage("web", "original")]))
-    with mock.patch("memory.reads.Recall") as recall:
-        recall.return_value.recall.side_effect = lambda *args, **kwargs: search(memory_fails, [])
-        result = Reads(store, ephemeral).recall(query="Acme")
-    assert result["memories"] == []
-    assert result["ephemeral"] == ([] if web_fails else [without_score(passage("web", "original"))])
-    assert result["sources"] == {
-        "memories": "unavailable" if memory_fails else "ok",
-        "ephemeral": "unavailable" if web_fails else "ok",
-    }
-    assert "private" not in str(result)
-
-
-def test_failed_web_search_keeps_long_term_results(store):
-    store.record(**entity("mocktest", "acme-ltd", "Acme Ltd is the client"))
-    ephemeral = mock.Mock()
-    ephemeral.search.side_effect = RuntimeError("private failure")
-    result = Reads(store, ephemeral).recall(query="Acme")
-    assert [item["name"] for item in result["memories"]] == ["mocktest-entity-acme-ltd"]
-    assert result["sources"] == {"memories": "ok", "ephemeral": "unavailable"}
-
-
-def test_reranked_pairs_put_the_best_passage_first(store):
-    ephemeral = SimpleNamespace(search=lambda query, limit: [passage("low", "weak", 0.9), passage("high", "strong", 0.1)])
-    reranker = FakeReranker(scores=lambda documents: [0.2 if "weak" in text else 0.95 for text in documents])
-    result = Reads(store, ephemeral, reranker).recall(query="Acme", limit=2)
-    assert result["reranked"] is True
-    assert [pair["item"]["document_id"] for pair in result["results"]] == ["high", "low"]
-    assert result["results"][0]["source"] == "ephemeral"
-    assert "Page\nstrong" in reranker.calls[0][1]
-
-
-def test_recall_without_rerank_never_calls_the_reranker(store):
-    ephemeral = SimpleNamespace(search=lambda query, limit: [passage("low", "weak", 0.2), passage("high", "strong", 0.9)])
-    reranker = FakeReranker(scores=[0.99, 0.01])
-    result = Reads(store, ephemeral, reranker).recall(query="Acme", limit=2, rerank=False)
-    assert result["reranked"] is False
-    assert reranker.calls == []
-    assert [pair["item"]["document_id"] for pair in result["results"]] == ["high", "low"]
 
 
 def test_rerank_scores_caller_passages_within_the_budget(store):
@@ -167,26 +77,163 @@ def test_rerank_rejects_malformed_or_oversized_documents(store, documents):
         Reads(store, None, FakeReranker(scores=[0.5])).rerank("Acme", documents, budget_ms=10)
 
 
-def test_reranker_failure_falls_back_to_retrieval_similarity(store, caplog):
-    ephemeral = SimpleNamespace(search=lambda query, limit: [passage("low", "weak", 0.2), passage("high", "strong", 0.9)])
-    result = Reads(store, ephemeral, FakeReranker(fails=True)).recall(query="Acme", limit=2)
-    assert result["reranked"] is False
-    assert [pair["item"]["document_id"] for pair in result["results"]] == ["high", "low"]
-    assert "model unavailable" not in caplog.text
+def recall(store, queries, reranker=None, note="", entities=(), exclude=(), project=None, limit=8):
+    reads = Reads(store, None, reranker)
+    segment = reads._resolve(project) if project else None
+    results, reranked = reads.memories([*queries, *([note] if note else [])], list(entities), set(exclude), segment, note, limit)
+    return {"results": results, "reranked": reranked}
 
 
-def test_ephemeral_output_is_capped_per_document(store):
-    passages = [passage("a", f"a{i}", 0.9 - i / 100) for i in range(6)] + [passage("b", "b0", 0.1)]
-    ephemeral = SimpleNamespace(search=lambda query, limit: passages)
-    result = Reads(store, ephemeral, FakeReranker(scores=lambda documents: [0.5] * len(documents))).recall(query="Acme", limit=5)
-    documents = [item["document_id"] for item in result["ephemeral"]]
-    assert documents.count("a") == 3 and documents.count("b") == 1
-    assert len(documents) == 4
+def test_holds_best_matches_then_adds_reranked_extras_within_limit(store):
+    for index in range(8):
+        store.record(**fact("mocktest", f"acme-{index}", f"Acme client note {index}"))
+    reranker = FakeReranker(scores=lambda documents: [0.9 if "note-5" in text or "acme-5" in text else 0.05 for text in documents])
+    result = recall(store, ["Acme client"], reranker=reranker, limit=6)
+    vias = [item["via"] for item in result["results"]]
+    assert vias[:HELD] == ["held"] * HELD
+    assert len(result["results"]) <= 6
+    assert {query for query, _ in reranker.calls} == {"Acme client"}
+    reranked = [item for item in result["results"] if item["via"] == "reranked"]
+    assert all(item["score"] >= 0.1 for item in reranked)
 
 
-def test_ephemeral_budget_is_shared_evenly_when_documents_allow(store):
-    passages = [passage("a", f"a{i}", 0.9 - i / 100) for i in range(3)] + [passage("b", f"b{i}", 0.5 - i / 100) for i in range(3)]
-    ephemeral = SimpleNamespace(search=lambda query, limit: passages)
-    result = Reads(store, ephemeral, FakeReranker(scores=lambda documents: [0.5] * len(documents))).recall(query="Acme", limit=5)
-    documents = [item["document_id"] for item in result["ephemeral"]]
-    assert documents.count("a") == 2 and documents.count("b") == 2
+def test_each_pooled_memory_is_reranked_against_the_text_that_found_it(store):
+    store.record(**fact("mocktest", "kiwi", "Kiwi orchard harvest"))
+    store.record(**fact("mocktest", "violin", "Violin lessons weekly"))
+    store.record(**entity("mocktest", "zephyrine", "Zephyrine signed"))
+    reranker = FakeReranker(scores=lambda documents: [0.9] * len(documents))
+    note = "Fact: violin lessons happen weekly."
+    with mock.patch.object(reads_module, "HELD", 0):
+        result = recall(store, ["kiwi orchard harvest"], reranker=reranker, note=note, entities=["Zephyrine"])
+    asked = {(query, document.split("\n")[0]) for query, documents in reranker.calls for document in documents}
+    assert {query for query, _ in asked} <= {"kiwi orchard harvest\n" + note, note, "Zephyrine\n" + note}
+    assert ("kiwi orchard harvest\n" + note, "mocktest-fact-kiwi") in asked
+    assert (note, "mocktest-fact-violin") in asked
+    assert {item["via"] for item in result["results"]} == {"reranked"}
+
+
+def test_rerank_pairs_share_one_budget_in_rank_order(store):
+    store.record(**fact("mocktest", "kiwi", "Kiwi orchard harvest"))
+    store.record(**fact("mocktest", "violin", "Violin lessons weekly"))
+    reranker = FakeReranker(scores=lambda documents: [0.9] * len(documents))
+    clock = iter([0.0, 0.0, 0.0, 100.0])
+    with mock.patch.object(reads_module, "HELD", 0), mock.patch.object(reads_module, "time", SimpleNamespace(monotonic=lambda: next(clock))):
+        result = recall(store, ["kiwi orchard harvest", "violin lessons weekly"], reranker=reranker)
+    assert len(reranker.calls) == 1
+    assert [item["id"] for item in result["results"]] == [reranker.calls[0][1][0].split("\n")[0]]
+
+
+def test_memory_keeps_its_best_score_across_queries(store):
+    store.record(**entity("mocktest", "acme-ltd", "Acme Ltd is the client"))
+    store.record(**fact("mocktest", "invoice", "Invoices go out monthly"))
+    result = recall(store, ["Acme Ltd client", "monthly invoices"])
+    assert ids(result).count("mocktest-entity-acme-ltd") == 1
+    assert set(ids(result)) == {"mocktest-entity-acme-ltd", "mocktest-fact-invoice"}
+
+
+def test_exclude_drops_returned_ids(store):
+    store.record(**entity("mocktest", "acme-ltd", "Acme Ltd is the client"))
+    store.record(**fact("mocktest", "acme-contract", "The Acme contract runs to 2027"))
+    result = recall(store, ["Acme"], exclude=["mocktest-entity-acme-ltd"])
+    assert ids(result) == ["mocktest-fact-acme-contract"]
+
+
+@pytest.mark.parametrize(("project", "first"), [(None, "battuta-entity-acme-ltd"), ("mocktest", "mocktest-entity-acme-ltd")],
+                         ids=["no-project", "project-boost"])
+def test_project_boosts_without_excluding_others(store, project, first):
+    store.record(**entity("battuta", "acme-ltd", "Acme Ltd is the client"))
+    store.record(**entity("mocktest", "acme-ltd", "Acme Ltd is the client"))
+    result = recall(store, ["Acme Ltd client"], project=project)
+    assert ids(result)[0] == first
+    assert len(ids(result)) == 2
+
+
+@pytest.mark.parametrize("chosen", ["mocktest", "battuta"], ids=["mocktest-chosen", "battuta-chosen"])
+def test_scope_marks_memories_against_the_chosen_project(store, chosen):
+    store.record(**entity("mocktest", "acme-ltd", "Acme Ltd is the client"))
+    store.record(**entity("battuta", "acme-ltd", "Acme Ltd is the client"))
+    other = "battuta" if chosen == "mocktest" else "mocktest"
+    result = recall(store, ["Acme Ltd client"], project=chosen)
+    scopes = {item["id"]: item["item"]["scope"] for item in result["results"]}
+    assert scopes == {f"{chosen}-entity-acme-ltd": "chosen", f"{other}-entity-acme-ltd": "other"}
+
+
+def test_scope_is_absent_without_a_project(store):
+    store.record(**entity("mocktest", "acme-ltd", "Acme Ltd is the client"))
+    result = recall(store, ["Acme Ltd client"])
+    assert result["results"] and all("scope" not in item["item"] for item in result["results"])
+
+
+def test_unknown_project_is_ignored(store):
+    store.record(**entity("mocktest", "acme-ltd", "Acme Ltd is the client"))
+    result = recall(store, ["Acme"], project="atlas")
+    assert ids(result) == ["mocktest-entity-acme-ltd"]
+    assert all("scope" not in item["item"] for item in result["results"])
+
+
+def test_entities_match_by_keyword_only(store):
+    store.record(**entity("mocktest", "zephyrine", "Zephyrine signed the pilot"))
+    queried = []
+    original = store.embedder.embed_query
+    with mock.patch.object(store.embedder, "embed_query", side_effect=lambda text: queried.append(text) or original(text)):
+        result = recall(store, ["unrelated words entirely"], entities=["Zephyrine"])
+    assert "mocktest-entity-zephyrine" in ids(result)
+    assert all("Zephyrine" not in text for text in queried)
+
+
+def test_overviews_are_never_returned(store):
+    with store.overview_writes():
+        store.record(type="overview", fields={"project": "mocktest", "subject": "2026-12-01"}, abstract="Acme client overview", body="Acme.")
+    store.record(**entity("mocktest", "acme-ltd", "Acme Ltd is the client"))
+    assert ids(recall(store, ["Acme client"])) == ["mocktest-entity-acme-ltd"]
+
+
+def test_without_reranker_only_held_memories_return(store):
+    for index in range(HELD + 2):
+        store.record(**fact("mocktest", f"acme-{index}", f"Acme client note {index}"))
+    assert [item["via"] for item in recall(store, ["Acme client"])["results"]] == ["held"] * HELD
+
+
+def test_rerank_reads_a_shorter_window_than_the_result_returns(store):
+    store.record(**entity("mocktest", "acme-terms", "Acme payment terms", body=PAYMENT_TERMS))
+    assert reads_module.RERANK_CHARS < len(PAYMENT_TERMS.strip()) <= reads_module.RESULT_CHARS
+    reranker = FakeReranker(scores=lambda documents: [0.9] * len(documents))
+    with mock.patch.object(reads_module, "HELD", 0):
+        result = recall(store, ["Acme payment terms"], reranker=reranker)
+    documents = [document for _, batch in reranker.calls for document in batch]
+    assert documents and all(len(document) <= reads_module.RERANK_CHARS for document in documents)
+    assert result["results"][0]["item"]["text"] == PAYMENT_TERMS.strip()
+
+
+@pytest.mark.parametrize(("body", "shown"), [
+    ("Acme signed in March. Payment is net 30.", "Acme signed in March. Payment is net 30."),
+    (MATCHED_SECTION, MATCHED_SECTION),
+], ids=["fits-whole", "matched-section-clipped"])
+def test_result_text_is_the_full_body_within_the_generation_limit(store, body, shown):
+    store.record(**entity("mocktest", "acme-ltd", "Acme Ltd is the client", body=body))
+    text = recall(store, ["Acme Ltd"])["results"][0]["item"]["text"]
+    assert len(text) <= reads_module.RESULT_CHARS
+    assert shown.startswith(text) or text in shown
+    if len(body) <= reads_module.RESULT_CHARS:
+        assert text == body
+
+
+def test_newer_memory_sorts_above_an_equal_older_one(store):
+    store.clock = FrozenClock(dt.datetime(2026, 1, 1, tzinfo=dt.UTC))
+    store.record(**fact("mocktest", "aa-first", "Acme client renewal date"))
+    store.clock.advance(days=400)
+    store.record(**fact("mocktest", "zz-second", "Acme client renewal date"))
+    assert ids(recall(store, ["Acme client renewal date"]))[:2] == ["mocktest-fact-zz-second", "mocktest-fact-aa-first"]
+
+
+def test_reports_whether_reranking_scored_anything(store):
+    store.record(**fact("mocktest", "acme-a", "Acme client note"))
+    assert recall(store, ["Acme client"])["reranked"] is False
+    reranker = FakeReranker(scores=lambda documents: [0.9] * len(documents))
+    with mock.patch.object(reads_module, "HELD", 0):
+        assert recall(store, ["Acme client"], reranker=reranker)["reranked"] is True
+
+
+def test_memory_items_carry_the_matched_heading(store):
+    store.record(**fact("mocktest", "acme-a", "Acme client note"))
+    assert recall(store, ["Acme client"])["results"][0]["item"]["heading"]

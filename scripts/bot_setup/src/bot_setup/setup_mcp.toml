@@ -49,7 +49,7 @@ exposure = "codemode"
 description = "Manage Linear issues, projects, and cycles"
 
 # CoS gets the full endpoint for owner-confirmed memory_forget plus the project reads memory-client does not
-# already register (it provides memory_recall and memory_types); other full-endpoint tools stay hidden.
+# already register (it provides memory_search and memory_types); other full-endpoint tools stay hidden.
 [bot.memory]
 roles = ["cos", "manager"]
 
@@ -64,7 +64,7 @@ description = "Owner-confirmed memory forget plus project memory reads"
 url = "{memory_read}"
 enabled = true
 exposure = "codemode"
-description = "Read-only project memory: recall and project overviews"
+description = "Read-only project memory: search and project overviews"
 
 [bot.studio]
 roles = ["cos"]

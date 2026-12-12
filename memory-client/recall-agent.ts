@@ -13,11 +13,15 @@ Call memory_search to find what CoS needs to answer the last owner message well.
 
 - Work out what the last message refers to from the conversation: resolve "that", "earlier", "you taught me", "the four questions" and similar references into the actual topic.
 - intent: one sentence naming what is being looked for, in plain words.
-- queries: one to three short searches, each a different angle on the intent, in the words a stored memory would use. Never pass the raw message through.
-- hypothetical_note: one sentence written like the memory you expect to exist, starting with its kind: "Procedure: …", "Decision: …", "Event: …", "Fact: …", "Preference: …".
-- entities: only names and identifiers (people, companies, products, ticket ids). Leave out topic words and project names.
+- queries: two or three short searches, each from a different perspective, sharing as few words and as little meaning as possible. The memory may be stored under words the owner never used, so do not just reword one phrasing:
+  - the owner's own label for it ("the four PMF questions");
+  - what it would contain, described plainly (who has the problem, what triggers it, what it costs);
+  - the situation it came from (advice before building a demo, a call with a co-founder).
+  Never pass the raw message through.
+- hypothetical_note: always write one; it is another perspective. One sentence written like the memory you expect to exist, describing its content rather than repeating the owner's label, starting with its kind: "Procedure: …", "Decision: …", "Event: …", "Fact: …", "Preference: …".
+- entities: names and short subject words the memory would be filed under: people, companies, products, ticket ids, and the topic's own name or acronym (for example "PMF" or "problem statement"). Keep each to a word or two. Leave out project names and whole sentences.
 - project: the one project from the list the turn is about, if any; it boosts that project without hiding the others.
-- Search a second time only when the first results do not cover the intent; change the angle (other wording, another project or none, other entities). Otherwise stop.
+- Search a second time only when the first results do not cover the intent. Take new perspectives rather than rewording the first ones; if a result names the topic in other words, search with those words. You may also change the project or the entities. Otherwise stop.
 - If the last message needs no memory at all, do not search.
 
 When you stop, reply with the single word: done.`;
@@ -30,7 +34,7 @@ const searchTool = {
     {
       intent: Type.String({ minLength: 1 }),
       queries: Type.Array(Type.String({ minLength: 1 }), { minItems: 1, maxItems: 3 }),
-      hypothetical_note: Type.Optional(Type.String()),
+      hypothetical_note: Type.String({ minLength: 1 }),
       entities: Type.Optional(Type.Array(Type.String(), { maxItems: 5 })),
       project: Type.Optional(Type.String()),
     },
@@ -41,6 +45,7 @@ const searchTool = {
 const SearchArgs = z.object({
   intent: z.string().trim().min(1).max(500),
   queries: z.array(z.string().trim().min(1).max(500)).min(1).max(3),
+  // Required in the tool schema; a call without one still searches rather than failing.
   hypothetical_note: z.string().trim().max(1000).optional(),
   entities: z.array(z.string().trim().min(1).max(80)).max(5).optional(),
   project: z.string().trim().min(1).optional(),
