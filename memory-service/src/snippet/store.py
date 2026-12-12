@@ -107,7 +107,8 @@ class SnippetStore:
         return {"indexed": indexed, "skipped": skipped}
 
     # -- reads
-    def find(self, queries, entities=(), exclude=(), limit=2, floor=0.0) -> list[dict]:
+    # The pre-turn snippet vector floor: a snippet qualifies on vector similarity this high, or on an entity name match.
+    def find(self, queries, entities=(), exclude=(), limit=2, floor=0.6) -> list[dict]:
         """Snippets for several queries at once, keyword plus vector over every entry, best first, at most `limit`.
         A snippet qualifies when an entry's vector similarity reaches `floor` or it matches an entity name; `matched` is
         its entry closest to the queries."""

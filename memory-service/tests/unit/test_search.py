@@ -128,8 +128,8 @@ def test_snippets_come_only_when_asked_for_and_are_capped_at_two(store):
     result = Search(Reads(store, None, None, snippets)).search({"intent": "pricing", "queries": ["Acme pricing"], "snippets": True})
     assert result["snippets"] == [hit]
     assert result["sources"]["snippets"] == "ok"
-    texts, entities, exclude, limit, floor = asked[0]
-    assert (limit, floor) == (search_module.SNIPPET_LIMIT, search_module.SNIPPET_FLOOR) == (2, 0.6)
+    texts, entities, exclude, limit = asked[0]
+    assert limit == search_module.SNIPPET_LIMIT == 2
     assert search(store, snippets=snippets, queries=["Acme pricing"])["snippets"] == []
     assert len(asked) == 1 and "snippets" not in search(store, snippets=snippets, queries=["Acme pricing"])["sources"]
 

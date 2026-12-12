@@ -20,7 +20,6 @@ NOTE_CHARS = 1000
 ENTITY_CHARS = 80
 WEB_LIMIT = 2
 SNIPPET_LIMIT = 2
-SNIPPET_FLOOR = 0.6
 # Channel metadata the bot runtime adds to owner messages; it carries no meaning for search.
 MARKERS = re.compile(r"\[(?:telegram|reply\|from:[^\]]*)\]|\[time\][^\n]*", re.IGNORECASE)
 RESULT_CHARS = 1500
@@ -68,7 +67,7 @@ class Search:
         if self.reads.ephemeral is not None:
             tasks["ephemeral"] = lambda: self.reads.ephemeral.find(texts, entities, exclude, WEB_LIMIT)
         if arguments.get("snippets") is True and self.reads.snippets is not None:
-            tasks["snippets"] = lambda: self.reads.snippets.find(texts, entities, exclude, SNIPPET_LIMIT, SNIPPET_FLOOR)
+            tasks["snippets"] = lambda: self.reads.snippets.find(texts, entities, exclude, SNIPPET_LIMIT)
         sources.update({name: "ok" for name in tasks if name not in sources})
         found = {}
         with ThreadPoolExecutor(max_workers=len(tasks)) as workers:
