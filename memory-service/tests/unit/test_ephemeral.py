@@ -351,3 +351,14 @@ def test_successful_cleanup_failure_keeps_new_data_searchable_and_blocks_next_dr
     monkeypatch.setattr(ephemeral.shutil, "rmtree", original)
     store.prepare_dream()
     assert not (root / "detached").exists()
+
+
+def test_find_ranks_by_keyword_and_vector_with_floor_entities_exclude_and_limit(tmp_path):
+    store = EphemeralStore(tmp_path, Embedder())
+    ids = {name: store.put(document(f"https://example.org/{name}", content))["id"]
+           for name, content in [("pricing", "Acme pricing plans"), ("weather", "Weather in Leeds"), ("person", "Zephyrine joined Acme")]}
+    found = store.find(["Acme pricing"], limit=2)
+    assert [hit["document_id"] for hit in found] == [ids["pricing"], ids["person"]]
+    assert found[0]["similarity"] == pytest.approx(1.0)
+    assert [hit["document_id"] for hit in store.find(["Acme pricing"], ["Zephyrine"], floor=2.0)] == [ids["person"]]
+    assert store.find(["Acme pricing"], exclude=[found[0]["id"]], limit=1)[0]["document_id"] == ids["person"]

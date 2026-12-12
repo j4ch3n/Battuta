@@ -25,7 +25,7 @@ def call(client, name, arguments):
 
 def test_lists_only_snippet_tools(client):
     reply = client.post("/snippet/mcp", headers=MCP_HEADERS, json={"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}})
-    assert {tool["name"] for tool in reply.json()["result"]["tools"]} == {"snippet_add", "snippet_search", "snippet_read", "snippet_rebuild"}
+    assert {tool["name"] for tool in reply.json()["result"]["tools"]} == {"snippet_add", "snippet_search", "snippet_find", "snippet_read", "snippet_rebuild"}
 
 
 def test_add_search_read_rebuild_round_trip(client):
@@ -33,6 +33,9 @@ def test_add_search_read_rebuild_round_trip(client):
     [hit] = call(client, "snippet_search", {"query": "the agent keeps breaking the build", "limit": 1})["data"]["results"]
     assert hit["id"] == added["id"] and hit["matched"]["kind"] == "useful_when"
     assert call(client, "snippet_read", {"id": added["id"]})["data"]["passages"] == [ADD["markdown"]]
+    [found] = call(client, "snippet_find", {"queries": ["the agent keeps breaking the build"], "entities": ["Nobody"]})["data"]["results"]
+    assert found["id"] == added["id"]
+    assert call(client, "snippet_find", {"queries": ["the agent keeps breaking the build"], "exclude": [added["id"]]})["data"]["results"] == []
     assert call(client, "snippet_rebuild", {})["data"] == {"indexed": 1, "skipped": []}
 
 
@@ -40,8 +43,10 @@ def test_add_search_read_rebuild_round_trip(client):
     ("snippet_add", {**ADD, "useful_when": []}),
     ("snippet_read", {"id": "missing"}),
     ("snippet_search", {"query": "x", "limit": "many"}),
+    ("snippet_find", {"queries": []}),
+    ("snippet_find", {"queries": ["x"], "limit": 9}),
     ("memory_recall", {"query": "x"}),
-], ids=["add-invalid", "read-unknown", "search-bad-limit", "memory-tool-not-served"])
+], ids=["add-invalid", "read-unknown", "search-bad-limit", "find-no-queries", "find-bad-limit", "memory-tool-not-served"])
 def test_errors_use_the_memory_envelope(client, name, arguments):
     result = call(client, name, arguments)
     assert result["ok"] is False and result["error"]["code"] == "invalid_request" and result["error"]["message"]

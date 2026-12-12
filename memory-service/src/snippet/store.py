@@ -10,6 +10,7 @@ import re
 import sqlite3
 
 import numpy as np
+from retrieval import hybrid
 
 from . import notes
 
@@ -134,6 +135,36 @@ class SnippetStore:
                  "note_path": snippets[snippet_id]["note_path"], "summary": snippets[snippet_id]["summary"],
                  "score": round(score, 4), "matched": {"kind": row["kind"], "text": row["text"]}}
                 for snippet_id, (score, row) in ranked]
+
+    def find(self, queries, entities=(), exclude=(), limit=2, floor=0.0) -> list[dict]:
+        """Snippets for several queries at once, keyword plus vector over every entry, best first, at most `limit`.
+        A snippet qualifies when an entry's vector similarity reaches `floor` or it matches an entity name; `matched` is
+        its entry closest to the queries."""
+        queries = [query for query in queries if isinstance(query, str) and query.strip()]
+        excluded = set(exclude)
+        with closing(self._db()) as db:
+            snippets = {row["id"]: row for row in db.execute("select * from snippets")}
+            rows = [row for row in db.execute("select snippet_id, kind, text, vector from entries order by snippet_id, start")
+                    if row["snippet_id"] not in excluded]
+        if not rows or not queries:
+            return []
+        keys = [row["snippet_id"] for row in rows]
+        vectors = np.stack([np.frombuffer(row["vector"], dtype=np.float32) for row in rows])
+        query_vectors = [self.embedder.embed_query(query, task=SNIPPET_TASK) for query in queries]
+        texts = [f"{snippets[row['snippet_id']]['title']}\n{row['text']}" for row in rows]
+        closest = (vectors @ np.asarray(query_vectors, dtype=np.float32).T).max(axis=1)
+        found = []
+        for item in hybrid.rank(keys, texts, vectors, queries, query_vectors, list(entities)):
+            if item.similarity < floor and not item.entity:
+                continue
+            snippet = snippets[item.key]
+            best = max((index for index, key in enumerate(keys) if key == item.key), key=lambda index: closest[index])
+            found.append({"id": item.key, "title": snippet["title"], "origin": snippet["origin"], "note_path": snippet["note_path"],
+                          "summary": snippet["summary"], "score": round(item.score, 4), "similarity": round(item.similarity, 4),
+                          "matched": {"kind": rows[best]["kind"], "text": rows[best]["text"]}})
+            if len(found) == limit:
+                break
+        return found
 
     def read(self, snippet_id: str, query: str | None = None, limit: int = 2) -> dict:
         with closing(self._db()) as db:

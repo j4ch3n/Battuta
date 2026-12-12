@@ -6,6 +6,8 @@ import { abortable } from "./abortable.ts";
 import { MemoryClient, type MemoryApi } from "./mcp-client.ts";
 import { ownerCard } from "./owner-card.ts";
 import { loadProjectCatalog } from "./projects.ts";
+import type { AgentComplete } from "./recall-agent.ts";
+import { recallTurns, stripChannelMetadata, worthRecall } from "./recall-context.ts";
 import { failureReason, PRE_TURN_BUDGET_MS, preTurnContext } from "./recall.ts";
 import { snippetUrl } from "./snippet.ts";
 import { transcribeTelegramVoice } from "./voice-input.ts";
@@ -30,14 +32,23 @@ function promptText(event: {
     .join("\n");
 }
 
+/** The recall sub-agent runs on the session's model; without one, recall searches the message directly. */
+function sessionComplete(ctx: ExtensionContext): AgentComplete | undefined {
+  const { model } = ctx;
+  if (!model) return undefined;
+  return (context, signal) => ctx.modelRegistry.complete(model, context, { signal });
+}
+
 /** CoS memory: owner card at session start and after compaction, recall before each reply. */
 export default function memoryClient(
   pi: ExtensionAPI,
   client = new MemoryClient(),
   snippets: MemoryApi = new MemoryClient(snippetUrl(), SNIPPET_CLIENT_TIMEOUT_MS),
+  complete: (ctx: ExtensionContext) => AgentComplete | undefined = sessionComplete,
 ) {
   if (process.env.AGENT_ROLE !== "cos") return;
   let card = "Owner profile not loaded yet.";
+  let projects: string[] = [];
   const latest = new Map<string, string>();
   const pending = new Map<string, AbortController>();
 
@@ -52,7 +63,7 @@ export default function memoryClient(
 
   async function refreshCard(ctx: ExtensionContext) {
     const signal = AbortSignal.timeout(CARD_DEADLINE_MS);
-    const projects = await loadProjectCatalog(signal).catch(() => [] as string[]);
+    projects = await loadProjectCatalog(signal).catch(() => [] as string[]);
     card = await ownerCard(client, projects, signal);
     ctx.ui.setStatus(
       "memory-profile",
@@ -70,35 +81,49 @@ export default function memoryClient(
   pi.on("before_agent_start", async (event, ctx) => {
     event.systemPromptOptions.sections["owner-profile"] = card;
     if (event.messageType === "custom" && event.message.customType === MEMORY_CONTEXT) return;
-    const query = promptText(event).trim();
-    if (!query) return;
+    const raw = promptText(event).trim();
+    const message = stripChannelMetadata(raw);
+    // Nothing to recall for ("ok", "thanks"): the previous context stays.
+    if (!worthRecall(message)) return;
+    const owner = event.messageType === "user";
     const id = randomUUID();
     const session = ctx.sessionManager.getSessionId();
     pending.get(session)?.abort();
     const controller = new AbortController();
     pending.set(session, controller);
-    latest.set(session, id);
     const signal = AbortSignal.any([
       ...(ctx.signal ? [ctx.signal] : []),
       controller.signal,
       AbortSignal.timeout(PRE_TURN_BUDGET_MS),
     ]);
     const content = await abortable(
-      preTurnContext(client, query, signal, {
-        budgetMs: PRE_TURN_BUDGET_MS,
-        snippets: event.messageType === "user" ? snippets : undefined,
-      }),
+      preTurnContext(
+        { memory: client, snippets: owner ? snippets : undefined, complete: complete(ctx) },
+        {
+          message,
+          // Mail and scheduled prompts are not part of the owner conversation.
+          turns: owner
+            ? recallTurns(ctx.sessionManager.getBranch(), raw)
+            : [{ speaker: "owner", text: message }],
+          projects,
+          today: new Date().toISOString().slice(0, 10),
+        },
+        signal,
+      ),
       signal,
     ).catch(
       (error: unknown) =>
         `Memory unavailable: ${failureReason(error)}. Continue without it and tell the owner if it matters.`,
     );
-    if (pending.get(session) === controller) pending.delete(session);
-    if (latest.get(session) !== id) return;
+    if (pending.get(session) !== controller) return;
+    pending.delete(session);
     ctx.ui.setStatus(
       "memory-recall",
-      content.startsWith("Memory unavailable") ? "Memory unavailable" : undefined,
+      content?.startsWith("Memory unavailable") ? "Memory unavailable" : undefined,
     );
+    // The sub-agent found no memory needed: the previous context stays.
+    if (content === undefined) return;
+    latest.set(session, id);
     return {
       message: { customType: MEMORY_CONTEXT, content, display: false, details: { request_id: id } },
     };

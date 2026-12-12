@@ -102,3 +102,16 @@ def test_add_rejects_missing_fields(store, field, value):
     with pytest.raises(ValueError):
         store.add(**{**SNIPPET, field: value})
     assert store.search("agent") == []
+
+
+def test_find_merges_queries_matches_entities_and_respects_floor_exclude_limit(store):
+    agents = store.add(**SNIPPET)["id"]
+    bread = store.add(**{**SNIPPET, "title": "Sourdough by Zephyrine", "summary": "Bread baking.", "useful_when": ["baking bread at home"],
+                         "origin": "https://x.test/bread", "markdown": "Flour water salt."})["id"]
+    [best, other] = store.find(["an agent keeps producing broken code", "baking bread at home"])
+    assert {best["id"], other["id"]} == {agents, bread}
+    assert best["matched"]["kind"] == "useful_when" and best["similarity"] == pytest.approx(1.0)
+    assert [hit["id"] for hit in store.find(["an agent keeps producing broken code"], ["Zephyrine"], floor=2.0)] == [bread]
+    assert [hit["id"] for hit in store.find(["an agent keeps producing broken code", "baking bread at home"], exclude=[agents])] == [bread]
+    assert len(store.find(["an agent keeps producing broken code", "baking bread at home"], limit=1)) == 1
+    assert store.embedder.tasks[-1] == SNIPPET_TASK
