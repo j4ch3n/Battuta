@@ -97,19 +97,25 @@ def test_overviews_are_never_returned(store):
 def test_no_match_only_when_every_source_answered(store):
     assert search(store, queries=["Acme"]) | {"sources": None} == {"status": "no_match", "sources": None, "project": None, "results": []}
     ephemeral = mock.Mock()
-    ephemeral.search.side_effect = RuntimeError("private failure")
+    ephemeral.find.side_effect = RuntimeError("private failure")
     failed = search(store, ephemeral, queries=["Acme"])
     assert failed["status"] == "ok"
     assert failed["sources"] == {"memories": "ok", "ephemeral": "unavailable"}
     assert "private" not in str(failed)
 
 
-def test_web_passage_competes_in_the_rerank_pool(store):
-    ephemeral = SimpleNamespace(search=lambda query, limit: [passage("page", "Acme pricing page", 0.4)])
-    reranker = FakeReranker(scores=lambda documents: [0.8] * len(documents))
-    result = search(store, ephemeral, reranker, queries=["Acme pricing"])
-    assert result["results"] == [{"source": "ephemeral", "id": "page:0", "via": "reranked", "score": 0.8,
-                                  "item": {"title": "Page", "url": "https://example.org/page", "text": "Acme pricing page"}}]
+def test_web_passages_are_added_without_reranking(store):
+    store.record(**entity("mocktest", "acme-ltd", "Acme Ltd is the client"))
+    asked = []
+    web = {**passage("page", "Acme pricing page", 0.4), "id": "page:0"}
+    ephemeral = SimpleNamespace(find=lambda *args: asked.append(args) or [web])
+    reranker = FakeReranker(scores=lambda documents: [0.9] * len(documents))
+    result = search(store, ephemeral, reranker, queries=["Acme pricing"], entities=["Acme"], exclude=["old:1"])
+    assert result["results"][-1] == {"source": "ephemeral", "id": "page:0", "via": "retrieved", "score": 0.4,
+                                     "item": {"title": "Page", "url": "https://example.org/page", "text": "Acme pricing page"}}
+    assert all("pricing page" not in text for _, documents in reranker.calls for text in documents)
+    texts, entities, exclude, limit, floor = asked[0]
+    assert (texts, entities, exclude, limit) == (["Acme pricing"], ["Acme"], {"old:1"}, 2)
 
 
 def test_without_reranker_only_held_memories_return(store):

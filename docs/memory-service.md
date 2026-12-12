@@ -82,9 +82,10 @@ Before each reply CoS builds the pre-turn context within a 12-second budget:
    most two searches: the main search and, only when the first results do not cover
    the intent, a supplement. It may also decide no memory is needed, and then the
    previous context stays. No model turn follows the second search.
-3. Every result of those searches is shown, at most 8 memories or web passages and
-   2 snippets. The supplement's results come first. Snippets are searched with the
-   same queries for owner messages only.
+3. Every result of those searches is shown, at most 8 memories, 2 web passages and
+   2 snippets per turn. The supplement's results come first. Snippets are searched
+   with the same queries, note and entities through `snippet_find`, for owner
+   messages only.
 4. When the sub-agent's model fails or sends no valid search, the current message is
    searched once directly. A memory service failure or the deadline is reported as
    unavailable memory, never as no matches.
@@ -98,10 +99,18 @@ and the entity names through keyword search only, scored as a single-channel mat
 on the fused scale so all lists share one scale. Each memory keeps its best score
 across the lists. `project` multiplies that project's scores by 1.2 without hiding
 other projects; overviews are never returned and `exclude` drops ids already shown.
-The top 5 memories are held as retrieved. The next 3 memories and the best web
-passage are reranked against `intent`, and those scoring at least 0.1 fill the rest
-of `limit`. Only returned memories are written to the access log, with the intent as
-the query.
+The top 5 memories are held as retrieved. The next 3 are reranked against `intent`,
+and those scoring at least 0.1 fill the rest of `limit`; the reranker reads at most
+800 characters of each. Only returned memories are written to the access log, with
+the intent as the query.
+
+Web passages and snippets are never reranked. Neither store has a keyword index, so
+BM25 runs over the rows their vector scan already loads (the same tokenizer and
+stopwords as long-term search), fused with the vector rank per query; entity names
+match by keyword only. Each passage or snippet keeps its best score across queries,
+and a snippet counts once at its best entry. One qualifies when its vector
+similarity reaches 0.45 or it matches an entity name; a plain keyword match improves
+its rank but does not qualify it. At most 2 of each are returned per search.
 
 The rest of this section describes `memory_recall`, which the model calls directly.
 
@@ -198,7 +207,7 @@ Physical cleanup after success may be retried on startup.
 | `/mcp/read` (stateless)     | Manager, `battuta-project` | `memory_recall`, `memory_types`, `memory_project_overview`, `memory_project_descriptions`     |
 | `POST /archive`             | CoS memory client          | NDJSON conversation upload, at most 8 MiB, loopback only                                      |
 | `POST /ephemeral/documents` | CoS and Spark capture      | Internal textual source capture, at most 9 MiB per request, loopback only                     |
-| `/snippet/mcp` (stateless)  | CoS snippet extension      | `snippet_add`, `snippet_search`, `snippet_read`, `snippet_rebuild`                            |
+| `/snippet/mcp` (stateless)  | CoS snippet extension      | `snippet_add`, `snippet_search`, `snippet_find`, `snippet_read`, `snippet_rebuild`            |
 
 CoS's MCP entry uses `/mcp` but exposes only `memory_forget`,
 `memory_project_overview` and `memory_project_descriptions`; the CoS memory
@@ -231,6 +240,6 @@ conversation situation\nQuery: <text>` and scores each snippet by its best
   entry; `exact` matches a quote or name in the content instead.
 
 CoS's snippet extension drafts the title, summary and useful-when lines with one
-completion on CoS's model. Its `snippet_search` results feed the pre-turn context
-described under Recall, where a snippet is offered only when its score clears the
-snippet threshold.
+completion on CoS's model. The pre-turn recall uses `snippet_find` instead of
+`snippet_search`: several queries and entity names at once, keyword plus vector, as
+described under [pre-turn recall](#pre-turn-recall).

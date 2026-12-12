@@ -36,7 +36,8 @@ TOOLS = {
                 "budget_ms": {"type": "integer", "minimum": 1, "maximum": 10000}}, "required": ["query", "documents", "budget_ms"], "additionalProperties": False}),
     "search": ("Search long-term memory and web passages for one intent with up to 3 queries, an optional hypothetical memory note "
                "and entity names (keyword match only). project boosts that project's memories without excluding others; exclude drops "
-               "ids already returned. Returns at most limit results: the best memories as retrieved, then reranked extras. "
+               "ids already returned. Returns at most limit memories (the best as retrieved, then reranked extras) and up to 2 web "
+               "passages ranked by keyword and vector search without reranking. "
                "Status ok, or no_match when every source answered and nothing matched. Used by the CoS pre-turn recall.",
                {"type": "object", "required": ["intent", "queries"], "additionalProperties": False,
                 "properties": {"intent": {"type": "string", "minLength": 1}, "queries": {**STRING_LIST, "minItems": 1, "maxItems": 3},

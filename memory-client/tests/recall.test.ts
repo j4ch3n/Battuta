@@ -1,7 +1,7 @@
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { describe, expect, test, vi } from "vitest";
 import { MemoryError, type MemoryApi } from "../mcp-client.ts";
-import { MEMORY_CAP, NO_MEMORY, preTurnContext, SNIPPET_CAP } from "../recall.ts";
+import { MEMORY_CAP, NO_MEMORY, preTurnContext, SNIPPET_CAP, WEB_CAP } from "../recall.ts";
 
 const signal = new AbortController().signal;
 const input = {
@@ -166,25 +166,44 @@ describe("preTurnContext", () => {
     expect(calls).toHaveLength(1);
   });
 
-  test("snippets are searched with every query, merged, thresholded and capped", async () => {
+  test("snippets are found once per search with its queries, note, entities and exclusions", async () => {
     const memory = service(() => found([mem("a")]));
-    const snippets = service((_name, args) => ({
-      results:
-        args.query === "q1"
-          ? [snip("s1", 0.6), snip("low", 0.2)]
-          : [snip("s1", 0.7), snip("s2", 0.5), snip("s3", 0.46)],
+    let call = 0;
+    const snippets = service(() => ({
+      results: call++ ? [snip("s3", 0.6)] : [snip("s1", 0.9), snip("s2", 0.5)],
     }));
-    const complete = agent({ intent: "main", queries: ["q1"], hypothetical_note: "Fact: y." });
+    const complete = agent(
+      { intent: "main", queries: ["q1"], hypothetical_note: "Fact: y.", entities: ["Acme"] },
+      { intent: "supplement", queries: ["q2"] },
+    );
     const text = (await preTurnContext(
       { memory: memory.client, snippets: snippets.client, complete },
       input,
       signal,
     ))!;
-    expect(snippets.calls.map(([, args]) => args.query)).toEqual(["q1", "Fact: y."]);
+    expect(snippets.calls[0]).toEqual([
+      "snippet_find",
+      { queries: ["q1", "Fact: y."], entities: ["Acme"], exclude: [], limit: SNIPPET_CAP },
+    ]);
+    expect(snippets.calls[1][1].exclude).toEqual(["a", "s1", "s2"]);
     expect(text.match(/\(snippet /g)).toHaveLength(SNIPPET_CAP);
-    expect(text).toContain("Snippet s1 (snippet s1");
-    expect(text).not.toContain("Snippet low");
+    expect(text.indexOf("Snippet s3")).toBeLessThan(text.indexOf("Snippet s1"));
+    expect(text).not.toContain("Snippet s2");
     expect(text).toContain("snippet_read");
+  });
+
+  test("web passages have their own cap beside the memories", async () => {
+    const { client } = service(() =>
+      found([
+        ...Array.from({ length: MEMORY_CAP }, (_, i) => mem(`m${i}`)),
+        web("w1"),
+        web("w2"),
+        web("w3"),
+      ]),
+    );
+    const text = (await preTurnContext({ memory: client }, input, signal))!;
+    expect(text.match(/\[entity\/mocktest\]/g)).toHaveLength(MEMORY_CAP);
+    expect(text.match(/\[Page w/g)).toHaveLength(WEB_CAP);
   });
 
   test.each([

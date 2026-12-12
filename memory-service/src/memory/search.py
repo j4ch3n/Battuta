@@ -3,6 +3,7 @@
 Built for CoS's recall sub-agent. Long-term lists are hybrid (BM25 + vectors) per query; entity names are matched by
 keyword only and scored on the fused scale as a single-channel match, so every list shares one scale. Each memory keeps
 its best score across lists. The top memories are held as retrieved; only the next few are reranked against the intent.
+Web passages are ranked the same way (keyword plus vector per query, entities by keyword) but never reranked.
 """
 import dataclasses
 import re
@@ -25,8 +26,9 @@ ENTITY_CHARS = 80
 HELD = 5
 LIST_POOL = 20
 RERANK_MEMORIES = 3
-RERANK_WEB = 1
-WEB_POOL = 4
+WEB_LIMIT = 2
+# Web passages are not reranked: one qualifies on vector similarity (the snippet threshold) or an entity match.
+WEB_FLOOR = 0.45
 RERANK_BUDGET_MS = 2500
 TEXT_CHARS = 600
 RERANK_CHARS = 800
@@ -104,16 +106,15 @@ class Search:
         web = []
         if self.reads.ephemeral is not None:
             try:
-                web = self._web(texts, exclude)
+                web = self.reads.ephemeral.find(texts, entities, exclude, WEB_LIMIT, WEB_FLOOR)
             except Exception:
                 web, sources["ephemeral"] = [], "unavailable"
 
         held = memories[:min(HELD, limit)]
-        pool = [("memory", hit) for hit in memories[len(held):len(held) + RERANK_MEMORIES]] + [("ephemeral", passage) for passage in web[:RERANK_WEB]]
-        extras = self._rerank(intent, pool)[:limit - len(held)]
+        extras = self._rerank(intent, memories[len(held):len(held) + RERANK_MEMORIES])[:limit - len(held)]
         results = [self._memory_result(hit, "held") for hit in held]
-        results += [self._memory_result(item, "reranked", score) if source == "memory" else self._web_result(item, score)
-                    for score, source, item in extras]
+        results += [self._memory_result(hit, "reranked", score) for score, hit in extras]
+        results += [self._web_result(passage) for passage in web]
         self._log([result["id"] for result in results if result["source"] == "memory"], intent)
         status = "ok" if results or "unavailable" in sources.values() else "no_match"
         return {"status": status, "sources": sources, "project": self.store.segment(project) if segment else None, "results": results}
@@ -145,27 +146,12 @@ class Search:
             hits.append(hit)
         return sorted(hits, key=lambda hit: (-hit.score, hit.name))
 
-    def _web(self, texts, exclude) -> list[dict]:
-        best: dict[str, dict] = {}
-        for text in texts:
-            for passage in self.reads.ephemeral.search(text, WEB_POOL):
-                key = f"{passage['document_id']}:{passage['chunk']}"
-                if key not in exclude and (key not in best or passage["score"] > best[key]["score"]):
-                    best[key] = {**passage, "id": key}
-        return sorted(best.values(), key=lambda passage: (-passage["score"], passage["id"]))
-
-    def _rerank(self, intent, pool) -> list[tuple[float, str, object]]:
-        if not pool or self.reads.reranker is None:
+    def _rerank(self, intent, hits) -> list[tuple[float, _Hit]]:
+        if not hits or self.reads.reranker is None:
             return []
-        documents = []
-        for source, item in pool:
-            if source == "memory":
-                record = self.store.find(item.name)
-                documents.append(f"{item.name}\n{self._text(record, item)}"[:RERANK_CHARS])
-            else:
-                documents.append(f"{item['title']}\n{item['text']}"[:RERANK_CHARS])
+        documents = [f"{hit.name}\n{self._text(self.store.find(hit.name), hit)}"[:RERANK_CHARS] for hit in hits]
         scores = self.reads.rerank(intent, documents, RERANK_BUDGET_MS)["scores"]
-        scored = [(score, source, item) for score, (source, item) in zip(scores, pool) if score is not None and score >= MIN_RERANK_SCORE]
+        scored = [(score, hit) for score, hit in zip(scores, hits) if score is not None and score >= MIN_RERANK_SCORE]
         return sorted(scored, key=lambda entry: -entry[0])
 
     def _text(self, record, hit) -> str:
@@ -177,8 +163,8 @@ class Search:
                 "item": {"name": record.name, "type": record.type, "project": project_of(record), "abstract": record.abstract,
                          "updated": record.updated, "text": self._text(record, hit)[:TEXT_CHARS]}}
 
-    def _web_result(self, passage, score) -> dict:
-        return {"source": "ephemeral", "id": passage["id"], "via": "reranked", "score": round(score, 6),
+    def _web_result(self, passage) -> dict:
+        return {"source": "ephemeral", "id": passage["id"], "via": "retrieved", "score": round(passage["score"], 6),
                 "item": {"title": passage["title"], "url": passage["url"], "text": passage["text"][:TEXT_CHARS]}}
 
     def _log(self, names, intent):

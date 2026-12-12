@@ -11,7 +11,7 @@ afterEach(() => vi.unstubAllEnvs());
 
 /** Snippet search stub, so no test reaches the real snippet service. */
 const snippetService = (results: unknown[] = []) =>
-  fakeMemory({ snippet_search: { results } }).client;
+  fakeMemory({ snippet_find: { results } }).client;
 
 type Handler = (event: unknown, ctx: unknown) => unknown;
 interface Injected {

@@ -15,6 +15,7 @@ import threading
 from urllib.parse import unquote_plus, urlsplit
 
 import numpy as np
+from retrieval import hybrid
 
 from .embedding import MEMORY_TASK
 
@@ -326,6 +327,35 @@ class EphemeralStore:
             self._recover()
             self.documents.mkdir(parents=True, exist_ok=True, mode=0o700)
             return self._search(query, limit)
+
+    def find(self, queries, entities=(), exclude=(), limit=2, floor=0.0):
+        """Passages for several queries at once, keyword plus vector, best first. A passage qualifies when its vector
+        similarity reaches `floor` or it matches an entity name; `score` is the fused rank score, `similarity` the vector one."""
+        with self._locked():
+            self._recover()
+            self.documents.mkdir(parents=True, exist_ok=True, mode=0o700)
+            with closing(self._db()) as db:
+                rows = db.execute("select documents.id, documents.title, documents.url, chunks.ordinal, chunks.text, chunks.vector "
+                                  "from chunks join documents on documents.id = chunks.document_id").fetchall()
+        queries = [query for query in queries if query.strip()]
+        excluded = set(exclude)
+        rows = [row for row in rows if f"{row['id']}:{row['ordinal']}" not in excluded]
+        if not rows or not queries:
+            return []
+        keys = [f"{row['id']}:{row['ordinal']}" for row in rows]
+        vectors = np.stack([np.frombuffer(row["vector"], dtype=np.float32) for row in rows])
+        query_vectors = [self.embedder.embed_query(query, task=MEMORY_TASK) for query in queries]
+        by_key = dict(zip(keys, rows))
+        found = []
+        for item in hybrid.rank(keys, [f"{row['title']}\n{row['text']}" for row in rows], vectors, queries, query_vectors, list(entities)):
+            if item.similarity < floor and not item.entity:
+                continue
+            row = by_key[item.key]
+            found.append({"id": item.key, "document_id": row["id"], "chunk": row["ordinal"], "title": row["title"], "url": row["url"],
+                          "text": row["text"][:2000], "score": item.score, "similarity": item.similarity})
+            if len(found) == limit:
+                break
+        return found
 
     def _search(self, query, limit):
         with closing(self._db()) as db:

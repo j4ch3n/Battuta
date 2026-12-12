@@ -29,9 +29,10 @@ missing reranker left unscored.
 against), `queries` (1–3), an optional `hypothetical_note` (one sentence written
 like the expected memory), `entities` (up to 5 names or ids, keyword match only),
 an optional `project` (a score boost, not a filter; unknown names are ignored),
-`exclude` (ids already shown) and `limit` (1–8, default 8). It returns `{status:
-"ok" | "no_match", sources, project, results}`; each result is `{source: "memory" |
-"ephemeral", id, via: "held" | "reranked", score, item}`, memory items carrying
+`exclude` (ids already shown) and `limit` (1–8 memories, default 8). It returns
+`{status: "ok" | "no_match", sources, project, results}`: up to `limit` memories,
+then up to 2 web passages that are not reranked. Each result is `{source: "memory" |
+"ephemeral", id, via: "held" | "reranked" | "retrieved", score, item}`, memory items carrying
 `{name, type, project, abstract, updated, text}` and web items `{title, url, text}`.
 `no_match` means every source answered and nothing matched. See
 [pre-turn recall](memory-service.md#pre-turn-recall) for how results are chosen.

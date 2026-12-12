@@ -8,14 +8,16 @@ import {
   type SearchOutcome,
 } from "./recall-agent.ts";
 import type { Turn } from "./recall-context.ts";
-import { SNIPPET_THRESHOLD, type SnippetHit } from "./snippet.ts";
+import type { SnippetHit } from "./snippet.ts";
 export const NO_MEMORY = "Memory: no relevant memory found.";
 
 /** Whole pre-turn budget: the sub-agent's model turns, its searches and the reranking inside them. */
 export const PRE_TURN_BUDGET_MS = 12_000;
-/** Memories and web passages shown across all searches of one turn. */
+/** Long-term memories shown across all searches of one turn. */
 export const MEMORY_CAP = 8;
-/** Saved snippets shown across all searches of one turn. */
+/** Web passages shown across all searches of one turn; they are not reranked. */
+export const WEB_CAP = 2;
+/** Saved snippets shown across all searches of one turn; they are not reranked. */
 export const SNIPPET_CAP = 2;
 const LINE_CHARS = 600;
 const SUMMARY_CHARS = 160;
@@ -128,26 +130,27 @@ function summarize(searched: Searched): string {
   ].join("\n");
 }
 
-async function searchSnippets(
+async function findSnippets(
   snippets: MemoryApi,
   texts: string[],
+  entities: string[],
+  exclude: string[],
   signal: AbortSignal,
 ): Promise<SnippetHit[]> {
-  const replies = await Promise.all(
-    texts.map((query) =>
-      snippets
-        .call("snippet_search", { query: redact(query), limit: SNIPPET_CAP }, signal)
-        .then((data) => snippetSchema.parse(data).results),
-    ),
+  const data = await snippets.call(
+    "snippet_find",
+    {
+      queries: texts.map((text) => redact(text)),
+      ...(entities.length ? { entities } : {}),
+      exclude,
+      limit: SNIPPET_CAP,
+    },
+    signal,
   );
-  const best = new Map<string, SnippetHit>();
-  for (const hit of replies.flat())
-    if (hit.score >= SNIPPET_THRESHOLD && hit.score > (best.get(hit.id)?.score ?? -Infinity))
-      best.set(hit.id, hit);
-  return [...best.values()].sort((left, right) => right.score - left.score).slice(0, SNIPPET_CAP);
+  return snippetSchema.parse(data).results;
 }
 
-/** One memory_search, plus a snippet search on the same texts when snippets are asked for. */
+/** One memory_search, plus a snippet_find on the same texts and entities when snippets are asked for. */
 function searcher(memory: MemoryApi, snippets?: MemoryApi) {
   return async (
     args: SearchArgs,
@@ -169,7 +172,9 @@ function searcher(memory: MemoryApi, snippets?: MemoryApi) {
       const [found, hits] = await Promise.all([
         memory.call("memory_search", request, signal).then((data) => searchSchema.parse(data)),
         snippets
-          ? searchSnippets(snippets, texts, signal).catch(() => undefined)
+          ? findSnippets(snippets, texts, args.entities ?? [], exclude, signal).catch(
+              () => undefined,
+            )
           : Promise.resolve([] as SnippetHit[]),
       ]);
       searched = { found, snippets: hits };
@@ -178,7 +183,10 @@ function searcher(memory: MemoryApi, snippets?: MemoryApi) {
     }
     return {
       args,
-      ids: searched.found.results.map((result) => result.id),
+      ids: [
+        ...searched.found.results.map((result) => result.id),
+        ...(searched.snippets ?? []).map((hit) => hit.id),
+      ],
       summary: summarize(searched),
       value: searched,
     };
@@ -189,10 +197,13 @@ function render(outcomes: SearchOutcome<Searched>[], snippetsAsked: boolean): st
   // A second search exists because the first did not cover the intent, so its results lead.
   const ordered = [...outcomes].reverse();
   const seen = new Set<string>();
-  const results = ordered
+  const unique = ordered
     .flatMap((outcome) => outcome.value.found.results)
-    .filter((result) => !seen.has(result.id) && seen.add(result.id))
-    .slice(0, MEMORY_CAP);
+    .filter((result) => !seen.has(result.id) && seen.add(result.id));
+  const results = [
+    ...unique.filter((result) => result.source === "memory").slice(0, MEMORY_CAP),
+    ...unique.filter((result) => result.source === "ephemeral").slice(0, WEB_CAP),
+  ];
   const snippetIds = new Set<string>();
   const snippets = ordered
     .flatMap((outcome) => outcome.value.snippets ?? [])
