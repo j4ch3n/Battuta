@@ -97,7 +97,7 @@ def test_dream_clears_ephemeral_after_success_without_distilling_page(dream_stor
         return ""
     run_dream(dream_store, state, write_reasoner=reasoner, manage_reasoner=reasoner, ask=reasoner,
               catalog=lambda: [], ephemeral=ephemeral)
-    assert ephemeral.search("private", 8) == []
+    assert ephemeral.find(["private"], limit=8, floor=0.0) == []
     assert all("private page body" not in prompt for prompt in prompts)
     assert state.read()["status"] == "succeeded"
 
