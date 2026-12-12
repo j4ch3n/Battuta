@@ -15,7 +15,6 @@ from retrieval import hybrid
 from . import notes
 
 SNIPPET_TASK = "Reference notes useful in the given conversation situation"
-KINDS = ("useful_when", "summary", "chunk")
 SCHEMA = """
 create table if not exists snippets (id text primary key, title text, origin text, doc_id text, note_path text,
                                      summary text, useful_when text, saved text);
@@ -108,34 +107,6 @@ class SnippetStore:
         return {"indexed": indexed, "skipped": skipped}
 
     # -- reads
-    def search(self, query: str, limit: int = 3, kinds=None, exact: str | None = None) -> list[dict]:
-        limit = max(1, min(int(limit), 20))
-        with closing(self._db()) as db:
-            snippets = {row["id"]: row for row in db.execute("select * from snippets")}
-            if exact:
-                rows = db.execute("select snippet_id, kind, text from entries where kind = 'chunk' and instr(lower(text), lower(?)) > 0"
-                                  " order by snippet_id, start", (exact,)).fetchall()
-                best = {}
-                for row in rows:
-                    best.setdefault(row["snippet_id"], (1.0, row))
-            else:
-                wanted = [kind for kind in kinds or KINDS if kind in KINDS]
-                rows = db.execute(f"select snippet_id, kind, text, vector from entries where kind in ({','.join('?' * len(wanted))})",
-                                  wanted).fetchall()
-                if not rows or not query.strip():
-                    return []
-                vector = np.asarray(self.embedder.embed_query(query, task=SNIPPET_TASK), dtype=np.float32)
-                scores = np.stack([np.frombuffer(row["vector"], dtype=np.float32) for row in rows]) @ vector
-                best = {}
-                for score, row in zip(scores.tolist(), rows):
-                    if row["snippet_id"] not in best or score > best[row["snippet_id"]][0]:
-                        best[row["snippet_id"]] = (score, row)
-        ranked = sorted(best.items(), key=lambda item: (-item[1][0], item[0]))[:limit]
-        return [{"id": snippet_id, "title": snippets[snippet_id]["title"], "origin": snippets[snippet_id]["origin"],
-                 "note_path": snippets[snippet_id]["note_path"], "summary": snippets[snippet_id]["summary"],
-                 "score": round(score, 4), "matched": {"kind": row["kind"], "text": row["text"]}}
-                for snippet_id, (score, row) in ranked]
-
     def find(self, queries, entities=(), exclude=(), limit=2, floor=0.0) -> list[dict]:
         """Snippets for several queries at once, keyword plus vector over every entry, best first, at most `limit`.
         A snippet qualifies when an entry's vector similarity reaches `floor` or it matches an entity name; `matched` is
