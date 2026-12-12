@@ -104,13 +104,24 @@ function clip(text: string, chars: number): string {
 function resultLine(result: Found["results"][number]): string {
   if (result.source === "ephemeral")
     return `- ${flatten(result.item.text)} [${result.item.title} (${sourceUrl(result.item.url)})]`;
-  const { abstract, text, type, project, scope } = result.item;
+  const { abstract, text, type, project } = result.item;
   const body = text && !text.includes(abstract) ? `${abstract} — ${text}` : text || abstract;
-  const tag =
-    scope === "other"
-      ? `${type}/${project} — from ${project}, brainstorm if helpful`
-      : `${type}/${project}`;
-  return `- ${flatten(body)} [${tag}]`;
+  return `- ${flatten(body)} [${type}/${project}]`;
+}
+
+function isOtherProject(result: Found["results"][number]): boolean {
+  return result.source === "memory" && result.item.scope === "other";
+}
+
+/** Other-project memories, one group per project name, in the order the projects first appear. */
+function byProject(results: Found["results"][number][]): string[] {
+  const groups = new Map<string, string[]>();
+  for (const result of results) {
+    if (result.source !== "memory") continue;
+    const project = result.item.project;
+    groups.set(project, [...(groups.get(project) ?? []), resultLine(result)]);
+  }
+  return [...groups].flatMap(([project, lines]) => [`(${project})`, ...lines]);
 }
 
 function snippetLine(hit: SnippetHit): string {
@@ -239,7 +250,14 @@ function render(outcomes: SearchOutcome<Searched>[], snippetsAsked: boolean): st
   const budget = { left: TURN_CHARS };
   // Each source is its own section; a source with nothing to show leaves no heading behind.
   const sections = [
-    ...section("Long-term memories:", take(memories.map(resultLine), budget)),
+    ...section(
+      "Long-term memories:",
+      take(memories.filter((r) => !isOtherProject(r)).map(resultLine), budget),
+    ),
+    ...section(
+      "Ideas from other projects you can bring into the discussion to help the owner think more creatively:",
+      take(byProject(memories.filter(isOtherProject)), budget),
+    ),
     ...section("Web passages (pages read earlier):", take(web.map(resultLine), budget)),
     ...section(
       "Snippets (the owner's saved sources; open one with snippet_read before relying on it and cite its source):",

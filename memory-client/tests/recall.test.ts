@@ -268,14 +268,13 @@ describe("preTurnContext", () => {
     expect(await preTurnContext({ memory: client }, input, signal)).toBe(NO_MEMORY);
   });
 
-  test("a memory from another project is tagged with that project and an invitation to brainstorm", async () => {
+  test("a memory from another project is grouped under that project's name", async () => {
     const base = mem("o", "Linth uses Postgres", "Chosen in 2026.");
     const other = { ...base, item: { ...base.item, project: "linth", scope: "other" } };
     const { client } = service(() => found([other]));
     const text = (await preTurnContext({ memory: client }, input, signal))!;
-    expect(text).toContain(
-      "- Linth uses Postgres — Chosen in 2026. [entity/linth — from linth, brainstorm if helpful]",
-    );
+    expect(text).toContain("(linth)\n- Linth uses Postgres — Chosen in 2026. [entity/linth]");
+    expect(text).not.toContain("Long-term memories:");
   });
 
   test("a memory from the chosen project keeps the plain tag", async () => {
@@ -283,8 +282,10 @@ describe("preTurnContext", () => {
     const chosen = { ...base, item: { ...base.item, scope: "chosen" } };
     const { client } = service(() => found([chosen]));
     const text = (await preTurnContext({ memory: client }, input, signal))!;
-    expect(text).toContain("- Acme Ltd is the client — Signed in 2026. [entity/mocktest]");
-    expect(text).not.toContain("brainstorm");
+    expect(text).toContain(
+      "Long-term memories:\n- Acme Ltd is the client — Signed in 2026. [entity/mocktest]",
+    );
+    expect(text).not.toContain("Ideas from other projects");
   });
 
   test("a credentialed source URL is rejected", async () => {
