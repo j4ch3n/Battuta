@@ -17,7 +17,7 @@ export const PRE_TURN_BUDGET_MS = 12_000;
 export const MEMORY_CAP = 8;
 /** Saved snippets shown across all searches of one turn. */
 export const SNIPPET_CAP = 2;
-const LINE_CHARS = 400;
+const LINE_CHARS = 600;
 const SUMMARY_CHARS = 160;
 const SENSITIVE_PARAM = /token|key|secret|password|passwd|auth|credential|session|signature|sig/i;
 

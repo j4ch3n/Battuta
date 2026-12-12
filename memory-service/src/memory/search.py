@@ -29,7 +29,7 @@ RERANK_WEB = 1
 WEB_POOL = 4
 RERANK_BUDGET_MS = 2500
 TEXT_CHARS = 600
-RERANK_CHARS = 2000
+RERANK_CHARS = 600
 PROJECT_BOOST = 1.2
 # Channel metadata the bot runtime adds to owner messages; it carries no meaning for search.
 MARKERS = re.compile(r"\[(?:telegram|reply\|from:[^\]]*)\]|\[time\][^\n]*", re.IGNORECASE)
