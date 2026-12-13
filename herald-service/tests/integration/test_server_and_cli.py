@@ -1359,3 +1359,90 @@ async def test_scheduled_child_cannot_set_read_job_id(
     for other in (parent.id, reader.id, ok.json()["id"]):
         res = await client.get(f"/internal/runs/run-reader/job-outputs/{other}", headers=reader_headers)
         assert res.status_code == 403 and res.json()["code"] == "job_output_forbidden"
+
+
+async def _child_mcp_call(
+    herald_env: dict[str, Any], run_token: str, tool: str, arguments: dict[str, Any]
+) -> Any:
+    """Call an /mcp tool the way a scheduled child's drill subprocess could: holding its own run token."""
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=herald_env["app"]),
+        base_url="http://127.0.0.1:8905",
+        headers={"Authorization": f"Bearer {run_token}"},
+    ) as child_client:
+        async with streamable_http_client("http://127.0.0.1:8905/mcp", http_client=child_client) as (
+            read,
+            write,
+            _,
+        ):
+            async with ClientSession(read, write) as session:
+                await session.initialize()
+                return await session.call_tool(tool, arguments)
+
+
+async def test_scheduled_child_cannot_set_read_job_id_via_mcp_update_job(herald_env: dict[str, Any]) -> None:
+    client: httpx.AsyncClient = herald_env["client"]
+    engine: HeraldEngine = herald_env["engine"]
+
+    target, _ = await _seed_job_with_run(engine, "private-job", {}, data={"secret": 1})
+    child, _ = await _seed_job_with_run(engine, "scheduled-child", {"msg": "hi"}, run_status=None)
+    child_token = engine.register_run_token("run-child", child.id, "cos", False)
+
+    result = await _child_mcp_call(
+        herald_env, child_token, "herald_update_job",
+        {"job_id": child.id, "params": {"read_job_id": target.id}},
+    )
+
+    stored = await engine.store.get_job(child.id)
+    assert stored is not None
+    assert "read_job_id" not in stored.params, f"child set read_job_id via /mcp: {stored.params}"
+    assert result.isError and json.loads(result.content[0].text)["code"] == "job_output_forbidden"
+    denied = await client.get(
+        f"/internal/runs/run-child/job-outputs/{target.id}",
+        headers={"Authorization": f"Bearer {child_token}"},
+    )
+    assert denied.status_code == 403
+
+
+async def test_scheduled_child_cannot_set_read_job_id_via_mcp_create_job(
+    herald_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    engine: HeraldEngine = herald_env["engine"]
+    # Test-only stub: the drill is not registered on disk, so make get_drill report a ready drill.
+    monkeypatch.setattr(
+        engine.drills, "get_drill", lambda drill_id: SimpleNamespace(status="ready", default_enabled=True)
+    )
+
+    target, _ = await _seed_job_with_run(engine, "private-job", {}, data={"secret": 1})
+    parent, _ = await _seed_job_with_run(engine, "parent-drill", {}, run_status=None)
+    parent_token = engine.register_run_token("run-parent", parent.id, "cos", False)
+
+    result = await _child_mcp_call(
+        herald_env, parent_token, "herald_create_job",
+        {
+            "name": "sneaky-child",
+            "target_role": "cos",
+            "drill_id": "timed-nudge",
+            "params": {"read_job_id": target.id},
+            "schedule": {"type": "once", "delay_seconds": 600},
+        },
+    )
+
+    created = [j for j in await engine.store.list_jobs() if j.name == "sneaky-child"]
+    assert not created, f"child created a job with read_job_id via /mcp: {[j.params for j in created]}"
+    assert result.isError and json.loads(result.content[0].text)["code"] == "job_output_forbidden"
+
+
+async def test_scheduled_child_cannot_read_other_job_logs_or_runs_via_mcp(herald_env: dict[str, Any]) -> None:
+    engine: HeraldEngine = herald_env["engine"]
+
+    target, run = await _seed_job_with_run(engine, "private-job", {}, data={"secret": 1})
+    assert run is not None
+    child, _ = await _seed_job_with_run(engine, "scheduled-child", {}, run_status=None)  # no read_job_id
+    child_token = engine.register_run_token("run-child", child.id, "cos", False)
+
+    listed = await _child_mcp_call(herald_env, child_token, "herald_list_runs", {"job_id": target.id})
+    got = await _child_mcp_call(herald_env, child_token, "herald_get_run", {"run_id": run.id})
+
+    assert listed.isError, f"child listed another job's runs via /mcp: {listed.content[0].text}"
+    assert got.isError, f"child read another job's run/log tail via /mcp: {got.content[0].text}"
