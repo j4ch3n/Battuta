@@ -99,7 +99,7 @@ at **05:30** local time in [Herald](herald-service.md). The job asks CoS to call
 3. Check without starting CoS or Herald:
 
    ```sh
-   test -s "${HERALD_DB_PATH:-$HOME/.battuta/herald.db}"
+   test -s "${HERALD_DB_PATH:-$HOME/.battuta/herald/herald.db}"
    battuta-herald reconcile-system-jobs
    ```
 

@@ -27,10 +27,10 @@ from battuta_herald.schemas import (
 
 def test_settings_defaults_and_env_overrides(tmp_path: Path) -> None:
     defaults = Settings.from_env({})
-    home = Path.home()
-    assert defaults.drills_dir == home / ".battuta" / "herald-drills"
-    assert defaults.db_path == home / ".battuta" / "herald.db"
-    assert defaults.locks_dir == home / ".battuta" / "herald-locks"
+    root = Path.home() / ".battuta/herald"
+    assert defaults.drills_dir == root / "drills"
+    assert defaults.db_path == root / "herald.db"
+    assert defaults.locks_dir == root / "locks"
     assert defaults.host == "127.0.0.1"
     assert defaults.port == 8905
     assert defaults.gemini_api_key is None
@@ -73,6 +73,13 @@ def test_settings_defaults_and_env_overrides(tmp_path: Path) -> None:
     assert overridden.spark_local_token == "spark-test-secret"
     assert overridden.owner_timezone == "America/New_York"
     assert "spark-test-secret" not in repr(overridden)
+
+
+def test_default_daemon_log_is_outside_drills(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    logger = configure_daemon_logger(Settings.from_env({}).drills_dir)
+    logger.info("startup")
+    assert "startup" in (tmp_path / ".battuta/herald/logs/herald.log").read_text()
 
 
 def test_settings_preserves_invalid_owner_timezone() -> None:
