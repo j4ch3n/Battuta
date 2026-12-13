@@ -52,6 +52,7 @@ When a drill fails, from a failed run, an escalation or a failure notice:
 - `herald_list_runs`: inspect recent runs by `job_id`, `status` (`running`, `succeeded`, `failed`, `timed_out`, `killed`, `interrupted`, `skipped_locked`), and `limit`.
 - `herald_get_run`: `elapsed_seconds` and `log_tail` for a `run_id`.
 - `herald_kill_run`: terminate an active drill subprocess group by `run_id`.
+- **Accepted risk (owner decision):** Herald's `/mcp` endpoint is unauthenticated. This is accepted only because Herald runs on the local loop with no external connection. Any change that exposes Herald beyond the local loop needs a fresh owner decision first.
 
 ## Herald mail
 
