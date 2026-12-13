@@ -112,6 +112,25 @@ def _authorize_run(request: Request, engine: HeraldEngine) -> tuple[RunContext |
         return None, _error_response(exc)
 
 
+def _mcp_run_context(protocol: Server, engine: HeraldEngine) -> RunContext | None:
+    """Return the run a /mcp call's bearer token belongs to, or None for token-less (operator) calls."""
+    try:
+        request = protocol.request_context.request
+    except LookupError:
+        return None
+    if not isinstance(request, Request):
+        return None
+    token = _extract_bearer_token(request)
+    if not token:
+        return None
+    for run_id in list(engine._run_tokens):
+        try:
+            return engine.verify_run_token(run_id, token)
+        except HeraldError:
+            continue
+    return None
+
+
 def create_app(engine: HeraldEngine) -> Starlette:
     """Create the Starlette app serving `/mcp`, `/health`, and `/internal/*` endpoints."""
     protocol = Server("battuta-herald")
@@ -123,7 +142,9 @@ def create_app(engine: HeraldEngine) -> Starlette:
     @protocol.call_tool(validate_input=False)
     async def call_tool(name: str, arguments: dict[str, Any] | None) -> types.CallToolResult:
         try:
-            content = await tools.dispatch(name, arguments or {}, engine=engine)
+            content = await tools.dispatch(
+                name, arguments or {}, engine=engine, run_ctx=_mcp_run_context(protocol, engine)
+            )
             return types.CallToolResult(content=content)
         except HeraldError as error:
             body = {"code": error.code, "message": error.message}

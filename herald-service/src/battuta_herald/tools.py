@@ -12,7 +12,7 @@ from mcp import types
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from battuta_herald.config import HeraldError
-from battuta_herald.engine import HeraldEngine
+from battuta_herald.engine import HeraldEngine, RunContext
 from battuta_herald.drills import Drillstatus
 from battuta_herald.schemas import (
     CatchupPolicy,
@@ -667,15 +667,49 @@ _HANDLERS: dict[str, _ToolHandler] = {
 }
 
 
+async def _scope_arguments(
+    name: str,
+    arguments: dict[str, Any],
+    engine: HeraldEngine,
+    run_ctx: RunContext,
+) -> dict[str, Any]:
+    """Restrict a drill run-token caller to its own job; raise `job_output_forbidden` otherwise."""
+    if name in ("herald_create_job", "herald_update_job"):
+        params = arguments.get("params")
+        if isinstance(params, dict) and "read_job_id" in params:
+            raise HeraldError(
+                "job_output_forbidden",
+                "read_job_id is operator-configured and cannot be set by a scheduled job",
+            )
+    elif name == "herald_list_runs":
+        requested = arguments.get("job_id")
+        if requested not in (None, run_ctx.job_id):
+            raise HeraldError("job_output_forbidden", "This run may only list its own job's runs")
+        return {**arguments, "job_id": run_ctx.job_id}
+    elif name == "herald_get_run":
+        run = await engine.store.get_run(str(arguments.get("run_id", "")))
+        if run is not None and run.job_id != run_ctx.job_id:
+            raise HeraldError("job_output_forbidden", "This run may only read its own job's runs")
+    return arguments
+
+
 async def dispatch(
     name: str,
     arguments: dict[str, Any],
     *,
     engine: HeraldEngine,
+    run_ctx: RunContext | None = None,
 ) -> list[types.TextContent]:
-    """Validate and execute a Herald MCP tool call, returning JSON text content."""
+    """Validate and execute a Herald MCP tool call, returning JSON text content.
+
+    `run_ctx` is set when the caller presented a drill run token; the call is then scoped to that run's job.
+    """
     handler = _HANDLERS.get(name)
     if handler is None:
         raise HeraldError("unknown_tool", f"Unknown tool: {name}")
+    if run_ctx is not None:
+        arguments = await _scope_arguments(name, arguments, engine, run_ctx)
     data = await handler(arguments, engine)
+    if run_ctx is not None and name == "herald_list_jobs":
+        data = {"jobs": [j for j in data["jobs"] if j["id"] == run_ctx.job_id]}
     return [types.TextContent(type="text", text=json.dumps(data, ensure_ascii=False))]
