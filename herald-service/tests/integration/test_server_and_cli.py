@@ -1472,3 +1472,29 @@ async def test_drill_token_cannot_list_or_get_other_job_runs_via_mcp(herald_env:
     assert [j["id"] for j in json.loads(jobs.content[0].text)["jobs"]] == [child.id]
     assert not own_list.isError and [r["id"] for r in json.loads(own_list.content[0].text)["runs"]] == [own_run.id]
     assert not own_get.isError and json.loads(own_get.content[0].text)["run"]["id"] == own_run.id
+
+
+async def test_token_less_operator_mcp_calls_unchanged(herald_env: dict[str, Any]) -> None:
+    client: httpx.AsyncClient = herald_env["client"]
+    engine: HeraldEngine = herald_env["engine"]
+
+    first, first_run = await _seed_job_with_run(engine, "first-job", {}, data={"a": 1})
+    second, second_run = await _seed_job_with_run(engine, "second-job", {}, data={"b": 2})
+    assert first_run is not None and second_run is not None
+
+    async def operator_call(tool: str, arguments: dict[str, Any]) -> Any:
+        async with streamable_http_client("http://127.0.0.1:8905/mcp", http_client=client) as (read, write, _):
+            async with ClientSession(read, write) as session:
+                await session.initialize()
+                return await session.call_tool(tool, arguments)
+
+    jobs = await operator_call("herald_list_jobs", {})
+    all_runs = await operator_call("herald_list_runs", {})
+    first_runs = await operator_call("herald_list_runs", {"job_id": first.id})
+    got = await operator_call("herald_get_run", {"run_id": second_run.id})
+
+    assert not any(r.isError for r in (jobs, all_runs, first_runs, got))
+    assert {j["id"] for j in json.loads(jobs.content[0].text)["jobs"]} == {first.id, second.id}
+    assert {r["id"] for r in json.loads(all_runs.content[0].text)["runs"]} == {first_run.id, second_run.id}
+    assert [r["id"] for r in json.loads(first_runs.content[0].text)["runs"]] == [first_run.id]
+    assert json.loads(got.content[0].text)["run"]["job_id"] == second.id
