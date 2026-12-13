@@ -274,6 +274,12 @@ def create_app(engine: HeraldEngine) -> Starlette:
         try:
             payload = await _parse_json_dict(request)
             payload.setdefault("target_role", run_ctx.target_role)
+            child_params = payload.get("params")
+            if isinstance(child_params, dict) and "read_job_id" in child_params:
+                raise HeraldError(
+                    "job_output_forbidden",
+                    "read_job_id is operator-configured and cannot be set by a scheduled job",
+                )
             try:
                 req = JobCreate.model_validate(payload)
             except ValidationError as exc:

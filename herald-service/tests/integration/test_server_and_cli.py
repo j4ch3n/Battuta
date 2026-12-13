@@ -7,6 +7,7 @@ import logging
 import zipfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -1290,3 +1291,71 @@ async def test_job_output_not_found_without_succeeded_run(herald_env: dict[str, 
         )
         assert res.status_code == 404
         assert res.json()["code"] == "job_output_not_found"
+
+
+async def test_scheduled_child_cannot_set_read_job_id(
+    herald_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client: httpx.AsyncClient = herald_env["client"]
+    engine: HeraldEngine = herald_env["engine"]
+    # Stub drill lookup so the schedule route sees a ready drill without registering one.
+    monkeypatch.setattr(engine.drills, "get_drill", lambda drill_id: SimpleNamespace(status="ready"))
+
+    target, _ = await _seed_job_with_run(engine, "private-job", {}, data={"secret": 1})
+    # operator-configured reader: may read exactly its configured job.
+    reader, _ = await _seed_job_with_run(
+        engine, "operator-reader", {"read_job_id": target.id}, run_status=None
+    )
+    parent, _ = await _seed_job_with_run(engine, "parent-drill", {}, run_status=None)
+    parent_token = engine.register_run_token("run-parent", parent.id, "cos", False)
+    parent_headers = {"Authorization": f"Bearer {parent_token}"}
+
+    for params in (
+        {"read_job_id": target.id},
+        {"read_job_id": "anything", "msg": "x"},
+        {"read_job_id": ""},
+        {"read_job_id": None},
+    ):
+        name = f"child-{len(await engine.store.list_jobs())}"
+        res = await client.post(
+            "/internal/runs/run-parent/schedule",
+            headers=parent_headers,
+            json={
+                "name": name,
+                "drill_id": "timed-nudge",
+                "params": params,
+                "schedule": {"type": "once", "delay_seconds": 600},
+            },
+        )
+        assert res.status_code == 403, res.text
+        assert res.json()["code"] == "job_output_forbidden"
+        assert "read_job_id" in res.json()["message"]
+        assert all(j.name != name for j in await engine.store.list_jobs())
+
+    # a child without read_job_id is still accepted but gets no read access.
+    ok = await client.post(
+        "/internal/runs/run-parent/schedule",
+        headers=parent_headers,
+        json={
+            "name": "plain-child",
+            "drill_id": "timed-nudge",
+            "params": {"msg": "hi"},
+            "schedule": {"type": "once", "delay_seconds": 600},
+        },
+    )
+    assert ok.status_code == 200
+    child_token = engine.register_run_token("run-child", ok.json()["id"], "cos", False)
+    denied = await client.get(
+        f"/internal/runs/run-child/job-outputs/{target.id}",
+        headers={"Authorization": f"Bearer {child_token}"},
+    )
+    assert denied.status_code == 403 and denied.json()["code"] == "job_output_forbidden"
+
+    # the operator-configured job still reads exactly its configured job.
+    reader_token = engine.register_run_token("run-reader", reader.id, "cos", False)
+    reader_headers = {"Authorization": f"Bearer {reader_token}"}
+    allowed = await client.get(f"/internal/runs/run-reader/job-outputs/{target.id}", headers=reader_headers)
+    assert allowed.status_code == 200 and allowed.json()["data"] == {"secret": 1}
+    for other in (parent.id, reader.id, ok.json()["id"]):
+        res = await client.get(f"/internal/runs/run-reader/job-outputs/{other}", headers=reader_headers)
+        assert res.status_code == 403 and res.json()["code"] == "job_output_forbidden"
