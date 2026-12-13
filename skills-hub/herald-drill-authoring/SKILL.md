@@ -7,6 +7,10 @@ description: Use when authoring, modifying, or reviewing Herald drill files (man
 
 Use this skill when implementing or updating a Herald drill on disk (for example, inside `herald-service/drills/<drill_id>/` or a drill workspace handed back to CoS/Manager). Workers do not register or schedule jobs in Herald — CoS and Manager handle `herald_drill_prepare`, `herald_drill_sync`, `herald_drill_test`, and `herald_create_job`.
 
+## Delivery and publishing
+
+Drills and scheduled jobs are the owner's personal, non-commercial tools. Implement them and install them directly on the host; do not open a pull request for a drill. Drills are not published by default, because they contain continuing private information. A pull request is opened only for a Herald backbone feature that a drill needs, and that PR must contain nothing drill-specific. The owner decided on 13 Dec 2026 that the terms-of-service check is not applied to drills and scheduled jobs.
+
 ## Drill directory layout
 
 Each drill lives in `<drill_id>/` (lowercase kebab-case, e.g. `email-watch`):

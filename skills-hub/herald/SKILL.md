@@ -27,6 +27,7 @@ Herald is the host scheduler and drill runner. Use these tools to build the jobs
 - **Simple `prompt` drills:** edit with `herald_drill_init` and `herald_drill_update`.
 - **New or non-trivial `script` drills:** write the code first using the `herald-drill-authoring` skill, then register it here.
 - **Short one-shot `script` drills** may be written directly and registered the same way; review their code like any other drill.
+- **Publishing:** drills are implemented and installed directly on the host, not through a pull request, and are not published by default. A Herald-only PR is used only for a backbone feature a drill needs, and it contains nothing drill-specific. Owner decision, 13 Dec 2026; see `herald-drill-authoring`.
 
 Activate any new or updated drill in this order:
 
@@ -51,6 +52,7 @@ When a drill fails, from a failed run, an escalation or a failure notice:
 - `herald_list_runs`: inspect recent runs by `job_id`, `status` (`running`, `succeeded`, `failed`, `timed_out`, `killed`, `interrupted`, `skipped_locked`), and `limit`.
 - `herald_get_run`: `elapsed_seconds` and `log_tail` for a `run_id`.
 - `herald_kill_run`: terminate an active drill subprocess group by `run_id`.
+- **Accepted risk (owner decision):** Herald's `/mcp` endpoint is unauthenticated. This is accepted only because Herald runs on the local loop with no external connection. Any change that exposes Herald beyond the local loop needs a fresh owner decision first.
 
 ## Herald mail
 
