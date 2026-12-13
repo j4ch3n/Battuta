@@ -366,4 +366,18 @@ describe("runCli", () => {
     await expect(failure).rejects.not.toThrow("sign-in");
     await expect(failure).rejects.not.toThrow("upstream unavailable");
   });
+
+  it("reports a timeout as a timeout, not a CLI error, and keeps partial stdout hidden", async () => {
+    const failure = runCli(
+      process.execPath,
+      [
+        "-e",
+        "process.stdout.write(JSON.stringify({ status: 'ERROR', error: 'partial-secret' })); setTimeout(() => {}, 10_000)",
+      ],
+      200,
+    );
+    await expect(failure).rejects.toThrow(`${process.execPath} timed out`);
+    await expect(failure).rejects.not.toThrow("reported an error");
+    await expect(failure).rejects.not.toThrow("partial-secret");
+  });
 });
