@@ -52,7 +52,7 @@ Built-in drills shipped in `herald-drills.zip` (`herald-service/drills/`):
 - `email-watch` (`script`, polls unread Gmail with `gog`, decides per new email, and renders its notification from `templates/notify.j2`; checks the last 100 message ids so repeat polls don't re-decide)
 - `pr-watch` (`script`, uses `gh` CLI)
 
-Retired drills are no longer shipped, but installs that already have one keep their copy and jobs; `sync-drill --preserve-existing` and `reconcile-system-jobs` never delete or change them.
+Retired drills are no longer shipped. An install that already has one keeps its drill directory and any jobs it created; source retirement does not remove them. `sync-drill --preserve-existing` skips an existing drill directory without reading, validating, preparing, or overwriting it. `reconcile-system-jobs` only creates the five system jobs listed below and never enumerates or modifies any other job. Removing an existing live calendar-planner job or installed drill directory, and any release, restart, or deploy, is an owner-only action outside this change and is not authorized by source retirement or by team cleanup.
 
 ## CLI and system-owned jobs
 
