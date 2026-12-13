@@ -814,16 +814,16 @@ async def test_reconcile_system_jobs_provisions_only_the_system_drills(tmp_path:
         await store.close()
 
 
-async def test_reconcile_system_jobs_leaves_existing_calendar_planner_jobs_untouched(tmp_path: Path) -> None:
+async def test_reconcile_system_jobs_leaves_existing_retired_drill_jobs_untouched(tmp_path: Path) -> None:
     store = HeraldStore(tmp_path / "herald.db")
     await store.init()
     try:
         now = datetime(2026, 12, 6, 12, 0, tzinfo=timezone.utc)
         planner, _ = await store.create_job(
             JobCreate(
-                name="fake-calendar-planner",
+                name="fake-retired-drill",
                 target_role="cos",
-                drill_id="calendar-planner",
+                drill_id="retired-drill",
                 params={"force_lead_time": 30},
                 schedule=CronSchedule(expr="0 5 * * *"),
             ),
@@ -831,9 +831,9 @@ async def test_reconcile_system_jobs_leaves_existing_calendar_planner_jobs_untou
         )
         paused, _ = await store.create_job(
             JobCreate(
-                name="fake-calendar-planner-paused",
+                name="fake-retired-drill-paused",
                 target_role="cos",
-                drill_id="calendar-planner",
+                drill_id="retired-drill",
                 schedule=CronSchedule(expr="0 6 * * *"),
                 enabled=False,
             ),
