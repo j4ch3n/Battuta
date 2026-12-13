@@ -153,6 +153,18 @@ class HeraldEngine:
             raise HeraldError("unauthorized_run_token", "Invalid or expired run token")
         return entry.context
 
+    def find_run_token(self, token: str) -> RunContext | None:
+        """Return the `RunContext` of the live run token equal to `token`, or None if there is none.
+
+        A token that was revoked (its run finished) or never issued is not live. In-memory only.
+        """
+        for run_id in list(self._run_tokens):
+            try:
+                return self.verify_run_token(run_id, token)
+            except HeraldError:
+                continue
+        return None
+
     def _revoke_run_token(self, run_id: str) -> None:
         self._run_tokens.pop(run_id, None)
 

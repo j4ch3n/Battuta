@@ -113,22 +113,24 @@ def _authorize_run(request: Request, engine: HeraldEngine) -> tuple[RunContext |
 
 
 def _mcp_run_context(protocol: Server, engine: HeraldEngine) -> RunContext | None:
-    """Return the run a /mcp call's bearer token belongs to, or None for token-less (operator) calls."""
+    """Return the run a /mcp call's bearer token belongs to.
+
+    None means an operator call (no Authorization Bearer header at all). A bearer that is not a live run
+    token is refused with `unauthorized`, never treated as an operator call.
+    """
     try:
         request = protocol.request_context.request
     except LookupError:
         return None
     if not isinstance(request, Request):
         return None
-    token = _extract_bearer_token(request)
-    if not token:
+    scheme = request.headers.get("authorization", "").split(None, 1)[:1]
+    if [part.lower() for part in scheme] != ["bearer"]:
         return None
-    for run_id in list(engine._run_tokens):
-        try:
-            return engine.verify_run_token(run_id, token)
-        except HeraldError:
-            continue
-    return None
+    run_ctx = engine.find_run_token(_extract_bearer_token(request))
+    if run_ctx is None:
+        raise HeraldError("unauthorized", "Invalid or expired run token")
+    return run_ctx
 
 
 def create_app(engine: HeraldEngine) -> Starlette:

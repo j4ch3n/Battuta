@@ -558,7 +558,13 @@ def _format_schedule_summary(schedule: ScheduleSpec) -> str:
     return f"once +{schedule.delay_seconds}s"
 
 
-async def _hello(arguments: dict[str, Any], engine: HeraldEngine) -> dict[str, Any]:
+async def _hello(
+    arguments: dict[str, Any],
+    engine: HeraldEngine,
+    *,
+    only_job_id: str | None = None,
+    only_drill_id: str | None = None,
+) -> dict[str, Any]:
     args = _parse(_HelloArgs, arguments)
     all_jobs = await engine.store.list_jobs()
     jobs = (
@@ -567,7 +573,10 @@ async def _hello(arguments: dict[str, Any], engine: HeraldEngine) -> dict[str, A
         else [j for j in all_jobs if j.status in ("active", "paused")]
     )
     drills = engine.drills.list_drills()
-    running = await engine.store.list_runs(status="running", limit=50)
+    running = await engine.store.list_runs(job_id=only_job_id, status="running", limit=50)
+    if only_job_id is not None:
+        jobs = [j for j in jobs if j.id == only_job_id]
+        drills = [p for p in drills if p.drill_id == only_drill_id]
     return {
         "service": "battuta-herald",
         "jobs": [
@@ -667,13 +676,36 @@ _HANDLERS: dict[str, _ToolHandler] = {
 }
 
 
+_OWN_JOB_TOOLS = frozenset(
+    {"herald_get_job", "herald_update_job", "herald_cancel_job", "herald_run_job_now"}
+)
+# Drill authoring changes or executes drill code on disk; a drill run may never do that.
+_OPERATOR_ONLY_TOOLS = frozenset(
+    {
+        "herald_drill_init",
+        "herald_drill_update",
+        "herald_drill_prepare",
+        "herald_drill_sync",
+        "herald_drill_test",
+        "herald_drill_remove",
+    }
+)
+
+
+async def _own_drill_id(engine: HeraldEngine, run_ctx: RunContext) -> str | None:
+    job = await engine.store.get_job(run_ctx.job_id)
+    return job.drill_id if job is not None else None
+
+
 async def _scope_arguments(
     name: str,
     arguments: dict[str, Any],
     engine: HeraldEngine,
     run_ctx: RunContext,
 ) -> dict[str, Any]:
-    """Restrict a drill run-token caller to its own job; raise `job_output_forbidden` otherwise."""
+    """Restrict a drill run-token caller to its own job and runs; raise `job_output_forbidden` otherwise."""
+    if name in _OPERATOR_ONLY_TOOLS:
+        raise HeraldError("job_output_forbidden", "A drill run may not use drill authoring tools")
     if name in ("herald_create_job", "herald_update_job"):
         params = arguments.get("params")
         if isinstance(params, dict) and "read_job_id" in params:
@@ -681,15 +713,35 @@ async def _scope_arguments(
                 "job_output_forbidden",
                 "read_job_id is operator-configured and cannot be set by a scheduled job",
             )
+    if name in _OWN_JOB_TOOLS:
+        requested = arguments.get("job_id")
+        if requested is not None and requested != run_ctx.job_id:
+            raise HeraldError("job_output_forbidden", "This run may only act on its own job")
+    elif name == "herald_create_job":
+        key = arguments.get("idempotency_key")
+        if key is not None:
+            for job in await engine.store.list_jobs():
+                if (
+                    job.id != run_ctx.job_id
+                    and job.idempotency_key == key
+                    and job.target_role == arguments.get("target_role")
+                ):
+                    raise HeraldError(
+                        "job_output_forbidden", "This run may not overwrite another job via idempotency_key"
+                    )
     elif name == "herald_list_runs":
         requested = arguments.get("job_id")
         if requested not in (None, run_ctx.job_id):
             raise HeraldError("job_output_forbidden", "This run may only list its own job's runs")
         return {**arguments, "job_id": run_ctx.job_id}
-    elif name == "herald_get_run":
+    elif name in ("herald_get_run", "herald_kill_run"):
         run = await engine.store.get_run(str(arguments.get("run_id", "")))
         if run is not None and run.job_id != run_ctx.job_id:
-            raise HeraldError("job_output_forbidden", "This run may only read its own job's runs")
+            raise HeraldError("job_output_forbidden", "This run may only act on its own job's runs")
+    elif name == "herald_get_drill":
+        requested = arguments.get("drill_id")
+        if requested is not None and requested != await _own_drill_id(engine, run_ctx):
+            raise HeraldError("job_output_forbidden", "This run may only inspect its own job's drill")
     return arguments
 
 
@@ -702,14 +754,28 @@ async def dispatch(
 ) -> list[types.TextContent]:
     """Validate and execute a Herald MCP tool call, returning JSON text content.
 
-    `run_ctx` is set when the caller presented a drill run token; the call is then scoped to that run's job.
+    `run_ctx` is set when the caller presented a live drill run token; the call is then scoped to that
+    run's job. With `run_ctx=None` (operator, no bearer) behaviour is unscoped.
     """
     handler = _HANDLERS.get(name)
     if handler is None:
         raise HeraldError("unknown_tool", f"Unknown tool: {name}")
-    if run_ctx is not None:
+    if run_ctx is None:
+        data = await handler(arguments, engine)
+    else:
         arguments = await _scope_arguments(name, arguments, engine, run_ctx)
-    data = await handler(arguments, engine)
-    if run_ctx is not None and name == "herald_list_jobs":
-        data = {"jobs": [j for j in data["jobs"] if j["id"] == run_ctx.job_id]}
+        if name == "herald_hello":
+            data = await _hello(
+                arguments,
+                engine,
+                only_job_id=run_ctx.job_id,
+                only_drill_id=await _own_drill_id(engine, run_ctx),
+            )
+        else:
+            data = await handler(arguments, engine)
+        if name == "herald_list_jobs":
+            data = {"jobs": [j for j in data["jobs"] if j["id"] == run_ctx.job_id]}
+        elif name == "herald_drill_list":
+            own_drill = await _own_drill_id(engine, run_ctx)
+            data = {"drills": [d for d in data["drills"] if d["drill_id"] == own_drill]}
     return [types.TextContent(type="text", text=json.dumps(data, ensure_ascii=False))]
