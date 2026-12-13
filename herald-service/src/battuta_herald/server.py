@@ -37,6 +37,8 @@ _ERROR_STATUS_CODES: dict[str, int] = {
     "unauthorized_run_token": 401,
     "system_owned_protected": 403,
     "job_not_found": 404,
+    "job_output_forbidden": 403,
+    "job_output_not_found": 404,
     "run_not_found": 404,
     "drill_not_found": 404,
     "job_exists": 409,
@@ -237,6 +239,33 @@ def create_app(engine: HeraldEngine) -> Starlette:
         except HeraldError as exc:
             return _error_response(exc)
 
+    async def run_job_output(request: Request) -> JSONResponse:
+        run_ctx, err = _authorize_run(request, engine)
+        if err is not None:
+            return err
+        assert run_ctx is not None
+        job_id = request.path_params["job_id"]
+        try:
+            own_job = await engine.store.get_job(run_ctx.job_id)
+            allowed = own_job.params.get("read_job_id") if own_job is not None else None
+            if not isinstance(allowed, str) or not allowed or allowed != job_id:
+                raise HeraldError("job_output_forbidden", "This job may not read that job's output")
+            runs = await engine.store.list_runs(job_id=job_id, status="succeeded", limit=1)
+            if not runs:
+                raise HeraldError("job_output_not_found", f"Job {job_id!r} has no succeeded run")
+            run = runs[0]
+            return JSONResponse(
+                {
+                    "job_id": run.job_id,
+                    "run_id": run.id,
+                    "finished_at": run.finished_at.isoformat() if run.finished_at else None,
+                    "message": run.message,
+                    "data": run.data,
+                }
+            )
+        except HeraldError as exc:
+            return _error_response(exc)
+
     async def run_schedule(request: Request) -> JSONResponse:
         run_ctx, err = _authorize_run(request, engine)
         if err is not None:
@@ -312,6 +341,7 @@ def create_app(engine: HeraldEngine) -> Starlette:
                 endpoint=run_state,
                 methods=["GET", "PUT", "DELETE"],
             ),
+            Route("/internal/runs/{run_id}/job-outputs/{job_id}", endpoint=run_job_output, methods=["GET"]),
             Route("/internal/runs/{run_id}/schedule", endpoint=run_schedule, methods=["POST"]),
             Route("/internal/runs/{run_id}/cancel", endpoint=run_cancel, methods=["POST"]),
             Route("/internal/drills/sync", endpoint=drills_sync, methods=["POST"]),

@@ -1192,3 +1192,101 @@ async def test_run_schedule_enforces_max_timeout_and_lifespan_closes_store(
             assert bad.json()["code"] == "invalid_timeout"
 
     assert store._conn is None
+
+
+async def _seed_job_with_run(
+    engine: HeraldEngine,
+    name: str,
+    params: dict[str, Any],
+    *,
+    run_status: str | None = "succeeded",
+    message: str = "hello",
+    data: dict[str, Any] | None = None,
+):
+    job, _ = await engine.store.create_job(
+        JobCreate(
+            name=name,
+            target_role="cos",
+            drill_id="timed-nudge",
+            params=params,
+            schedule=CronSchedule(type="cron", expr="0 9 * * *"),
+        ),
+        now_utc=datetime.now(timezone.utc),
+    )
+    run = None
+    if run_status is not None:
+        run = await engine.store.create_run(
+            job.id, "timed-nudge", "cos", log_path="/secret/log", pid=123, pgid=123
+        )
+        run = await engine.store.finish_run(
+            run.id, status=run_status, message=message, data=data, error_code=None
+        )
+    return job, run
+
+
+async def test_job_output_read_limited_to_read_job_id(herald_env: dict[str, Any]) -> None:
+    client: httpx.AsyncClient = herald_env["client"]
+    engine: HeraldEngine = herald_env["engine"]
+
+    source, _ = await _seed_job_with_run(engine, "source-job", {}, message="old", data={"v": 0})
+    # newest succeeded run wins; a later failed run is ignored.
+    latest = await engine.store.create_run(source.id, "timed-nudge", "cos", log_path="/secret/log", pid=7)
+    latest = await engine.store.finish_run(latest.id, status="succeeded", message="new", data={"v": 2})
+    failed = await engine.store.create_run(source.id, "timed-nudge", "cos")
+    await engine.store.finish_run(failed.id, status="failed", message="bad", error_code="x")
+    other, _ = await _seed_job_with_run(engine, "other-job", {}, data={"secret": 1})
+    reader, _ = await _seed_job_with_run(
+        engine, "reader-job", {"read_job_id": source.id}, run_status=None
+    )
+    plain, _ = await _seed_job_with_run(engine, "plain-job", {}, run_status=None)
+
+    token = engine.register_run_token("run-reader", reader.id, "cos", False)
+    headers = {"Authorization": f"Bearer {token}"}
+
+    ok = await client.get(f"/internal/runs/run-reader/job-outputs/{source.id}", headers=headers)
+    assert ok.status_code == 200
+    assert ok.json() == {
+        "job_id": source.id,
+        "run_id": latest.id,
+        "finished_at": ok.json()["finished_at"],
+        "message": "new",
+        "data": {"v": 2},
+    }
+    assert set(ok.json()) == {"job_id", "run_id", "finished_at", "message", "data"}
+    assert ok.json()["finished_at"]
+
+    # a different job (including its own) is refused
+    for forbidden in (other.id, reader.id, "nope"):
+        res = await client.get(f"/internal/runs/run-reader/job-outputs/{forbidden}", headers=headers)
+        assert res.status_code == 403
+        assert res.json()["code"] == "job_output_forbidden"
+
+    # a job without read_job_id is refused
+    plain_token = engine.register_run_token("run-plain", plain.id, "cos", False)
+    res = await client.get(
+        f"/internal/runs/run-plain/job-outputs/{source.id}",
+        headers={"Authorization": f"Bearer {plain_token}"},
+    )
+    assert res.status_code == 403 and res.json()["code"] == "job_output_forbidden"
+
+    # token is required
+    assert (await client.get(f"/internal/runs/run-reader/job-outputs/{source.id}")).status_code == 401
+
+
+async def test_job_output_not_found_without_succeeded_run(herald_env: dict[str, Any]) -> None:
+    client: httpx.AsyncClient = herald_env["client"]
+    engine: HeraldEngine = herald_env["engine"]
+
+    source, _ = await _seed_job_with_run(engine, "failed-only", {}, run_status="failed")
+    empty, _ = await _seed_job_with_run(engine, "no-runs", {}, run_status=None)
+    for target in (source, empty):
+        reader, _ = await _seed_job_with_run(
+            engine, f"reader-{target.name}", {"read_job_id": target.id}, run_status=None
+        )
+        token = engine.register_run_token(f"run-{target.name}", reader.id, "cos", False)
+        res = await client.get(
+            f"/internal/runs/run-{target.name}/job-outputs/{target.id}",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert res.status_code == 404
+        assert res.json()["code"] == "job_output_not_found"
