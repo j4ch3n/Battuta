@@ -1446,3 +1446,29 @@ async def test_scheduled_child_cannot_read_other_job_logs_or_runs_via_mcp(herald
 
     assert listed.isError, f"child listed another job's runs via /mcp: {listed.content[0].text}"
     assert got.isError, f"child read another job's run/log tail via /mcp: {got.content[0].text}"
+
+
+async def test_drill_token_cannot_list_or_get_other_job_runs_via_mcp(herald_env: dict[str, Any]) -> None:
+    engine: HeraldEngine = herald_env["engine"]
+
+    target, target_run = await _seed_job_with_run(engine, "private-job", {}, data={"secret": 1})
+    assert target_run is not None
+    child, own_run = await _seed_job_with_run(engine, "scheduled-child", {})
+    assert own_run is not None
+    child_token = engine.register_run_token(own_run.id, child.id, "cos", False)
+
+    other_list = await _child_mcp_call(herald_env, child_token, "herald_list_runs", {"job_id": target.id})
+    other_get = await _child_mcp_call(herald_env, child_token, "herald_get_run", {"run_id": target_run.id})
+    unfiltered = await _child_mcp_call(herald_env, child_token, "herald_list_runs", {})
+    jobs = await _child_mcp_call(herald_env, child_token, "herald_list_jobs", {})
+    own_list = await _child_mcp_call(herald_env, child_token, "herald_list_runs", {"job_id": child.id})
+    own_get = await _child_mcp_call(herald_env, child_token, "herald_get_run", {"run_id": own_run.id})
+
+    assert other_list.isError, f"listed another job's runs: {other_list.content[0].text}"
+    assert json.loads(other_list.content[0].text)["code"] == "job_output_forbidden"
+    assert other_get.isError, f"read another job's run: {other_get.content[0].text}"
+    assert json.loads(other_get.content[0].text)["code"] == "job_output_forbidden"
+    assert [r["id"] for r in json.loads(unfiltered.content[0].text)["runs"]] == [own_run.id]
+    assert [j["id"] for j in json.loads(jobs.content[0].text)["jobs"]] == [child.id]
+    assert not own_list.isError and [r["id"] for r in json.loads(own_list.content[0].text)["runs"]] == [own_run.id]
+    assert not own_get.isError and json.loads(own_get.content[0].text)["run"]["id"] == own_run.id
