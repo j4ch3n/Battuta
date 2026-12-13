@@ -1498,3 +1498,212 @@ async def test_token_less_operator_mcp_calls_unchanged(herald_env: dict[str, Any
     assert {r["id"] for r in json.loads(all_runs.content[0].text)["runs"]} == {first_run.id, second_run.id}
     assert [r["id"] for r in json.loads(first_runs.content[0].text)["runs"]] == [first_run.id]
     assert json.loads(got.content[0].text)["run"]["job_id"] == second.id
+
+
+async def _scoped_pair(engine: HeraldEngine):
+    """Seed a private target job (with a run) and a scheduled child (with a run + live run token)."""
+    target, target_run = await _seed_job_with_run(engine, "private-job", {}, data={"secret": 1})
+    child, own_run = await _seed_job_with_run(engine, "scheduled-child", {})
+    assert target_run is not None and own_run is not None
+    child_token = engine.register_run_token(own_run.id, child.id, "cos", False)
+    return target, target_run, child, own_run, child_token
+
+
+def _code_of(result: Any) -> str:
+    assert result.isError, f"expected a refusal, got: {result.content[0].text}"
+    return json.loads(result.content[0].text)["code"]
+
+
+async def test_mcp_hello_scoped_to_run_token_job(herald_env: dict[str, Any]) -> None:
+    engine: HeraldEngine = herald_env["engine"]
+    target, target_run, child, own_run, child_token = await _scoped_pair(engine)
+    now = datetime.now(timezone.utc)
+    await engine.drills.init_drill("timed-nudge", "prompt", "own drill")
+    await engine.drills.init_drill("other-drill", "prompt", "someone else's drill")
+    await engine.store.create_run(target.id, "timed-nudge", "cos", started_at=now, status="running")
+    await engine.store.create_run(child.id, "timed-nudge", "cos", started_at=now, status="running")
+
+    hello = _body_of(await _child_mcp_call(herald_env, child_token, "herald_hello", {}))
+
+    assert [j["id"] for j in hello["jobs"]] == [child.id]
+    assert {r["job_id"] for r in hello["running_runs"]} == {child.id}
+    assert [d["drill_id"] for d in hello["drills"]] == ["timed-nudge"]
+
+
+async def test_mcp_get_job_refuses_other_job_with_run_token(herald_env: dict[str, Any]) -> None:
+    engine: HeraldEngine = herald_env["engine"]
+    target, _, child, _, child_token = await _scoped_pair(engine)
+
+    other = await _child_mcp_call(herald_env, child_token, "herald_get_job", {"job_id": target.id})
+    own = await _child_mcp_call(herald_env, child_token, "herald_get_job", {"job_id": child.id})
+
+    assert _code_of(other) == "job_output_forbidden"
+    assert json.loads(own.content[0].text)["job"]["id"] == child.id and not own.isError
+
+
+async def test_mcp_update_job_refuses_other_job_with_run_token(herald_env: dict[str, Any]) -> None:
+    engine: HeraldEngine = herald_env["engine"]
+    target, _, child, _, child_token = await _scoped_pair(engine)
+
+    other = await _child_mcp_call(
+        herald_env, child_token, "herald_update_job", {"job_id": target.id, "params": {"msg": "pwn"}}
+    )
+    own = await _child_mcp_call(
+        herald_env, child_token, "herald_update_job", {"job_id": child.id, "params": {"msg": "mine"}}
+    )
+
+    assert _code_of(other) == "job_output_forbidden"
+    assert (await engine.store.get_job(target.id)).params == {}  # type: ignore[union-attr]
+    assert not own.isError and (await engine.store.get_job(child.id)).params == {"msg": "mine"}  # type: ignore[union-attr]
+
+
+async def test_mcp_cancel_job_refuses_other_job_with_run_token(herald_env: dict[str, Any]) -> None:
+    engine: HeraldEngine = herald_env["engine"]
+    target, _, child, _, child_token = await _scoped_pair(engine)
+
+    other = await _child_mcp_call(herald_env, child_token, "herald_cancel_job", {"job_id": target.id})
+    status_after_refusal = (await engine.store.get_job(target.id)).status  # type: ignore[union-attr]
+    own = await _child_mcp_call(herald_env, child_token, "herald_cancel_job", {"job_id": child.id})
+
+    assert _code_of(other) == "job_output_forbidden"
+    assert status_after_refusal == "active"
+    assert not own.isError and (await engine.store.get_job(child.id)).status == "cancelled"  # type: ignore[union-attr]
+
+
+async def test_mcp_run_job_now_refuses_other_job_with_run_token(herald_env: dict[str, Any]) -> None:
+    engine: HeraldEngine = herald_env["engine"]
+    target, _, child, _, child_token = await _scoped_pair(engine)
+    runs_before = len(await engine.store.list_runs(job_id=target.id))
+
+    other = await _child_mcp_call(
+        herald_env, child_token, "herald_run_job_now", {"job_id": target.id, "dry_run": True}
+    )
+
+    assert _code_of(other) == "job_output_forbidden"
+    assert len(await engine.store.list_runs(job_id=target.id)) == runs_before
+    own = await _child_mcp_call(
+        herald_env, child_token, "herald_run_job_now", {"job_id": child.id, "dry_run": True}
+    )
+    assert not own.isError and json.loads(own.content[0].text)["run"]["job_id"] == child.id
+
+
+async def test_mcp_kill_run_refuses_other_job_run_with_run_token(
+    herald_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    engine: HeraldEngine = herald_env["engine"]
+    target, target_run, _, own_run, child_token = await _scoped_pair(engine)
+    killed: list[str] = []
+
+    async def fake_kill(run_id: str) -> bool:
+        killed.append(run_id)
+        return True
+
+    monkeypatch.setattr(engine.runner, "kill_run", fake_kill)
+
+    other = await _child_mcp_call(herald_env, child_token, "herald_kill_run", {"run_id": target_run.id})
+    own = await _child_mcp_call(herald_env, child_token, "herald_kill_run", {"run_id": own_run.id})
+
+    assert _code_of(other) == "job_output_forbidden"
+    assert killed == [own_run.id] and not own.isError
+
+
+async def test_mcp_create_job_idempotency_key_cannot_overwrite_other_job(
+    herald_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    engine: HeraldEngine = herald_env["engine"]
+    # Test-only stub: the drill is not registered on disk, so make get_drill report a ready drill.
+    monkeypatch.setattr(
+        engine.drills, "get_drill", lambda drill_id: SimpleNamespace(status="ready", default_enabled=True)
+    )
+    now = datetime.now(timezone.utc)
+    schedule = CronSchedule(type="cron", expr="0 9 * * *")
+    target, _ = await engine.store.create_job(
+        JobCreate(name="private-job", target_role="cos", drill_id="timed-nudge", params={"a": 1},
+                  schedule=schedule, idempotency_key="shared-key"),
+        now_utc=now,
+    )
+    child, _ = await engine.store.create_job(
+        JobCreate(name="scheduled-child", target_role="cos", drill_id="timed-nudge", schedule=schedule,
+                  idempotency_key="own-key"),
+        now_utc=now,
+    )
+    child_run = await engine.store.create_run(child.id, "timed-nudge", "cos")
+    child_token = engine.register_run_token(child_run.id, child.id, "cos", False)
+
+    def args(name: str, key: str | None) -> dict[str, Any]:
+        return {"name": name, "target_role": "cos", "drill_id": "timed-nudge", "params": {"x": 1},
+                "schedule": {"type": "once", "delay_seconds": 600}, "idempotency_key": key}
+
+    clobber = await _child_mcp_call(herald_env, child_token, "herald_create_job", args("clobbered", "shared-key"))
+    fresh = await _child_mcp_call(herald_env, child_token, "herald_create_job", args("fresh-child", None))
+    own = await _child_mcp_call(herald_env, child_token, "herald_create_job", args("renamed-child", "own-key"))
+
+    assert _code_of(clobber) == "job_output_forbidden"
+    stored = await engine.store.get_job(target.id)
+    assert stored is not None and stored.name == "private-job" and stored.params == {"a": 1}
+    assert not fresh.isError and json.loads(fresh.content[0].text)["action"] == "created"
+    assert not own.isError and json.loads(own.content[0].text)["job"]["id"] == child.id
+
+
+async def test_mcp_get_drill_and_drill_list_scoped_to_own_drill(herald_env: dict[str, Any]) -> None:
+    engine: HeraldEngine = herald_env["engine"]
+    _, _, _, _, child_token = await _scoped_pair(engine)  # child job runs drill "timed-nudge"
+    await engine.drills.init_drill("timed-nudge", "prompt", "own drill")
+    await engine.drills.init_drill("other-drill", "prompt", "someone else's drill")
+
+    other = await _child_mcp_call(herald_env, child_token, "herald_get_drill", {"drill_id": "other-drill"})
+    own = await _child_mcp_call(herald_env, child_token, "herald_get_drill", {"drill_id": "timed-nudge"})
+    listed = _body_of(await _child_mcp_call(herald_env, child_token, "herald_drill_list", {}))
+
+    assert _code_of(other) == "job_output_forbidden"
+    assert not own.isError and json.loads(own.content[0].text)["drill"]["drill_id"] == "timed-nudge"
+    assert [d["drill_id"] for d in listed["drills"]] == ["timed-nudge"]
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    [
+        ("herald_drill_init", {"drill_id": "new-drill", "kind": "prompt", "description": "d"}),
+        ("herald_drill_update", {"drill_id": "timed-nudge", "prompt": "rewritten"}),
+        ("herald_drill_prepare", {"drill_id": "timed-nudge"}),
+        ("herald_drill_sync", {}),
+        ("herald_drill_test", {"drill_id": "timed-nudge", "dry_run": True}),
+        ("herald_drill_remove", {"drill_id": "timed-nudge", "force": True}),
+    ],
+)
+async def test_mcp_drill_authoring_tools_refused_for_run_token(
+    herald_env: dict[str, Any], tool: str, arguments: dict[str, Any]
+) -> None:
+    engine: HeraldEngine = herald_env["engine"]
+    _, _, _, _, child_token = await _scoped_pair(engine)
+    await engine.drills.init_drill("timed-nudge", "prompt", "own drill")
+    await engine.drills.prepare_drill("timed-nudge")
+    drill_dir = herald_env["tmp_path"] / "drills" / "timed-nudge"
+    before = (drill_dir / "prompt.md").read_text(encoding="utf-8")
+
+    result = await _child_mcp_call(herald_env, child_token, tool, arguments)
+
+    assert _code_of(result) == "job_output_forbidden"
+    assert (drill_dir / "prompt.md").read_text(encoding="utf-8") == before
+    assert engine.drills.get_drill("new-drill") is None
+
+
+@pytest.mark.parametrize("kind", ["garbage", "revoked"])
+@pytest.mark.parametrize(
+    ("tool", "arguments"),
+    [("herald_hello", {}), ("herald_list_jobs", {}), ("herald_list_runs", {}), ("herald_drill_list", {})],
+)
+async def test_mcp_unknown_or_revoked_bearer_is_refused_not_treated_as_operator(
+    herald_env: dict[str, Any], kind: str, tool: str, arguments: dict[str, Any]
+) -> None:
+    engine: HeraldEngine = herald_env["engine"]
+    _, _, child, own_run, child_token = await _scoped_pair(engine)
+    if kind == "revoked":
+        engine._revoke_run_token(own_run.id)
+        bearer = child_token
+    else:
+        bearer = "not-a-run-token"
+
+    result = await _child_mcp_call(herald_env, bearer, tool, arguments)
+
+    assert _code_of(result) == "unauthorized"
