@@ -1707,3 +1707,66 @@ async def test_mcp_unknown_or_revoked_bearer_is_refused_not_treated_as_operator(
     result = await _child_mcp_call(herald_env, bearer, tool, arguments)
 
     assert _code_of(result) == "unauthorized"
+
+
+async def test_token_less_operator_calls_unchanged_for_job_drill_and_hello_tools(herald_env: dict[str, Any]) -> None:
+    client: httpx.AsyncClient = herald_env["client"]
+    engine: HeraldEngine = herald_env["engine"]
+    other, other_run = await _seed_job_with_run(engine, "other-job", {}, data={"x": 1})
+    own, own_run = await _seed_job_with_run(engine, "own-job", {})
+    assert other_run is not None and own_run is not None
+    await engine.drills.init_drill("timed-nudge", "prompt", "own drill")
+    await engine.drills.init_drill("other-drill", "prompt", "other drill")
+
+    async def operator_call(tool: str, arguments: dict[str, Any]) -> Any:
+        async with streamable_http_client("http://127.0.0.1:8905/mcp", http_client=client) as (read, write, _):
+            async with ClientSession(read, write) as session:
+                await session.initialize()
+                return await session.call_tool(tool, arguments)
+
+    got_job = _body_of(await operator_call("herald_get_job", {"job_id": other.id}))
+    assert got_job["job"]["id"] == other.id
+    _body_of(await operator_call("herald_update_job", {"job_id": other.id, "params": {"msg": "operator"}}))
+    stored = await engine.store.get_job(other.id)
+    assert stored is not None and stored.params == {"msg": "operator"}
+    run_now = _body_of(await operator_call("herald_run_job_now", {"job_id": other.id, "dry_run": True}))
+    assert run_now["run"]["job_id"] == other.id
+    hello = _body_of(await operator_call("herald_hello", {}))
+    assert {j["id"] for j in hello["jobs"]} >= {other.id, own.id}
+    assert {d["drill_id"] for d in hello["drills"]} >= {"timed-nudge", "other-drill"}
+    drills = _body_of(await operator_call("herald_drill_list", {}))
+    assert {d["drill_id"] for d in drills["drills"]} >= {"timed-nudge", "other-drill"}
+    other_drill = _body_of(await operator_call("herald_get_drill", {"drill_id": "other-drill"}))
+    assert other_drill["drill"]["drill_id"] == "other-drill"
+    _body_of(await operator_call("herald_cancel_job", {"job_id": other.id}))
+    cancelled = await engine.store.get_job(other.id)
+    assert cancelled is not None and cancelled.status == "cancelled"
+
+
+async def test_token_less_operator_create_job_with_read_job_id_unchanged(
+    herald_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client: httpx.AsyncClient = herald_env["client"]
+    engine: HeraldEngine = herald_env["engine"]
+    # Test-only stub: the drill is not registered on disk, so make get_drill report a ready drill.
+    monkeypatch.setattr(
+        engine.drills, "get_drill", lambda drill_id: SimpleNamespace(status="ready", default_enabled=True)
+    )
+    target, _ = await _seed_job_with_run(engine, "private-job", {}, data={"secret": 1})
+
+    async with streamable_http_client("http://127.0.0.1:8905/mcp", http_client=client) as (read, write, _):
+        async with ClientSession(read, write) as session:
+            await session.initialize()
+            created = await session.call_tool(
+                "herald_create_job",
+                {
+                    "name": "operator-reader",
+                    "target_role": "cos",
+                    "drill_id": "timed-nudge",
+                    "params": {"read_job_id": target.id},
+                    "schedule": {"type": "once", "delay_seconds": 600},
+                },
+            )
+    body = _body_of(created)
+    stored = await engine.store.get_job(body["job"]["id"])
+    assert stored is not None and stored.params == {"read_job_id": target.id}
