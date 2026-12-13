@@ -356,4 +356,14 @@ describe("runCli", () => {
     await expect(failure).rejects.toThrow(`${process.execPath} reported an error`);
     await expect(failure).rejects.not.toThrow("authentication failed");
   });
+
+  it("does not present a generic stdout ERROR as a sign-in problem", async () => {
+    const failure = runCli(process.execPath, [
+      "-e",
+      "process.stdout.write(JSON.stringify({ status: 'ERROR', error: 'upstream unavailable' })); process.exit(1)",
+    ]);
+    await expect(failure).rejects.toThrow(`${process.execPath} reported an error`);
+    await expect(failure).rejects.not.toThrow("sign-in");
+    await expect(failure).rejects.not.toThrow("upstream unavailable");
+  });
 });

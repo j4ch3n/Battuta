@@ -57,7 +57,7 @@ export const runCli = (command: string, args: string[], timeoutMs = TIMEOUT_MS):
         if (!error) return resolve(stdout);
         // A CLI that exits on its own can still say why on stdout; only the fact is shown, not the text.
         if (!error.killed && reportsError(stdout))
-          return reject(new Error(`${command} reported an error; check its sign-in`));
+          return reject(new Error(`${command} reported an error`));
         // Never forward stderr or stdout: they are not ours to show and may carry account details.
         const code = (error as NodeJS.ErrnoException).code;
         if (code === "ENOENT")
