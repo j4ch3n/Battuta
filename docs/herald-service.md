@@ -50,8 +50,9 @@ Built-in drills shipped in `herald-drills.zip` (`herald-service/drills/`):
 - `weekly-cos-stance` (`prompt`)
 - `timed-nudge` (`prompt`)
 - `email-watch` (`script`, polls unread Gmail with `gog`, decides per new email, and renders its notification from `templates/notify.j2`; checks the last 100 message ids so repeat polls don't re-decide)
-- `calendar-planner` (`script`, runs daily at 05:00, reviews today's events with `gog`, decides whether each event needs a pre- and post-event message, asks `ctx.assess` for the timing and text of each, and schedules `timed-nudge` jobs rendered from `templates/`). Pre-event lead is 10 minutes to 12 hours and post-event delay is 10 minutes to 1 hour, both chosen by the model and clamped to the range. A model reply without an integer time skips that message and records the reason in the summary; there is no default time. Optional `force_lead_time` and `force_post_time` params replace the model's timing for every event in the run (not per event); they are not clamped.
 - `pr-watch` (`script`, uses `gh` CLI)
+
+Retired drills are no longer shipped, but installs that already have one keep their copy and jobs; `sync-drill --preserve-existing` and `reconcile-system-jobs` never delete or change them.
 
 ## CLI and system-owned jobs
 

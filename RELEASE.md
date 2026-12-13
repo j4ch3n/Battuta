@@ -290,7 +290,7 @@ For `main` only, stop CoS and Herald before configuration. Configuration reconci
 system-owned Herald jobs (`battuta-memory-dream` and `battuta-cos-stance-weekly`). The
 dream runs in a Claude Code worker on the memory service host, so `claude` must be
 installed and signed in for the service user. Set `GEMINI_API_KEY` in `.env.prod` if using Herald drills that call the Decision API, such as
-`email-watch` and `calendar-planner`.
+`email-watch`.
 Coder and researcher workers delegate to both `claude` and `agy`, so both must be on `PATH` and
 signed in for the service user (`agy acp --login` for Antigravity; see
 [harness setup](docs/harness-setup.md)).
