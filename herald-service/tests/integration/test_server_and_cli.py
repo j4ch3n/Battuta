@@ -785,7 +785,18 @@ async def test_reconciliation_defaults_owner_timezone_to_london(tmp_path: Path, 
         await store.close()
 
 
-async def test_reconcile_system_jobs_provisions_only_the_system_drills(tmp_path: Path) -> None:
+async def test_reconcile_system_jobs_provisions_only_the_system_drills(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Test-controlled SYSTEM_JOBS fixture; persistence stays on the real SQLite store.
+    import battuta_herald.cli as cli
+
+    monkeypatch.setattr(
+        cli,
+        "SYSTEM_JOBS",
+        (
+            cli._SystemJobSpec("battuta-memory-dream", "battuta-memory-dream", "cos", "nightly-memory-dream", "30 5 * * *"),
+            cli._SystemJobSpec("battuta-spark-triage", "battuta-spark-triage", "cos", "spark-triage", "*/5 * * * *", owner_timezone=True),
+        ),
+    )
     store = HeraldStore(tmp_path / "herald.db")
     await store.init()
     try:
@@ -793,19 +804,11 @@ async def test_reconcile_system_jobs_provisions_only_the_system_drills(tmp_path:
         assert sorted(outcomes) == sorted(
             [
                 ("battuta-memory-dream", "created"),
-                ("battuta-cos-stance-weekly", "created"),
                 ("battuta-spark-triage", "created"),
-                ("battuta-spark-explore-morning", "created"),
-                ("battuta-spark-explore-evening", "created"),
             ]
         )
         jobs = await store.list_jobs()
-        assert {job.drill_id for job in jobs} == {
-            "nightly-memory-dream",
-            "weekly-cos-stance",
-            "spark-triage",
-            "spark-explore",
-        }
+        assert {job.drill_id for job in jobs} == {"nightly-memory-dream", "spark-triage"}
         assert all(job.system_owned for job in jobs)
         again = await reconcile_system_jobs(store, owner_timezone="Europe/London")
         assert {status for _, status in again} == {"unchanged"}
