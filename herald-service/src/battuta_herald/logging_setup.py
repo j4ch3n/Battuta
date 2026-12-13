@@ -7,7 +7,7 @@ import time
 from logging.handlers import TimedRotatingFileHandler
 from pathlib import Path
 
-from battuta_herald.config import DRILL_ID_PATTERN, HeraldError
+from battuta_herald.config import DRILL_ID_PATTERN, HeraldError, default_herald_dir
 
 LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s %(message)s"
 LOG_DATE_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
@@ -47,8 +47,10 @@ def _configure_rotating_file_logger(logger_name: str, log_path: Path) -> logging
 
 
 def configure_daemon_logger(drills_dir: Path) -> logging.Logger:
-    """Configure and return the daily-rotated daemon logger under `<drills_dir>/_logs/herald.log`."""
-    return _configure_rotating_file_logger("battuta_herald.daemon", drills_dir / "_logs" / "herald.log")
+    """Keep custom drill workspaces self-contained."""
+    root = default_herald_dir()
+    logs = root / "logs" if drills_dir == root / "drills" else drills_dir / "_logs"
+    return _configure_rotating_file_logger("battuta_herald.daemon", logs / "herald.log")
 
 
 def get_drill_logger(drills_dir: Path, drill_id: str) -> logging.Logger:

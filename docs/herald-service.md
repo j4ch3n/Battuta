@@ -19,11 +19,11 @@ Requests to `/mcp`, `/health`, and `/internal/*` refuse `Host` headers outside `
 
 Default paths live under `~/.battuta/` with `0700`/`0600` private permissions (`umask 077`):
 
-| Path / Env override                               | Purpose                                                                                                          |
-| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `~/.battuta/herald.db` (`HERALD_DB_PATH`)         | SQLite WAL database (`jobs`, `runs`, `job_state`, `failure_alerts`)                                              |
-| `~/.battuta/herald-drills/` (`HERALD_DRILLS_DIR`) | Drill directories (`<drill_id>/`), daemon log (`_logs/herald.log`), per-drill logs (`<drill_id>/logs/drill.log`) |
-| `~/.battuta/herald-locks/` (`HERALD_LOCKS_DIR`)   | Per-job PID/create-time lockfiles for subprocess supervision                                                     |
+| Path / Env override                               | Purpose                                                             |
+| ------------------------------------------------- | ------------------------------------------------------------------- |
+| `~/.battuta/herald/herald.db` (`HERALD_DB_PATH`)  | SQLite WAL database (`jobs`, `runs`, `job_state`, `failure_alerts`) |
+| `~/.battuta/herald/drills/` (`HERALD_DRILLS_DIR`) | Drill directories (`<drill_id>/`) and per-drill logs                |
+| `~/.battuta/herald/locks/` (`HERALD_LOCKS_DIR`)   | Per-job PID/create-time lockfiles for subprocess supervision        |
 
 Additional environment variables:
 
@@ -83,4 +83,5 @@ systemctl --user status battuta-herald.service
 journalctl --user -u battuta-herald.service -n 50
 ```
 
-Logs live at `~/.battuta/herald-drills/_logs/herald.log` and `~/.battuta/herald-drills/<drill_id>/logs/drill.log`.
+Logs live at `~/.battuta/herald/logs/herald.log` and `~/.battuta/herald/drills/<drill_id>/logs/drill.log`.
+With a custom drills directory, the daemon log stays at `<drills_dir>/_logs/herald.log`.

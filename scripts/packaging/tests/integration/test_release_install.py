@@ -139,8 +139,9 @@ for value in data['requires']:
         assert (root / "bots/cos-bot/.pi/extensions/dream/dist/index.js").is_file()
         run(str(installed["battuta-herald"][0] / "battuta-herald"), "sync-drill", "--zip", str(assets / "herald-drills.zip"), env=configure_env)
         run(str(installed["battuta-herald"][0] / "battuta-herald"), "reconcile-system-jobs", env=configure_env)
-        assert (Path(env["HOME"]) / ".battuta/herald.db").is_file()
-        assert (Path(env["HOME"]) / ".battuta/herald-drills/nightly-memory-dream/manifest.toml").is_file()
+        herald = Path(env["HOME"]) / ".battuta/herald"
+        assert (herald / "herald.db").is_file()
+        assert (herald / "drills/nightly-memory-dream/manifest.toml").is_file()
         run(str(installed["battuta-memory"][1] / "bin/python"), "-c", "import sqlite3, onnxruntime, tokenizers, jieba; c=sqlite3.connect(':memory:'); c.execute('create virtual table t using fts5(x)'); c.close(); assert 'CPUExecutionProvider' in onnxruntime.get_available_providers()")
     assert f"WorkingDirectory={root}/bots\n" in (units / "battuta-worker@.service").read_text()
     # Upgrade: rename latest to its tag and reinstall at the same path, so units and private state carry over.
@@ -153,4 +154,3 @@ for value in data['requires']:
     assert (previous / "bots/release.json").is_file()
     assert {path: path.read_text() for path in units.iterdir()} == service_files
     assert {path: path.read_bytes() for path in private} == private
-

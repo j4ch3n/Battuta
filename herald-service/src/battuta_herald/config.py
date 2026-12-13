@@ -49,6 +49,10 @@ def _parse_int(
     return value
 
 
+def default_herald_dir() -> Path:
+    return Path.home() / ".battuta" / "herald"
+
+
 @dataclass(frozen=True)
 class Settings:
     """Runtime configuration for the Herald daemon and CLI."""
@@ -74,11 +78,11 @@ class Settings:
     def from_env(cls, env: Mapping[str, str] | None = None) -> Settings:
         """Load settings from `env` (or `os.environ` when omitted)."""
         source: Mapping[str, str] = os.environ if env is None else env
-        battuta_home = Path.home() / ".battuta"
+        root = default_herald_dir()
 
-        drills_raw = source.get("HERALD_DRILLS_DIR") or str(battuta_home / "herald-drills")
-        db_raw = source.get("HERALD_DB_PATH") or str(battuta_home / "herald.db")
-        locks_raw = source.get("HERALD_LOCKS_DIR") or str(battuta_home / "herald-locks")
+        drills_raw = source.get("HERALD_DRILLS_DIR") or str(root / "drills")
+        db_raw = source.get("HERALD_DB_PATH") or str(root / "herald.db")
+        locks_raw = source.get("HERALD_LOCKS_DIR") or str(root / "locks")
         owner_timezone = source.get("HERALD_OWNER_TIMEZONE") or DEFAULT_OWNER_TIMEZONE
 
         return cls(

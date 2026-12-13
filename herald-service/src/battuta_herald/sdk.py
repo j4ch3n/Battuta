@@ -226,6 +226,13 @@ class HeraldContext:
         )
         return dict(resp)
 
+    async def read_job_output(self, job_id: str) -> dict[str, Any]:
+        """Read the latest succeeded run output of the single job named in this job's operator-configured `read_job_id` param."""
+        encoded_run = urllib.parse.quote(self._run_id, safe="")
+        encoded_job = urllib.parse.quote(job_id, safe="")
+        _, resp = await self._client.request("GET", f"/internal/runs/{encoded_run}/job-outputs/{encoded_job}")
+        return dict(resp)
+
     async def run_cmd(
         self,
         cmd: list[str],

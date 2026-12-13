@@ -37,6 +37,8 @@ _ERROR_STATUS_CODES: dict[str, int] = {
     "unauthorized_run_token": 401,
     "system_owned_protected": 403,
     "job_not_found": 404,
+    "job_output_forbidden": 403,
+    "job_output_not_found": 404,
     "run_not_found": 404,
     "drill_not_found": 404,
     "job_exists": 409,
@@ -110,6 +112,27 @@ def _authorize_run(request: Request, engine: HeraldEngine) -> tuple[RunContext |
         return None, _error_response(exc)
 
 
+def _mcp_run_context(protocol: Server, engine: HeraldEngine) -> RunContext | None:
+    """Return the run a /mcp call's bearer token belongs to.
+
+    None means an operator call (no Authorization Bearer header at all). A bearer that is not a live run
+    token is refused with `unauthorized`, never treated as an operator call.
+    """
+    try:
+        request = protocol.request_context.request
+    except LookupError:
+        return None
+    if not isinstance(request, Request):
+        return None
+    scheme = request.headers.get("authorization", "").split(None, 1)[:1]
+    if [part.lower() for part in scheme] != ["bearer"]:
+        return None
+    run_ctx = engine.find_run_token(_extract_bearer_token(request))
+    if run_ctx is None:
+        raise HeraldError("unauthorized", "Invalid or expired run token")
+    return run_ctx
+
+
 def create_app(engine: HeraldEngine) -> Starlette:
     """Create the Starlette app serving `/mcp`, `/health`, and `/internal/*` endpoints."""
     protocol = Server("battuta-herald")
@@ -121,7 +144,9 @@ def create_app(engine: HeraldEngine) -> Starlette:
     @protocol.call_tool(validate_input=False)
     async def call_tool(name: str, arguments: dict[str, Any] | None) -> types.CallToolResult:
         try:
-            content = await tools.dispatch(name, arguments or {}, engine=engine)
+            content = await tools.dispatch(
+                name, arguments or {}, engine=engine, run_ctx=_mcp_run_context(protocol, engine)
+            )
             return types.CallToolResult(content=content)
         except HeraldError as error:
             body = {"code": error.code, "message": error.message}
@@ -237,6 +262,33 @@ def create_app(engine: HeraldEngine) -> Starlette:
         except HeraldError as exc:
             return _error_response(exc)
 
+    async def run_job_output(request: Request) -> JSONResponse:
+        run_ctx, err = _authorize_run(request, engine)
+        if err is not None:
+            return err
+        assert run_ctx is not None
+        job_id = request.path_params["job_id"]
+        try:
+            own_job = await engine.store.get_job(run_ctx.job_id)
+            allowed = own_job.params.get("read_job_id") if own_job is not None else None
+            if not isinstance(allowed, str) or not allowed or allowed != job_id:
+                raise HeraldError("job_output_forbidden", "This job may not read that job's output")
+            runs = await engine.store.list_runs(job_id=job_id, status="succeeded", limit=1)
+            if not runs:
+                raise HeraldError("job_output_not_found", f"Job {job_id!r} has no succeeded run")
+            run = runs[0]
+            return JSONResponse(
+                {
+                    "job_id": run.job_id,
+                    "run_id": run.id,
+                    "finished_at": run.finished_at.isoformat() if run.finished_at else None,
+                    "message": run.message,
+                    "data": run.data,
+                }
+            )
+        except HeraldError as exc:
+            return _error_response(exc)
+
     async def run_schedule(request: Request) -> JSONResponse:
         run_ctx, err = _authorize_run(request, engine)
         if err is not None:
@@ -245,6 +297,12 @@ def create_app(engine: HeraldEngine) -> Starlette:
         try:
             payload = await _parse_json_dict(request)
             payload.setdefault("target_role", run_ctx.target_role)
+            child_params = payload.get("params")
+            if isinstance(child_params, dict) and "read_job_id" in child_params:
+                raise HeraldError(
+                    "job_output_forbidden",
+                    "read_job_id is operator-configured and cannot be set by a scheduled job",
+                )
             try:
                 req = JobCreate.model_validate(payload)
             except ValidationError as exc:
@@ -312,6 +370,7 @@ def create_app(engine: HeraldEngine) -> Starlette:
                 endpoint=run_state,
                 methods=["GET", "PUT", "DELETE"],
             ),
+            Route("/internal/runs/{run_id}/job-outputs/{job_id}", endpoint=run_job_output, methods=["GET"]),
             Route("/internal/runs/{run_id}/schedule", endpoint=run_schedule, methods=["POST"]),
             Route("/internal/runs/{run_id}/cancel", endpoint=run_cancel, methods=["POST"]),
             Route("/internal/drills/sync", endpoint=drills_sync, methods=["POST"]),
