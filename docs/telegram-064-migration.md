@@ -1,27 +1,28 @@
 # pi-telegram 0.64.0 migration
 
-Operator notes for moving `@llblab/pi-telegram` from 0.60.1 to 0.64.0 for the CoS bot and the `usage-report` companion. Access stays owner-only: group access and Guest access remain off.
+Operator notes for moving `@llblab/pi-telegram` from 0.60.1 to 0.64.0 for the CoS bot, the `usage-report` companion and the `location-client` companion. Access stays owner-only: group access and Guest access remain off.
 
 ## Pin change
 
-| Place                                      | Before   | After    |
-| ------------------------------------------ | -------- | -------- |
-| `bots/cos-bot/bot.toml` (`packages.pi`)    | `0.60.1` | `0.64.0` |
-| `usage-report/package.json` and its lock   | `0.60.1` | `0.64.0` |
+| Place                                       | Before   | After    |
+| ------------------------------------------- | -------- | -------- |
+| `bots/cos-bot/bot.toml` (`packages.pi`)     | `0.60.1` | `0.64.0` |
+| `usage-report/package.json` and its lock    | `0.60.1` | `0.64.0` |
+| `location-client/package.json` and its lock | `0.60.1` | `0.64.0` |
 
-The two pins must match so the companion command registry and delivery API are the bridge's own.
+All three pins must match so the companion command registry and delivery API are the bridge's own.
 
 ## Coordinated cutover (IPC v4)
 
 0.64.0 uses local IPC protocol version 4 and rejects version 3 peers before provisioning a Thread. This is not a storage migration, but instances cannot mix.
 
 1. Stop every Pi instance that shares the bot, on every checkout.
-2. Upgrade `cos-bot` and `usage-report` together to 0.64.0.
+2. Upgrade `cos-bot`, `usage-report` and `location-client` together to 0.64.0.
 3. Start the instances again.
 
 ## Reserved command names
 
-0.64.0 reserves `allow`, `revoke`, `block`, `unblock` and `group`, in addition to the existing built-ins (`stop`, `name`, `new`, `quit`, `abort`, `next`, `continue`, `status`, `queue`, `compact`, `model`, `thinking`, `settings`, `help`, `start`). The only companion command here is `usage`, which is not reserved, so no rename is needed.
+0.64.0 reserves `allow`, `revoke`, `block`, `unblock` and `group`, in addition to the existing built-ins (`stop`, `name`, `new`, `quit`, `abort`, `next`, `continue`, `status`, `queue`, `compact`, `model`, `thinking`, `settings`, `help`, `start`). The only companion command here is `usage` (`usage-report`), which is not reserved, so no rename is needed. `location-client` registers no Telegram commands.
 
 ## Access configuration
 
