@@ -261,6 +261,41 @@ async def test_sync_drills_preserve_existing_leaves_present_drill_untouched(tmp_
     assert reg.get_drill("timed-nudge") is None
 
 
+async def test_sync_drills_preserve_existing_keeps_retired_and_custom_drills(tmp_path: Path) -> None:
+    drills_dir = tmp_path / "drills"
+    retired = drills_dir / "calendar-planner"
+    retired.mkdir(parents=True)
+    (retired / "manifest.toml").write_text("host-installed", encoding="utf-8")
+    custom = drills_dir / "my-custom"
+    custom.mkdir()
+    (custom / "manifest.toml").write_text('kind = "prompt"\ndescription = "Mine"\n', encoding="utf-8")
+    (custom / "prompt.md").write_text("Mine: {{ msg }}", encoding="utf-8")
+    (drills_dir / "timed-nudge").mkdir()
+    (drills_dir / "timed-nudge" / "manifest.toml").write_text("host-customized", encoding="utf-8")
+    bundle = _bundle_with_timed_nudge_and_pr_watch(tmp_path / "herald-drills.zip")
+
+    def snapshot() -> dict[str, bytes]:
+        return {str(f.relative_to(drills_dir)): f.read_bytes() for f in sorted(drills_dir.rglob("*")) if f.is_file()}
+
+    reg = DrillRegistry(drills_dir, uv_bin="true")
+    # On-disk drills outside the archive are rescanned on every sync (existing behaviour, not changed here).
+    synced = {p.drill_id: p for p in await reg.sync_drills(zip_path=bundle, preserve_existing=True)}
+
+    assert "timed-nudge" not in synced  # present on host: preserved, not written or prepared
+    assert synced["pr-watch"].status == "ready"  # absent on host: installed from the archive
+    assert synced["my-custom"].status == "ready"
+    assert (retired / "manifest.toml").read_bytes() == b"host-installed"
+    assert (drills_dir / "timed-nudge" / "manifest.toml").read_bytes() == b"host-customized"
+    assert not (drills_dir / "timed-nudge" / "prompt.md").exists()
+    assert (custom / "prompt.md").read_bytes() == b"Mine: {{ msg }}"
+
+    before = snapshot()
+    again = {p.drill_id for p in await reg.sync_drills(zip_path=bundle, preserve_existing=True)}
+
+    assert not {"pr-watch", "timed-nudge"} & again  # every archive drill now exists on host
+    assert snapshot() == before
+
+
 async def test_sync_drills_without_preserve_overwrites_present_drill(tmp_path: Path) -> None:
     drills_dir = tmp_path / "drills"
     (drills_dir / "timed-nudge").mkdir(parents=True)
