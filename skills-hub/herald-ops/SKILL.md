@@ -15,7 +15,7 @@ Herald is the host scheduler and drill runner. Use these tools to see and contro
 ## Operations
 
 - **Status:** `herald_list_jobs` (filter by `target_role` or `status`), `herald_list_runs` (filter by `job_id`, `status`, `limit`).
-  Listing jobs first removes expired jobs and their history across all roles, even with filters: 5 days after completion or 10 days after cancellation.
+  Listing jobs first removes expired jobs and their history across all roles, even with filters: 3 days after completion or 10 days after cancellation.
 - **Pause and resume:** `herald_update_job` with `enabled: false` or `true`.
 - **Skip or snooze:** `herald_update_job` with `skip_next` (skip the next N triggers) or `paused_until` (an ISO-8601 time with offset).
 - **Run now:** `herald_run_job_now`. Use `dry_run: true` when a check is wanted without sending mail.

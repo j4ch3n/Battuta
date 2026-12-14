@@ -29,7 +29,7 @@ from battuta_herald.tools import _list_jobs
     [OnceSchedule(delay_seconds=60), CronSchedule(expr="0 9 * * *", timezone="UTC"), IntervalSchedule(seconds=60)],
     ids=["once", "cron", "interval"],
 )
-@pytest.mark.parametrize(("status", "days"), [("completed", 5), ("cancelled", 10)])
+@pytest.mark.parametrize(("status", "days"), [("completed", 3), ("cancelled", 10)])
 async def test_list_jobs_retention_cutoff(
     tmp_path: Path, schedule: ScheduleSpec, status: str, days: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -72,7 +72,7 @@ async def test_retention_rejects_late_writes_after_pruning(tmp_path: Path, opera
             now_utc=now,
         )
         await store.mark_job_completed(job.id, now_utc=now)
-        await store.prune_expired_jobs(now + timedelta(days=5))
+        await store.prune_expired_jobs(now + timedelta(days=3))
         if operation == "run":
             with pytest.raises(HeraldError) as exc:
                 await store.create_run(job.id, job.drill_id, job.target_role)
