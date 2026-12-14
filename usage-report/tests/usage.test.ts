@@ -128,6 +128,37 @@ describe("parseClaude", () => {
     });
   });
 
+  it("reads quota lines that carry a pace segment before the reset (2.1.346 form)", () => {
+    const report = parseClaude(
+      claudeJson(
+        [
+          "Current session: 15% used · 2h 10m of 5h · resets Nov 29, 10:09pm (UTC)",
+          "Current week (all models): 36% used · day 3 of 7 · resets Dec 2, 4am (UTC)",
+        ].join("\n"),
+      ),
+      NOW,
+    );
+    expect(report).toEqual({
+      groups: [
+        {
+          title: "Claude Code",
+          limits: [
+            {
+              label: "Current session",
+              usedPercent: 15,
+              reset: { kind: "at", ms: Date.parse("2026-11-29T22:09:00Z") },
+            },
+            {
+              label: "Current week (all models)",
+              usedPercent: 36,
+              reset: { kind: "at", ms: Date.parse("2026-12-02T04:00:00Z") },
+            },
+          ],
+        },
+      ],
+    });
+  });
+
   it("keeps a quota line without a reset", () => {
     const report = parseClaude(claudeJson("Current session: 0% used"), NOW);
     expect(report).toEqual({
@@ -315,5 +346,38 @@ describe("runCli", () => {
     ]);
     await expect(failure).rejects.toThrow(`${process.execPath} exited with an error`);
     await expect(failure).rejects.not.toThrow("secret-token");
+  });
+
+  it("names a command that reports its own error on stdout, without the provider text", async () => {
+    const failure = runCli(process.execPath, [
+      "-e",
+      "process.stdout.write(JSON.stringify({ status: 'ERROR', error: 'authentication failed or timed out' })); process.exit(1)",
+    ]);
+    await expect(failure).rejects.toThrow(`${process.execPath} reported an error`);
+    await expect(failure).rejects.not.toThrow("authentication failed");
+  });
+
+  it("does not present a generic stdout ERROR as a sign-in problem", async () => {
+    const failure = runCli(process.execPath, [
+      "-e",
+      "process.stdout.write(JSON.stringify({ status: 'ERROR', error: 'upstream unavailable' })); process.exit(1)",
+    ]);
+    await expect(failure).rejects.toThrow(`${process.execPath} reported an error`);
+    await expect(failure).rejects.not.toThrow("sign-in");
+    await expect(failure).rejects.not.toThrow("upstream unavailable");
+  });
+
+  it("reports a timeout as a timeout, not a CLI error, and keeps partial stdout hidden", async () => {
+    const failure = runCli(
+      process.execPath,
+      [
+        "-e",
+        "process.stdout.write(JSON.stringify({ status: 'ERROR', error: 'partial-secret' })); setTimeout(() => {}, 10_000)",
+      ],
+      200,
+    );
+    await expect(failure).rejects.toThrow(`${process.execPath} timed out`);
+    await expect(failure).rejects.not.toThrow("reported an error");
+    await expect(failure).rejects.not.toThrow("partial-secret");
   });
 });
