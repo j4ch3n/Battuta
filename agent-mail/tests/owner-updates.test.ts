@@ -178,7 +178,7 @@ describe("turnHasOwnerText", () => {
     assert.equal(turnHasOwnerText(entries, ref), expected);
   });
 
-  // Comment handling follows pi-telegram 0.60.1 delivery: closed comments are stripped
+  // Comment handling follows pi-telegram 0.64.0 delivery: closed comments are stripped
   // everywhere, including inside fenced code blocks, and text from an unclosed "<!--" is dropped.
   test.each([
     ["any comment alone", "<!-- note to self -->", false],

@@ -10,7 +10,7 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
-    "@llblab/pi-telegram": "0.60.1"
+    "@llblab/pi-telegram": "0.64.0"
   },
   "devDependencies": {
     "@earendil-works/pi-coding-agent": "1.10.0",
