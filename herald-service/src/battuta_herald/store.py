@@ -6,7 +6,7 @@ import asyncio
 import json
 import os
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Literal
 
@@ -29,6 +29,13 @@ from battuta_herald.schemas import (
 )
 
 _SCHEDULE_ADAPTER: TypeAdapter[ScheduleSpec] = TypeAdapter(ScheduleSpec)
+
+ONCE_COMPLETED_RETENTION_DAYS = 3
+ONCE_CANCELLED_RETENTION_DAYS = 10
+CRON_COMPLETED_RETENTION_DAYS = 3
+CRON_CANCELLED_RETENTION_DAYS = 10
+INTERVAL_COMPLETED_RETENTION_DAYS = 3
+INTERVAL_CANCELLED_RETENTION_DAYS = 10
 
 _SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS jobs (
@@ -103,6 +110,13 @@ CREATE TABLE IF NOT EXISTS failure_alerts (
     suppressed_count INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (job_id, fingerprint)
 );
+
+CREATE TRIGGER IF NOT EXISTS delete_job_records AFTER DELETE ON jobs
+BEGIN
+    DELETE FROM runs WHERE job_id = OLD.id;
+    DELETE FROM job_state WHERE job_id = OLD.id;
+    DELETE FROM failure_alerts WHERE job_id = OLD.id;
+END;
 """
 
 
@@ -269,6 +283,46 @@ class HeraldStore:
         ) as cur:
             row = await cur.fetchone()
         return self._row_to_job(row) if row is not None else None
+
+    async def prune_expired_jobs(self, now_utc: datetime) -> None:
+        """Remove terminal jobs and their dependent rows in one atomic statement."""
+        now = _to_utc(now_utc)
+
+        def cutoff(days: int) -> str:
+            return _to_utc_iso(now - timedelta(days=days))
+
+        async with self._write_lock:
+            conn = self._require_conn()
+            try:
+                await conn.execute(
+                    """
+                    DELETE FROM jobs
+                    WHERE status IN ('completed', 'cancelled')
+                      AND updated_at <= CASE json_extract(schedule_json, '$.type') || '_' || status
+                        WHEN 'once_completed' THEN :once_completed
+                        WHEN 'once_cancelled' THEN :once_cancelled
+                        WHEN 'cron_completed' THEN :cron_completed
+                        WHEN 'cron_cancelled' THEN :cron_cancelled
+                        WHEN 'interval_completed' THEN :interval_completed
+                        WHEN 'interval_cancelled' THEN :interval_cancelled
+                      END
+                      AND NOT EXISTS (
+                          SELECT 1 FROM runs WHERE job_id = jobs.id AND status = 'running'
+                      )
+                    """,
+                    {
+                        "once_completed": cutoff(ONCE_COMPLETED_RETENTION_DAYS),
+                        "once_cancelled": cutoff(ONCE_CANCELLED_RETENTION_DAYS),
+                        "cron_completed": cutoff(CRON_COMPLETED_RETENTION_DAYS),
+                        "cron_cancelled": cutoff(CRON_CANCELLED_RETENTION_DAYS),
+                        "interval_completed": cutoff(INTERVAL_COMPLETED_RETENTION_DAYS),
+                        "interval_cancelled": cutoff(INTERVAL_CANCELLED_RETENTION_DAYS),
+                    },
+                )
+                await conn.commit()
+            except BaseException:
+                await conn.rollback()
+                raise
 
     async def list_jobs(
         self,
@@ -645,6 +699,7 @@ class HeraldStore:
         pgid: int | None = None,
         log_path: str | None = None,
         explicit_id: str | None = None,
+        is_test: bool = False,
     ) -> RunRecord:
         """Persist a new drill run record."""
         async with self._write_lock:
@@ -652,12 +707,13 @@ class HeraldStore:
             run_id = explicit_id or uuid.uuid4().hex
             started_iso = _to_utc_iso(started_at or datetime.now(timezone.utc), "started_at")
             try:
-                await conn.execute(
+                cursor = await conn.execute(
                     """
                     INSERT INTO runs (
                         id, job_id, drill_id, target_role, status, started_at,
                         pid, pgid, dry_run, log_path
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+                    WHERE ? OR EXISTS (SELECT 1 FROM jobs WHERE id = ?)
                     """,
                     (
                         run_id,
@@ -670,11 +726,15 @@ class HeraldStore:
                         pgid,
                         int(dry_run),
                         log_path,
+                        is_test,
+                        job_id,
                     ),
                 )
                 await conn.commit()
             except aiosqlite.IntegrityError as exc:
                 raise HeraldError("run_exists", f"Run {run_id!r} already exists") from exc
+            if cursor.rowcount == 0:
+                raise HeraldError("job_not_found", f"Job {job_id!r} not found")
             created = await self.get_run(run_id)
             assert created is not None
             return created
@@ -845,15 +905,15 @@ class HeraldStore:
                 row = await cur.fetchone()
 
             if row is None:
-                await conn.execute(
+                cursor = await conn.execute(
                     """
                     INSERT INTO failure_alerts (job_id, fingerprint, last_alerted_at, suppressed_count)
-                    VALUES (?, ?, ?, 0)
+                    SELECT id, ?, ?, 0 FROM jobs WHERE id = ?
                     """,
-                    (job_id, fingerprint, now_iso),
+                    (fingerprint, now_iso, job_id),
                 )
                 await conn.commit()
-                return True
+                return cursor.rowcount == 1
 
             last_at = _from_utc_iso(row["last_alerted_at"])
             assert last_at is not None

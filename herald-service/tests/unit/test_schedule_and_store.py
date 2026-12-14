@@ -5,6 +5,7 @@ import sqlite3
 import stat
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -17,8 +18,107 @@ from battuta_herald.schemas import (
     JobCreate,
     JobUpdate,
     OnceSchedule,
+    ScheduleSpec,
 )
 from battuta_herald.store import HeraldStore
+from battuta_herald.tools import _list_jobs
+
+
+@pytest.mark.parametrize(
+    "schedule",
+    [OnceSchedule(delay_seconds=60), CronSchedule(expr="0 9 * * *", timezone="UTC"), IntervalSchedule(seconds=60)],
+    ids=["once", "cron", "interval"],
+)
+@pytest.mark.parametrize(("status", "days"), [("completed", 3), ("cancelled", 10)])
+async def test_list_jobs_retention_cutoff(
+    tmp_path: Path, schedule: ScheduleSpec, status: str, days: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = HeraldStore(tmp_path / "herald.db")
+    await store.init()
+    try:
+        engine = MagicMock(store=store)
+        ended = datetime(2026, 12, 1, 12, 30, tzinfo=timezone.utc)
+        job, _ = await store.create_job(
+            JobCreate(name="reminder", target_role="cos", drill_id="timed-nudge", schedule=schedule),
+            now_utc=ended - timedelta(days=30),
+        )
+        if status == "completed":
+            await store.mark_job_completed(job.id, now_utc=ended)
+        else:
+            await store.cancel_job(job.id, now_utc=ended)
+
+        cutoff = ended + timedelta(days=days)
+        engine._now.return_value = cutoff - timedelta(microseconds=1)
+        assert len((await _list_jobs({}, engine))["jobs"]) == 1
+        engine._now.return_value = cutoff
+        setting = f"{schedule.type}_{status}_retention_days".upper()
+        with monkeypatch.context() as patch:
+            patch.setattr(f"battuta_herald.store.{setting}", days + 1)
+            assert len((await _list_jobs({}, engine))["jobs"]) == 1
+        assert (await _list_jobs({}, engine))["jobs"] == []
+        assert await store.get_job(job.id) is None
+    finally:
+        await store.close()
+
+
+@pytest.mark.parametrize("operation", ["run", "alert"])
+async def test_retention_rejects_late_writes_after_pruning(tmp_path: Path, operation: str) -> None:
+    store = HeraldStore(tmp_path / "herald.db")
+    await store.init()
+    try:
+        now = datetime(2026, 12, 1, tzinfo=timezone.utc)
+        job, _ = await store.create_job(
+            JobCreate(name="reminder", target_role="cos", drill_id="timed-nudge", schedule=OnceSchedule(delay_seconds=1)),
+            now_utc=now,
+        )
+        await store.mark_job_completed(job.id, now_utc=now)
+        await store.prune_expired_jobs(now + timedelta(days=3))
+        if operation == "run":
+            with pytest.raises(HeraldError) as exc:
+                await store.create_run(job.id, job.drill_id, job.target_role)
+            assert exc.value.code == "job_not_found"
+        else:
+            assert not await store.should_alert_failure(job.id, "late", now, 60)
+    finally:
+        await store.close()
+
+
+async def test_filtered_retention_protects_live_jobs_and_removes_related_rows(tmp_path: Path) -> None:
+    store = HeraldStore(tmp_path / "herald.db")
+    await store.init()
+    try:
+        engine = MagicMock(store=store)
+        now = datetime(2026, 12, 1, tzinfo=timezone.utc)
+        engine._now.return_value = now
+        old = now - timedelta(days=15)
+        for name in ("active", "paused", "expired"):
+            job, _ = await store.create_job(
+                JobCreate(
+                    name=name,
+                    target_role="cos",
+                    drill_id="pr-watch",
+                    schedule=IntervalSchedule(seconds=60),
+                    enabled=name != "paused",
+                ),
+                now_utc=old,
+            )
+        run = await store.create_run(job.id, job.drill_id, job.target_role, started_at=old)
+        await store.cancel_job(job.id, now_utc=old)
+        await store.state_set(job.id, "cursor", 42)
+        await store.should_alert_failure(job.id, "failure", now, 60)
+        filters = {"target_role": "manager", "status": "active"}
+        assert (await _list_jobs(filters, engine))["jobs"] == []
+        assert await store.get_job(job.id) is not None
+        await store.finish_run(run.id, status="failed")
+        await _list_jobs(filters, engine)
+        assert await store.get_job(job.id) is None
+        assert await store.get_run(run.id) is None
+        assert await store.state_get(job.id, "cursor") is None
+        with sqlite3.connect(store.db_path) as conn:
+            assert conn.execute("SELECT count(*) FROM failure_alerts").fetchone()[0] == 0
+        assert [j["name"] for j in (await _list_jobs({}, engine))["jobs"]] == ["active", "paused"]
+    finally:
+        await store.close()
 
 
 def test_cron_respects_dst_spring_forward_and_fall_back() -> None:
@@ -336,8 +436,12 @@ async def test_runs_and_job_state_crud(tmp_path: Path) -> None:
     await store.init()
     try:
         t0 = datetime(2026, 12, 6, 10, 0, tzinfo=timezone.utc)
+        job, _ = await store.create_job(
+            JobCreate(name="email", target_role="cos", drill_id="email-watch", schedule=IntervalSchedule(seconds=60)),
+            now_utc=t0,
+        )
         run1 = await store.create_run(
-            "job-1",
+            job.id,
             "email-watch",
             "cos",
             started_at=t0,
@@ -364,8 +468,8 @@ async def test_runs_and_job_state_crud(tmp_path: Path) -> None:
         assert finished.data == {"count": 1}
         assert finished.pid == 1234
 
-        run2 = await store.create_run("job-1", "email-watch", "cos", started_at=t0 + timedelta(minutes=5))
-        assert [r.id for r in await store.list_runs(job_id="job-1")] == [run2.id, run1.id]
+        run2 = await store.create_run(job.id, "email-watch", "cos", started_at=t0 + timedelta(minutes=5))
+        assert [r.id for r in await store.list_runs(job_id=job.id)] == [run2.id, run1.id]
         assert [r.id for r in await store.list_runs(status="running")] == [run2.id]
         assert len(await store.list_runs(limit=1)) == 1
 
@@ -385,24 +489,28 @@ async def test_failure_throttle_cooldown_and_reset_on_success(tmp_path: Path) ->
     await store.init()
     try:
         t0 = datetime(2026, 12, 6, 10, 0, tzinfo=timezone.utc)
-        assert await store.should_alert_failure("j1", "auth_expired", t0, cooldown_seconds=3600) is True
-        assert await store.should_alert_failure("j1", "auth_expired", t0 + timedelta(minutes=30), cooldown_seconds=3600) is False
+        job, _ = await store.create_job(
+            JobCreate(name="pr", target_role="cos", drill_id="pr-watch", schedule=IntervalSchedule(seconds=60)),
+            now_utc=t0,
+        )
+        assert await store.should_alert_failure(job.id, "auth_expired", t0, cooldown_seconds=3600) is True
+        assert await store.should_alert_failure(job.id, "auth_expired", t0 + timedelta(minutes=30), cooldown_seconds=3600) is False
         # Independent fingerprint alerts immediately.
-        assert await store.should_alert_failure("j1", "timeout", t0 + timedelta(minutes=31), cooldown_seconds=3600) is True
-        assert await store.should_alert_failure("j1", "auth_expired", t0 + timedelta(hours=2), cooldown_seconds=3600) is True
-        await store.clear_failure_alerts("j1")
-        assert await store.should_alert_failure("j1", "auth_expired", t0 + timedelta(hours=2, minutes=1), cooldown_seconds=3600) is True
+        assert await store.should_alert_failure(job.id, "timeout", t0 + timedelta(minutes=31), cooldown_seconds=3600) is True
+        assert await store.should_alert_failure(job.id, "auth_expired", t0 + timedelta(hours=2), cooldown_seconds=3600) is True
+        await store.clear_failure_alerts(job.id)
+        assert await store.should_alert_failure(job.id, "auth_expired", t0 + timedelta(hours=2, minutes=1), cooldown_seconds=3600) is True
 
         # Concurrent writes serialize cleanly under the store write lock.
         results = await asyncio.gather(
-            *(store.should_alert_failure("j-concurrent", "boom", t0, cooldown_seconds=3600) for _ in range(5))
+            *(store.should_alert_failure(job.id, "boom", t0, cooldown_seconds=3600) for _ in range(5))
         )
         assert results.count(True) == 1
         assert results.count(False) == 4
 
         with pytest.raises(HeraldError) as dup_run_exc:
-            await store.create_run("j1", "pr-watch", "cos", explicit_id="dup-run")
-            await store.create_run("j1", "pr-watch", "cos", explicit_id="dup-run")
+            await store.create_run(job.id, "pr-watch", "cos", explicit_id="dup-run")
+            await store.create_run(job.id, "pr-watch", "cos", explicit_id="dup-run")
         assert dup_run_exc.value.code == "run_exists"
     finally:
         await store.close()

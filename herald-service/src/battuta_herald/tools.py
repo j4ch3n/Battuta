@@ -414,6 +414,7 @@ async def _create_job(arguments: dict[str, Any], engine: HeraldEngine) -> dict[s
 
 async def _list_jobs(arguments: dict[str, Any], engine: HeraldEngine) -> dict[str, Any]:
     args = _parse(_ListJobsArgs, arguments)
+    await engine.store.prune_expired_jobs(engine._now())
     jobs = await engine.store.list_jobs(target_role=args.target_role, status=args.status)
     return {"jobs": [j.model_dump(mode="json") for j in jobs]}
 
