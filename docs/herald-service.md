@@ -71,7 +71,17 @@ Both source setup (`battuta-bot-setup configure`) and release setup (`battuta-bo
 
 - **Session briefing:** `herald_hello` (compact list of active/paused jobs, available drills, and currently running runs).
 - **Jobs:** `herald_create_job` (supports `cron`, `interval`, `once`, and `idempotency_key` upsert), `herald_list_jobs`, `herald_get_job`, `herald_update_job` (supports `skip_next` and `paused_until`), `herald_cancel_job`, `herald_run_job_now`.
-  Every `herald_list_jobs` call deletes expired jobs across all roles before filtering. Once, cron and interval jobs each have independent retention periods: 3 full days after completion and 10 after cancellation, measured from `updated_at` in UTC. Active and paused jobs are retained. Jobs with running executions are deferred until a later list call. Deletion removes run history, state and failure alerts atomically and frees the job name and idempotency key for reuse.
+
+  Every `herald_list_jobs` call deletes expired jobs across all roles before filtering. To calculate the expiration date, add the number of days specified by the matching constant in [store.py](../herald-service/src/battuta_herald/store.py) to `updated_at` (UTC).
+
+  | Schedule | Completed                           | Cancelled                           |
+  | -------- | ----------------------------------- | ----------------------------------- |
+  | Once     | `ONCE_COMPLETED_RETENTION_DAYS`     | `ONCE_CANCELLED_RETENTION_DAYS`     |
+  | Cron     | `CRON_COMPLETED_RETENTION_DAYS`     | `CRON_CANCELLED_RETENTION_DAYS`     |
+  | Interval | `INTERVAL_COMPLETED_RETENTION_DAYS` | `INTERVAL_CANCELLED_RETENTION_DAYS` |
+
+  Active and paused jobs are retained. Jobs with running executions are deferred until a later list call. Deletion removes run history, state and failure alerts atomically and frees the job name and idempotency key for reuse.
+
 - **Runs:** `herald_list_runs`, `herald_get_run` (includes `elapsed_seconds` and `log_tail`), `herald_kill_run`.
 - **Drills:** `herald_get_drill` (full metadata including `params_schema` and raw paths), `herald_drill_init`, `herald_drill_update`, `herald_drill_prepare`, `herald_drill_sync`, `herald_drill_test` (`dry_run: true` by default), `herald_drill_list`, `herald_drill_remove`.
 
