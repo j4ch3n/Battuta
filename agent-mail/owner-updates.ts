@@ -113,7 +113,7 @@ export function turnHasOwnerText(
   });
 }
 
-// Mirrors stripTelegramCommentMarkupForDelivery in @llblab/pi-telegram@0.60.1: closed HTML
+// Mirrors stripTelegramCommentMarkupForDelivery in @llblab/pi-telegram@0.64.0: closed HTML
 // comments are removed everywhere (no fenced-code exception), a comment alone on a line takes
 // its list or quote prefix with it, and text from an unclosed or partial "<!--" is dropped.
 function ownerVisible(markdown: string): string {

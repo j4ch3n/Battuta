@@ -1,6 +1,6 @@
 # Browser setup and configuration
 
-CoS and numbered workers use `npm:@amaster.ai/pi-browser-use@0.1.41` with the
+CoS and numbered workers use `npm:@amaster.ai/pi-browser-use@0.1.47` with the
 host's Chromium. Manager has no browser package, skill, profile, or Chromium
 requirement.
 
