@@ -89,7 +89,7 @@ TOOLS: list[types.Tool] = [
     ),
     types.Tool(
         name="herald_list_jobs",
-        description="Prune expired jobs and their history across all roles, then list jobs by optional target_role and status.",
+        description="List Herald jobs, optionally filtered by target_role and/or status.",
         inputSchema=_schema(
             {
                 "target_role": {"type": ["string", "null"], "enum": ["cos", "manager", None]},
