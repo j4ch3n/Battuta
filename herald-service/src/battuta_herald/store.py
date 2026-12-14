@@ -699,6 +699,7 @@ class HeraldStore:
         pgid: int | None = None,
         log_path: str | None = None,
         explicit_id: str | None = None,
+        is_test: bool = False,
     ) -> RunRecord:
         """Persist a new drill run record."""
         async with self._write_lock:
@@ -706,12 +707,13 @@ class HeraldStore:
             run_id = explicit_id or uuid.uuid4().hex
             started_iso = _to_utc_iso(started_at or datetime.now(timezone.utc), "started_at")
             try:
-                await conn.execute(
+                cursor = await conn.execute(
                     """
                     INSERT INTO runs (
                         id, job_id, drill_id, target_role, status, started_at,
                         pid, pgid, dry_run, log_path
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+                    WHERE ? OR EXISTS (SELECT 1 FROM jobs WHERE id = ?)
                     """,
                     (
                         run_id,
@@ -724,11 +726,15 @@ class HeraldStore:
                         pgid,
                         int(dry_run),
                         log_path,
+                        is_test,
+                        job_id,
                     ),
                 )
                 await conn.commit()
             except aiosqlite.IntegrityError as exc:
                 raise HeraldError("run_exists", f"Run {run_id!r} already exists") from exc
+            if cursor.rowcount == 0:
+                raise HeraldError("job_not_found", f"Job {job_id!r} not found")
             created = await self.get_run(run_id)
             assert created is not None
             return created
@@ -899,15 +905,15 @@ class HeraldStore:
                 row = await cur.fetchone()
 
             if row is None:
-                await conn.execute(
+                cursor = await conn.execute(
                     """
                     INSERT INTO failure_alerts (job_id, fingerprint, last_alerted_at, suppressed_count)
-                    VALUES (?, ?, ?, 0)
+                    SELECT id, ?, ?, 0 FROM jobs WHERE id = ?
                     """,
-                    (job_id, fingerprint, now_iso),
+                    (fingerprint, now_iso, job_id),
                 )
                 await conn.commit()
-                return True
+                return cursor.rowcount == 1
 
             last_at = _from_utc_iso(row["last_alerted_at"])
             assert last_at is not None

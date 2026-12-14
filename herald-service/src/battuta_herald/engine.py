@@ -425,6 +425,7 @@ class HeraldEngine:
             started_at=started_at,
             status="running",
             dry_run=dry_run,
+            is_test=is_test,
         )
         drill = self.drills.get_drill(job.drill_id)
         if drill is None or drill.status != "ready" or drill.kind is None:
