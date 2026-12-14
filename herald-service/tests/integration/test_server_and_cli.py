@@ -785,6 +785,74 @@ async def test_reconciliation_defaults_owner_timezone_to_london(tmp_path: Path, 
         await store.close()
 
 
+async def test_reconcile_system_jobs_provisions_only_the_system_drills(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Test-controlled SYSTEM_JOBS fixture; persistence stays on the real SQLite store.
+    import battuta_herald.cli as cli
+
+    monkeypatch.setattr(
+        cli,
+        "SYSTEM_JOBS",
+        (
+            cli._SystemJobSpec("battuta-memory-dream", "battuta-memory-dream", "cos", "nightly-memory-dream", "30 5 * * *"),
+            cli._SystemJobSpec("battuta-spark-triage", "battuta-spark-triage", "cos", "spark-triage", "*/5 * * * *", owner_timezone=True),
+        ),
+    )
+    store = HeraldStore(tmp_path / "herald.db")
+    await store.init()
+    try:
+        outcomes = await reconcile_system_jobs(store, owner_timezone="Europe/London")
+        assert sorted(outcomes) == sorted(
+            [
+                ("battuta-memory-dream", "created"),
+                ("battuta-spark-triage", "created"),
+            ]
+        )
+        jobs = await store.list_jobs()
+        assert {job.drill_id for job in jobs} == {"nightly-memory-dream", "spark-triage"}
+        assert all(job.system_owned for job in jobs)
+        again = await reconcile_system_jobs(store, owner_timezone="Europe/London")
+        assert {status for _, status in again} == {"unchanged"}
+        assert len(await store.list_jobs()) == len(jobs)
+    finally:
+        await store.close()
+
+
+async def test_reconcile_system_jobs_leaves_existing_retired_drill_jobs_untouched(tmp_path: Path) -> None:
+    store = HeraldStore(tmp_path / "herald.db")
+    await store.init()
+    try:
+        now = datetime(2026, 12, 6, 12, 0, tzinfo=timezone.utc)
+        planner, _ = await store.create_job(
+            JobCreate(
+                name="fake-retired-drill",
+                target_role="cos",
+                drill_id="retired-drill",
+                params={"force_lead_time": 30},
+                schedule=CronSchedule(expr="0 5 * * *"),
+            ),
+            now_utc=now,
+        )
+        paused, _ = await store.create_job(
+            JobCreate(
+                name="fake-retired-drill-paused",
+                target_role="cos",
+                drill_id="retired-drill",
+                schedule=CronSchedule(expr="0 6 * * *"),
+                enabled=False,
+            ),
+            now_utc=now,
+        )
+
+        await reconcile_system_jobs(store, now_utc=now, owner_timezone="Europe/London")
+        await reconcile_system_jobs(store, now_utc=now, owner_timezone="Europe/London")
+
+        assert await store.get_job(planner.id) == planner
+        assert await store.get_job(paused.id) == paused
+        assert planner.system_owned is False and paused.status == "paused"
+    finally:
+        await store.close()
+
+
 async def test_invalid_timezone_does_not_block_other_cli_commands(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import battuta_herald.cli as cli
 

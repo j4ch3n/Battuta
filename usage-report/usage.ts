@@ -22,7 +22,8 @@ const MINUTE = 60_000;
 const FUTURE_LIMIT_MS = 8 * 24 * 60 * MINUTE;
 const PAST_GRACE_MS = 60 * MINUTE;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const CLAUDE_LINE = /^(Current [^:]+): (\d{1,3})% used(?: · resets (.+))?$/;
+// 2.1.346 adds a pace segment ('2h 10m of 5h', 'day 3 of 7') between '% used' and '· resets'.
+const CLAUDE_LINE = /^(Current [^:]+): (\d{1,3})% used(?: · (?!resets )[^·]+)*(?: · resets (.+))?$/;
 // Observed forms: "Nov 29, 10:09pm (UTC)" (2.1.332), "Nov 29 at 10:09pm (Europe/London)" (2.1.326);
 // both drop ":00" on the hour ("Dec 2, 4am (UTC)").
 const CLAUDE_RESET =
@@ -38,6 +39,14 @@ const UTC_FORMAT = new Intl.DateTimeFormat("en-GB", {
   hourCycle: "h23",
 });
 
+function reportsError(stdout: string): boolean {
+  try {
+    return record(JSON.parse(stdout))?.status === "ERROR";
+  } catch {
+    return false;
+  }
+}
+
 export const runCli = (command: string, args: string[], timeoutMs = TIMEOUT_MS): Promise<string> =>
   new Promise((resolve, reject) => {
     execFile(
@@ -46,6 +55,9 @@ export const runCli = (command: string, args: string[], timeoutMs = TIMEOUT_MS):
       { cwd: tmpdir(), timeout: timeoutMs, maxBuffer: 1024 * 1024 },
       (error, stdout) => {
         if (!error) return resolve(stdout);
+        // A CLI that exits on its own can still say why on stdout; only the fact is shown, not the text.
+        if (!error.killed && reportsError(stdout))
+          return reject(new Error(`${command} reported an error`));
         // Never forward stderr or stdout: they are not ours to show and may carry account details.
         const code = (error as NodeJS.ErrnoException).code;
         if (code === "ENOENT")
