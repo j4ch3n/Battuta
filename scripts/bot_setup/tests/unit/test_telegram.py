@@ -71,3 +71,28 @@ def test_configuration_is_private_and_idempotent_and_removes_omitted_username(co
     before = path.stat().st_mtime_ns
     configure_telegram(cos_dir, tmp_path / ".env", "COS", values)
     assert path.stat().st_mtime_ns == before
+
+
+ACCESS_KEYS = {
+    "access": {"allowUsers": [{"userId": 555}], "groups": [{"chatId": -100123}]},
+    "groupReplies": "mentions",
+    "groupMessages": ["synthetic"],
+    "delivery": {"chatIds": [-100123], "channels": ["@synthetic"]},
+}
+
+
+def test_preparation_keeps_existing_access_and_delivery_keys_unchanged(tmp_path):
+    bot = tmp_path / "cos-bot"
+    path = bot / ".pi/telegram.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"profiles": {"default": {"botToken": "9:old", **ACCESS_KEYS}}}))
+    _, data, _ = prepare_telegram_config(bot, tmp_path / ".env", "COS", telegram_values())
+    default = data["profiles"]["default"]
+    assert {key: default[key] for key in ACCESS_KEYS} == ACCESS_KEYS
+    assert set(default) == {"botToken", "botId", "allowedUserId", "botUsername", *ACCESS_KEYS}
+
+
+def test_fresh_configuration_adds_no_access_or_delivery_keys(tmp_path):
+    _, data, changed = prepare_telegram_config(tmp_path, tmp_path / ".env", "COS", telegram_values())
+    assert changed
+    assert set(data["profiles"]["default"]) == {"botToken", "botId", "allowedUserId", "botUsername"}
