@@ -6,7 +6,7 @@ steps = ["browser"]
 
 [packages]
 pi = [
-  "npm:@amaster.ai/pi-browser-use@0.1.41",
+  "npm:@amaster.ai/pi-browser-use@0.1.47",
   "npm:pi-harness-delegate@0.9.0",
 ]
 pi_library = ["npm:pi-harness-delegate@0.9.0"]
