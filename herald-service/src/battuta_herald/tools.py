@@ -89,7 +89,7 @@ TOOLS: list[types.Tool] = [
     ),
     types.Tool(
         name="herald_list_jobs",
-        description="List Herald jobs, optionally filtered by target_role and/or status.",
+        description="Prune expired jobs and their history across all roles, then list jobs by optional target_role and status.",
         inputSchema=_schema(
             {
                 "target_role": {"type": ["string", "null"], "enum": ["cos", "manager", None]},
@@ -414,6 +414,7 @@ async def _create_job(arguments: dict[str, Any], engine: HeraldEngine) -> dict[s
 
 async def _list_jobs(arguments: dict[str, Any], engine: HeraldEngine) -> dict[str, Any]:
     args = _parse(_ListJobsArgs, arguments)
+    await engine.store.prune_expired_jobs(engine._now())
     jobs = await engine.store.list_jobs(target_role=args.target_role, status=args.status)
     return {"jobs": [j.model_dump(mode="json") for j in jobs]}
 

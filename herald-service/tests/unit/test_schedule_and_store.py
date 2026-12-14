@@ -5,6 +5,7 @@ import sqlite3
 import stat
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -17,8 +18,85 @@ from battuta_herald.schemas import (
     JobCreate,
     JobUpdate,
     OnceSchedule,
+    ScheduleSpec,
 )
 from battuta_herald.store import HeraldStore
+from battuta_herald.tools import _list_jobs
+
+
+@pytest.mark.parametrize(
+    "schedule",
+    [OnceSchedule(delay_seconds=60), CronSchedule(expr="0 9 * * *", timezone="UTC"), IntervalSchedule(seconds=60)],
+    ids=["once", "cron", "interval"],
+)
+@pytest.mark.parametrize(("status", "days"), [("completed", 5), ("cancelled", 10)])
+async def test_list_jobs_retention_cutoff(
+    tmp_path: Path, schedule: ScheduleSpec, status: str, days: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = HeraldStore(tmp_path / "herald.db")
+    await store.init()
+    try:
+        engine = MagicMock(store=store)
+        ended = datetime(2026, 12, 1, 12, 30, tzinfo=timezone.utc)
+        job, _ = await store.create_job(
+            JobCreate(name="reminder", target_role="cos", drill_id="timed-nudge", schedule=schedule),
+            now_utc=ended - timedelta(days=30),
+        )
+        if status == "completed":
+            await store.mark_job_completed(job.id, now_utc=ended)
+        else:
+            await store.cancel_job(job.id, now_utc=ended)
+
+        cutoff = ended + timedelta(days=days)
+        engine._now.return_value = cutoff - timedelta(microseconds=1)
+        assert len((await _list_jobs({}, engine))["jobs"]) == 1
+        engine._now.return_value = cutoff
+        setting = f"{schedule.type}_{status}_retention_days".upper()
+        with monkeypatch.context() as patch:
+            patch.setattr(f"battuta_herald.store.{setting}", days + 1)
+            assert len((await _list_jobs({}, engine))["jobs"]) == 1
+        assert (await _list_jobs({}, engine))["jobs"] == []
+        assert await store.get_job(job.id) is None
+    finally:
+        await store.close()
+
+
+async def test_filtered_retention_protects_live_jobs_and_removes_related_rows(tmp_path: Path) -> None:
+    store = HeraldStore(tmp_path / "herald.db")
+    await store.init()
+    try:
+        engine = MagicMock(store=store)
+        now = datetime(2026, 12, 1, tzinfo=timezone.utc)
+        engine._now.return_value = now
+        old = now - timedelta(days=15)
+        for name in ("active", "paused", "expired"):
+            job, _ = await store.create_job(
+                JobCreate(
+                    name=name,
+                    target_role="cos",
+                    drill_id="pr-watch",
+                    schedule=IntervalSchedule(seconds=60),
+                    enabled=name != "paused",
+                ),
+                now_utc=old,
+            )
+        run = await store.create_run(job.id, job.drill_id, job.target_role, started_at=old)
+        await store.cancel_job(job.id, now_utc=old)
+        await store.state_set(job.id, "cursor", 42)
+        await store.should_alert_failure(job.id, "failure", now, 60)
+        filters = {"target_role": "manager", "status": "active"}
+        assert (await _list_jobs(filters, engine))["jobs"] == []
+        assert await store.get_job(job.id) is not None
+        await store.finish_run(run.id, status="failed")
+        await _list_jobs(filters, engine)
+        assert await store.get_job(job.id) is None
+        assert await store.get_run(run.id) is None
+        assert await store.state_get(job.id, "cursor") is None
+        with sqlite3.connect(store.db_path) as conn:
+            assert conn.execute("SELECT count(*) FROM failure_alerts").fetchone()[0] == 0
+        assert [j["name"] for j in (await _list_jobs({}, engine))["jobs"]] == ["active", "paused"]
+    finally:
+        await store.close()
 
 
 def test_cron_respects_dst_spring_forward_and_fall_back() -> None:
