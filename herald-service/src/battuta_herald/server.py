@@ -225,10 +225,10 @@ def create_app(engine: HeraldEngine) -> Starlette:
             schema = payload.get("schema")
             if not isinstance(prompt, str) or not prompt.strip():
                 raise HeraldError("invalid_input", "prompt must be a non-empty string")
-            if not isinstance(schema, dict):
-                raise HeraldError("invalid_input", "schema must be a JSON object")
-            result = await engine.assessment.assess(prompt, schema=schema, data=payload.get("data"))
-            return JSONResponse(result)
+            if schema is not None and not isinstance(schema, dict):
+                raise HeraldError("invalid_input", "schema must be a JSON object or null")
+            text = await engine.assessment.assess(prompt, schema=schema, data=payload.get("data"))
+            return JSONResponse({"text": text})
         except HeraldError as exc:
             return _error_response(exc)
 

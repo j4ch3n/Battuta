@@ -74,11 +74,11 @@ class FakeContext:
             return DecisionResult(notify=True, notify_probability=0.9)
         return await self.decide_handler(question, data)
 
-    async def assess(self, prompt: str, *, schema: dict[str, Any], data: Any = None) -> dict[str, Any]:
-        self.assess_calls.append({"prompt": prompt, "schema": schema, "data": data})
+    async def assess(self, prompt: str, *, model: Any = None, data: Any = None) -> Any:
+        self.assess_calls.append({"prompt": prompt, "model": model, "data": data})
         if self.assess_handler is None:
-            raise RuntimeError("no assessment handler configured")
-        return await self.assess_handler(schema, data)
+            raise RuntimeError("no generation handler configured")
+        return await self.assess_handler(model, data)
 
     async def schedule(self, job: dict[str, Any]) -> dict[str, Any]:
         self.schedule_calls.append(dict(job))
