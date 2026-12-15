@@ -46,8 +46,8 @@ class FakeContext:
     cmd_calls: list[list[str]] = field(default_factory=list)
     decide_calls: list[dict[str, Any]] = field(default_factory=list)
     schedule_calls: list[dict[str, Any]] = field(default_factory=list)
-    assess_handler: Any = None
-    assess_calls: list[dict[str, Any]] = field(default_factory=list)
+    generate_handler: Any = None
+    generate_calls: list[dict[str, Any]] = field(default_factory=list)
 
     async def run_cmd(
         self,
@@ -74,11 +74,11 @@ class FakeContext:
             return DecisionResult(notify=True, notify_probability=0.9)
         return await self.decide_handler(question, data)
 
-    async def assess(self, prompt: str, *, schema: dict[str, Any], data: Any = None) -> dict[str, Any]:
-        self.assess_calls.append({"prompt": prompt, "schema": schema, "data": data})
-        if self.assess_handler is None:
-            raise RuntimeError("no assessment handler configured")
-        return await self.assess_handler(schema, data)
+    async def generate(self, prompt: str, *, model: Any = None, data: Any = None) -> Any:
+        self.generate_calls.append({"prompt": prompt, "model": model, "data": data})
+        if self.generate_handler is None:
+            raise RuntimeError("no generation handler configured")
+        return await self.generate_handler(model, data)
 
     async def schedule(self, job: dict[str, Any]) -> dict[str, Any]:
         self.schedule_calls.append(dict(job))

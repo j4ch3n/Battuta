@@ -6,7 +6,7 @@ from typing import Any
 import httpx
 import pytest
 
-from battuta_herald.assessment import ASSESSMENT_ATTEMPTS, AssessmentClient
+from battuta_herald.assessment import GENERATE_ATTEMPTS, AssessmentClient
 from battuta_herald.config import HeraldError
 
 _SCHEMA = {"type": "object", "properties": {"n": {"type": "integer"}}, "required": ["n"]}
@@ -50,13 +50,23 @@ async def test_request_uses_configured_model_schema_and_revision_header() -> Non
     seen: list[httpx.Request] = []
     result = await _client([_ok({"n": 3})], seen).assess("Pick a number", schema=_SCHEMA, data={"title": "x"})
 
-    assert result == {"n": 3}
+    assert result == json.dumps({"n": 3})
     body = json.loads(seen[0].content)
     assert body["model"] == "test-model"
     assert body["response_format"] == {"type": "text", "mime_type": "application/json", "schema": _SCHEMA}
     assert "Pick a number" in body["input"] and '"title": "x"' in body["input"]
     assert seen[0].headers["x-goog-api-key"] == "key-123"
     assert seen[0].headers["Api-Revision"]
+
+
+async def test_text_request_sends_no_response_format() -> None:
+    seen: list[httpx.Request] = []
+    result = await _client([httpx.Response(200, json=_envelope("Hello there"))], seen).assess("Say hi")
+
+    assert result == "Hello there"
+    body = json.loads(seen[0].content)
+    assert "response_format" not in body
+    assert "Say hi" in body["input"]
 
 
 async def test_missing_model_is_rejected_before_any_request() -> None:
@@ -74,17 +84,17 @@ async def test_transient_failures_are_retried_up_to_three_attempts() -> None:
         httpx.TimeoutException("slow"),
         _ok({"n": 1}),
     ]
-    assert await _client(responses, seen).assess("p", schema=_SCHEMA) == {"n": 1}
-    assert len(seen) == ASSESSMENT_ATTEMPTS
+    assert await _client(responses, seen).assess("p", schema=_SCHEMA) == _GOOD
+    assert len(seen) == GENERATE_ATTEMPTS
 
 
 async def test_transient_failure_on_every_attempt_raises_after_three_attempts() -> None:
     seen: list[httpx.Request] = []
-    responses: list[httpx.Response | Exception] = [httpx.Response(429)] * ASSESSMENT_ATTEMPTS
+    responses: list[httpx.Response | Exception] = [httpx.Response(429)] * GENERATE_ATTEMPTS
     with pytest.raises(HeraldError) as exc:
         await _client(responses, seen).assess("p", schema=_SCHEMA)
     assert exc.value.code == "assessment_failed"
-    assert len(seen) == ASSESSMENT_ATTEMPTS
+    assert len(seen) == GENERATE_ATTEMPTS
 
 
 async def test_client_error_is_not_retried() -> None:
@@ -122,8 +132,6 @@ _SENTINEL = "SYNTHETIC-RAW-PAYLOAD-MARKER"
         httpx.Response(200, json={"output_text": _GOOD}),
         httpx.Response(200, json={"output_text": _GOOD, "status": "completed", "steps": []}),
         httpx.Response(200, json={"no_text": True}),
-        httpx.Response(200, json=_envelope("not json")),
-        httpx.Response(200, json=_envelope(json.dumps([1, 2]))),
         httpx.Response(200, json=[_envelope(_GOOD)]),
         httpx.Response(200, json="text"),
         httpx.Response(200, content=b"<html>"),
@@ -142,7 +150,6 @@ async def test_unusable_model_output_is_an_assessment_failure(response: httpx.Re
     "response",
     [
         httpx.Response(200, json=_envelope(None, status="error", steps=[{"type": "model_output", "content": [{"type": "text", "text": _SENTINEL}]}])),
-        httpx.Response(200, json=_envelope(_SENTINEL)),
         httpx.Response(200, content=_SENTINEL.encode()),
         httpx.Response(200, json={"output_text": _SENTINEL}),
     ],
@@ -159,7 +166,7 @@ async def test_final_model_output_text_is_used_when_earlier_steps_exist() -> Non
         {"type": "model_output", "content": [{"type": "text", "text": json.dumps({"n": 9})}]},
     ]
     result = await _client([httpx.Response(200, json=_envelope(None, steps=steps))], []).assess("p", schema=_SCHEMA)
-    assert result == {"n": 9}
+    assert result == json.dumps({"n": 9})
 
 
 async def test_missing_api_key_is_unavailable() -> None:

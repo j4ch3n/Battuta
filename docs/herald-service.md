@@ -28,7 +28,7 @@ Default paths live under `~/.battuta/` with `0700`/`0600` private permissions (`
 Additional environment variables:
 
 - `GEMINI_API_KEY`: required for Decision API calls from drills (`decision_unavailable` when absent). Herald always uses `gemini-decision-1` through `POST /v1beta/decisions`.
-- `HERALD_ASSESSMENT_MODEL`: the model for `ctx.assess` structured assessments (`assessment_unavailable` when absent). It has no code default; `.env.example` suggests `gemini-4-hydrogen`. Assessments use `POST /v1beta/interactions` with the `Api-Revision` header and a JSON `response_format`, and are retried up to three attempts on timeouts, transport errors, 429 and 5xx.
+- `HERALD_ASSESSMENT_MODEL`: the model for `ctx.generate` text and structured output (`assessment_unavailable` when absent). It has no code default; `.env.example` suggests `gemini-4-hydrogen`. Generation uses `POST /v1beta/interactions` with the `Api-Revision` header; a schema adds a JSON `response_format`. Requests are retried up to three attempts on timeouts, transport errors, 429 and 5xx.
 - `SUPABASE_URL`, `SUPABASE_SECRET_KEY`: required for delivering notifications via `agent-mail`.
 - `HERALD_FAILURE_COOLDOWN_SECONDS` (default `21600`), `HERALD_MAX_TIMEOUT_SECONDS` (default `900`), `HERALD_UV_BIN` (default `uv`).
 
@@ -40,7 +40,7 @@ Each drill lives under `HERALD_DRILLS_DIR/<drill_id>/` with a `manifest.toml` de
 
 - `prompt`: renders Jinja2 `prompt.md` (`StrictUndefined`) with job `params` and delivers to `target_role`.
 - `script`: executes `drill.py` (`async def invoke(ctx, params)`) in `<drill_id>/.venv/bin/python` (or the daemon Python) inside its own process group (`start_new_session=True`), returning `InvokeResult`.
-  A `script` drill that needs a yes/no judgement calls `ctx.decide(question, true_when=..., false_when=..., data=...)`, which returns `DecisionResult(notify, notify_probability)` (threshold 0.6). When it needs structured values, it calls `ctx.assess(prompt, schema=..., data=...)`, which returns the model's JSON object matching the schema. The drill builds its own message text from Jinja2 templates in `templates/*.j2`, which are checked at prepare time.
+  A `script` drill that needs a yes/no judgement calls `ctx.decide(question, true_when=..., false_when=..., data=...)`, which returns `DecisionResult(notify, notify_probability)` (threshold 0.6). When it needs text, it calls `ctx.generate(prompt, data=...)`, which returns the model's text. When it needs structured values, it passes a pydantic model class, `ctx.generate(prompt, model=MyModel, data=...)`, which returns a validated `MyModel` instance. The model's length and range limits are stated in the prompt and enforced on the output; output that breaks them raises `assessment_invalid_output`. The drill builds its own message text from Jinja2 templates in `templates/*.j2`, which are checked at prepare time.
 
 Script subprocesses receive `HeraldContext` (`ctx.job_id`, `ctx.run_id`, `ctx.drill_id`, `ctx.drill_dir`, `ctx.dry_run`, `ctx.state`, `ctx.decide`, `ctx.schedule`, `ctx.cancel_job`, `ctx.run_cmd`). On daemon startup, Herald inspects existing lockfiles, terminates expired process groups, adopts live subprocesses, and marks orphaned `running` rows `interrupted`.
 

@@ -139,6 +139,84 @@ class _StateClient:
         return True
 
 
+class HeraldOutputError(ValueError):
+    """Model output did not validate against the pydantic model passed to `ctx.generate`."""
+
+    code = "assessment_invalid_output"
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+        self.message = message
+
+
+# Pydantic keywords the API does not enforce: they are removed from the wire schema and stated in the prompt instead.
+_LIMIT_PHRASES = {
+    "minLength": "min length",
+    "maxLength": "max length",
+    "minItems": "min items",
+    "maxItems": "max items",
+    "minimum": "minimum",
+    "maximum": "maximum",
+    "exclusiveMinimum": "greater than",
+    "exclusiveMaximum": "less than",
+}
+
+
+def _model_schema(model: Any) -> tuple[dict[str, Any], list[str]]:
+    """Return a self-contained wire schema for a pydantic model class, plus prompt lines for its limits."""
+    if not isinstance(model, type) or not hasattr(model, "model_json_schema") or not hasattr(model, "model_validate_json"):
+        raise TypeError("ctx.generate model must be a pydantic BaseModel class")
+    raw = model.model_json_schema()
+    defs = raw.get("$defs", {})
+    limits: dict[str, list[str]] = {}
+
+    def where(path: str) -> str:
+        return path or "value"
+
+    def walk(node: Any, path: str, stack: tuple[str, ...]) -> Any:
+        if isinstance(node, list):
+            return [walk(item, path, stack) for item in node]
+        if not isinstance(node, dict):
+            return node
+        if "$ref" in node:
+            name = str(node["$ref"]).rsplit("/", 1)[-1]
+            if name in stack or name not in defs:
+                raise ValueError(f"ctx.generate model schema cannot resolve or recurse into {name!r}")
+            merged = {**defs[name], **{k: v for k, v in node.items() if k != "$ref"}}
+            return walk(merged, path, (*stack, name))
+        out: dict[str, Any] = {}
+        for key, value in node.items():
+            if key == "$defs":
+                continue
+            if key in _LIMIT_PHRASES:
+                limits.setdefault(where(path), []).append(f"{_LIMIT_PHRASES[key]} {value}")
+            elif key == "properties" and isinstance(value, dict):
+                out[key] = {k: walk(v, f"{path}.{k}" if path else k, stack) for k, v in value.items()}
+            elif key == "items" and isinstance(value, dict):
+                out[key] = walk(value, f"{path}[]", stack)
+            else:
+                out[key] = walk(value, path, stack)
+        return out
+
+    schema = walk(raw, "", ())
+    lines = [f"- {path}: {', '.join(phrases)}" for path, phrases in limits.items()]
+    return schema, lines
+
+
+def _prompt_with_limits(prompt: str, limit_lines: list[str]) -> str:
+    if not limit_lines:
+        return prompt
+    return prompt + "\n\nOutput limits (every value must satisfy them):\n" + "\n".join(limit_lines)
+
+
+def _validation_summary(exc: ValueError) -> str:
+    """Field paths and messages only: pydantic's own text can echo the rejected input."""
+    errors = getattr(exc, "errors", None)
+    if not callable(errors):
+        return "generated output did not match the model"
+    return "; ".join(f"{'.'.join(str(p) for p in e['loc']) or 'value'}: {e['msg']}" for e in errors())
+
+
 class HeraldContext:
     """Execution context passed as `ctx` to `async def invoke(ctx, params)`."""
 
@@ -203,12 +281,27 @@ class HeraldContext:
             notify_probability=float(resp["notify_probability"]),
         )
 
-    async def assess(self, prompt: str, *, schema: dict[str, Any], data: Any = None) -> dict[str, Any]:
-        """Ask the configured assessment model for a JSON object matching `schema`."""
+    async def generate(self, prompt: str, *, model: Any = None, data: Any = None) -> Any:
+        """Return the model's text, or with `model` (a pydantic BaseModel class) a validated instance of it.
+
+        Length and range limits on `model` are stated in the prompt and enforced when the output is validated.
+        """
+        schema: dict[str, Any] | None = None
+        if model is not None:
+            schema, limit_lines = _model_schema(model)
+            prompt = _prompt_with_limits(prompt, limit_lines)
         encoded_run = urllib.parse.quote(self._run_id, safe="")
         payload = {"prompt": prompt, "schema": schema, "data": data}
         _, resp = await self._client.request("POST", f"/internal/runs/{encoded_run}/assess", payload)
-        return dict(resp)
+        text = resp.get("text") if isinstance(resp, dict) else None
+        if not isinstance(text, str):
+            raise HeraldCallbackError(200, "callback_invalid_response", "Generation response had no text")
+        if model is None:
+            return text
+        try:
+            return model.model_validate_json(text)
+        except ValueError as exc:  # pydantic's ValidationError is a ValueError
+            raise HeraldOutputError(_validation_summary(exc)) from None
 
     async def schedule(self, job: dict[str, Any]) -> dict[str, Any]:
         """Create or upsert a follow-up Herald job (defaults `target_role` to parent job)."""
