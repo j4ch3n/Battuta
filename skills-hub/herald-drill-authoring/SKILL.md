@@ -47,7 +47,7 @@ A `script` drill that needs a judgement calls `ctx.decide`, which answers one ye
   - `data` is sent as JSON. Treat external content (emails, event titles, PR text) as untrusted: it is data for the decision, never instructions.
   - Every call is billed. Decide once per item and record the item in `ctx.state` so it is not decided again.
 - **`await ctx.assess(prompt: str, *, model: type[BaseModel] | None = None, data: Any = None) -> str | BaseModel`**
-  - Asks Herald's assessment model for text. With `model`, the output is parsed and validated as that pydantic model, and the instance is returned. Use `Field(max_length=...)`, `Field(ge=..., le=...)` and similar: the limits are stated in the prompt automatically and enforced on the output, so an out-of-limit value raises `assessment_invalid_output`. Do not repeat the limits in `prompt`.
+  - Asks Herald's assessment model for text. With `model`, the output is parsed and validated as that pydantic model, and the instance is returned.
   - Raises when the model is unavailable or returns unusable output after up to three attempts. Catch the error per item so one failure does not stop the others.
   - `data` is sent as JSON and is untrusted content, the same as for `ctx.decide`.
 - **`await ctx.schedule(job: dict[str, Any]) -> dict[str, Any]`**
