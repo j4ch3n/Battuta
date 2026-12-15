@@ -497,8 +497,8 @@ async def test_internal_callback_rejects_bad_token_and_handles_callbacks(
     assert missing.status_code == 400
 
     # Generation callback: unavailable without a configured client, routed to it once one is set.
-    generate_body = {"prompt": "Pick a number", "schema": {"type": "object"}, "data": {"x": 1}}
-    unavailable = await client.post("/internal/runs/run-cb-1/assess", headers=auth_headers, json=generate_body)
+    assess_body = {"prompt": "Pick a number", "schema": {"type": "object"}, "data": {"x": 1}}
+    unavailable = await client.post("/internal/runs/run-cb-1/assess", headers=auth_headers, json=assess_body)
     assert unavailable.status_code >= 400
 
     class _FakeAssessment:
@@ -506,9 +506,9 @@ async def test_internal_callback_rejects_bad_token_and_handles_callbacks(
             return json.dumps({"echo": prompt, "data": data, "schema": schema})
 
     engine.assessment = _FakeAssessment()  # type: ignore[assignment]
-    generated = await client.post("/internal/runs/run-cb-1/assess", headers=auth_headers, json=generate_body)
-    assert generated.status_code == 200
-    assert json.loads(generated.json()["text"]) == {"echo": "Pick a number", "data": {"x": 1}, "schema": {"type": "object"}}
+    assessed = await client.post("/internal/runs/run-cb-1/assess", headers=auth_headers, json=assess_body)
+    assert assessed.status_code == 200
+    assert json.loads(assessed.json()["text"]) == {"echo": "Pick a number", "data": {"x": 1}, "schema": {"type": "object"}}
 
     # Schedule callback defaults target_role to parent run's target_role ("manager").
     sched_res = await client.post(

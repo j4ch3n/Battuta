@@ -140,7 +140,7 @@ class _StateClient:
 
 
 class HeraldOutputError(ValueError):
-    """Model output did not validate against the pydantic model passed to `ctx.generate`."""
+    """Model output did not validate against the pydantic model passed to `ctx.assess`."""
 
     code = "assessment_invalid_output"
 
@@ -165,7 +165,7 @@ _LIMIT_PHRASES = {
 def _model_schema(model: Any) -> tuple[dict[str, Any], list[str]]:
     """Return a self-contained wire schema for a pydantic model class, plus prompt lines for its limits."""
     if not isinstance(model, type) or not hasattr(model, "model_json_schema") or not hasattr(model, "model_validate_json"):
-        raise TypeError("ctx.generate model must be a pydantic BaseModel class")
+        raise TypeError("ctx.assess model must be a pydantic BaseModel class")
     raw = model.model_json_schema()
     defs = raw.get("$defs", {})
     limits: dict[str, list[str]] = {}
@@ -181,7 +181,7 @@ def _model_schema(model: Any) -> tuple[dict[str, Any], list[str]]:
         if "$ref" in node:
             name = str(node["$ref"]).rsplit("/", 1)[-1]
             if name in stack or name not in defs:
-                raise ValueError(f"ctx.generate model schema cannot resolve or recurse into {name!r}")
+                raise ValueError(f"ctx.assess model schema cannot resolve or recurse into {name!r}")
             merged = {**defs[name], **{k: v for k, v in node.items() if k != "$ref"}}
             return walk(merged, path, (*stack, name))
         out: dict[str, Any] = {}
@@ -281,7 +281,7 @@ class HeraldContext:
             notify_probability=float(resp["notify_probability"]),
         )
 
-    async def generate(self, prompt: str, *, model: Any = None, data: Any = None) -> Any:
+    async def assess(self, prompt: str, *, model: Any = None, data: Any = None) -> Any:
         """Return the model's text, or with `model` (a pydantic BaseModel class) a validated instance of it.
 
         Length and range limits on `model` are stated in the prompt and enforced when the output is validated.

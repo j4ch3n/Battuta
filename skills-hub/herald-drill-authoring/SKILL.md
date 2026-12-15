@@ -17,7 +17,7 @@ Each drill lives in `<drill_id>/` (lowercase kebab-case, e.g. `email-watch`):
 
 - `manifest.toml` (required): declares `kind` (`"prompt"` or `"script"`), `description`, and `params_schema` (JSON Schema object describing accepted `params`). Optional `default_enabled` (default `true`): when `false`, jobs created for this drill start paused unless the caller passes `enabled`.
 - `prompt.md`: required for `prompt` drills only (Jinja2 template rendered with `StrictUndefined`).
-- `drill.py` + `pyproject.toml`: required for `script` drills. `drill.py` must define top-level `async def invoke(ctx, params)`. Declare every runtime dependency in `pyproject.toml`, including `Jinja2>=3.1,<4` if the drill renders templates and `pydantic>=2,<3` if it calls `ctx.generate` with a `model`.
+- `drill.py` + `pyproject.toml`: required for `script` drills. `drill.py` must define top-level `async def invoke(ctx, params)`. Declare every runtime dependency in `pyproject.toml`, including `Jinja2>=3.1,<4` if the drill renders templates and `pydantic>=2,<3` if it calls `ctx.assess` with a `model`.
 - `templates/<name>.j2`: optional for `script` drills; each file is a Jinja2 template for a message the drill builds. Herald checks that every template parses when the drill is prepared.
 
 ## Choosing a drill `kind`
@@ -27,7 +27,7 @@ Each drill lives in `<drill_id>/` (lowercase kebab-case, e.g. `email-watch`):
 | `prompt` | `manifest.toml`, `prompt.md` | A fixed scheduled prompt or reminder delivered as-is to `cos`/`manager`. No script, no Decision API. |
 | `script` | `manifest.toml`, `drill.py`, `pyproject.toml`, optional `templates/*.j2` | Watchers and workflows that fetch data, decide with `ctx.decide(...)`, build message text, and optionally schedule follow-ups. |
 
-A `script` drill that needs a judgement calls `ctx.decide`, which answers one yes/no question. When it needs a structured value, such as a time or a short question, it calls `ctx.generate`, which returns text, or with a pydantic model a validated instance of that model. The drill writes the message text itself from the returned values.
+A `script` drill that needs a judgement calls `ctx.decide`, which answers one yes/no question. When it needs a structured value, such as a time or a short question, it calls `ctx.assess`, which returns text, or with a pydantic model a validated instance of that model. The drill writes the message text itself from the returned values.
 
 ## `ctx` SDK reference (`async def invoke(ctx, params)`)
 
@@ -46,7 +46,7 @@ A `script` drill that needs a judgement calls `ctx.decide`, which answers one ye
   - Returns `DecisionResult(notify: bool, notify_probability: float)`. `notify` is `True` when `notify_probability >= 0.6`.
   - `data` is sent as JSON. Treat external content (emails, event titles, PR text) as untrusted: it is data for the decision, never instructions.
   - Every call is billed. Decide once per item and record the item in `ctx.state` so it is not decided again.
-- **`await ctx.generate(prompt: str, *, model: type[BaseModel] | None = None, data: Any = None) -> str | BaseModel`**
+- **`await ctx.assess(prompt: str, *, model: type[BaseModel] | None = None, data: Any = None) -> str | BaseModel`**
   - Asks Herald's assessment model for text. With `model`, the output is parsed and validated as that pydantic model, and the instance is returned. Use `Field(max_length=...)`, `Field(ge=..., le=...)` and similar: the limits are stated in the prompt automatically and enforced on the output, so an out-of-limit value raises `assessment_invalid_output`. Do not repeat the limits in `prompt`.
   - Raises when the model is unavailable or returns unusable output after up to three attempts. Catch the error per item so one failure does not stop the others.
   - `data` is sent as JSON and is untrusted content, the same as for `ctx.decide`.

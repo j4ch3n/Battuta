@@ -1,4 +1,4 @@
-"""`ctx.generate` in the drill SDK: schema normalisation, prompt limits and in-process validation."""
+"""`ctx.assess` in the drill SDK: schema normalisation, prompt limits and in-process validation."""
 
 from __future__ import annotations
 
@@ -63,7 +63,7 @@ def _keys(node: Any) -> set[str]:
 
 async def test_text_mode_posts_prompt_without_schema(tmp_path: Path) -> None:
     ctx, sent = _ctx(tmp_path, {"text": "Hello"})
-    assert await ctx.generate("Say hi", data={"x": 1}) == "Hello"
+    assert await ctx.assess("Say hi", data={"x": 1}) == "Hello"
     assert sent[0]["path"].endswith("/assess")
     assert sent[0]["payload"] == {"prompt": "Say hi", "schema": None, "data": {"x": 1}}
 
@@ -71,7 +71,7 @@ async def test_text_mode_posts_prompt_without_schema(tmp_path: Path) -> None:
 async def test_model_mode_sends_wire_schema_without_unenforced_keywords(tmp_path: Path) -> None:
     ctx, sent = _ctx(tmp_path, {"text": "{}"})
     with pytest.raises(HeraldOutputError):
-        await ctx.generate("Triage", model=Batch)
+        await ctx.assess("Triage", model=Batch)
     schema = sent[0]["payload"]["schema"]
     assert schema["type"] == "object"
     assert not (_keys(schema) & _UNENFORCED)
@@ -81,7 +81,7 @@ async def test_model_mode_sends_wire_schema_without_unenforced_keywords(tmp_path
 async def test_model_mode_states_limits_in_prompt(tmp_path: Path) -> None:
     ctx, sent = _ctx(tmp_path, {"text": "{}"})
     with pytest.raises(HeraldOutputError):
-        await ctx.generate("Triage", model=Batch)
+        await ctx.assess("Triage", model=Batch)
     prompt = sent[0]["payload"]["prompt"]
     assert prompt.startswith("Triage")
     assert "items[].angle" in prompt and "40" in prompt
@@ -92,7 +92,7 @@ async def test_model_mode_states_limits_in_prompt(tmp_path: Path) -> None:
 async def test_valid_output_is_returned_as_validated_instance(tmp_path: Path) -> None:
     body = {"items": [{"index": 1, "angle": "short", "note": None, "inner": {"code": "ab"}}]}
     ctx, _ = _ctx(tmp_path, {"text": json.dumps(body)})
-    result = await ctx.generate("Triage", model=Batch)
+    result = await ctx.assess("Triage", model=Batch)
     assert isinstance(result, Batch)
     assert result.items[0].angle == "short"
 
@@ -113,25 +113,25 @@ async def test_valid_output_is_returned_as_validated_instance(tmp_path: Path) ->
 async def test_output_outside_limits_or_not_json_raises_a_validation_error(tmp_path: Path, text: str) -> None:
     ctx, _ = _ctx(tmp_path, {"text": text})
     with pytest.raises(HeraldOutputError) as exc:
-        await ctx.generate("Triage", model=Batch)
+        await ctx.assess("Triage", model=Batch)
     assert exc.value.code == "assessment_invalid_output"
 
 
 async def test_missing_text_in_response_is_a_callback_error(tmp_path: Path) -> None:
     ctx, _ = _ctx(tmp_path, {"no_text": True})
     with pytest.raises(HeraldCallbackError):
-        await ctx.generate("Say hi")
+        await ctx.assess("Say hi")
 
 
 async def test_non_pydantic_model_is_rejected_before_any_request(tmp_path: Path) -> None:
     ctx, sent = _ctx(tmp_path, {"text": "{}"})
     with pytest.raises(TypeError):
-        await ctx.generate("p", model={"type": "object"})
+        await ctx.assess("p", model={"type": "object"})
     assert sent == []
 
 
 async def test_recursive_model_is_rejected_before_any_request(tmp_path: Path) -> None:
     ctx, sent = _ctx(tmp_path, {"text": "{}"})
     with pytest.raises(ValueError):
-        await ctx.generate("p", model=Recursive)
+        await ctx.assess("p", model=Recursive)
     assert sent == []
