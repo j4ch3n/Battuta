@@ -25,8 +25,16 @@ def _transport(responses: list[httpx.Response | Exception], seen: list[httpx.Req
     return httpx.MockTransport(handler)
 
 
+def _envelope(text: str | None, *, status: str = "completed", steps: list[Any] | None = None) -> dict[str, Any]:
+    """Synthetic documented Interactions response: a completed interaction whose final step is model_output."""
+    if steps is None:
+        content = [] if text is None else [{"type": "text", "text": text}]
+        steps = [{"type": "user_input", "content": [{"type": "text", "text": "synthetic"}]}, {"type": "model_output", "content": content}]
+    return {"id": "synthetic-1", "object": "interaction", "status": status, "steps": steps}
+
+
 def _ok(obj: dict[str, Any]) -> httpx.Response:
-    return httpx.Response(200, json={"output_text": json.dumps(obj)})
+    return httpx.Response(200, json=_envelope(json.dumps(obj)))
 
 
 def _client(responses: list[httpx.Response | Exception], seen: list[httpx.Request], model: str | None = "test-model") -> AssessmentClient:
@@ -87,13 +95,39 @@ async def test_client_error_is_not_retried() -> None:
     assert len(seen) == 1
 
 
+_GOOD = json.dumps({"n": 1})
+_MODEL_STEP = {"type": "model_output", "content": [{"type": "text", "text": _GOOD}]}
+_SENTINEL = "SYNTHETIC-RAW-PAYLOAD-MARKER"
+
+
 @pytest.mark.parametrize(
     "response",
     [
+        httpx.Response(200, json=_envelope(_GOOD, status="error")),
+        httpx.Response(200, json=_envelope(_GOOD, status="in_progress")),
+        httpx.Response(200, json=_envelope(_GOOD, status="incomplete")),
+        httpx.Response(200, json={"id": "synthetic-1", "steps": [_MODEL_STEP]}),
+        httpx.Response(200, json=_envelope(None, steps=[_MODEL_STEP, {"type": "thought", "summary": []}])),
+        httpx.Response(200, json=_envelope(None, steps=[{"type": "user_input", "content": [{"type": "text", "text": _GOOD}]}])),
+        httpx.Response(200, json={"id": "synthetic-1", "status": "completed"}),
+        httpx.Response(200, json=_envelope(None, steps=[])),
+        httpx.Response(200, json=_envelope(None, steps="nope")),
+        httpx.Response(200, json=_envelope(None, steps=["nope"])),
+        httpx.Response(200, json=_envelope("")),
+        httpx.Response(200, json=_envelope("   ")),
+        httpx.Response(200, json=_envelope(None)),
+        httpx.Response(200, json=_envelope(None, steps=[{"type": "model_output"}])),
+        httpx.Response(200, json=_envelope(None, steps=[{"type": "model_output", "content": [{"type": "image", "data": "x"}]}])),
+        httpx.Response(200, json=_envelope(None, steps=[{"type": "model_output", "content": [{"type": "text", "text": 5}]}])),
+        httpx.Response(200, json={"output_text": _GOOD}),
+        httpx.Response(200, json={"output_text": _GOOD, "status": "completed", "steps": []}),
         httpx.Response(200, json={"no_text": True}),
-        httpx.Response(200, json={"output_text": "not json"}),
-        httpx.Response(200, json={"output_text": json.dumps([1, 2])}),
+        httpx.Response(200, json=_envelope("not json")),
+        httpx.Response(200, json=_envelope(json.dumps([1, 2]))),
+        httpx.Response(200, json=[_envelope(_GOOD)]),
+        httpx.Response(200, json="text"),
         httpx.Response(200, content=b"<html>"),
+        httpx.Response(200, content=b""),
     ],
 )
 async def test_unusable_model_output_is_an_assessment_failure(response: httpx.Response) -> None:
@@ -102,6 +136,30 @@ async def test_unusable_model_output_is_an_assessment_failure(response: httpx.Re
         await _client([response], seen).assess("p", schema=_SCHEMA)
     assert exc.value.code == "assessment_failed"
     assert len(seen) == 1
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        httpx.Response(200, json=_envelope(None, status="error", steps=[{"type": "model_output", "content": [{"type": "text", "text": _SENTINEL}]}])),
+        httpx.Response(200, json=_envelope(_SENTINEL)),
+        httpx.Response(200, content=_SENTINEL.encode()),
+        httpx.Response(200, json={"output_text": _SENTINEL}),
+    ],
+)
+async def test_failure_message_does_not_echo_the_raw_payload(response: httpx.Response) -> None:
+    with pytest.raises(HeraldError) as exc:
+        await _client([response], []).assess("p", schema=_SCHEMA)
+    assert _SENTINEL not in str(exc.value) and _SENTINEL not in repr(exc.value)
+
+
+async def test_final_model_output_text_is_used_when_earlier_steps_exist() -> None:
+    steps = [
+        {"type": "thought", "summary": []},
+        {"type": "model_output", "content": [{"type": "text", "text": json.dumps({"n": 9})}]},
+    ]
+    result = await _client([httpx.Response(200, json=_envelope(None, steps=steps))], []).assess("p", schema=_SCHEMA)
+    assert result == {"n": 9}
 
 
 async def test_missing_api_key_is_unavailable() -> None:

@@ -91,14 +91,29 @@ class AssessmentClient:
         return self._backoff_seconds[min(attempt, len(self._backoff_seconds) - 1)] if self._backoff_seconds else 0.0
 
 
+def _final_output_text(envelope: Any) -> str:
+    """Return the text of the final `model_output` step of a completed interaction, else fail."""
+    if not isinstance(envelope, dict) or envelope.get("status") != "completed":
+        raise HeraldError("assessment_failed", "Assessment response was not a completed interaction")
+    steps = envelope.get("steps")
+    if not isinstance(steps, list) or not steps:
+        raise HeraldError("assessment_failed", "Assessment response had no steps")
+    final = steps[-1]
+    if not isinstance(final, dict) or final.get("type") != "model_output":
+        raise HeraldError("assessment_failed", "Assessment response did not end with a model_output step")
+    content = final.get("content")
+    parts = [p.get("text") for p in content if isinstance(p, dict) and p.get("type") == "text"] if isinstance(content, list) else []
+    if not parts or not all(isinstance(t, str) for t in parts) or not "".join(parts).strip():
+        raise HeraldError("assessment_failed", "Assessment model_output step had no text")
+    return "".join(parts)
+
+
 def _parse_object(response: httpx.Response) -> dict[str, Any]:
     try:
         envelope = response.json()
     except ValueError as exc:
         raise HeraldError("assessment_failed", "Assessment response was not JSON") from exc
-    text = envelope.get("output_text") if isinstance(envelope, dict) else None
-    if not isinstance(text, str):
-        raise HeraldError("assessment_failed", "Assessment response had no output_text")
+    text = _final_output_text(envelope)
     try:
         parsed = json.loads(text)
     except ValueError as exc:
