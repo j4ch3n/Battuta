@@ -81,12 +81,10 @@ Enable Worker observability in Cloudflare to inspect gateway error logs. Failed
 Google requests log the operation (`search`, `create_folder`, `upload`, `download`, or `delete`),
 HTTP status, and an allowlisted Google error reason when available. Unknown,
 malformed, or oversized error responses are reported as `unknown`. Transport
-failures temporarily include exception names, messages, stacks, and causes for
-debugging; these can contain credentials or private data. Restrict log access
-and remove this diagnostic logging after resolving the issue. Folder lookup
+failures are logged separately without their exception messages. Folder lookup
 failures distinguish ambiguous and non-folder matches. RPC callers
-continue to receive generic errors. HTTP error diagnostics do not include request
-URLs, folder or file names or IDs, credentials, content, or upstream error messages.
+continue to receive generic errors. Logs do not include request URLs, folder or
+file names or IDs, credentials, content, or upstream error messages.
 
 ## Manual release
 
