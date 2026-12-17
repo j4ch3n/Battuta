@@ -140,14 +140,20 @@ describe('Drive isolation', () => {
 		}
 	});
 
-	it('logs transport failures without exposing exception messages', async () => {
+	it('logs transport exception details while returning a generic RPC error', async () => {
 		const log = vi.spyOn(console, 'error').mockImplementation(() => {});
 		try {
-			const fetch = vi.fn().mockRejectedValue(new Error('secret sentinel'));
+			const error = new TypeError('transport details', { cause: new Error('underlying cause') });
+			const fetch = vi.fn().mockRejectedValue(error);
 			const a = new Gateway({ props: { appId: 'app-a' } } as never, { GOOGLE_DRIVE: { fetch }, ROOT_FOLDER_ID: 'root' } as never);
 			await expect(a.listFiles()).rejects.toThrow(/^Drive request failed$/);
-			expect(log).toHaveBeenCalledWith('Drive transport failed', { operation: 'search' });
-			expect(JSON.stringify(log.mock.calls)).not.toContain('secret');
+			expect(log).toHaveBeenCalledWith('Drive transport failed', {
+				operation: 'search',
+				name: 'TypeError',
+				message: 'transport details',
+				stack: error.stack,
+				cause: 'Error: underlying cause',
+			});
 		} finally {
 			log.mockRestore();
 		}

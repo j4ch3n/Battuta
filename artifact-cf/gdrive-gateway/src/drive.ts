@@ -126,8 +126,15 @@ export class Drive {
 		let response: Response;
 		try {
 			response = await this.binding.fetch(url, init);
-		} catch {
-			console.error('Drive transport failed', { operation });
+		} catch (error) {
+			// Temporary diagnostics: transport errors may contain credentials or private data.
+			console.error('Drive transport failed', {
+				operation,
+				name: error instanceof Error ? error.name : undefined,
+				message: error instanceof Error ? error.message : String(error),
+				stack: error instanceof Error ? error.stack : undefined,
+				cause: error instanceof Error && error.cause !== undefined ? String(error.cause) : undefined,
+			});
 			throw new Error('Drive request failed');
 		}
 		if (!response.ok) {
