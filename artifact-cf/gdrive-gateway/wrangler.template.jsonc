@@ -1,0 +1,16 @@
+{
+	"name": "gdrive-gateway",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-12-16",
+	"workers_dev": false,
+	"preview_urls": false,
+	"federated_credentials": [
+		{
+			"binding": "GOOGLE_DRIVE",
+			"provider": "gcp",
+			"workload_identity_provider": "projects/${GCP_ARTIFACT_PROJECT_NUMBER}/locations/global/workloadIdentityPools/workers/providers/cloudflare",
+			"service_account": "gdrive-gateway@${GCP_ARTIFACT_PROJECT_ID}.iam.gserviceaccount.com",
+			"scopes": ["https://www.googleapis.com/auth/drive"],
+		},
+	],
+}

@@ -34,8 +34,6 @@ jobs:
       - name: Install gateway dependencies
         working-directory: artifact-cf/gdrive-gateway
         run: pnpm install --frozen-lockfile
-      - name: Check renderer
-        run: node --test scripts/packaging/render-gdrive-gateway.test.mjs
       - name: Type generation, tests, type checks and dry run
         working-directory: artifact-cf/gdrive-gateway
         run: |
@@ -81,7 +79,14 @@ jobs:
           GCP_ARTIFACT_PROJECT_NUMBER: ${{ secrets.GCP_ARTIFACT_PROJECT_NUMBER }}
           GCP_ARTIFACT_PROJECT_ID: ${{ secrets.GCP_ARTIFACT_PROJECT_ID }}
           GDRIVE_ARTIFACT_ROOT_FOLDER_ID: ${{ secrets.GDRIVE_ARTIFACT_ROOT_FOLDER_ID }}
-        run: node ../../scripts/packaging/render-gdrive-gateway.mjs
+        run: |
+          [[ "$GCP_ARTIFACT_PROJECT_NUMBER" =~ ^[0-9]+$ ]] || exit 1
+          [[ "$GCP_ARTIFACT_PROJECT_ID" =~ ^[a-z][a-z0-9-]{4,28}[a-z0-9]$ ]] || exit 1
+          [[ "$GDRIVE_ARTIFACT_ROOT_FOLDER_ID" =~ ^[A-Za-z0-9_-]+$ ]] || exit 1
+          umask 077
+          set -o noclobber
+          envsubst '${GCP_ARTIFACT_PROJECT_NUMBER} ${GCP_ARTIFACT_PROJECT_ID}' \
+            < wrangler.template.jsonc > wrangler.jsonc
       - name: Deploy gateway
         working-directory: artifact-cf/gdrive-gateway
         env:

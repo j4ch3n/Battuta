@@ -80,14 +80,15 @@ choosing a result. External changes can race a lookup.
 After the owner confirms prerequisites and approves a release, dispatch
 **Deploy Google Drive gateway** on `main`. There is no revision input: the
 workflow checks out the SHA captured by the dispatch. It runs the frozen
-install, renderer tests, type generation, package tests, type checks and a
+install, type generation, package tests, type checks and a
 dummy-config dry run before the protected deployment job receives secrets.
 Releases are serialized. The deployment job rechecks the current remote `main`
 SHA after approval; if it changed, start a new dispatch rather than rerunning
 the stale one. Main can still advance between this check and the deployment;
 coordinate merges during the release window.
 
-The workflow renders its private config in the runner workspace and supplies
+The workflow uses `envsubst` to fill in only the Google project number and
+project ID in `wrangler.template.jsonc`. It supplies
 `ROOT_FOLDER_ID` via a restricted temporary JSON secrets file to Wrangler.
 Both are removed on success or failure. A forcibly terminated runner may not
 run cleanup; GitHub-hosted runners must be ephemeral. Neither file is an
