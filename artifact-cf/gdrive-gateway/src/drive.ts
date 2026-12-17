@@ -118,7 +118,11 @@ export class Drive {
 		private appId: string,
 	) {}
 
-	async #fetch(operation: 'search' | 'download' | 'upload' | 'delete', url: string, init?: RequestInit): Promise<Response> {
+	async #fetch(
+		operation: 'search' | 'download' | 'upload' | 'delete' | 'create_folder',
+		url: string,
+		init?: RequestInit,
+	): Promise<Response> {
 		let response: Response;
 		try {
 			response = await this.binding.fetch(url, init);
@@ -175,9 +179,31 @@ export class Drive {
 
 	async #folder(): Promise<string> {
 		const folders = await this.#search(this.root, this.appId);
+		if (folders.length === 0) {
+			const url = new URL(api);
+			url.searchParams.set('supportsAllDrives', 'true');
+			url.searchParams.set('fields', fields);
+			let created: RecordFile;
+			try {
+				created = await (
+					await this.#fetch('create_folder', url.toString(), {
+						method: 'POST',
+						headers: { 'Content-Type': 'application/json' },
+						body: JSON.stringify({ name: this.appId, mimeType: folderType, parents: [this.root] }),
+					})
+				).json();
+				verified(created, this.root, this.appId);
+				if (created.mimeType !== folderType) throw new Error();
+			} catch {
+				console.error('Drive folder creation failed');
+				throw new Error('Drive request failed');
+			}
+			// shortcut: concurrent first calls can create duplicates; add coordination if this becomes frequent.
+			return created.id;
+		}
 		if (folders.length !== 1 || folders[0].mimeType !== folderType) {
 			console.error('Drive folder lookup failed', {
-				reason: folders.length === 0 ? 'missing' : folders.length > 1 ? 'ambiguous' : 'not_folder',
+				reason: folders.length > 1 ? 'ambiguous' : 'not_folder',
 			});
 			throw new Error('Drive request failed');
 		}

@@ -22,10 +22,10 @@ service bindings. It has no public HTTP endpoint. Merging code does not deploy i
   [Cloudflare federated credential](https://developers.cloudflare.com/workers/configuration/federated-credentials/google-cloud/)
   with service-account impersonation; do not use a service-account key.
 - Use a Shared Drive and limit the service account's Drive access to the
-  approved tree. The owner creates exactly one direct `<root>/<appId>` folder
-  for each assignment. Do not automatically provision folders. The owner must
-  prevent external renames or moves during operations: folder lookup and writes
-  are not atomic.
+  approved tree. The gateway creates a missing direct `<root>/<appId>` folder
+  on first use. Concurrent first requests can create duplicate folders; subsequent
+  lookups fail until the owner resolves them. Prevent external renames or moves
+  during operations: folder lookup and writes are not atomic.
 - Only trusted maintainers may assign service-binding props or deploy callers.
   An `appId` syntax check does not establish entitlement. Assigning another
   app's ID grants access to that app's folder.
@@ -78,11 +78,11 @@ choosing a result. External changes can race a lookup.
 ## Diagnostics
 
 Enable Worker observability in Cloudflare to inspect gateway error logs. Failed
-Google requests log the operation (`search`, `upload`, `download`, or `delete`),
+Google requests log the operation (`search`, `create_folder`, `upload`, `download`, or `delete`),
 HTTP status, and an allowlisted Google error reason when available. Unknown,
 malformed, or oversized error responses are reported as `unknown`. Transport
 failures are logged separately without their exception messages. Folder lookup
-failures distinguish missing, ambiguous, and non-folder matches. RPC callers
+failures distinguish ambiguous and non-folder matches. RPC callers
 continue to receive generic errors. Logs do not include request URLs, folder or
 file names or IDs, credentials, content, or upstream error messages.
 

@@ -52,6 +52,12 @@ function fixture() {
 	const fetch = vi.fn(async (input: string, init?: RequestInit): Promise<Response> => {
 		const url = new URL(input);
 		if (url.pathname === '/drive/v3/files') {
+			if (init?.method === 'POST') {
+				const body = JSON.parse(init.body as string);
+				const created = { ...directory('created-dir', body.name), parents: body.parents, mimeType: body.mimeType };
+				files.push(created);
+				return Response.json(created);
+			}
 			const q = url.searchParams.get('q')!;
 			const match = /^'((?:\\.|[^'])*)' in parents and trashed = false(?: and name = '((?:\\.|[^'])*)')?$/.exec(q);
 			if (!match) throw new Error('bad query');
@@ -148,7 +154,6 @@ describe('Drive isolation', () => {
 	});
 
 	it.each([
-		[[], 'missing'],
 		[[directory('one', 'app-a'), directory('two', 'app-a')], 'ambiguous'],
 		[[item('one', 'app-a', 'root')], 'not_folder'],
 	])('logs application folder resolution failures without private identifiers', async (files, reason) => {
@@ -158,6 +163,48 @@ describe('Drive isolation', () => {
 			const a = new Gateway({ props: { appId: 'app-a' } } as never, { GOOGLE_DRIVE: { fetch }, ROOT_FOLDER_ID: 'root' } as never);
 			await expect(a.listFiles()).rejects.toThrow(/^Drive request failed$/);
 			expect(log).toHaveBeenCalledWith('Drive folder lookup failed', { reason });
+		} finally {
+			log.mockRestore();
+		}
+	});
+
+	it('creates a missing application folder once and reuses it', async () => {
+		const { gateway, files, fetch } = fixture();
+		const a = gateway('new-app');
+		expect(await a.listFiles()).toEqual([]);
+		expect(await a.listFiles()).toEqual([]);
+		expect(files.filter((file) => file.name === 'new-app')).toEqual([directory('created-dir', 'new-app')]);
+		const creations = fetch.mock.calls.filter(([, init]) => init?.method === 'POST');
+		expect(creations).toHaveLength(1);
+		expect(JSON.parse(creations[0][1]!.body as string)).toEqual({ name: 'new-app', mimeType: folder, parents: ['root'] });
+	});
+
+	it('rejects an invalid folder creation response', async () => {
+		const fetch = vi
+			.fn()
+			.mockResolvedValueOnce(Response.json({ files: [] }))
+			.mockResolvedValueOnce(Response.json(directory('bad', 'other')));
+		const a = new Gateway({ props: { appId: 'app-a' } } as never, { GOOGLE_DRIVE: { fetch }, ROOT_FOLDER_ID: 'root' } as never);
+		await expect(a.listFiles()).rejects.toThrow(/^Drive request failed$/);
+	});
+
+	it('sanitizes folder creation failures', async () => {
+		const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+		try {
+			const fetch = vi
+				.fn()
+				.mockResolvedValueOnce(Response.json({ files: [] }))
+				.mockResolvedValueOnce(
+					Response.json({ error: { errors: [{ reason: 'insufficientPermissions', message: 'private' }] } }, { status: 403 }),
+				);
+			const a = new Gateway({ props: { appId: 'app-a' } } as never, { GOOGLE_DRIVE: { fetch }, ROOT_FOLDER_ID: 'root' } as never);
+			await expect(a.listFiles()).rejects.toThrow(/^Drive request failed$/);
+			expect(log).toHaveBeenCalledWith('Drive request failed', {
+				operation: 'create_folder',
+				status: 403,
+				reason: 'insufficientPermissions',
+			});
+			expect(JSON.stringify(log.mock.calls)).not.toContain('private');
 		} finally {
 			log.mockRestore();
 		}
