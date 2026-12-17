@@ -25,8 +25,8 @@ Use research for missing evidence and draft-writing for substantial text draftin
    standalone project discovery, use project-management.
 2. State what the reader should understand and outline the connected explanation.
    Read [narrative](references/narrative.md) before drafting. Plain text is sufficient
-   for direct answers; use reading-first HTML for depth and slides for a requested
-   guided sequence. Do not invent an action for a learning request.
+    for direct answers; use reading-first HTML for depth. For a slide deck, prefer
+    the `notebooklm` skill. Do not invent an action for a learning request.
 3. Read [commands](references/commands.md), choose only capabilities the content
    needs, and initialize with explicit vendors. Work at the returned absolute draft
    directory. Libraries are available through the import map, not running demos.
@@ -51,7 +51,6 @@ Use research for missing evidence and draft-writing for substantial text draftin
 
 Read only the selected capabilities:
 
-- [Reveal](references/dependencies/reveal.md): guided slide decks.
 - [Chart.js](references/dependencies/chartjs.md): quantitative charts.
 - [Three.js](references/dependencies/three.md): spatial relationships needing 3D.
 - [Mermaid](references/dependencies/mermaid.md): static text-defined diagrams.

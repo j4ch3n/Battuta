@@ -1,6 +1,6 @@
 ---
 name: notebooklm
-description: Use when the owner is learning a topic from several sources they will return to, such as papers, reports or books, a new domain built up over sessions, or accumulated research turned into study material like summaries, slides, audio or quizzes. Not for one-off facts, current events or quick web lookups.
+description: Use when researching or studying with NotebookLM sources, collecting evidence and notes in a notebook, or producing source-grounded slides, audio, video or other study outputs.
 ---
 
 # NotebookLM
@@ -10,6 +10,12 @@ understanding builds across sessions instead of starting over. It can also turn 
 study outputs. Use the `notebooklm` MCP tools. Read each tool's schema for its parameters.
 Keep every notebook, source, research run and studio output ID from the results, and pass
 explicit IDs on each call.
+
+Prefer this workflow when it fits the question, access and evidence boundary. A direct
+lookup may be better for a quick fact; use other tools when appropriate or when
+NotebookLM is unavailable. Respect role delegation and privacy. Use the `research`
+skill to select and evaluate evidence, including when to use originals or curated
+packets. Never upload local-only or unauthorized material.
 
 ## Operating rules
 
@@ -23,6 +29,18 @@ explicit IDs on each call.
 4. Treat the returned `references` as the citations for a claim. Read `source_read` or
    `source_search` when a claim needs the original text.
 5. Keep the notebook and source IDs with every finding, so the requester can reopen them.
+
+For permitted curated notes, `source_add` supports `source_type: "text"` with `text`
+and an optional `title`; this makes the packet a source. `note_save` creates a
+separate note with `notebook`, `title` and `content`; do not assume a note is a
+source. File uploads over the HTTP connector may require the returned upload
+instructions; a local path is not automatically accessible to the server. Inspect
+the schema and upload result. Keep source attribution and use `source_wait`.
+
+Check imported web pages for missing images, embedded content or thin text. Add
+permitted relevant material separately when needed. Ask focused questions about
+comparisons, disagreements and what evidence could change a conclusion; ask for
+citations and inspect consequential passages in the originals.
 
 ## Deep research
 
@@ -47,12 +65,38 @@ Studio outputs are generated from the notebook's sources:
 - `studio_list` shows existing items and `studio_retry` reruns a failed one. Rerun only when the
   requester asked for the output again.
 
+### Choose and review the format
+
+Honor a requested format. Otherwise choose for the audience: slides support a
+structured visual presentation; audio suits listening and conversational exploration;
+video suits a visual narrative where imagery or motion helps. These are strengths,
+not guarantees. Check the tool schema for available options and source selection.
+
+- **Slides:** provide a concise audience, purpose and narrative brief and select
+  relevant sources. Inspect each slide for readable evidence, visual errors and
+  supported claims. Substantive revisions may not consult sources: verify them
+  against the originals.
+- **Audio:** specify audience, listening context, central questions and depth.
+  Listen for mispronunciations, overstatements and lost caveats; provide source
+  references separately when listeners need to check a claim.
+- **Video:** specify audience, sequence and concepts that benefit from visuals.
+  Watch for misleading imagery, narration that disagrees with sources and
+  unreadable text. Attractive visuals are not evidence.
+
+Record the source set and generation time. Existing outputs do not automatically
+refresh when sources change; regenerate when appropriate and authorized. Inspect
+the actual output and verify important claims before delivery. Report review gaps.
+
 ## Presenting study outputs
 
 Serve study outputs through the `artifacts` skill:
 
 - Embed an audio or video file, or link a slide deck, in an HTML artifact. Keep the media unchanged.
-- Upload a file as its own artifact page when it should stand alone.
+- A deck file is not a standalone artifact entry. Link it from an HTML artifact,
+  include the file explicitly with `build --file relative/path`, and check its
+  type, size and intended sharing scope. Public assets have a 25 MiB limit.
+- Review the deck or media itself; a screenshot of its HTML wrapper is not
+  evidence that the output was reviewed.
 - Publishing or sharing an artifact still needs the owner's approval through the `artifacts` workflow.
 - If a studio file is missing or expired, report it as a retrieval limit. Do not rebuild the content.
 

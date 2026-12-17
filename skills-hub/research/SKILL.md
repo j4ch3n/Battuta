@@ -15,6 +15,11 @@ Build an evidence-backed understanding before choosing how to present it. Scale
 the investigation to the question: a narrow source check needs a direct answer,
 not a research ceremony. Local-only requests stay local.
 
+Prefer the `notebooklm` skill for suitable research when access, privacy and the
+evidence boundary allow it. A direct lookup can be better for a quick fact; use
+other tools when they fit better or NotebookLM is unavailable. Follow the role's
+delegation rules; this preference grants no tool access.
+
 ## Workflow
 
 1. **Frame the question.** Identify the purpose, existing knowledge, constraints

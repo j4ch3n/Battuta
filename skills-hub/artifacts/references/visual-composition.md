@@ -12,8 +12,7 @@ Do not encode status by color alone. Inspect supplied images and preserve credit
 
 Base CSS owns reading layout. Each extension owns its scoped host/controls and
 responsive treatment; copied styles are editable. Keep internal SVG/canvas sizing
-intact. Reveal's embedded host needs a bounded height; use `embedded: true` so a
-deck does not take over the document.
+intact.
 
 Slides carry one consequential point each. Use a readable claim, evidence and
 transition; split overflow rather than shrinking text indefinitely. Inspect every

@@ -6,6 +6,19 @@ from fastapi.testclient import TestClient
 from battuta_artifacts.app import create_app
 
 
+def test_published_bundle_serves_its_own_retired_vendor_asset(bundle):
+    assert bundle.init("--vendor", "mermaid").exit_code == 0
+    asset = bundle.directory / "vendor/reveal.css"
+    asset.write_text(".reveal { color: red; }")
+    assert bundle.build("--file", "vendor/reveal.css").exit_code == 0
+    assert bundle.publish().exit_code == 0
+    asset.write_text("changed working file")
+
+    response = bundle.get("vendor/reveal.css")
+    assert response.status_code == 200
+    assert response.text == ".reveal { color: red; }"
+
+
 def test_publication_allows_only_the_generated_runtime_files(bundle):
     assert bundle.init("--vendor", "live-diagram").exit_code == 0
 

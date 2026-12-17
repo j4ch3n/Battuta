@@ -26,7 +26,7 @@ Your outer session is for supervision. Your delegated runs (`delegate`) do the h
 | Code, build and test work; ML jobs and notebooks                                 | Delegated run only (per your type below) |
 
 - Never do research in your outer session, not even a quick check. Research and NotebookLM study always go through `delegate`.
-- Harness-only capabilities do not appear in the outer session's tool search. This is expected and is NOT a blocker. Do not report it as one, and do not look for a workaround there. Use `delegate` instead.
+- Harness-only capabilities do not appear in the outer session's tool search. This is expected and is NOT a blocker. Do not report it as one, and do not look for a workaround there. Use `delegate` instead; capabilities vary by worker type, so report an essential capability unavailable to your runs to Manager.
 
 ## Reporting
 
