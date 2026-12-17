@@ -13,6 +13,20 @@ inspect the authoritative source and answer directly. For a substantial question
 choose a bounded depth/tool budget appropriate to the request; a stopping point is
 not permission for indefinite autonomous research or extra agent orchestration.
 
+## Select and curate sources
+
+Choose source by source. Supply a permitted original when it is relevant as a
+whole and full context matters. Curate a packet when useful evidence is scattered,
+only part is relevant, or the full original is not appropriate to upload. Use
+both where useful and permitted; if neither can be uploaded, keep the material
+outside NotebookLM and report the limitation. Never upload private material beyond
+the request's authority; local-only work stays local.
+
+Make a named-source quote file with each original's title, link, date and page or
+section. Separate verbatim quotes, observations and interpretation; include
+relevant counterevidence and open questions. A packet is a selection, not a
+replacement for context: verify important claims and qualifications in originals.
+
 ## Discover perspectives from evidence
 
 Inspect primary sources and adjacent practices before selecting lenses. Good

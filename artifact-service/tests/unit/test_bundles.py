@@ -17,7 +17,8 @@ from battuta_artifacts.vendors import select_vendors
 ASSETS = Path(__file__).parents[2] / "src/battuta_artifacts/assets"
 
 
-@pytest.mark.parametrize("args", [(), ("--vendor", "unknown")], ids=["no-vendor", "unknown-vendor"])
+@pytest.mark.parametrize("args", [(), ("--vendor", "unknown"), ("--vendor", "reveal")],
+                         ids=["no-vendor", "unknown-vendor", "retired-reveal"])
 def test_invalid_vendor_selection_creates_no_draft(bundle, args):
     result = bundle.init(*args)
 

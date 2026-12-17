@@ -25,8 +25,8 @@ Use research for missing evidence and draft-writing for substantial text draftin
    standalone project discovery, use project-management.
 2. State what the reader should understand and outline the connected explanation.
    Read [narrative](references/narrative.md) before drafting. Plain text is sufficient
-   for direct answers; use reading-first HTML for depth and slides for a requested
-   guided sequence. Do not invent an action for a learning request.
+    for direct answers; use reading-first HTML for depth. For a slide deck, prefer
+    the `notebooklm` skill. Do not invent an action for a learning request.
 3. Read [commands](references/commands.md), choose only capabilities the content
    needs, and initialize with explicit vendors. Work at the returned absolute draft
    directory. Libraries are available through the import map, not running demos.
@@ -51,7 +51,6 @@ Use research for missing evidence and draft-writing for substantial text draftin
 
 Read only the selected capabilities:
 
-- [Reveal](references/dependencies/reveal.md): guided slide decks.
 - [Chart.js](references/dependencies/chartjs.md): quantitative charts.
 - [Three.js](references/dependencies/three.md): spatial relationships needing 3D.
 - [Mermaid](references/dependencies/mermaid.md): static text-defined diagrams.
@@ -61,23 +60,11 @@ Read only the selected capabilities:
 - [Anime.js](references/dependencies/animejs.md): author-owned explanatory motion.
 - [Leaflet](references/dependencies/leaflet.md): maps of places, routes and trails. The template provides the library and tiles; maps are made only with `add-map`.
 
-The shared theme loads first, then base CSS, then each selected/required extension's local CSS once.
-The theme supplies the article layout (`page`, `article-head`, `headline`, `standfirst`,
-`article-body`, `prose`) and the project colour as `--paint`/`--ink`; build on them rather than
-replacing them.
-These editable files provide scoped host styles and pinned upstream CSS imports
-where needed. CSS/fonts may load eagerly; JS stays lazy. Do not add duplicate
-upstream links or global SVG/canvas overrides. Keep the inline import map and its
-private JSON companion synchronized manually after edits.
-
-Use `replace-files` with the complete desired runtime set when adding/removing
-assets. Never recursively share a folder, private notes, credentials or unrelated
-sources. Served content comes only from built versions: edits to working files reach the public only after `build` and `publish`, and a published version can be served again with `rollback`.
-To keep a project repository file git-tracked, link it into the bundle as a leaf
-symlink whose target is a regular file inside the owning project's code checkout.
-Other symlinks, directory symlinks, symlinked parent folders, FIFOs, devices and
-dangling links are rejected at build.
-Hidden paths (any dot-prefixed component) are never served; unknown or hidden paths return 404 pages.
+Build on the shared theme and scoped extension styles as described in
+[visual composition](references/visual-composition.md). Follow
+[commands](references/commands.md) for the complete runtime file set, asset
+paths and supported symlinks. Never share private notes, credentials or unrelated
+sources.
 
 ## Existing Markdown and withdrawal
 

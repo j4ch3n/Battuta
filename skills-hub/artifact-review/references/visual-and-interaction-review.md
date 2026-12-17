@@ -15,8 +15,8 @@ multiple diagram mounts. An illustration must not be labeled live telemetry.
 Color alone must not carry meaning; text should still explain the result without JS.
 
 Base CSS and extension CSS should coexist without changing unrelated prose or
-library-owned SVG sizing. Inspect Reveal containment and live-diagram zoom when
-those capabilities are used. Source checks or mocked tests do not prove actual
+library-owned SVG sizing. Inspect live-diagram zoom when that capability is used.
+Source checks or mocked tests do not prove actual
 browser/CDN compatibility; say what remains unverified.
 
 Inspect the exact intended runtime allowlist and publication authority. Private
