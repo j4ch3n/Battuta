@@ -1,12 +1,4 @@
 /* Shared paint-chip theme: artifact server pages and newly initialised bundles. */
-@font-face {
-  font-family: "Gabarito";
-  font-style: normal;
-  font-weight: 400 900;
-  font-display: swap;
-  src: url("fonts/gabarito-latin.woff2") format("woff2");
-}
-
 :root {
   color-scheme: light;
   --white: #fff;
@@ -21,7 +13,9 @@
   /* Project colour; pages and bundles set these per project. */
   --paint: var(--black);
   --ink: var(--white);
-  --font: "Gabarito", "Helvetica Neue", Arial, sans-serif;
+  --font:
+    "Gabarito", "Gabarito Mirror", "Noto Sans SC", "Noto Sans SC Mirror", "Noto Sans TC",
+    "Noto Sans TC Mirror", "Helvetica Neue", Arial, sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --radius: 22px;
   --gutter: clamp(1rem, 4vw, 2.75rem);

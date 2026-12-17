@@ -113,13 +113,6 @@ def create_app(path: Path | None = None) -> FastAPI:
     def theme_styles():
         return stylesheet("theme.css")
 
-    @app.get("/artifacts/fonts/{font_name}")
-    def catalog_font(font_name: str):
-        if font_name != "gabarito-latin.woff2":
-            raise HTTPException(404, "Font not found")
-        return FileResponse(Path(__file__).parent / "assets/fonts" / font_name, media_type="font/woff2",
-                            headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
-
     @app.get("/artifacts/events")
     async def catalog_events():
         return EventSourceResponse(events.stream(), ping=15, send_timeout=30, headers={"Cache-Control": "no-store"})

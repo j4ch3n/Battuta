@@ -60,16 +60,12 @@ def _style(vendor: Vendor) -> bytes:
 
 THEME_FILES = (
     BundleFile(path="theme.css", purpose="Shared artifact theme: colours, type and article styles.", serve=True),
-    BundleFile(path="fonts/gabarito-latin.woff2", purpose="Gabarito font used by the theme.", serve=True),
 )
 
 
 def _notice(vendors: tuple[Vendor, ...]) -> bytes:
     root = Path(__file__).parent / "authoring"
-    fonts = Path(__file__).parent / "assets/fonts"
-    sections = ["Third-party dependencies\n",
-                "Gabarito font (theme)\nSource: https://github.com/naipefoundry/gabarito\n",
-                _resource(fonts, "Gabarito-OFL.txt").decode("utf-8").strip() + "\n"]
+    sections = ["Third-party dependencies\n"]
     included = set()
     for vendor in vendors:
         sections.append(f"{vendor.name} {vendor.version}\nSource: {vendor.source}\n")

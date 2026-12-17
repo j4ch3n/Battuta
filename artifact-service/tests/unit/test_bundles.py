@@ -117,11 +117,11 @@ def test_live_diagram_bundle_links_resolved_css_and_matching_import_maps(bundle)
         "index.html",
         "styles.css",
         "index.js",
+        "fonts.js",
         "vendor/importmap.json",
         "vendor/mermaid.css",
         "vendor/live-diagram.css",
         "theme.css",
-        "fonts/gabarito-latin.woff2",
         "NOTICE.txt",
     }
     assert [vendor["name"] for vendor in payload["vendors"]] == ["mermaid", "live-diagram"]
@@ -131,8 +131,8 @@ def test_live_diagram_bundle_links_resolved_css_and_matching_import_maps(bundle)
     html = (bundle.directory / "index.html").read_text()
     assert html.index('href="theme.css"') < html.index('href="styles.css"') < html.index('href="vendor/mermaid.css"')
     assert (bundle.directory / "theme.css").read_bytes() == (ASSETS / "theme.css").read_bytes()
-    assert (bundle.directory / "fonts/gabarito-latin.woff2").read_bytes()[:4] == b"wOF2"
-    assert "SIL Open Font License" in (bundle.directory / "NOTICE.txt").read_text()
+    assert 'src="fonts.js"' in html
+    assert not (bundle.directory / "fonts").exists()
     assert f'--paint: {project_colour("procurement")["paint"]}' in html
     assert html.index('href="vendor/mermaid.css"') < html.index('href="vendor/live-diagram.css"')
     inline_map = json.loads(re.search(r'<script type="importmap">(.*?)</script>', html, re.DOTALL).group(1))

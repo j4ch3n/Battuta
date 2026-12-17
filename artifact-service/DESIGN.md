@@ -68,5 +68,5 @@ pastels and coloured page backgrounds as artificial.
 Native links and buttons, visible black focus outlines, `aria-expanded` on the chip and deck, reduced
 motion and forced colours. Live updates reuse nodes and keep open state and meaningful focus.
 [theme.css](src/battuta_artifacts/assets/theme.css) owns tokens and shared styles;
-[catalog.css](src/battuta_artifacts/assets/catalog.css) owns the home grid and deck. Gabarito is
-self-hosted; its source and licence are recorded under [fonts](src/battuta_artifacts/assets/fonts/).
+[catalog.css](src/battuta_artifacts/assets/catalog.css) owns the home grid and deck. New artifact
+bundles load their fonts externally and fall back to system fonts.
