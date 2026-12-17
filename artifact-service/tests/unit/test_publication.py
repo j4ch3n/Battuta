@@ -13,7 +13,7 @@ def test_publication_allows_only_the_generated_runtime_files(bundle):
 
     assert result.exit_code == 0, result.output
     published = json.loads(result.output)["artifact"]
-    assert set(published["files"]) == {"index.html", "styles.css", "index.js", "theme.css", "fonts/gabarito-latin.woff2",
+    assert set(published["files"]) == {"index.html", "styles.css", "index.js", "fonts.js", "theme.css",
                                        "vendor/mermaid.css", "vendor/live-diagram.css"}
     with TestClient(create_app(bundle.store.path)) as client:
         for path in published["files"]:

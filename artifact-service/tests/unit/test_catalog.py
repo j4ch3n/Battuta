@@ -99,8 +99,8 @@ def test_project_names_are_escaped_and_do_not_collide_with_unassigned(http):
 
 @pytest.mark.parametrize(
     ("path", "media"),
-    [("catalog.css", "text/css"), ("theme.css", "text/css"), ("fonts/gabarito-latin.woff2", "font/woff2")],
-    ids=["catalog-stylesheet", "theme-stylesheet", "font"],
+    [("catalog.css", "text/css"), ("theme.css", "text/css")],
+    ids=["catalog-stylesheet", "theme-stylesheet"],
 )
 def test_packaged_stylesheet_and_fonts_are_served(http, path, media):
     response = http.client().get(f"/artifacts/{path}")

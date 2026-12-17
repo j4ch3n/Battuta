@@ -8,6 +8,7 @@
       "serve": true
     },
     { "path": "index.js", "purpose": "Inert module entry for authored imports.", "serve": true },
+    { "path": "fonts.js", "purpose": "Load the theme fonts with a CDN fallback.", "serve": true },
     {
       "path": "vendor/importmap.json",
       "purpose": "Editable import-map companion.",
