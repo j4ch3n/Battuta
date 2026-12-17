@@ -14,6 +14,14 @@ Base CSS owns reading layout. Each extension owns its scoped host/controls and
 responsive treatment; copied styles are editable. Keep internal SVG/canvas sizing
 intact.
 
+The shared theme loads before base CSS and each selected or required extension's
+local CSS. It provides the article layout (`page`, `article-head`, `headline`,
+`standfirst`, `article-body`, `prose`) and project colour as `--paint`/`--ink`.
+Build on it rather than replacing it. Load each extension stylesheet once; do not
+add duplicate upstream links or global SVG/canvas overrides. CSS and fonts may
+load eagerly; keep JS lazy. Keep the inline import map and its private JSON
+companion synchronized after edits.
+
 Slides carry one consequential point each. Use a readable claim, evidence and
 transition; split overflow rather than shrinking text indefinitely. Inspect every
 slide and print output. Phone and desktop screenshots reveal problems DOM checks

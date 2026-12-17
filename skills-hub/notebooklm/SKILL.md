@@ -42,6 +42,27 @@ permitted relevant material separately when needed. Ask focused questions about
 comparisons, disagreements and what evidence could change a conclusion; ask for
 citations and inspect consequential passages in the originals.
 
+## Curate a useful notebook
+
+- Organize a notebook around a question or connected project, not a file type.
+  Start with relevant sources and add material that fills a gap or tests an
+  alternative; a larger collection is not necessarily better evidence.
+- Use authorized originals when their context matters. For scattered excerpts,
+  make a focused text source with the author, title, date, original location and
+  page or section beside each quote. Label your interpretation separately. Use
+  both originals and packets when useful; a packet is not a substitute for
+  checking the original.
+- Inspect what was imported: web pages omit embedded media, YouTube imports use
+  transcripts, and Google files omit comments and footnotes. If a missing figure,
+  table or passage matters, inspect the original and add authorized context.
+- Inventory which sources address the question before synthesizing. Ask one
+  focused question at a time: extract claims and limitations, compare agreement
+  and disagreement, then ask what the sources cannot answer or what would change
+  the conclusion. Name or select relevant sources to narrow the question.
+- Trace important citations to their passages and check context, dates, units and
+  scope. Keep an attributed note of verified findings and open questions; a saved
+  note is not automatically an uploaded source.
+
 ## Deep research
 
 Deep research can run for 15–30 minutes or more. Start it with `research_start` and keep the
@@ -58,8 +79,9 @@ Studio outputs are generated from the notebook's sources:
 - Start a generation with `studio_generate`. Supported outputs include slide decks, audio, video,
   infographics, reports, mind maps, data tables, quizzes and flashcards. Use the schema for the
   options each type accepts, such as format or style.
-- Poll `studio_status` until the item is `completed`. Proceed only on `completed`; `failed` and
-  `removed` items are not usable. A `not_found` result may be a short listing delay.
+- For asynchronous generations, poll `studio_status` until the item is `completed`. Proceed only
+  on `completed`; `failed` and `removed` items are not usable. A `not_found` result may be a
+  short listing delay. Mind maps return synchronously with a map ID and tree instead of a task ID.
 - Fetch a finished item with `studio_download` into a file path. Keep the artifact ID with the file.
 - Video and other long generations can take tens of minutes. Ask the owner before starting one.
 - `studio_list` shows existing items and `studio_retry` reruns a failed one. Rerun only when the
@@ -82,6 +104,20 @@ not guarantees. Check the tool schema for available options and source selection
 - **Video:** specify audience, sequence and concepts that benefit from visuals.
   Watch for misleading imagery, narration that disagrees with sources and
   unreadable text. Attractive visuals are not evidence.
+- **Infographics:** use for a compact visual summary. Specify the audience,
+  key relationships and desired orientation; check labels, numbers and visual
+  comparisons against the sources.
+- **Reports:** use for a structured briefing, study guide or other written
+  synthesis. Specify the question and intended reader; check citations, omissions
+  and whether conclusions exceed the evidence.
+- **Data tables:** use to extract comparable facts across sources. Specify rows,
+  columns, units and missing-value treatment; verify every consequential cell and
+  do not force incompatible measures into a comparison.
+- **Mind maps:** use to explore concepts and relationships, not to prove them.
+  Check links and hierarchy against the sources and flag speculative connections.
+- **Quizzes and flashcards:** use for recall and practice. Specify audience,
+  difficulty and concepts; check answers, ambiguous questions and explanations
+  against the sources.
 
 Record the source set and generation time. Existing outputs do not automatically
 refresh when sources change; regenerate when appropriate and authorized. Inspect

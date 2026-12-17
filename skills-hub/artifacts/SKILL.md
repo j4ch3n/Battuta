@@ -60,23 +60,11 @@ Read only the selected capabilities:
 - [Anime.js](references/dependencies/animejs.md): author-owned explanatory motion.
 - [Leaflet](references/dependencies/leaflet.md): maps of places, routes and trails. The template provides the library and tiles; maps are made only with `add-map`.
 
-The shared theme loads first, then base CSS, then each selected/required extension's local CSS once.
-The theme supplies the article layout (`page`, `article-head`, `headline`, `standfirst`,
-`article-body`, `prose`) and the project colour as `--paint`/`--ink`; build on them rather than
-replacing them.
-These editable files provide scoped host styles and pinned upstream CSS imports
-where needed. CSS/fonts may load eagerly; JS stays lazy. Do not add duplicate
-upstream links or global SVG/canvas overrides. Keep the inline import map and its
-private JSON companion synchronized manually after edits.
-
-Use `replace-files` with the complete desired runtime set when adding/removing
-assets. Never recursively share a folder, private notes, credentials or unrelated
-sources. Served content comes only from built versions: edits to working files reach the public only after `build` and `publish`, and a published version can be served again with `rollback`.
-To keep a project repository file git-tracked, link it into the bundle as a leaf
-symlink whose target is a regular file inside the owning project's code checkout.
-Other symlinks, directory symlinks, symlinked parent folders, FIFOs, devices and
-dangling links are rejected at build.
-Hidden paths (any dot-prefixed component) are never served; unknown or hidden paths return 404 pages.
+Build on the shared theme and scoped extension styles as described in
+[visual composition](references/visual-composition.md). Follow
+[commands](references/commands.md) for the complete runtime file set, asset
+paths and supported symlinks. Never share private notes, credentials or unrelated
+sources.
 
 ## Existing Markdown and withdrawal
 
