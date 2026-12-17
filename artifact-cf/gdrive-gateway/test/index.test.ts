@@ -2,6 +2,13 @@ import { describe, expect, it, vi } from "vitest";
 import Gateway from "../src/index";
 import { env, exports as workerExports } from "cloudflare:workers";
 
+it("returns an empty 404 for HTTP requests to the RPC gateway", async () => {
+  const gateway = workerExports.default({ props: { appId: "app-a" } });
+  const response = await gateway.fetch("https://gateway.invalid/listFiles");
+  expect(response.status).toBe(404);
+  expect(await response.text()).toBe("");
+});
+
 describe("gateway props", () => {
   it.each([undefined, null, {}, { appId: "" }, { appId: "App" }, { appId: 1 }])(
     "rejects invalid props before calling Drive: %j",
@@ -80,6 +87,7 @@ it("streams download through RPC without exposing upstream headers", async () =>
       "constructor",
       "deleteFile",
       "downloadFile",
+      "fetch",
       "listFiles",
       "statFile",
       "uploadFile",

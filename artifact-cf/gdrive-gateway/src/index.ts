@@ -3,6 +3,11 @@ import { Drive, validateName, validateUpload } from "./drive";
 import type { FileMetadata } from "./drive";
 
 export default class GDriveGateway extends WorkerEntrypoint<Env, { appId: string }> {
+  // Cloudflare requires an event handler, but Drive access is RPC-only.
+  fetch(): Response {
+    return new Response(null, { status: 404 });
+  }
+
   #drive(): Drive {
     const appId = this.ctx.props?.appId;
     if (typeof appId !== "string" || !/^[a-z0-9-]+$/.test(appId)) {
