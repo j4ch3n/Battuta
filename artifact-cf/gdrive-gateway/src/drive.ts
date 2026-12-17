@@ -19,6 +19,42 @@ const folderType = 'application/vnd.google-apps.folder';
 const nativePrefix = 'application/vnd.google-apps.';
 const fields = 'id,name,mimeType,parents,trashed,size,modifiedTime';
 const api = 'https://www.googleapis.com/drive/v3/files';
+const googleReasons = new Set([
+	'authError',
+	'insufficientPermissions',
+	'forbidden',
+	'notFound',
+	'rateLimitExceeded',
+	'userRateLimitExceeded',
+	'storageQuotaExceeded',
+	'dailyLimitExceeded',
+	'backendError',
+	'invalid',
+]);
+
+async function errorReason(response: Response): Promise<string> {
+	const reader = response.body?.getReader();
+	if (!reader) return 'unknown';
+	let text = '';
+	let size = 0;
+	const decoder = new TextDecoder();
+	try {
+		while (true) {
+			const chunk = await reader.read();
+			if (chunk.done) break;
+			size += chunk.value.byteLength;
+			if (size > 8192) return 'unknown';
+			text += decoder.decode(chunk.value, { stream: true });
+		}
+		const data = JSON.parse(text + decoder.decode()) as { error?: { errors?: { reason?: unknown }[] } };
+		const reason = data?.error?.errors?.[0]?.reason;
+		return typeof reason === 'string' && googleReasons.has(reason) ? reason : 'unknown';
+	} catch {
+		return 'unknown';
+	} finally {
+		void reader.cancel().catch(() => {});
+	}
+}
 
 export function validateName(name: unknown): asserts name is string {
 	if (typeof name !== 'string' || !name || name === '.' || name === '..' || /[/\\\x00-\x1f\x7f]/.test(name)) {
@@ -82,14 +118,23 @@ export class Drive {
 		private appId: string,
 	) {}
 
-	async #fetch(url: string, init?: RequestInit): Promise<Response> {
+	async #fetch(
+		operation: 'search' | 'download' | 'upload' | 'delete' | 'create_folder',
+		url: string,
+		init?: RequestInit,
+	): Promise<Response> {
+		let response: Response;
 		try {
-			const response = await this.binding.fetch(url, init);
-			if (!response.ok) throw new Error();
-			return response;
+			response = await this.binding.fetch(url, init);
 		} catch {
+			console.error('Drive transport failed', { operation });
 			throw new Error('Drive request failed');
 		}
+		if (!response.ok) {
+			console.error('Drive request failed', { operation, status: response.status, reason: await errorReason(response) });
+			throw new Error('Drive request failed');
+		}
+		return response;
 	}
 
 	async #search(parent: string, name?: string): Promise<RecordFile[]> {
@@ -109,7 +154,7 @@ export class Drive {
 			if (page) url.searchParams.set('pageToken', page);
 			let result: { files?: RecordFile[]; nextPageToken?: string; incompleteSearch?: boolean };
 			try {
-				result = await (await this.#fetch(url.toString())).json();
+				result = await (await this.#fetch('search', url.toString())).json();
 			} catch {
 				throw new Error('Drive request failed');
 			}
@@ -134,7 +179,34 @@ export class Drive {
 
 	async #folder(): Promise<string> {
 		const folders = await this.#search(this.root, this.appId);
-		if (folders.length !== 1 || folders[0].mimeType !== folderType) throw new Error('Drive request failed');
+		if (folders.length === 0) {
+			const url = new URL(api);
+			url.searchParams.set('supportsAllDrives', 'true');
+			url.searchParams.set('fields', fields);
+			let created: RecordFile;
+			try {
+				created = await (
+					await this.#fetch('create_folder', url.toString(), {
+						method: 'POST',
+						headers: { 'Content-Type': 'application/json' },
+						body: JSON.stringify({ name: this.appId, mimeType: folderType, parents: [this.root] }),
+					})
+				).json();
+				verified(created, this.root, this.appId);
+				if (created.mimeType !== folderType) throw new Error();
+			} catch {
+				console.error('Drive folder creation failed');
+				throw new Error('Drive request failed');
+			}
+			// shortcut: concurrent first calls can create duplicates; add coordination if this becomes frequent.
+			return created.id;
+		}
+		if (folders.length !== 1 || folders[0].mimeType !== folderType) {
+			console.error('Drive folder lookup failed', {
+				reason: folders.length > 1 ? 'ambiguous' : 'not_folder',
+			});
+			throw new Error('Drive request failed');
+		}
 		return folders[0].id;
 	}
 
@@ -179,7 +251,7 @@ export class Drive {
 		const url = new URL(`${api}/${file.id}`);
 		url.searchParams.set('alt', 'media');
 		url.searchParams.set('supportsAllDrives', 'true');
-		const response = await this.#fetch(url.toString());
+		const response = await this.#fetch('download', url.toString());
 		const headers = new Headers({
 			'Content-Type': info.contentType,
 			'Last-Modified': new Date(info.modifiedTime).toUTCString(),
@@ -258,7 +330,7 @@ export class Drive {
 		url.searchParams.set('supportsAllDrives', 'true');
 		url.searchParams.set('fields', fields);
 		try {
-			const response = await this.#fetch(url.toString(), {
+			const response = await this.#fetch('upload', url.toString(), {
 				method: existing ? 'PATCH' : 'POST',
 				headers: { 'Content-Type': `multipart/related; boundary=${boundary}` },
 				body,
@@ -278,7 +350,7 @@ export class Drive {
 		const file = await this.#required(parent, name);
 		const url = new URL(`${api}/${file.id}`);
 		url.searchParams.set('supportsAllDrives', 'true');
-		await this.#fetch(url.toString(), {
+		await this.#fetch('delete', url.toString(), {
 			method: 'PATCH',
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify({ trashed: true }),
