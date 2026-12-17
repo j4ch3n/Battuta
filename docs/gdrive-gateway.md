@@ -75,6 +75,17 @@ an existing same-name file or create a new one. Deletion moves the file to
 Trash. Duplicate matching names and incomplete searches fail rather than
 choosing a result. External changes can race a lookup.
 
+## Diagnostics
+
+Enable Worker observability in Cloudflare to inspect gateway error logs. Failed
+Google requests log the operation (`search`, `upload`, `download`, or `delete`),
+HTTP status, and an allowlisted Google error reason when available. Unknown,
+malformed, or oversized error responses are reported as `unknown`. Transport
+failures are logged separately without their exception messages. Folder lookup
+failures distinguish missing, ambiguous, and non-folder matches. RPC callers
+continue to receive generic errors. Logs do not include request URLs, folder or
+file names or IDs, credentials, content, or upstream error messages.
+
 ## Manual release
 
 After the owner confirms prerequisites and approves a release, dispatch
