@@ -13,7 +13,7 @@ export default class GDriveGateway extends WorkerEntrypoint<Env, { appId: string
 		if (typeof appId !== 'string' || !/^[a-z0-9-]+$/.test(appId)) {
 			throw new Error('Invalid app');
 		}
-		return new Drive(this.env.GOOGLE_DRIVE, this.env.ROOT_FOLDER_ID, appId);
+		return new Drive(this.env, this.env.GDRIVE_ARTIFACT_ROOT_FOLDER_ID, appId);
 	}
 
 	async listFiles(): Promise<FileMetadata[]> {

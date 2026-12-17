@@ -9,40 +9,22 @@ service bindings. It has no public HTTP endpoint. Merging code does not deploy i
   `main` branch, require an authorized reviewer, and restrict who can dispatch
   workflows and modify the environment. Configure these protections **before**
   adding production secrets; the workflow cannot create or enforce them itself.
-- Add these five environment secrets: `CLOUDFLARE_API_TOKEN`,
-  `CLOUDFLARE_ACCOUNT_ID`, `GCP_ARTIFACT_PROJECT_NUMBER`,
-  `GCP_ARTIFACT_PROJECT_ID`, and `GDRIVE_ARTIFACT_ROOT_FOLDER_ID`. Give the
+- Add these six environment secrets: `CLOUDFLARE_API_TOKEN`,
+  `CLOUDFLARE_ACCOUNT_ID`, `GDRIVE_ARTIFACT_ROOT_FOLDER_ID`,
+  `GDRIVE_CLIENT_ID`, `GDRIVE_CLIENT_SECRET`, and `GDRIVE_REFRESH_TOKEN`. Give the
   Cloudflare token only the access needed to deploy this Worker. Do not put
   credentials, root folder IDs, or rendered configuration in the repository,
   logs, caches, or artifacts.
-- Confirm the Google setup with the owner before release. The proposed names
-  are workload identity pool `workers`, provider `cloudflare`, and service
-  account `gdrive-gateway@<project-id>.iam.gserviceaccount.com`. Enable the
-  required Google APIs, including Drive and IAM Credentials. Configure the
-  [Cloudflare federated credential](https://developers.cloudflare.com/workers/configuration/federated-credentials/google-cloud/)
-  with service-account impersonation; do not use a service-account key.
-- Use a Shared Drive and limit the service account's Drive access to the
-  approved tree. The gateway creates a missing direct `<root>/<appId>` folder
+- The owner supplies OAuth credentials and a refresh token for the personal
+  Google account with the required Drive API access. The OAuth grant is not
+  restricted to the configured folder; the Worker enforces that boundary.
+  The gateway creates a missing direct `<root>/<appId>` folder
   on first use. Concurrent first requests can create duplicate folders; subsequent
   lookups fail until the owner resolves them. Prevent external renames or moves
   during operations: folder lookup and writes are not atomic.
 - Only trusted maintainers may assign service-binding props or deploy callers.
   An `appId` syntax check does not establish entitlement. Assigning another
   app's ID grants access to that app's folder.
-
-### First Worker identity
-
-Cloudflare assigns a Worker ID on the first deployment. Before authorizing
-Drive access, the owner must establish the private Worker identity without
-enabling public routes, `workers.dev`, or preview URLs. Obtain its Worker ID
-from Cloudflare, then configure the Google provider to trust only that Worker
-ID with `assertion.execution == 'deployed'`, using the account's `/federated`
-issuer. Grant that principal `roles/iam.workloadIdentityUser` on the proposed
-service account and grant the service account access only to the approved Drive
-tree. Follow the current
-[Cloudflare federation instructions](https://developers.cloudflare.com/workers/configuration/federated-credentials/google-cloud/)
-for the identity handoff. Do not enable broad temporary trust or deploy from
-this checkout as a setup check.
 
 ## Trusted caller binding
 
@@ -81,10 +63,11 @@ Enable Worker observability in Cloudflare to inspect gateway error logs. Failed
 Google requests log the operation (`search`, `create_folder`, `upload`, `download`, or `delete`),
 HTTP status, and an allowlisted Google error reason when available. Unknown,
 malformed, or oversized error responses are reported as `unknown`. Transport
-failures are logged separately without their exception messages. Folder lookup
-failures distinguish ambiguous and non-folder matches. RPC callers
-continue to receive generic errors. Logs do not include request URLs, folder or
-file names or IDs, credentials, content, or upstream error messages.
+failures include the error name and a message with known credentials redacted;
+such messages may still contain other private information. Restrict log access.
+Folder lookup failures distinguish ambiguous and non-folder matches. RPC
+callers continue to receive generic errors. Upstream HTTP error bodies are
+reduced to allowlisted reasons.
 
 ## Manual release
 
@@ -98,12 +81,10 @@ SHA after approval; if it changed, start a new dispatch rather than rerunning
 the stale one. Main can still advance between this check and the deployment;
 coordinate merges during the release window.
 
-The workflow uses `envsubst` to fill in only the Google project number and
-project ID in `wrangler.template.jsonc`. It supplies
-`ROOT_FOLDER_ID` via a restricted temporary JSON secrets file to Wrangler.
-Both are removed on success or failure. A forcibly terminated runner may not
-run cleanup; GitHub-hosted runners must be ephemeral. Neither file is an
-artifact or cache input.
+The workflow validates all credentials before syncing the four Worker secrets,
+then deploys. For local development, supply `GDRIVE_ARTIFACT_ROOT_FOLDER_ID`,
+`GDRIVE_CLIENT_ID`, `GDRIVE_CLIENT_SECRET`, and `GDRIVE_REFRESH_TOKEN` in the
+gitignored `artifact-cf/gdrive-gateway/.dev.vars`. Never commit credentials.
 
 ### Post-release acceptance — owner only
 

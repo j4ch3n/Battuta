@@ -165,5 +165,5 @@ dist
 .env*
 !.env.example
 .wrangler/
-/wrangler.jsonc
+/wrangler.jsonc.pre-oauth-backup
 /worker-configuration.d.ts

@@ -2,6 +2,11 @@ import { describe, expect, it, vi } from 'vitest';
 import Gateway from '../src/index';
 import { env, exports as workerExports } from 'cloudflare:workers';
 
+vi.mock('../src/oauth', () => ({
+	driveFetch: (_env: unknown, url: string, init?: RequestInit) => fetch(url, init),
+	safeError: (error: Error) => ({ name: error.name, message: error.message }),
+}));
+
 it('returns an empty 404 for HTTP requests to the RPC gateway', async () => {
 	const gateway = workerExports.default({ props: { appId: 'app-a' } });
 	const response = await gateway.fetch('https://gateway.invalid/listFiles');
@@ -14,7 +19,7 @@ describe('gateway props', () => {
 		'rejects invalid props before calling Drive: %j',
 		async (props) => {
 			const fetch = vi.fn();
-			const gateway = new Gateway({ props } as never, { GOOGLE_DRIVE: { fetch }, ROOT_FOLDER_ID: 'root' } as never);
+			const gateway = new Gateway({ props } as never, (vi.stubGlobal('fetch', fetch), { GDRIVE_ARTIFACT_ROOT_FOLDER_ID: 'root' }) as never);
 			const calls = [
 				() => gateway.listFiles(),
 				() => gateway.statFile('x'),
@@ -71,7 +76,7 @@ it('streams download through RPC without exposing upstream headers', async () =>
 				: [file],
 		});
 	});
-	env.GOOGLE_DRIVE = { fetch } as never;
+	vi.stubGlobal('fetch', fetch);
 	try {
 		const gateway = workerExports.default({ props: { appId: 'app-a' } });
 		const response = await gateway.downloadFile('x');

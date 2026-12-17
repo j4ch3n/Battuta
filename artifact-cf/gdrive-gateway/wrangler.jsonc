@@ -1,0 +1,10 @@
+{
+	"name": "gdrive-gateway",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-12-16",
+	"workers_dev": false,
+	"preview_urls": false,
+	"secrets": {
+		"required": ["GDRIVE_ARTIFACT_ROOT_FOLDER_ID", "GDRIVE_CLIENT_ID", "GDRIVE_CLIENT_SECRET", "GDRIVE_REFRESH_TOKEN"],
+	},
+}
