@@ -1,3 +1,5 @@
+import { driveFetch, safeError } from './oauth';
+
 export interface FileMetadata {
 	name: string;
 	contentType: string;
@@ -32,17 +34,11 @@ const googleReasons = new Set([
 	'invalid',
 ]);
 
-// Temporary diagnostics can expose credentials and private data.
-function logException(context: string, error: unknown): void {
-	console.error(context, {
-		name: error instanceof Error ? error.name : undefined,
-		message: error instanceof Error ? error.message : String(error),
-		stack: error instanceof Error ? error.stack : undefined,
-		cause: error instanceof Error && error.cause !== undefined ? String(error.cause) : undefined,
-	});
+function logException(context: string, error: unknown, env: Env): void {
+	console.error(context, safeError(error, env));
 }
 
-async function errorReason(response: Response): Promise<string> {
+async function errorReason(response: Response, env: Env): Promise<string> {
 	const reader = response.body?.getReader();
 	if (!reader) return 'unknown';
 	let text = '';
@@ -59,11 +55,11 @@ async function errorReason(response: Response): Promise<string> {
 		const data = JSON.parse(text + decoder.decode()) as { error?: { errors?: { reason?: unknown }[] } };
 		const reason = data?.error?.errors?.[0]?.reason;
 		return typeof reason === 'string' && googleReasons.has(reason) ? reason : 'unknown';
-	} catch (error) {
-		logException('Drive error response parsing failed', error);
+	} catch {
+		console.error('Drive error response parsing failed', { reason: 'invalid_response' });
 		return 'unknown';
 	} finally {
-		void reader.cancel().catch((error) => logException('Drive error response cancellation failed', error));
+		void reader.cancel().catch((error) => logException('Drive error response cancellation failed', error, env));
 	}
 }
 
@@ -124,7 +120,7 @@ function verified(file: RecordFile, parent: string, name?: string): void {
 
 export class Drive {
 	constructor(
-		private binding: GcpCredentialBinding,
+		private env: Env,
 		private root: string,
 		private appId: string,
 	) {}
@@ -136,20 +132,16 @@ export class Drive {
 	): Promise<Response> {
 		let response: Response;
 		try {
-			response = await this.binding.fetch(url, init);
+			response = await driveFetch(this.env, url, init);
 		} catch (error) {
-			// Temporary diagnostics: transport errors may contain credentials or private data.
 			console.error('Drive transport failed', {
 				operation,
-				name: error instanceof Error ? error.name : undefined,
-				message: error instanceof Error ? error.message : String(error),
-				stack: error instanceof Error ? error.stack : undefined,
-				cause: error instanceof Error && error.cause !== undefined ? String(error.cause) : undefined,
+				...safeError(error, this.env),
 			});
 			throw new Error('Drive request failed');
 		}
 		if (!response.ok) {
-			console.error('Drive request failed', { operation, status: response.status, reason: await errorReason(response) });
+			console.error('Drive request failed', { operation, status: response.status, reason: await errorReason(response, this.env) });
 			throw new Error('Drive request failed');
 		}
 		return response;
@@ -174,7 +166,7 @@ export class Drive {
 			try {
 				result = await (await this.#fetch('search', url.toString())).json();
 			} catch (error) {
-				logException('Drive search failed', error);
+				logException('Drive search failed', error, this.env);
 				throw new Error('Drive request failed');
 			}
 			if (
@@ -215,7 +207,7 @@ export class Drive {
 				if (created.mimeType !== folderType) throw new Error();
 			} catch (error) {
 				console.error('Drive folder creation failed');
-				logException('Drive folder creation exception', error);
+				logException('Drive folder creation exception', error, this.env);
 				throw new Error('Drive request failed');
 			}
 			// shortcut: concurrent first calls can create duplicates; add coordination if this becomes frequent.
@@ -265,6 +257,7 @@ export class Drive {
 	}
 
 	async downloadFile(name: string): Promise<Response> {
+		const env = this.env;
 		const parent = await this.#folder();
 		const file = await this.#required(parent, name);
 		const info = metadata(file);
@@ -289,18 +282,19 @@ export class Drive {
 						if (chunk.done) controller.close();
 						else controller.enqueue(chunk.value);
 					} catch (error) {
-						logException('Drive download stream failed', error);
+						logException('Drive download stream failed', error, env);
 						controller.error(new Error('Drive request failed'));
 					}
 				},
 				async cancel() {
-					await reader.cancel().catch((error) => logException('Drive download cancellation failed', error));
+					await reader.cancel().catch((error) => logException('Drive download cancellation failed', error, env));
 				},
 			});
 		return new Response(body, { headers });
 	}
 
 	async uploadFile(name: string, content: ReadableStream<Uint8Array>, contentType: string): Promise<FileMetadata> {
+		const env = this.env;
 		const parent = await this.#folder();
 		const existing = await this.#find(parent, name);
 		const boundary = `gateway_${crypto.randomUUID().replace(/-/g, '')}`;
@@ -335,7 +329,7 @@ export class Drive {
 						controller.enqueue(chunk.value);
 					}
 				} catch (error) {
-					logException('Drive upload stream failed', error);
+					logException('Drive upload stream failed', error, env);
 					fail(error);
 					controller.error(error);
 				}
@@ -346,7 +340,7 @@ export class Drive {
 			},
 		});
 		// The request can fail before the transport consumes the stream.
-		void finished.catch((error) => logException('Drive upload completion failed', error));
+		void finished.catch((error) => logException('Drive upload completion failed', error, env));
 		const url = new URL(`https://www.googleapis.com/upload/drive/v3/files${existing ? `/${existing.id}` : ''}`);
 		url.searchParams.set('uploadType', 'multipart');
 		url.searchParams.set('supportsAllDrives', 'true');
@@ -363,7 +357,7 @@ export class Drive {
 			if (saved.mimeType.startsWith(nativePrefix) || (existing && saved.id !== existing.id)) throw new Error();
 			return metadata(saved);
 		} catch (error) {
-			logException('Drive upload failed', error);
+			logException('Drive upload failed', error, env);
 			throw new Error('Drive request failed');
 		}
 	}

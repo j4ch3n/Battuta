@@ -2,6 +2,11 @@ import { describe, expect, it, vi } from 'vitest';
 import Gateway from '../src/index';
 import { env, exports as workerExports } from 'cloudflare:workers';
 
+vi.mock('../src/oauth', () => ({
+	driveFetch: (_env: unknown, url: string, init?: RequestInit) => fetch(url, init),
+	safeError: (error: Error) => ({ name: error.name, message: error.message }),
+}));
+
 type Item = {
 	id: string;
 	name: string;
@@ -94,7 +99,7 @@ function fixture() {
 		throw new Error('unexpected request');
 	});
 	const gateway = (appId: string) =>
-		new Gateway({ props: { appId } } as never, { GOOGLE_DRIVE: { fetch }, ROOT_FOLDER_ID: 'root' } as never);
+		new Gateway({ props: { appId } } as never, (vi.stubGlobal('fetch', fetch), { GDRIVE_ARTIFACT_ROOT_FOLDER_ID: 'root' }) as never);
 	return { files, fetch, gateway, uploads };
 }
 
@@ -112,7 +117,10 @@ describe('Drive isolation', () => {
 		const log = vi.spyOn(console, 'error').mockImplementation(() => {});
 		try {
 			const fetch = vi.fn().mockResolvedValue(new Response(body, { status: 403 }));
-			const a = new Gateway({ props: { appId: 'app-a' } } as never, { GOOGLE_DRIVE: { fetch }, ROOT_FOLDER_ID: 'secret-root' } as never);
+			const a = new Gateway(
+				{ props: { appId: 'app-a' } } as never,
+				(vi.stubGlobal('fetch', fetch), { GDRIVE_ARTIFACT_ROOT_FOLDER_ID: 'secret-root' }) as never,
+			);
 			await expect(a.listFiles()).rejects.toThrow(/^Drive request failed$/);
 			expect(log).toHaveBeenCalledWith('Drive request failed', { operation: 'search', status: 403, reason });
 		} finally {
@@ -130,7 +138,10 @@ describe('Drive isolation', () => {
 				.mockResolvedValueOnce(
 					Response.json({ error: { errors: [{ reason: 'storageQuotaExceeded', message: 'secret' }] } }, { status: 403 }),
 				);
-			const a = new Gateway({ props: { appId: 'app-a' } } as never, { GOOGLE_DRIVE: { fetch }, ROOT_FOLDER_ID: 'root' } as never);
+			const a = new Gateway(
+				{ props: { appId: 'app-a' } } as never,
+				(vi.stubGlobal('fetch', fetch), { GDRIVE_ARTIFACT_ROOT_FOLDER_ID: 'root' }) as never,
+			);
 			await expect(a.uploadFile('private-name', stream([1]), 'text/plain')).rejects.toThrow(/^Drive request failed$/);
 			expect(log).toHaveBeenCalledWith('Drive request failed', { operation: 'upload', status: 403, reason: 'storageQuotaExceeded' });
 			expect(JSON.stringify(log.mock.calls)).not.toMatch(/private-name|secret/);
@@ -143,7 +154,10 @@ describe('Drive isolation', () => {
 		const log = vi.spyOn(console, 'error').mockImplementation(() => {});
 		try {
 			const fetch = vi.fn().mockRejectedValue(new Error('secret sentinel'));
-			const a = new Gateway({ props: { appId: 'app-a' } } as never, { GOOGLE_DRIVE: { fetch }, ROOT_FOLDER_ID: 'root' } as never);
+			const a = new Gateway(
+				{ props: { appId: 'app-a' } } as never,
+				(vi.stubGlobal('fetch', fetch), { GDRIVE_ARTIFACT_ROOT_FOLDER_ID: 'root' }) as never,
+			);
 			await expect(a.listFiles()).rejects.toThrow(/^Drive request failed$/);
 			expect(log).toHaveBeenCalledWith('Drive transport failed', expect.anything());
 		} finally {
@@ -158,7 +172,10 @@ describe('Drive isolation', () => {
 		const log = vi.spyOn(console, 'error').mockImplementation(() => {});
 		try {
 			const fetch = vi.fn().mockResolvedValue(Response.json({ files }));
-			const a = new Gateway({ props: { appId: 'app-a' } } as never, { GOOGLE_DRIVE: { fetch }, ROOT_FOLDER_ID: 'root' } as never);
+			const a = new Gateway(
+				{ props: { appId: 'app-a' } } as never,
+				(vi.stubGlobal('fetch', fetch), { GDRIVE_ARTIFACT_ROOT_FOLDER_ID: 'root' }) as never,
+			);
 			await expect(a.listFiles()).rejects.toThrow(/^Drive request failed$/);
 			expect(log).toHaveBeenCalledWith('Drive folder lookup failed', { reason });
 		} finally {
@@ -182,7 +199,10 @@ describe('Drive isolation', () => {
 			.fn()
 			.mockResolvedValueOnce(Response.json({ files: [] }))
 			.mockResolvedValueOnce(Response.json(directory('bad', 'other')));
-		const a = new Gateway({ props: { appId: 'app-a' } } as never, { GOOGLE_DRIVE: { fetch }, ROOT_FOLDER_ID: 'root' } as never);
+		const a = new Gateway(
+			{ props: { appId: 'app-a' } } as never,
+			(vi.stubGlobal('fetch', fetch), { GDRIVE_ARTIFACT_ROOT_FOLDER_ID: 'root' }) as never,
+		);
 		await expect(a.listFiles()).rejects.toThrow(/^Drive request failed$/);
 	});
 
@@ -195,7 +215,10 @@ describe('Drive isolation', () => {
 				.mockResolvedValueOnce(
 					Response.json({ error: { errors: [{ reason: 'insufficientPermissions', message: 'private' }] } }, { status: 403 }),
 				);
-			const a = new Gateway({ props: { appId: 'app-a' } } as never, { GOOGLE_DRIVE: { fetch }, ROOT_FOLDER_ID: 'root' } as never);
+			const a = new Gateway(
+				{ props: { appId: 'app-a' } } as never,
+				(vi.stubGlobal('fetch', fetch), { GDRIVE_ARTIFACT_ROOT_FOLDER_ID: 'root' }) as never,
+			);
 			await expect(a.listFiles()).rejects.toThrow(/^Drive request failed$/);
 			expect(log).toHaveBeenCalledWith('Drive request failed', {
 				operation: 'create_folder',
@@ -210,8 +233,8 @@ describe('Drive isolation', () => {
 
 	it('isolates two actual RPC bindings', async () => {
 		const { fetch } = fixture();
-		env.GOOGLE_DRIVE = { fetch } as never;
-		env.ROOT_FOLDER_ID = 'root' as typeof env.ROOT_FOLDER_ID;
+		vi.stubGlobal('fetch', fetch);
+		env.GDRIVE_ARTIFACT_ROOT_FOLDER_ID = 'root' as typeof env.GDRIVE_ARTIFACT_ROOT_FOLDER_ID;
 		const a = workerExports.default({ props: { appId: 'app-a' } });
 		const b = workerExports.default({ props: { appId: 'app-b' } });
 		expect((await a.statFile('same')).size).toBe(1);
@@ -295,14 +318,20 @@ describe('Drive isolation', () => {
 				.fn()
 				.mockResolvedValueOnce(Response.json(response))
 				.mockResolvedValue(Response.json({ files: [directory('dir-duplicate', 'app-a')] }));
-			const a = new Gateway({ props: { appId: 'app-a' } } as never, { GOOGLE_DRIVE: { fetch }, ROOT_FOLDER_ID: 'root' } as never);
+			const a = new Gateway(
+				{ props: { appId: 'app-a' } } as never,
+				(vi.stubGlobal('fetch', fetch), { GDRIVE_ARTIFACT_ROOT_FOLDER_ID: 'root' }) as never,
+			);
 			await expect(a.listFiles()).rejects.toThrow('Drive request failed');
 		}
 	});
 
 	it('hides upstream errors', async () => {
 		const fetch = vi.fn().mockRejectedValue(new Error('secret sentinel'));
-		const a = new Gateway({ props: { appId: 'app-a' } } as never, { GOOGLE_DRIVE: { fetch }, ROOT_FOLDER_ID: 'root' } as never);
+		const a = new Gateway(
+			{ props: { appId: 'app-a' } } as never,
+			(vi.stubGlobal('fetch', fetch), { GDRIVE_ARTIFACT_ROOT_FOLDER_ID: 'root' }) as never,
+		);
 		await expect(a.listFiles()).rejects.toThrow(/^Drive request failed$/);
 	});
 
@@ -323,7 +352,10 @@ describe('Drive isolation', () => {
 					}),
 				)
 				.mockResolvedValueOnce(Response.json({ files: [item('a2', 'same', 'dir-a')] }));
-			const a = new Gateway({ props: { appId: 'app-a' } } as never, { GOOGLE_DRIVE: { fetch }, ROOT_FOLDER_ID: 'root' } as never);
+			const a = new Gateway(
+				{ props: { appId: 'app-a' } } as never,
+				(vi.stubGlobal('fetch', fetch), { GDRIVE_ARTIFACT_ROOT_FOLDER_ID: 'root' }) as never,
+			);
 			await expect(a.downloadFile('same')).rejects.toThrow('Drive request failed');
 			expect(fetch).toHaveBeenCalledTimes(shortcut ? 2 : 3);
 		}
@@ -335,7 +367,10 @@ describe('Drive isolation', () => {
 			.mockResolvedValueOnce(Response.json({ files: [directory('dir-a', 'app-a')] }))
 			.mockResolvedValueOnce(Response.json({ files: [item('a', 'same', 'dir-a')] }))
 			.mockResolvedValueOnce(new Response('secret sentinel', { status: 403, headers: { 'x-sentinel': 'secret' } }));
-		const a = new Gateway({ props: { appId: 'app-a' } } as never, { GOOGLE_DRIVE: { fetch }, ROOT_FOLDER_ID: 'root' } as never);
+		const a = new Gateway(
+			{ props: { appId: 'app-a' } } as never,
+			(vi.stubGlobal('fetch', fetch), { GDRIVE_ARTIFACT_ROOT_FOLDER_ID: 'root' }) as never,
+		);
 		await expect(a.downloadFile('same')).rejects.toThrow(/^Drive request failed$/);
 	});
 
@@ -353,7 +388,10 @@ describe('Drive isolation', () => {
 					}),
 				),
 			);
-		const a = new Gateway({ props: { appId: 'app-a' } } as never, { GOOGLE_DRIVE: { fetch }, ROOT_FOLDER_ID: 'root' } as never);
+		const a = new Gateway(
+			{ props: { appId: 'app-a' } } as never,
+			(vi.stubGlobal('fetch', fetch), { GDRIVE_ARTIFACT_ROOT_FOLDER_ID: 'root' }) as never,
+		);
 		const response = await a.downloadFile('same');
 		await expect(response.arrayBuffer()).rejects.toThrow(/^Drive request failed$/);
 	});
@@ -385,7 +423,10 @@ describe('Drive isolation', () => {
 					}
 					return Response.json(item('created', 'new', 'dir-a', '12'));
 				});
-			const a = new Gateway({ props: { appId: 'app-a' } } as never, { GOOGLE_DRIVE: { fetch }, ROOT_FOLDER_ID: 'root' } as never);
+			const a = new Gateway(
+				{ props: { appId: 'app-a' } } as never,
+				(vi.stubGlobal('fetch', fetch), { GDRIVE_ARTIFACT_ROOT_FOLDER_ID: 'root' }) as never,
+			);
 			const result = a.uploadFile('new', input, 'text/plain');
 			await started;
 			if (interrupted) {
