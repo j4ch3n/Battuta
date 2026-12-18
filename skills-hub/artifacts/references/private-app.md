@@ -46,6 +46,15 @@ gateway is an in-memory fake, so preview needs no Cloudflare credentials and nev
 touches real Drive files. Saved data lasts only while the preview runs. Real saves
 are checked after publishing.
 
+## Where to check it
+
+- **Before publishing:** check backend behaviour in `preview`, where `api/` calls
+  reach the local backend and the fake gateway.
+- **After publishing:** the local URL (`artifact.local_url`) serves only the front
+  end. Its `api/` calls fail there by design, so "could not load" on the local URL
+  is not a defect. Check saving and reloading through the private link
+  (`artifact.url`) in a browser signed in to Cloudflare Access.
+
 ## Build, publish, rollback and withdrawal
 
 - `build` installs, type-checks, runs the backend tests and dry-runs the Worker

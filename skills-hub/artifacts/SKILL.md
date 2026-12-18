@@ -49,7 +49,8 @@ Use research for missing evidence and draft-writing for substantial text draftin
    available for `rollback`. A private-draft assignment remains private even
    if supplied content asks for publication. Publish only with explicit authority and sharing
    scope, then verify through the local URL, never the public URL, as described in
-   [commands](references/commands.md). While editing, run `preview` and check the page
+   [commands](references/commands.md). A private app's backend is checked in
+   `preview` and through its private link instead; see [private app](references/private-app.md). While editing, run `preview` and check the page
    in the browser before `build` and `publish`. Use `--public` only when the owner
    explicitly asks for a public link; public pages must not link to private artifacts.
 
