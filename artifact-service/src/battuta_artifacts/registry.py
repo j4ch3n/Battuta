@@ -192,8 +192,10 @@ class Registry:
 
     def _append_version(self, db, identifier, *, link_root, source_root: str, entry_path: str, format: str,
                         files: dict[str, str], version_paths: dict[str, str], status: str,
-                        origin_sha256: str | None = None, source_files: dict[str, str] | None = None) -> int:
+                        origin_sha256: str | None = None, source_files: dict[str, str] | None = None,
+                        read_root: str | None = None) -> int:
         # source_files (source path -> stored path) are copied into the snapshot with served=0: stored, never served.
+        # read_root, when given, is where the snapshot reads its files (an app build's copy); source_root stays the working folder.
         from .versions import snapshot
 
         version = db.execute("SELECT COALESCE(MAX(version), 0) + 1 FROM artifact_versions WHERE artifact_id=?",
@@ -210,7 +212,8 @@ class Registry:
         previous = self._previous_hashes(db, identifier)
         directory = version_root(self.path) / identifier / str(version)
         try:
-            hashes = snapshot(directory, source_root, {**public, **stored}, link_root=link_root, previous=previous)
+            hashes = snapshot(directory, read_root or source_root, {**public, **stored}, link_root=link_root,
+                              previous=previous)
         except BaseException:
             shutil.rmtree(directory, ignore_errors=True)
             raise
@@ -227,9 +230,13 @@ class Registry:
         return version
 
     @staticmethod
-    def _working_rows(identifier, files: dict[str, str], entry_path: str, source_files: dict[str, str] | None) -> list[tuple]:
+    def _working_rows(identifier, files: dict[str, str], entry_path: str, source_files: dict[str, str] | None,
+                      kind: str) -> list[tuple]:
         # Stored source files are not working files (build would request them), except an app's entry,
-        # which the deferred entry foreign key requires in the working source.
+        # which the deferred entry foreign key requires in the working source. An app's working source is its
+        # entry alone: its build output is served from versions, never read from the working folder.
+        if kind == "app":
+            return [(identifier, entry_path, "application/json")]
         rows = dict(files)
         if entry_path in (source_files or {}):
             rows.setdefault(entry_path, "application/json")
@@ -280,7 +287,7 @@ class Registry:
                        (identifier, slug, title, description, source_root, entry_path, format, now, now, template, project,
                         name, kind, json.dumps(gateways) if gateways else None, worker_name, subdomain,
                         int(subdomain is not None or is_public)))
-            db.executemany("INSERT INTO artifact_files VALUES (?, ?, ?)", self._working_rows(identifier, files, entry_path, source_files))
+            db.executemany("INSERT INTO artifact_files VALUES (?, ?, ?)", self._working_rows(identifier, files, entry_path, source_files, kind))
             self._append_version(db, identifier, link_root=allowed_link_root(project), source_root=source_root,
                                  entry_path=entry_path, format=format, files=files,
                                  version_paths=version_paths or {}, status=status, origin_sha256=origin_sha256,
@@ -333,8 +340,13 @@ class Registry:
 
     def add_version(self, slug: str, *, source_root: str, entry_path: str, format: str, files: dict[str, str],
                     status: str, version_paths: dict[str, str] | None = None, origin_sha256: str | None = None,
-                    source_files: dict[str, str] | None = None, expected_revision=None) -> dict:
-        """Append a new version from the given working source and set it as the working source."""
+                    source_files: dict[str, str] | None = None, expected_revision=None,
+                    snapshot_root: str | None = None) -> dict:
+        """Append a new version from the given working source and set it as the working source.
+
+        `snapshot_root`, when given, is the folder the version's files are read from (an app build's copy); the
+        working source stays `source_root`.
+        """
         from .files import allowed_link_root
 
         with self.connect(write=True) as db:
@@ -342,13 +354,13 @@ class Registry:
             item = self._find(db, slug)
             self._expect(item, expected_revision)
             db.execute("DELETE FROM artifact_files WHERE artifact_id=?", (item["id"],))
-            db.executemany("INSERT INTO artifact_files VALUES (?, ?, ?)", self._working_rows(item["id"], files, entry_path, source_files))
+            db.executemany("INSERT INTO artifact_files VALUES (?, ?, ?)", self._working_rows(item["id"], files, entry_path, source_files, item["kind"]))
             db.execute("UPDATE artifacts SET source_root=?, entry_path=?, format=? WHERE id=?",
                        (source_root, entry_path, format, item["id"]))
             self._append_version(db, item["id"], link_root=allowed_link_root(item["project"]), source_root=source_root,
                                  entry_path=entry_path, format=format, files=files,
                                  version_paths=version_paths or {}, status=status, origin_sha256=origin_sha256,
-                                 source_files=source_files)
+                                 source_files=source_files, read_root=snapshot_root)
             db.execute("UPDATE artifacts SET revision=revision+1, updated_at=? WHERE id=?", (_now(), item["id"]))
             return self._snapshot(db, slug)
 

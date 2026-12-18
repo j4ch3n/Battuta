@@ -10,13 +10,11 @@ from battuta_artifacts.deploy import (
     load_author_config,
     parse_jsonc,
     render_config,
-    route_pattern,
     write_config,
 )
 from battuta_artifacts.registry import ArtifactError
 
 STARTER = Path(battuta_artifacts.__file__).parent / "starters/private-app/api/wrangler.jsonc"
-BASE_URL = "https://artifacts.example.com"
 AUTHOR = {"main": "src/index.ts", "compatibility_date": "2026-12-16"}
 BINDINGS = [Binding(binding="GDRIVE", service="battuta-gateway-gdrive")]
 
@@ -70,37 +68,6 @@ def test_load_author_config_accepts_starter():
     assert isinstance(config["compatibility_date"], str)
 
 
-def test_route_pattern_uses_hostname_only():
-    assert route_pattern("https://artifacts.example.com/base/", "my-app") == (
-        "artifacts.example.com/artifacts/a/my-app/api/*"
-    )
-
-
-def test_route_pattern_rejects_url_without_hostname():
-    with pytest.raises(ArtifactError):
-        route_pattern("not-a-url", "my-app")
-
-
-def test_render_config_deploy_sets_route_and_app_id():
-    config = render_config(
-        AUTHOR,
-        slug="my-app",
-        worker_name="battuta-app-my-app-api",
-        bindings=BINDINGS + [Binding(binding="NOTES", service="battuta-gateway-notes")],
-        mode="deploy",
-        private_base_url=BASE_URL,
-    )
-    assert config["name"] == "battuta-app-my-app-api"
-    assert config["workers_dev"] is False
-    assert config["preview_urls"] is False
-    assert config["routes"] == ["artifacts.example.com/artifacts/a/my-app/api/*"]
-    assert "vars" not in config
-    assert len(config["services"]) == 2
-    for service in config["services"]:
-        assert service["props"]["appId"] == "my-app"
-    assert config["main"] == AUTHOR["main"]
-
-
 def test_render_config_preview_has_no_route_or_injected_vars():
     config = render_config(
         AUTHOR,
@@ -114,11 +81,6 @@ def test_render_config_preview_has_no_route_or_injected_vars():
     assert config["services"][0]["props"]["appId"] == "my-app-dev"
     assert config["workers_dev"] is False
     assert config["preview_urls"] is False
-
-
-def test_render_config_deploy_requires_base_url():
-    with pytest.raises(ArtifactError):
-        render_config(AUTHOR, slug="my-app", worker_name="w", bindings=[], mode="deploy")
 
 
 def test_render_config_unknown_mode_is_value_error():

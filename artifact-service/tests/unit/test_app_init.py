@@ -1,16 +1,18 @@
-import json
 import subprocess
 from pathlib import Path
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import MagicMock, call, patch
 
 import pytest
 
 from battuta_artifacts.gateways import load_gateways, resource_path
+from battuta_artifacts.palette import project_colour
 from battuta_artifacts.registry import ArtifactError
+from battuta_artifacts.vendors import select_vendors
 
-STARTER = Path(__file__).parents[2] / "src/battuta_artifacts/starters/private-app"
-APP_INDEX = STARTER / "index.js"
-APP_OPTIONS = ("--vendor", "mermaid", "--kind", "app", "--gateway", "gdrive")
+SOURCE = Path(__file__).parents[2] / "src/battuta_artifacts"
+APP_OPTIONS = ("--kind", "app")
+VENDOR_OPTIONS = ("--vendor", "mermaid", "--vendor", "chartjs")
 
 
 @pytest.fixture
@@ -19,55 +21,126 @@ def install():
         yield run
 
 
-def test_private_app_init_creates_api_records_app_row_and_installs_frozen_lockfile(bundle, install):
+@pytest.fixture
+def cloudflare():
+    """Public settings and a host check; `taken` answers whether the host is held by something else."""
+    settings = SimpleNamespace(domain="example.test")
+    with patch("battuta_artifacts.cli.public_client", return_value=(settings, MagicMock(name="Cloudflare"))), \
+            patch("battuta_artifacts.cli.host_taken", return_value=False) as taken:
+        yield taken
+
+
+def test_app_init_writes_the_fixed_starter_files_with_shared_theme_and_fonts(bundle, install):
     result = bundle.init(*APP_OPTIONS)
 
     assert result.exit_code == 0, result.output
-    api = bundle.directory / "api"
-    payload = json.loads(result.output)
-    assert payload["worker_name"] == "battuta-app-sizing-api"
-    assert payload["api_directory"] == str(api)
-    assert payload["kind"] == "app"
-    assert payload["gateways"] == ["gdrive"]
-    assert (api / "package.json").read_bytes() == (STARTER / "api/package.json").read_bytes()
-    assert (api / "src/gateways/gdrive.d.ts").read_bytes() == resource_path(load_gateways()["gdrive"].types).read_bytes()
-    assert (bundle.directory / "index.js").read_bytes() == APP_INDEX.read_bytes()
-    row = bundle.store.get("sizing")
-    assert (row["kind"], row["gateways"], row["worker_name"]) == ("app", ["gdrive"], "battuta-app-sizing-api")
-    install.assert_called_once_with(["pnpm", "install", "--frozen-lockfile"], cwd=api, step="pnpm install")
+    directory = bundle.directory
+    assert (directory / "package.json").read_bytes() == (SOURCE / "starters/app/package.json").read_bytes()
+    assert (directory / "cloudflare.config.ts").is_file()
+    assert (directory / "src/theme.css").read_bytes() == (SOURCE / "assets/theme.css").read_bytes()
+    assert (directory / "public/fonts.js").read_bytes() == (SOURCE / "starter/fonts.js").read_bytes()
+    assert not (directory / "node_modules").exists()
 
 
-def test_static_init_keeps_static_kind_and_skips_the_runner(bundle, install):
-    result = bundle.init("--vendor", "mermaid")
+def test_app_init_sets_the_project_colour_in_project_css(bundle, install):
+    result = bundle.init(*APP_OPTIONS)
 
     assert result.exit_code == 0, result.output
-    assert bundle.store.get("sizing")["kind"] == "static"
-    assert not (bundle.directory / "api").exists()
-    install.assert_not_called()
+    colour = project_colour("procurement")
+    css = (bundle.directory / "src/project.css").read_text()
+    assert colour["paint"] in css and colour["ink"] in css
+    assert '@import "./project.css" layer(base);' in (bundle.directory / "src/styles.css").read_text()
+
+
+@pytest.mark.parametrize("args", [(), ("--gateway", "gdrive")], ids=["no-gateway", "gdrive"])
+def test_app_init_copies_gateway_types_per_bound_gateway(bundle, install, args):
+    result = bundle.init(*APP_OPTIONS, *args)
+
+    assert result.exit_code == 0, result.output
+    gateways = bundle.directory / "src/gateways"
+    if not args:
+        assert not gateways.exists()
+        return
+    types = resource_path(load_gateways()["gdrive"].types)
+    assert (gateways / "gdrive.d.ts").read_bytes() == types.read_bytes()
+
+
+def test_app_init_adds_vendor_packages_once_and_imports_their_styles(bundle, install):
+    result = bundle.init(*APP_OPTIONS, *VENDOR_OPTIONS)
+
+    assert result.exit_code == 0, result.output
+    vendors = select_vendors(("mermaid", "chartjs"))
+    install.assert_called_once_with(
+        ["pnpm", "add", "--save-exact", *(f"{vendor.npm}@{vendor.version}" for vendor in vendors)],
+        cwd=bundle.directory, step="pnpm add")
+    styles = (bundle.directory / "src/styles.css").read_text()
+    for vendor in vendors:
+        assert (bundle.directory / f"src/vendor/{vendor.name}.css").read_bytes() == (
+            SOURCE / "authoring" / vendor.style).read_bytes()
+        assert f'@import "./vendor/{vendor.name}.css";' in styles
+        for license_path in vendor.licenses:
+            assert (bundle.directory / "public/licenses" / Path(license_path).name).is_file()
+    assert styles.index('@import "./project.css"') < styles.index('@import "./vendor/')
+
+
+def test_app_init_without_vendors_installs_the_frozen_lockfile(bundle, install):
+    result = bundle.init(*APP_OPTIONS)
+
+    assert result.exit_code == 0, result.output
+    install.assert_called_once_with(["pnpm", "install", "--frozen-lockfile"], cwd=bundle.directory, step="pnpm install")
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [(), ("--subdomain", "sizing-site")],
+    ids=["private", "public"],
+)
+def test_app_init_registers_package_json_entry_with_worker_and_visibility(bundle, install, cloudflare, extra):
+    result = bundle.init(*APP_OPTIONS, "--gateway", "gdrive", *extra)
+
+    assert result.exit_code == 0, result.output
+    row = bundle.store.get("sizing")
+    subdomain = extra[1] if extra else None
+    assert (row["kind"], row["entry_path"], row["gateways"], row["worker_name"]) == (
+        "app", "package.json", ["gdrive"], "battuta-app-sizing")
+    assert (row["subdomain"], bool(row["is_public"])) == (subdomain, subdomain is not None)
+
+
+def test_public_app_init_checks_the_host_against_its_own_worker(bundle, install, cloudflare):
+    result = bundle.init(*APP_OPTIONS, "--subdomain", "sizing-site")
+
+    assert result.exit_code == 0, result.output
+    assert cloudflare.call_args.args[2] == "sizing-site.example.test"
+    assert cloudflare.call_args.kwargs == {"owner": "battuta-app-sizing"}
 
 
 @pytest.mark.parametrize(
     "args",
-    [("--vendor", "mermaid", "--gateway", "gdrive"), ("--vendor", "mermaid", "--kind", "static", "--gateway", "gdrive")],
-    ids=["default-kind", "explicit-static"],
+    [("--kind", "static"), ("--vendor", "mermaid", "--gateway", "gdrive"), ("--vendor", "mermaid", "--subdomain", "x-site"),
+     ("--kind", "app", "--subdomain", "Bad_Name")],
+    ids=["static-without-vendor", "gateway-with-static", "subdomain-with-static", "invalid-subdomain"],
 )
-def test_gateway_is_refused_for_static_apps(bundle, install, args):
+def test_invalid_app_options_create_no_draft(bundle, install, cloudflare, args):
     result = bundle.init(*args)
 
     assert result.exit_code == 2, result.output
     assert not bundle.directory.exists()
+    assert bundle.store.list() == []
     install.assert_not_called()
 
 
-def test_private_app_without_gdrive_is_refused(bundle, install):
-    result = bundle.init("--vendor", "mermaid", "--kind", "app")
+def test_taken_subdomain_is_a_conflict_that_writes_nothing(bundle, install, cloudflare):
+    cloudflare.return_value = True
 
-    assert result.exit_code == 2, result.output
+    result = bundle.init(*APP_OPTIONS, "--subdomain", "sizing-site")
+
+    assert result.exit_code == 4, result.output
     assert not bundle.directory.exists()
+    assert bundle.store.list() == []
     install.assert_not_called()
 
 
-def test_runner_failure_removes_draft_and_registry_row(bundle, install):
+def test_install_failure_removes_draft_and_registry_row(bundle, install):
     install.side_effect = ArtifactError("pnpm install failed: lockfile is out of date")
 
     result = bundle.init(*APP_OPTIONS)
@@ -77,8 +150,18 @@ def test_runner_failure_removes_draft_and_registry_row(bundle, install):
     assert bundle.store.list() == []
 
 
+def test_vendor_install_failure_removes_draft_and_registry_row(bundle, install):
+    install.side_effect = ArtifactError("pnpm add failed: network")
+
+    result = bundle.init(*APP_OPTIONS, *VENDOR_OPTIONS)
+
+    assert result.exit_code == 2, result.output
+    assert not bundle.directory.exists()
+    assert bundle.store.list() == []
+
+
 def test_too_long_worker_name_is_refused_before_creating_a_draft(bundle, install):
-    result = bundle.init(*APP_OPTIONS, "--slug", "a" * 48)
+    result = bundle.init(*APP_OPTIONS, "--slug", "a" * 52)
 
     assert result.exit_code == 2, result.output
     assert not bundle.directory.exists()

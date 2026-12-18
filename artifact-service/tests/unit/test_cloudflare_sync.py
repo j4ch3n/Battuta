@@ -8,7 +8,14 @@ import httpx
 import pytest
 
 from battuta_artifacts import cloudflare_sync
-from battuta_artifacts.cloudflare_sync import WORKER_NAME, Settings, asset_hash, settings_from_env, sync_public
+from battuta_artifacts.cloudflare_sync import (
+    WORKER_NAME,
+    Settings,
+    asset_hash,
+    host_taken,
+    settings_from_env,
+    sync_public,
+)
 from battuta_artifacts.public import build_assets
 from battuta_artifacts.registry import Registry, PublicSyncFailed, migrate
 
@@ -174,6 +181,27 @@ def test_own_custom_domain_is_not_taken(public_store):
     assert "blog.example.test" in hosts
     assert client.named("workers.scripts.update")
     assert not any(kwargs["hostname"] == "blog.example.test" for _, kwargs in client.named("workers.domains.update"))
+
+
+@pytest.mark.parametrize(
+    ("domains", "owner", "taken"),
+    [
+        ([domain("d1", "sizing.example.test", "battuta-app-sizing")], "battuta-app-sizing", False),
+        ([domain("d1", "sizing.example.test", "other-worker")], "battuta-app-sizing", True),
+        ([], "battuta-app-sizing", True),
+    ],
+    ids=["owned-by-owner", "owned-by-other", "no-custom-domain"],
+)
+def test_host_with_a_dns_record_is_taken_unless_the_owner_claims_it(domains, owner, taken):
+    client = FakeCloudflare(records=["sizing.example.test"], domains=domains)
+
+    assert host_taken(client, SETTINGS, "sizing.example.test", owner=owner) is taken
+
+
+def test_host_without_a_dns_record_is_free():
+    client = FakeCloudflare(domains=[domain("d1", "sizing.example.test", "other-worker")])
+
+    assert host_taken(client, SETTINGS, "sizing.example.test", owner="battuta-app-sizing") is False
 
 
 def test_foreign_dns_record_blocks_sync_before_upload(public_store):

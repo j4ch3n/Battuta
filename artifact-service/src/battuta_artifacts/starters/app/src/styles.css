@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "./theme.css" layer(base);
+@import "./project.css" layer(base);
 
 /* Tailwind tokens point at the shared Battuta theme. */
 @theme inline {
