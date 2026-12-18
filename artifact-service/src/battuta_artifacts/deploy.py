@@ -20,127 +20,13 @@ from .gateways import load_gateways
 from .models import media_type
 from .registry import ArtifactError, CloudCleanupFailed, DeployFailed
 
-FORBIDDEN_KEYS = ("name", "routes", "route", "services", "workers_dev", "preview_urls", "account_id", "custom_domain")
-GENERATED_CONFIG_NAME = ".wrangler-battuta.jsonc"
 CLOUDFLARE_CREDENTIAL_VARS = ("CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID")
-
-
-def _strip_comments(text: str) -> str:
-    out: list[str] = []
-    i = 0
-    n = len(text)
-    in_string = False
-    escaped = False
-    while i < n:
-        ch = text[i]
-        if in_string:
-            out.append(ch)
-            if escaped:
-                escaped = False
-            elif ch == "\\":
-                escaped = True
-            elif ch == '"':
-                in_string = False
-            i += 1
-            continue
-        if ch == '"':
-            in_string = True
-            out.append(ch)
-            i += 1
-        elif text.startswith("//", i):
-            end = text.find("\n", i)
-            i = n if end == -1 else end
-        elif text.startswith("/*", i):
-            end = text.find("*/", i + 2)
-            if end == -1:
-                raise ArtifactError("unterminated block comment in JSONC")
-            i = end + 2
-        else:
-            out.append(ch)
-            i += 1
-    return "".join(out)
-
-
-def _strip_trailing_commas(text: str) -> str:
-    out: list[str] = []
-    in_string = False
-    escaped = False
-    for i, ch in enumerate(text):
-        if in_string:
-            if escaped:
-                escaped = False
-            elif ch == "\\":
-                escaped = True
-            elif ch == '"':
-                in_string = False
-            out.append(ch)
-            continue
-        if ch == '"':
-            in_string = True
-        elif ch == ",":
-            rest = text[i + 1:].lstrip()
-            if rest[:1] in ("}", "]"):
-                continue
-        out.append(ch)
-    return "".join(out)
-
-
-def parse_jsonc(text: str) -> dict:
-    """Parse JSON with comments and trailing commas (JSONC) into a dict."""
-    try:
-        data = json.loads(_strip_trailing_commas(_strip_comments(text)))
-    except json.JSONDecodeError as exc:
-        raise ArtifactError(f"invalid JSONC: {exc}") from exc
-    if not isinstance(data, dict):
-        raise ArtifactError("wrangler config must be a JSON object")
-    return data
-
-
-def load_author_config(path: Path) -> dict:
-    """Load the app author's wrangler.jsonc and reject keys that battuta-artifact owns."""
-    author = parse_jsonc(path.read_text(encoding="utf-8"))
-    for key in FORBIDDEN_KEYS:
-        if key in author:
-            raise ArtifactError(f"wrangler.jsonc must not set {key}; battuta-artifact sets it")
-    for key in ("main", "compatibility_date"):
-        if not isinstance(author.get(key), str):
-            raise ArtifactError(f"wrangler.jsonc must set {key} as a string")
-    return author
 
 
 @dataclass(frozen=True)
 class Binding:
     binding: str
     service: str
-
-
-def render_config(
-    author: dict,
-    *,
-    slug: str,
-    worker_name: str,
-    bindings: list[Binding],
-    mode: str,
-) -> dict:
-    """Preview-only wrangler config: the author's config with the preview Worker name and gateway bindings."""
-    if mode != "preview":
-        raise ValueError(f"unknown deploy mode: {mode}")
-    services = [
-        {"binding": b.binding, "service": b.service, "props": {"appId": f"{slug}-dev"}} for b in bindings
-    ]
-    return {
-        **author,
-        "name": worker_name,
-        "workers_dev": False,
-        "preview_urls": False,
-        "services": services,
-    }
-
-
-def write_config(api_dir: Path, config: dict) -> Path:
-    path = api_dir / GENERATED_CONFIG_NAME
-    path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
-    return path
 
 
 def _build_env() -> dict[str, str]:

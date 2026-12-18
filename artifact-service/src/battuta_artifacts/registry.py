@@ -364,26 +364,6 @@ class Registry:
             db.execute("UPDATE artifacts SET revision=revision+1, updated_at=? WHERE id=?", (_now(), item["id"]))
             return self._snapshot(db, slug)
 
-    def discard_version(self, slug: str, version: int) -> None:
-        """Remove the newest version when it is a draft: its rows and snapshot directory, in one transaction."""
-        with self.connect(write=True) as db:
-            db.execute("BEGIN IMMEDIATE")
-            item = self._find(db, slug)
-            row = db.execute("SELECT version, status, directory FROM artifact_versions WHERE artifact_id=? AND version=?",
-                             (item["id"], version)).fetchone()
-            if row is None:
-                raise NotFound(f"Version not found for {slug}: {version}")
-            newest = db.execute("SELECT MAX(version) FROM artifact_versions WHERE artifact_id=?", (item["id"],)).fetchone()[0]
-            if row["status"] != "draft" or row["version"] != newest:
-                raise Conflict(f"Only the newest draft version can be discarded: {slug} {version}")
-            db.execute("DELETE FROM artifact_version_files WHERE artifact_id=? AND version=?", (item["id"], version))
-            db.execute("DELETE FROM artifact_versions WHERE artifact_id=? AND version=?", (item["id"], version))
-            # Removed before the commit: a failed removal rolls the rows back too.
-            if Path(row["directory"]).exists():
-                shutil.rmtree(row["directory"])
-            self._sync_status(db, item["id"])
-            db.execute("UPDATE artifacts SET revision=revision+1, updated_at=? WHERE id=?", (_now(), item["id"]))
-
     def publish(self, slug: str, *, expected_revision=None, public: bool | None = None,
                 subdomain: str | None = None) -> dict:
         """Publish the newest version and, when `public` is given, its visibility in the same commit.

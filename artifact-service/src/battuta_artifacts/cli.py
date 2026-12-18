@@ -85,8 +85,10 @@ def output(ctx, json_output, **payload):
     elif "artifact" in payload:
         item = payload["artifact"]
         click.echo(f"{item['slug']} — {item['status']} (revision {item['revision']})")
-        if "url" in item:
+        if "local_url" in item:
             click.echo(f"URL: {item['url']}\nCheck locally: {item['local_url']}")
+        elif "url" in item:
+            click.echo(f"URL: {item['url']}")
         if "public_url" in item:
             click.echo(f"Public URL: {item['public_url']}")
     elif "artifacts" in payload:
@@ -170,6 +172,10 @@ def check_host(settings, client, subdomain, owner=WORKER_NAME):
 def presented(item):
     if item["status"] != "published":
         return item
+    if item["kind"] == "app" and item["is_public"]:
+        # Public apps have no local files: their only address is the public host.
+        link = public_url(item, public_domain())
+        return {**item, "url": link, "public_url": link}
     public_path = f"/a/{item['slug']}/"
     local_path = f"/artifacts{public_path}"
     result = {**item, "url": f"{private_base_url()}{public_path}", "local_url": f"http://127.0.0.1:8000{local_path}"}
@@ -381,6 +387,8 @@ def rollback(ctx, project, artifact, slug, target, expected_revision, json_outpu
 def add_map(ctx, project, artifact, map_id, slot, json_output):
     """Inline a location map into a draft's entry page. Writes nothing if anything fails."""
     current = registry().project_artifact(project, artifact)
+    if current["kind"] == "app":
+        raise ArtifactError("Maps are inlined into static pages only; apps can't take add-map.")
     data = fetch_map(map_id)
     entry = Path(current["source_root"]) / current["entry_path"]
     updated = insert_map(entry.read_text(encoding="utf-8"), slot, data, renderer_js())

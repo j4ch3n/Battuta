@@ -1,4 +1,4 @@
-// Local stand-in for the gdrive gateway, used only by `wrangler dev` previews.
+// Local stand-in for the gdrive gateway, used only by local app previews (vite dev auxiliary Workers).
 // Same RPC contract as the real gateway; files live in memory and are never written to Drive.
 import { WorkerEntrypoint } from "cloudflare:workers";
 import type { FileMetadata } from "./types";

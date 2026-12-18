@@ -23,15 +23,6 @@ function checkSteps(workspace, steps) {
 
 const workspace = mkdtempSync(join(tmpdir(), "battuta-starter-"));
 try {
-  // Private app API starter: install, typecheck and test.
-  const api = join(workspace, "private-api");
-  cpSync(join(starters, "private-app/api"), api, { recursive: true, filter: skipNodeModules });
-  checkSteps(api, [
-    ["install", "--frozen-lockfile"],
-    ["run", "typecheck"],
-    ["run", "test"],
-  ]);
-
   // App starter: install, typecheck, test and build with the shared theme and fonts in place.
   const app = join(workspace, "app");
   cpSync(join(starters, "app"), app, { recursive: true, filter: skipNodeModules });

@@ -32,7 +32,7 @@ Linear Project URL: {{ linear_project_url or 'not linked' }}
 - unavailable (battuta-artifact list failed or is not installed)
 {% else %}
 {% for artifact in artifacts %}
-- {{ artifact.name }} ({{ artifact.kind }}, {{ artifact.status }}): private {{ artifact.url or 'not published' }}; public {{ artifact.public_url or 'not public' }}
+- {{ artifact.name }} ({{ artifact.kind }}, {{ artifact.status }}): {% if artifact.kind == 'app' and artifact.public_url %}public {{ artifact.public_url }} (no local copy){% else %}private {{ artifact.url or 'not published' }}; public {{ artifact.public_url or 'not public' }}{% endif %}
 {% else %}
 - none registered
 {% endfor %}
