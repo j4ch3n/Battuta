@@ -68,7 +68,7 @@ class Bundle:
 
     def publish(self, *args):
         return self.command("publish", "--project", "procurement", "--artifact", "sizing", *args,
-                            env={"BATTUTA_ARTIFACT_BASE_URL": "https://example.test/artifacts"})
+                            env={"BATTUTA_PRIVATE_ARTIFACT_BASE_URL": "https://example.test/artifacts"})
 
     def get(self, path=""):
         with TestClient(create_app(self.store.path)) as client:
@@ -80,7 +80,7 @@ def bundle(tmp_path, monkeypatch):
     """`procurement` resolves through a fake ProjectRegistry, exposed as `bundle.registry`."""
     home = tmp_path.resolve()
     for name, value in {"HOME": str(home), "BATTUTA_ARTIFACT_DB": str(home / "registry.db"),
-                        "BATTUTA_ARTIFACT_BASE_URL": "", "LINEAR_API_TOKEN": ""}.items():
+                        "BATTUTA_PRIVATE_ARTIFACT_BASE_URL": "", "LINEAR_API_TOKEN": ""}.items():
         monkeypatch.setenv(name, value)
     projects = {"procurement": SimpleNamespace(name="procurement", root=home / ".battuta/projects/procurement",
                                                code=home / ".battuta/projects/procurement/code")}

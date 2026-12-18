@@ -11,7 +11,7 @@ from cloudflare import Cloudflare, CloudflareError
 from pydantic import ValidationError
 
 from .cloudflare_sync import host_taken, settings_from_env, sync_public
-from .config import database_path, public_artifact_base_url, public_base_url, public_domain
+from .config import database_path, private_base_url, public_artifact_base_url, public_domain
 from .maps import fetch_map, insert_map, renderer_js
 from .models import Metadata, assemble_files, media_type
 from .preview import launch
@@ -139,7 +139,7 @@ def presented(item):
         return item
     public_path = f"/a/{item['slug']}/"
     local_path = f"/artifacts{public_path}"
-    result = {**item, "url": f"{public_base_url()}{public_path}", "local_url": f"http://127.0.0.1:8000{local_path}"}
+    result = {**item, "url": f"{private_base_url()}{public_path}", "local_url": f"http://127.0.0.1:8000{local_path}"}
     if item["is_public"]:
         result["public_url"] = public_url(item, public_domain())
     return result
@@ -161,7 +161,7 @@ def file_options(fn):
 @click.pass_context
 def setup(ctx, json_output):
     """Explicitly create or upgrade the SQLite schema using Alembic."""
-    public_base_url()
+    private_base_url()
     public_artifact_base_url()  # Both base URLs are required before any schema change.
     migrate(database_path())
     output(ctx, json_output, message="Registry setup complete.")
@@ -221,7 +221,7 @@ def publish(ctx, project, artifact, slug, make_public, make_private, subdomain, 
 
     Public artifacts stay public: later publishes and rollbacks update the public Worker.
     """
-    public_base_url()  # Validate output configuration before making anything public.
+    private_base_url()  # Validate output configuration before making anything public.
     if make_public and make_private:
         raise click.UsageError("--public and --private are mutually exclusive.")
     if subdomain is not None and not make_public:
@@ -259,7 +259,7 @@ def publish(ctx, project, artifact, slug, make_public, make_private, subdomain, 
 @click.pass_context
 def rollback(ctx, project, artifact, slug, target, expected_revision, json_output):
     """Serve an earlier version: publish it if it is a draft, and set newer published versions back to draft."""
-    public_base_url()
+    private_base_url()
     store = registry()
     slug = target_slug(store, project, artifact, slug)
     current = store.get(slug)
@@ -313,7 +313,7 @@ def markdown_digest(source: Path) -> str:
 @click.pass_context
 def add_file(ctx, file_type, source, slug, title, description, replace_latest, json_output):
     """Copy an origin Markdown file into a published version; --replace-latest refreshes it from the origin."""
-    public_base_url()
+    private_base_url()
     store = registry()
     if replace_latest:
         if source is not None or title is not None or description is not None:

@@ -355,8 +355,8 @@ In the same trusted private shell (from the download directory holding
 `herald-drills.zip`), load the same environment used by services.
 For the main bundle provision memory, Studio models, artifacts, and Herald; the influencer bundle
 uses none of them. Before `battuta-artifact setup`, the env file must contain both
-`BATTUTA_ARTIFACT_BASE_URL` and `BATTUTA_PUBLIC_ARTIFACT_BASE_URL` (`https://<domain>`);
-setup stops before any schema change otherwise:
+`BATTUTA_PRIVATE_ARTIFACT_BASE_URL` and `BATTUTA_PUBLIC_ARTIFACT_BASE_URL` (`https://<domain>`);
+setup stops before any schema change otherwise. Existing installs must first rename `BATTUTA_ARTIFACT_BASE_URL` to `BATTUTA_PRIVATE_ARTIFACT_BASE_URL` in the env file; the old name is no longer read:
 
 ```bash
 env_file="$HOME/.battuta/.env.prod"

@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from battuta_artifacts.app import create_app
 
-PUBLIC = {"BATTUTA_ARTIFACT_BASE_URL": "https://example.test/artifacts"}
+PUBLIC = {"BATTUTA_PRIVATE_ARTIFACT_BASE_URL": "https://example.test/artifacts"}
 
 
 def body(result):

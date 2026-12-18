@@ -76,7 +76,7 @@ def site(tmp_path, monkeypatch):
         return fake
 
     monkeypatch.setattr(cli_module, "cloudflare_client", factory)
-    base_env = {"BATTUTA_ARTIFACT_DB": str(db), "BATTUTA_ARTIFACT_BASE_URL": "https://artifacts.example.test/artifacts",
+    base_env = {"BATTUTA_ARTIFACT_DB": str(db), "BATTUTA_PRIVATE_ARTIFACT_BASE_URL": "https://artifacts.example.test/artifacts",
                 "BATTUTA_PUBLIC_ARTIFACT_BASE_URL": "https://example.test", **CLOUDFLARE}
 
     def add(name, entry="index.html", status="published", directory=source):

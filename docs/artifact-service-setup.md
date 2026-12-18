@@ -23,7 +23,7 @@ Both paths apply pending Alembic migrations without starting or restarting a
 service. Source setup installs locked dependencies; release provisioning uses
 the installed tool and needs no CLI sources in the archive.
 
-Setup requires `BATTUTA_ARTIFACT_BASE_URL` (the private base URL) and
+Setup requires `BATTUTA_PRIVATE_ARTIFACT_BASE_URL` (the private base URL) and
 `BATTUTA_PUBLIC_ARTIFACT_BASE_URL` (`https://<domain>`, no port, path, query or
 credentials). It fails before migrating if either is missing or invalid. Public
 publishing additionally needs `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` and
