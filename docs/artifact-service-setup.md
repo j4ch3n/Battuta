@@ -27,9 +27,14 @@ Setup requires `BATTUTA_PRIVATE_ARTIFACT_BASE_URL` (the private base URL) and
 `BATTUTA_PUBLIC_ARTIFACT_BASE_URL` (`https://<domain>`, no port, path, query or
 credentials). It fails before migrating if either is missing or invalid. Public
 publishing additionally needs `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` and
-`BATTUTA_PUBLIC_ARTIFACT_RUM_TOKEN`. The API token needs Workers Scripts edit,
-Workers Routes edit (zone scope), Workers custom domains edit and Zone read
-permissions. Public static pages also read DNS records during sync.
+`BATTUTA_PUBLIC_ARTIFACT_RUM_TOKEN`, which building a public app also needs. The
+API token needs Workers Scripts edit, Workers Routes edit (zone scope), Workers
+custom domains edit and Zone read permissions. Public static pages also read DNS
+records during sync.
+
+The RUM token is the token of one Cloudflare Web Analytics site with manual
+setup; static pages and apps both report to it, and each artifact appears under
+its own hostname.
 
 Each app has its own `node_modules`, about 660 MB apparent. pnpm hard-links from
 its store, so keep the store on the same filesystem as the artifact registry and

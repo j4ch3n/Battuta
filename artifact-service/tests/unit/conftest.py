@@ -20,6 +20,7 @@ APP_INIT = ("--vendor", "mermaid", "--kind", "app", "--gateway", "gdrive")
 PRIVATE_BASE_URL = "https://artifacts.example.test/artifacts"
 PUBLIC_BASE_URL = "https://example.test"
 CLOUD_ENV = {"CLOUDFLARE_API_TOKEN": "token-secret-value", "CLOUDFLARE_ACCOUNT_ID": "account-test"}
+RUM_TOKEN = "rum-test"
 
 
 @pytest.fixture
@@ -116,7 +117,7 @@ def write_build_output(cwd: Path) -> None:
     (worker / "assets/assets").mkdir(parents=True)
     shutil.copyfile(cwd / ".battuta/cloudflare.json", worker / "worker.config.json")
     (cwd / ".cloudflare/output/config.json").write_text("{}")
-    (worker / "assets/index.html").write_text("<!doctype html><div id=root></div>")
+    (worker / "assets/index.html").write_text("<!doctype html><body><div id=root></div></body>")
     (worker / "assets/assets/app.js").write_text("console.log('app')")
 
 
@@ -167,7 +168,8 @@ def app(bundle, app_runner, monkeypatch, request):
     """The `sizing` app, private by default; parametrize indirectly with True for a public app on `blog`."""
     public = getattr(request, "param", False)
     for name, value in {"BATTUTA_PRIVATE_ARTIFACT_BASE_URL": PRIVATE_BASE_URL,
-                        "BATTUTA_PUBLIC_ARTIFACT_BASE_URL": PUBLIC_BASE_URL, **CLOUD_ENV}.items():
+                        "BATTUTA_PUBLIC_ARTIFACT_BASE_URL": PUBLIC_BASE_URL,
+                        "BATTUTA_PUBLIC_ARTIFACT_RUM_TOKEN": RUM_TOKEN, **CLOUD_ENV}.items():
         monkeypatch.setenv(name, value)
     settings = SimpleNamespace(domain="example.test")
     extra = ("--subdomain", "blog") if public else ()
