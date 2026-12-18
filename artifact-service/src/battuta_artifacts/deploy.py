@@ -304,3 +304,89 @@ def teardown(item: dict, *, private_base_url: str, credentials: CloudflareCreden
     except (CloudflareError, OSError) as exc:
         raise CloudCleanupFailed(
             f"Private app cleanup failed ({type(exc).__name__}): {_redact(str(exc), credentials)}") from None
+
+
+APP_CONFIG_PATH = Path(".battuta") / "cloudflare.json"
+STATIC_BUDGET_BYTES = 20 * 1024 * 1024
+WORKER_CONFIG = Path("v1/workers/default/worker.config.json")
+ASSETS_DIR = Path("v1/workers/default/assets")
+
+
+def render_app_config(*, slug: str, worker_name: str, bindings: list[Binding], mode: str,
+                      private_host: str | None = None, public_host: str | None = None) -> dict:
+    """Camel-case Cloudflare fragment that vite.config.ts merges over the author's worker config."""
+    if mode == "preview":
+        if private_host is not None or public_host is not None:
+            raise ValueError("preview config takes no hosts")
+        app_id = f"{slug}-dev"
+        routing: dict = {}
+    elif mode == "deploy":
+        if (private_host is None) == (public_host is None):
+            raise ValueError("deploy config needs exactly one of private_host or public_host")
+        app_id = slug
+        if private_host is not None:
+            # No zone: Cloudflare resolves the zone from the host (phase 0 confirms this).
+            routing = {"triggers": [{"type": "fetch", "pattern": f"{private_host}/artifacts/a/{slug}/_serverFn/*"}]}
+        else:
+            routing = {"domains": [public_host]}
+    else:
+        raise ValueError(f"unknown mode: {mode}")
+    return {
+        "name": worker_name,
+        "workersDev": False,
+        "previewUrls": False,
+        "env": {
+            b.binding: {"type": "worker", "worker": b.service, "props": {"appId": app_id}} for b in bindings
+        },
+        **routing,
+    }
+
+
+def base_path(slug: str, public: bool) -> str:
+    return "/" if public else f"/artifacts/a/{slug}/"
+
+
+def write_app_config(directory: Path, config: dict) -> Path:
+    path = directory / APP_CONFIG_PATH
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
+    return path
+
+
+def verify_output(output_dir: Path, expected: dict) -> None:
+    """Check the built worker config carries battuta-artifact's values; extra author bindings are allowed."""
+    path = output_dir / WORKER_CONFIG
+    if not path.is_file():
+        raise ArtifactError(f"build output is missing {WORKER_CONFIG}")
+    try:
+        built = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ArtifactError(f"{WORKER_CONFIG} is not valid JSON") from exc
+    if built.get("name") != expected.get("name"):
+        raise ArtifactError("built worker name differs from the expected name")
+    if built.get("workersDev") is not False:
+        raise ArtifactError("built worker enables workers.dev")
+    if built.get("previewUrls") is not False:
+        raise ArtifactError("built worker enables preview URLs")
+    if (built.get("triggers") or None) != (expected.get("triggers") or None):
+        raise ArtifactError("built worker triggers differ from the expected triggers")
+    if (built.get("domains") or None) != (expected.get("domains") or None):
+        raise ArtifactError("built worker domains differ from the expected domains")
+    built_env = built.get("env") or {}
+    for name, binding in expected.get("env", {}).items():
+        if built_env.get(name) != binding:
+            raise ArtifactError(f"built worker binding {name} is missing or differs from the expected gateway")
+
+
+def static_size(output_dir: Path) -> int:
+    root = output_dir / ASSETS_DIR
+    return sum(p.stat().st_size for p in root.rglob("*") if p.is_file() and not p.is_symlink())
+
+
+def size_warning(size: int) -> str | None:
+    if size <= STATIC_BUDGET_BYTES:
+        return None
+    mb = size / (1024 * 1024)
+    budget_mb = STATIC_BUDGET_BYTES / (1024 * 1024)
+    return (f"static assets are {mb:.1f} MB, above the {budget_mb:.0f} MB soft budget; "
+            "load large libraries with import() or use a library from the approved catalog")
