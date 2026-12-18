@@ -2,7 +2,7 @@
 
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from urllib.parse import quote
 
 from fastapi import FastAPI, HTTPException
@@ -12,11 +12,12 @@ from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse
 from starlette.responses import FileResponse
 from sse_starlette import EventSourceResponse
 
-from .config import database_path
+from .config import database_path, public_domain
 from .files import HiddenPathError, SourceResponse, open_source
 from .events import CatalogEvents
 from .markdown import render_markdown
 from .palette import project_colour
+from .public import public_url
 from .registry import ArtifactError, Registry
 
 
@@ -53,6 +54,18 @@ def catalog_project(row: dict) -> str | None:
     return None
 
 
+SITE_DIR = "_build/site"
+
+
+def app_site_file(files: dict, path: str) -> str | None:
+    """The stored site file an app URL serves: an exact file, else the SPA shell for an extensionless deep link."""
+    if path and f"{SITE_DIR}/{path}" in files:
+        return f"{SITE_DIR}/{path}"
+    if not PurePosixPath(path).suffix and f"{SITE_DIR}/index.html" in files:
+        return f"{SITE_DIR}/index.html"
+    return None
+
+
 def catalog_groups(artifacts: list[dict]) -> list[dict]:
     groups = {}
     for artifact in artifacts:
@@ -80,10 +93,16 @@ def create_app(path: Path | None = None) -> FastAPI:
 
     app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
+    def catalog_url(row: dict) -> str:
+        # A public app is served only from its public host; the local service has no files for it.
+        if row["kind"] == "app" and row["is_public"]:
+            return public_url(row, public_domain())
+        return f"/artifacts/a/{row['slug']}/"
+
     def catalog():
         rows = [{**{key: row[key] for key in ("slug", "title", "description", "format", "revision", "updated_at")},
                  "project": catalog_project(row),
-                 "url": f"/artifacts/a/{row['slug']}/"} for row in registry.list(published_only=True)]
+                 "url": catalog_url(row)} for row in registry.list(published_only=True)]
         return [{**row, "colour": project_colour(row["project"])} for row in rows]
 
     @app.get("/artifacts/")
@@ -145,6 +164,11 @@ def create_app(path: Path | None = None) -> FastAPI:
             serving = item["serving"]
             if serving is None:
                 return not_found()
+            if item["kind"] == "app":
+                selected = app_site_file(serving["files"], path)
+                if selected is None:
+                    return not_found()
+                return SourceResponse(open_source(serving["root"], selected), serving["files"][selected])
             selected = path or serving["entry_path"]
             if selected not in serving["files"]:
                 return not_found()

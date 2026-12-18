@@ -4,6 +4,7 @@ node_modules/
 **/__pycache__/
 **/vendor/
 **/pnpm-lock.yaml
+**/routeTree.gen.ts
 **/deno.lock
 uv.lock
 dist/

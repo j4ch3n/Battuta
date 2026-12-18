@@ -38,6 +38,12 @@ def test_installed_resources_generate_selected_styles_and_notices(tmp_path):
                             cwd=tmp_path, capture_output=True, text=True, timeout=30)
     assert result.returncode == 0, result.stdout + result.stderr
     output = json.loads(result.stdout)
+    with zipfile.ZipFile(next((tmp_path / "dist").glob("*.whl"))) as archive:
+        names = archive.namelist()
+    app_starter = "battuta_artifacts/starters/app/"
+    assert {f"{app_starter}{key}" for key in ("package.json", "cloudflare.config.ts", "vite.config.ts",
+                                              "src/routes/index.tsx")} <= set(names)
+    assert not any("node_modules" in name for name in names)
     assert output["served"] == ["fonts.js", "index.html", "index.js", "styles.css", "theme.css",
                                 "vendor/live-diagram.css", "vendor/mermaid.css"]
     assert len(output["paths"]) == 9

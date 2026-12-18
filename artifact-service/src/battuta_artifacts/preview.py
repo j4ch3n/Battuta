@@ -1,8 +1,11 @@
-"""Localhost preview of a project artifact's working files, detached and exiting once idle."""
+"""Localhost preview of a project artifact: static files served, or a vite dev server for an app.
+
+The detached child process is either a static file server that exits once idle, or an app supervisor that
+runs `vite dev` on a free 9xxx port and stops it after a fixed lifetime.
+"""
 
 import argparse
 import hashlib
-import http.client
 import json
 import os
 import shutil
@@ -17,22 +20,21 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 from .config import database_path
-from .deploy import Binding, load_author_config, render_config, write_config
+from .deploy import CLOUDFLARE_CREDENTIAL_VARS, Binding, base_path, render_app_config, write_app_config
 from .files import allowed_link_root, open_source
 from .gateways import load_gateways, resource_path
 from .html_insert import insert_before_body_end
 from .registry import ArtifactError, NotFound, Registry
 
 STATE_PATH = "/__preview/state"
-API_PREFIX = "/api/"
-PRIVATE_APP = "private-app"
+APP = "app"
 # The detached preview serves local files only; it must not hold the public Worker's credentials.
-PUBLIC_CREDENTIALS = ("CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "BATTUTA_PUBLIC_ARTIFACT_RUM_TOKEN")
-HOP_BY_HOP = ("connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailer",
-              "transfer-encoding", "upgrade")
-PREVIEW_DIR = ".battuta-preview"
-BACKEND_TIMEOUT_SECONDS = 30
+PUBLIC_CREDENTIALS = CLOUDFLARE_CREDENTIAL_VARS + ("BATTUTA_PUBLIC_ARTIFACT_RUM_TOKEN",)
 IDLE_SECONDS = 1800
+APP_LIFETIME_SECONDS = 1800
+COMPATIBILITY_DATE = "2025-09-02"
+AUXILIARY_PATH = Path(".battuta") / "auxiliary.json"
+GATEWAY_DIR = Path(".battuta") / "gateways"
 POLL_MS = 1000
 RELOAD_SCRIPT = f"""<script>(function () {{
   var first = null;
@@ -69,40 +71,39 @@ def free_port(start: int = 9000, end: int = 9999) -> int:
     raise ArtifactError(f"no free preview backend port between {start} and {end}")
 
 
-def prepare_app_preview(item: dict) -> list[Path]:
-    """Write the preview Wrangler configs into the working api/ folder; returns them, app config first."""
-    api = Path(item["source_root"]) / "api"
-    author = load_author_config(api / "wrangler.jsonc")
+def prepare_app_preview(item: dict) -> tuple[Path, Path]:
+    """Write the dev Cloudflare config and gateway stand-ins into the working folder; returns (config, auxiliary)."""
+    folder = Path(item["source_root"])
     gateways = [load_gateways()[name] for name in item["gateways"]]
-    config = render_config(author, slug=item["slug"], worker_name=item["worker_name"],
-                           bindings=[Binding(g.binding, g.service) for g in gateways], mode="preview")
-    configs = [write_config(api, config)]
+    config = render_app_config(slug=item["slug"], worker_name=item["worker_name"],
+                               bindings=[Binding(g.binding, g.service) for g in gateways], mode="preview")
+    config_path = write_app_config(folder, config)
+    shutil.rmtree(folder / GATEWAY_DIR, ignore_errors=True)  # Regenerated on every launch.
+    auxiliary = []
     for gateway in gateways:
-        directory = api / PREVIEW_DIR / gateway.name
-        shutil.rmtree(directory, ignore_errors=True)  # Regenerated on every launch.
+        directory = folder / GATEWAY_DIR / gateway.name
         directory.mkdir(parents=True)
         shutil.copyfile(resource_path(gateway.fake), directory / "fake.ts")
         shutil.copyfile(resource_path(gateway.types), directory / "types.d.ts")  # fake.ts imports ./types.
-        gateway_config = {"name": gateway.service, "main": "fake.ts",
-                          "compatibility_date": author["compatibility_date"]}
-        configs.append(directory / "wrangler.jsonc")
-        configs[-1].write_text(json.dumps(gateway_config, indent=2) + "\n", encoding="utf-8")
-    return configs
+        auxiliary.append({"config": {"name": gateway.service, "compatibilityDate": COMPATIBILITY_DATE,
+                                     "entrypoint": str((directory / "fake.ts").absolute())}})
+    auxiliary_path = folder / AUXILIARY_PATH
+    auxiliary_path.parent.mkdir(parents=True, exist_ok=True)
+    auxiliary_path.write_text(json.dumps(auxiliary, indent=2) + "\n", encoding="utf-8")
+    return config_path, auxiliary_path
 
 
-def backend_env() -> dict[str, str]:
+def app_env(config: Path, auxiliary: Path, base: str) -> dict[str, str]:
     env = {key: value for key, value in os.environ.items() if key not in PUBLIC_CREDENTIALS}
-    env["WRANGLER_SEND_METRICS"] = "false"
+    env.update(BATTUTA_CLOUDFLARE_CONFIG=str(config), BATTUTA_AUXILIARY_WORKERS=str(auxiliary),
+               BATTUTA_BASE_PATH=base, CI="true")
     return env
 
 
-def start_backend(api: Path, configs: list[Path], port: int, env: dict[str, str]) -> subprocess.Popen:
-    command = ["pnpm", "exec", "wrangler", "dev"]
-    for config in configs:
-        command += ["-c", str(config)]
-    command += ["--ip", "127.0.0.1", "--port", str(port)]
-    # Own process group: pnpm, wrangler and workerd are stopped together, never left running after the preview.
-    return subprocess.Popen(command, cwd=api, env=env, start_new_session=True,
+def start_app(folder: Path, port: int, env: dict[str, str]) -> subprocess.Popen:
+    command = ["pnpm", "exec", "vite", "dev", "--host", "127.0.0.1", "--port", str(port), "--strictPort"]
+    # Own process group: pnpm, vite and its workers are stopped together, never left running after the preview.
+    return subprocess.Popen(command, cwd=folder, env=env, start_new_session=True,
                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
@@ -114,12 +115,22 @@ def _signal_group(process, signum) -> None:
 
 
 def stop_backend(process) -> None:
-    """Stop the backend's whole process group: SIGTERM, then SIGKILL if it outlives a short wait."""
+    """Stop the process's whole group: SIGTERM, then SIGKILL if it outlives a short wait."""
     _signal_group(process, signal.SIGTERM)
     try:
         process.wait(timeout=5)
     except subprocess.TimeoutExpired:
         _signal_group(process, signal.SIGKILL)
+
+
+def supervise_app(process, lifetime: float = APP_LIFETIME_SECONDS, clock=time.monotonic, sleep=time.sleep) -> None:
+    """Wait until vite exits or the lifetime passes, then stop its whole process group."""
+    deadline = clock() + lifetime
+    try:
+        while process.poll() is None and clock() < deadline:
+            sleep(0.5)
+    finally:
+        stop_backend(process)
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -131,18 +142,6 @@ class _Handler(BaseHTTPRequestHandler):
 
     def do_HEAD(self):
         self._respond(head=True)
-
-    def do_POST(self):
-        self._write()
-
-    def do_PUT(self):
-        self._write()
-
-    def do_PATCH(self):
-        self._write()
-
-    def do_DELETE(self):
-        self._write()
 
     def _host_allowed(self):
         # A page on another host name that resolves to 127.0.0.1 must not read the working folder.
@@ -162,38 +161,6 @@ class _Handler(BaseHTTPRequestHandler):
         except Exception:
             self._send(500, "text/plain; charset=utf-8", b"preview failed\n", head)
 
-    def _write(self):
-        if self.server.backend_port is None:  # Static previews stay read-only: the stock refusal.
-            self.send_error(501)
-            return
-        if not self._host_allowed():
-            return
-        if not urlsplit(self.path).path.startswith(API_PREFIX):
-            self._send(405, "text/plain; charset=utf-8", b"only /api/ accepts this method in preview\n", False)
-            return
-        self._proxy(head=False)
-
-    def _proxy(self, head):
-        """Forward a backend request unchanged apart from Host and hop-by-hop headers."""
-        self.server.last_activity = time.monotonic()
-        length = int(self.headers.get("Content-Length") or 0)
-        body = self.rfile.read(length) if length else None
-        headers = {name: value for name, value in self.headers.items()
-                   if name.lower() not in HOP_BY_HOP + ("host", "accept-encoding")}  # Responses are sent unencoded.
-        connection = http.client.HTTPConnection("127.0.0.1", self.server.backend_port, timeout=BACKEND_TIMEOUT_SECONDS)
-        try:
-            connection.request(self.command, self.path, body=body, headers=headers)
-            response = connection.getresponse()
-            data = response.read()
-            media = response.getheader("Content-Type", "application/octet-stream")
-            status = response.status
-        except (OSError, http.client.HTTPException):
-            self._send(502, "text/plain; charset=utf-8", b"backend is not running\n", head)
-            return
-        finally:
-            connection.close()
-        self._send(status, media, data, head)
-
     def _serve(self, head):
         server = self.server
         path = unquote(urlsplit(self.path).path)
@@ -202,9 +169,6 @@ class _Handler(BaseHTTPRequestHandler):
             self._send(200, "application/json", json.dumps({"state": state_digest(item)}).encode(), head)
             return
         server.last_activity = time.monotonic()
-        if server.backend_port is not None and urlsplit(self.path).path.startswith(API_PREFIX):
-            self._proxy(head)
-            return
         name = item["entry_path"] if path == "/" else path[1:]
         media = item["files"].get(name)
         if media is None:
@@ -234,14 +198,12 @@ class _Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
 
 
-def make_server(store: Registry, project: str, artifact: str, sock: socket.socket,
-                backend_port: int | None = None) -> ThreadingHTTPServer:
+def make_server(store: Registry, project: str, artifact: str, sock: socket.socket) -> ThreadingHTTPServer:
     """Serve on an already bound and listening socket, so the port is owned before serving starts."""
     server = ThreadingHTTPServer(sock.getsockname(), _Handler, bind_and_activate=False)
     server.socket.close()
     server.socket = sock
     server.store, server.project, server.artifact = store, project, artifact
-    server.backend_port = backend_port  # None for static artifacts: /api/ paths are plain files there.
     server.last_activity = time.monotonic()
     return server
 
@@ -255,52 +217,54 @@ def serve_preview(server, idle_seconds=IDLE_SECONDS) -> None:
     server.server_close()
 
 
-def serve_with_backend(store: Registry, project: str, artifact: str, sock: socket.socket,
-                       idle_seconds: int = IDLE_SECONDS) -> None:
-    """Serve the artifact; a private app also gets its wrangler dev backend, stopped when serving ends."""
+def serve_app(store: Registry, project: str, artifact: str, port: int, lifetime: float = APP_LIFETIME_SECONDS) -> None:
+    """Run the app's vite dev server on port until it exits or the lifetime passes."""
     item = store.project_artifact(project, artifact)
-    if item["kind"] != PRIVATE_APP:
-        serve_preview(make_server(store, project, artifact, sock), idle_seconds)
-        return
-    configs = prepare_app_preview(item)
-    port = free_port()
-    backend = start_backend(Path(item["source_root"]) / "api", configs, port, backend_env())
-    try:
-        serve_preview(make_server(store, project, artifact, sock, backend_port=port), idle_seconds)
-    finally:
-        stop_backend(backend)
+    config, auxiliary = prepare_app_preview(item)
+    env = app_env(config, auxiliary, base_path(item["slug"], bool(item["is_public"])))
+    supervise_app(start_app(Path(item["source_root"]), port, env), lifetime)
+
+
+def _spawn(arguments: list[str], **stdio) -> subprocess.Popen:
+    return subprocess.Popen(
+        [sys.executable, "-m", "battuta_artifacts.preview", *arguments], start_new_session=True,
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        env={name: value for name, value in os.environ.items() if name not in PUBLIC_CREDENTIALS}, **stdio)
 
 
 def launch(project: str, artifact: str, port: int = 0, idle_seconds: int = IDLE_SECONDS) -> dict:
     store = Registry(database_path())
     store.check_schema()
     item = store.project_artifact(project, artifact)  # Raises NotFound before anything listens.
+    if item["kind"] == APP:
+        vite_port = free_port()
+        child = _spawn(["--project", project, "--artifact", artifact, "--vite-port", str(vite_port)])
+        url = f"http://127.0.0.1:{vite_port}{base_path(item['slug'], bool(item['is_public']))}"
+        return {"url": url, "pid": child.pid}
     sock = socket.create_server(("127.0.0.1", port))
     fd = sock.fileno()
     try:
-        child = subprocess.Popen(
-            [sys.executable, "-m", "battuta_artifacts.preview", "--fd", str(fd), "--project", project,
-             "--artifact", artifact, "--idle-seconds", str(idle_seconds)],
-            pass_fds=(fd,), start_new_session=True,
-            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            env={name: value for name, value in os.environ.items() if name not in PUBLIC_CREDENTIALS})
+        child = _spawn(["--fd", str(fd), "--project", project, "--artifact", artifact,
+                        "--idle-seconds", str(idle_seconds)], pass_fds=(fd,))
         url = f"http://127.0.0.1:{sock.getsockname()[1]}/"
     finally:
         sock.close()  # The child holds its own copy of the listening socket.
-    result = {"url": url, "pid": child.pid}
-    if item["kind"] == PRIVATE_APP:
-        result["api_url"] = f"{url}api/"
-    return result
+    return {"url": url, "pid": child.pid}
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(prog="battuta_artifacts.preview")
-    parser.add_argument("--fd", type=int, required=True)
+    parser.add_argument("--fd", type=int)
+    parser.add_argument("--vite-port", type=int)
     parser.add_argument("--project", required=True)
     parser.add_argument("--artifact", required=True)
     parser.add_argument("--idle-seconds", type=int, default=IDLE_SECONDS)
     args = parser.parse_args()
-    # `kill <pid>` must still run serve_with_backend's cleanup, so the backend never outlives the preview.
+    # `kill <pid>` must still run the cleanup in serve_app, so the vite server never outlives the preview.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
-    serve_with_backend(Registry(database_path()), args.project, args.artifact, socket.socket(fileno=args.fd),
-                       args.idle_seconds)
+    store = Registry(database_path())
+    if args.vite_port is not None:
+        serve_app(store, args.project, args.artifact, args.vite_port)
+    else:
+        serve_preview(make_server(store, args.project, args.artifact, socket.socket(fileno=args.fd)),
+                      args.idle_seconds)

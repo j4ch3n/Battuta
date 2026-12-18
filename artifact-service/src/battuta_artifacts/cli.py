@@ -5,20 +5,20 @@ import json
 import sqlite3
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import click
 from cloudflare import Cloudflare, CloudflareError
 from pydantic import ValidationError
 
-from .cloudflare_sync import host_taken, settings_from_env, sync_public
+from .cloudflare_sync import WORKER_NAME, host_taken, settings_from_env, sync_public
 from .config import database_path, private_base_url, public_artifact_base_url, public_domain
 from .deploy import (
-    activate_version,
+    activate_tag,
+    app_build,
     cloudflare_credentials_from_env,
-    collect_backend_sources,
-    deploy_version,
-    teardown,
-    verify_build,
+    deploy_app_version,
+    teardown_app,
 )
 from .gateways import load_gateways
 from .maps import fetch_map, insert_map, renderer_js
@@ -85,8 +85,10 @@ def output(ctx, json_output, **payload):
     elif "artifact" in payload:
         item = payload["artifact"]
         click.echo(f"{item['slug']} — {item['status']} (revision {item['revision']})")
-        if "url" in item:
+        if "local_url" in item:
             click.echo(f"URL: {item['url']}\nCheck locally: {item['local_url']}")
+        elif "url" in item:
+            click.echo(f"URL: {item['url']}")
         if "public_url" in item:
             click.echo(f"Public URL: {item['public_url']}")
     elif "artifacts" in payload:
@@ -114,23 +116,19 @@ def cloudflare_client(settings):
     return Cloudflare(api_token=settings.api_token)
 
 
-def private_app_settings():
-    """Everything a private-app deploy needs; read before anything is deployed or changed."""
-    return private_base_url(), cloudflare_credentials_from_env()
-
-
-def teardown_private_apps(apps):
+def teardown_apps(apps):
     """Tear down every app before any registry record is removed; a failed teardown raises and keeps them all."""
     if not apps:
         return
-    base = private_base_url()
     try:
         credentials = cloudflare_credentials_from_env()
     except DeployFailed as exc:
-        raise CloudCleanupFailed(f"Private app cleanup failed: {exc}") from None
+        raise CloudCleanupFailed(f"App cleanup failed: {exc}") from None
     client = cloudflare_client(credentials)
+    private_host = (urlsplit(private_base_url()).hostname or "") if any(not app["is_public"] for app in apps) else ""
+    domain = public_domain() if any(app["is_public"] for app in apps) else ""
     for app in apps:
-        teardown(app, private_base_url=base, credentials=credentials, client=client)
+        teardown_app(app, private_host=private_host, public_domain=domain, credentials=credentials, client=client)
 
 
 def public_client():
@@ -161,10 +159,10 @@ def target_slug(store, project, artifact, slug) -> str:
     return slug
 
 
-def check_host(settings, client, subdomain):
-    """A DNS record this Worker does not own would be overwritten by attaching the host, so refuse it."""
+def check_host(settings, client, subdomain, owner=WORKER_NAME):
+    """A DNS record the owning Worker does not claim would be overwritten by attaching the host, so refuse it."""
     try:
-        taken = host_taken(client, settings, f"{subdomain}.{settings.domain}")
+        taken = host_taken(client, settings, f"{subdomain}.{settings.domain}", owner=owner)
     except (CloudflareError, OSError) as exc:
         raise PublicSyncFailed(f"Public sync failed: custom domain check failed ({type(exc).__name__}).") from None
     if taken:
@@ -174,6 +172,10 @@ def check_host(settings, client, subdomain):
 def presented(item):
     if item["status"] != "published":
         return item
+    if item["kind"] == "app" and item["is_public"]:
+        # Public apps have no local files: their only address is the public host.
+        link = public_url(item, public_domain())
+        return {**item, "url": link, "public_url": link}
     public_path = f"/a/{item['slug']}/"
     local_path = f"/artifacts{public_path}"
     result = {**item, "url": f"{private_base_url()}{public_path}", "local_url": f"http://127.0.0.1:8000{local_path}"}
@@ -208,26 +210,36 @@ def setup(ctx, json_output):
 @click.argument("name")
 @click.option("--project", required=True)
 @click.option("--slug")
-@click.option("--vendor", "vendors", multiple=True, required=True,
-              type=click.Choice([vendor.name for vendor in load_vendors()]))
+@click.option("--vendor", "vendors", multiple=True,
+              type=click.Choice([vendor.name for vendor in load_vendors()]),
+              help="Vendor to include; repeat for each. Required for static pages; optional for apps.")
 @click.option("--title", required=True)
 @click.option("--description", required=True)
-@click.option("--kind", type=click.Choice(["static", "private-app"]), default="static", show_default=True,
-              help="static is a published page; private-app adds a gateway-bound Worker API.")
+@click.option("--kind", type=click.Choice(["static", "app"]), default="static", show_default=True,
+              help="static is a published page; app is a TanStack app with a gateway-bound Worker.")
 @click.option("--gateway", "gateways", multiple=True, type=click.Choice(list(load_gateways())),
-              help="Shared gateway the private app binds; repeat for each gateway. Requires --kind private-app.")
+              help="Shared gateway the private app binds; repeat for each gateway. Requires --kind app.")
+@click.option("--subdomain", help="Public host label for an app; requires --kind app.")
 @json_option
 @click.pass_context
-def init(ctx, name, project, slug, vendors, title, description, kind, gateways, json_output):
-    """Initialize a vendor-selected HTML starter as a private draft."""
-    from .bundles import initialize
-    if kind == "static" and gateways:
-        raise click.UsageError("--gateway requires --kind private-app.")
-    if kind == "private-app" and "gdrive" not in gateways:
-        raise click.UsageError("--kind private-app requires --gateway gdrive.")
-    output(ctx, json_output, **initialize(registry(), project=project, name=name, slug=slug or name,
-                                          vendors=vendors, title=title, description=description, kind=kind,
-                                          gateways=gateways))
+def init(ctx, name, project, slug, vendors, title, description, kind, gateways, subdomain, json_output):
+    """Initialize a vendor-selected HTML starter or an app as a private draft."""
+    from .bundles import app_worker_name, initialize
+    slug = slug or name
+    if kind == "static":
+        if not vendors:
+            raise click.UsageError("Static pages need at least one --vendor.")
+        if gateways:
+            raise click.UsageError("--gateway requires --kind app.")
+        if subdomain is not None:
+            raise click.UsageError("--subdomain requires --kind app.")
+    if subdomain is not None:
+        validate_subdomain(subdomain)
+        settings, client = public_client()
+        check_host(settings, client, subdomain, owner=app_worker_name(slug))
+    output(ctx, json_output, **initialize(registry(), project=project, name=name, slug=slug, vendors=vendors,
+                                          title=title, description=description, kind=kind, gateways=gateways,
+                                          subdomain=subdomain))
 
 
 @main.command()
@@ -242,23 +254,26 @@ def build(ctx, project, artifact, files, expected_revision, json_output):
     store = registry()
     current = store.project_artifact(project, artifact)
     store._expect(current, expected_revision)
+    if current["kind"] == "app":
+        if files:
+            raise ArtifactError("App builds collect their files automatically; do not pass --file.")
+        with app_build(current, Path(current["source_root"])) as built:
+            # Nothing is added unless the whole build passed; the snapshot is read from the build's copy.
+            item = store.add_version(current["slug"], source_root=current["source_root"],
+                                     entry_path=current["entry_path"], format="html", files=built.served,
+                                     status="draft", source_files=built.stored, snapshot_root=str(built.root),
+                                     expected_revision=current["revision"])
+        if not (json_output or ctx.obj["json"]):
+            for warning in built.warnings:
+                click.echo(f"Warning: {warning}", err=True)
+        output(ctx, json_output, artifact=item, warnings=built.warnings)
+        return
     paths = [path for path in current["files"] if path != current["entry_path"]]
     requested = tuple(dict.fromkeys([*paths, *files]))
-    private_app = current["kind"] == "private-app"
-    if private_app and any(path.startswith("api/") for path in requested):
-        raise ArtifactError("api/ files are the backend and are collected automatically; do not pass them as --file.")
     mapping = assemble_files(Path(current["source_root"]), current["entry_path"], requested, project=project)
-    source_files = collect_backend_sources(Path(current["source_root"])) if private_app else None
     item = store.add_version(current["slug"], source_root=mapping["source_root"], entry_path=mapping["entry_path"],
                              format=mapping["format"], files=mapping["files"], status="draft",
-                             source_files=source_files, expected_revision=current["revision"])
-    if private_app:
-        version = item["latest_version"]
-        try:
-            verify_build(item, Path(store.version(current["slug"], version)["root"]))
-        except BaseException:
-            store.discard_version(current["slug"], version)
-            raise
+                             expected_revision=current["revision"])
     # A build changes no served page, so it neither needs the public base URL nor reports a link.
     output(ctx, json_output, artifact=item)
 
@@ -286,9 +301,9 @@ def publish(ctx, project, artifact, slug, make_public, make_private, subdomain, 
     store = registry()
     slug = target_slug(store, project, artifact, slug)
     current = store.get(slug)
-    if current["kind"] == "private-app":
-        return publish_private_app(ctx, store, current, make_public=make_public or subdomain is not None,
-                                   expected_revision=expected_revision, json_output=json_output)
+    if current["kind"] == "app":
+        return publish_app(ctx, store, current, make_public=make_public, make_private=make_private,
+                           subdomain=subdomain, expected_revision=expected_revision, json_output=json_output)
     store._expect(current, expected_revision)
     public = make_public or (not make_private and bool(current["is_public"]))
     if public and subdomain is None and not current["subdomain"]:
@@ -311,16 +326,22 @@ def publish(ctx, project, artifact, slug, make_public, make_private, subdomain, 
     output(ctx, json_output, artifact=presented(item))
 
 
-def publish_private_app(ctx, store, current, *, make_public, expected_revision, json_output):
-    """Deploy the newest version as a tagged Worker version, then publish it. A failed deploy changes nothing."""
-    if make_public:
-        raise click.UsageError("Private apps cannot be public yet.")
+def publish_app(ctx, store, current, *, make_public, make_private, subdomain, expected_revision, json_output):
+    """Deploy the newest version as tagged Worker version when it is not served yet, then publish it.
+
+    An app's visibility is fixed at init, so publish refuses changes to it. A failed deploy changes nothing.
+    """
+    if subdomain is not None:
+        raise click.UsageError("Apps take their subdomain at init; publish cannot change it.")
+    if current["is_public"] and make_private:
+        raise click.UsageError("Public apps cannot be made private.")
+    if not current["is_public"] and make_public:
+        raise click.UsageError("Private apps cannot be made public yet.")
     store._expect(current, expected_revision)
-    if current["served_version"] != current["latest_version"]:
-        base, credentials = private_app_settings()
-        number = current["latest_version"]
-        deploy_version(current, number, Path(store.version(current["slug"], number)["root"]),
-                       private_base_url=base, credentials=credentials)
+    number = current["latest_version"]
+    if current["served_version"] != number:
+        deploy_app_version(current, number, Path(store.version(current["slug"], number)["root"]),
+                           credentials=cloudflare_credentials_from_env())
     item = store.publish(current["slug"], expected_revision=current["revision"])
     output(ctx, json_output, artifact=presented(item))
 
@@ -339,11 +360,10 @@ def rollback(ctx, project, artifact, slug, target, expected_revision, json_outpu
     store = registry()
     slug = target_slug(store, project, artifact, slug)
     current = store.get(slug)
-    if current["kind"] == "private-app":
+    if current["kind"] == "app":
         store._expect(current, expected_revision)
-        _base, credentials = private_app_settings()
-        version_directory = Path(store.version(slug, target)["root"])
-        activate_version(current, target, version_directory, credentials=credentials)  # Registry unchanged on failure.
+        credentials = cloudflare_credentials_from_env()
+        activate_tag(cloudflare_client(credentials), credentials, current["worker_name"], target)  # Registry unchanged on failure.
         item = store.rollback(slug, to=target, expected_revision=expected_revision)
         output(ctx, json_output, artifact=presented(item))
         return
@@ -367,6 +387,8 @@ def rollback(ctx, project, artifact, slug, target, expected_revision, json_outpu
 def add_map(ctx, project, artifact, map_id, slot, json_output):
     """Inline a location map into a draft's entry page. Writes nothing if anything fails."""
     current = registry().project_artifact(project, artifact)
+    if current["kind"] == "app":
+        raise ArtifactError("Maps are inlined into static pages only; apps can't take add-map.")
     data = fetch_map(map_id)
     entry = Path(current["source_root"]) / current["entry_path"]
     updated = insert_map(entry.read_text(encoding="utf-8"), slot, data, renderer_js())
@@ -498,9 +520,9 @@ def deregister(ctx, slug, expected_revision, json_output):
     """Remove registration only; never delete source files."""
     store = registry()
     item = store.get(slug)
-    if item["kind"] == "private-app":
+    if item["kind"] == "app":
         store._expect(item, expected_revision)
-        teardown_private_apps([item])  # Torn down first: a failure keeps the registration.
+        teardown_apps([item])  # Torn down first: a failure keeps the registration.
     settings = client = None
     if item["is_public"]:
         settings, client = public_client()  # Refused before removal when credentials are missing.
@@ -521,7 +543,7 @@ def deregister_project(ctx, project, json_output):
 
     root = ProjectRegistry().load(project).root
     store = registry()
-    teardown_private_apps(store.project_private_apps(project, root))  # Before any record is removed.
+    teardown_apps(store.project_apps(project, root))  # Before any record is removed.
     settings = client = None
     if store.project_has_public(project, root):
         settings, client = public_client()  # Refused before removal when credentials are missing.

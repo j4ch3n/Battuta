@@ -10,7 +10,7 @@ depends_on = None
 
 def upgrade():
     op.execute("ALTER TABLE artifacts ADD COLUMN kind TEXT NOT NULL DEFAULT 'static' "
-               "CHECK (kind IN ('static','private-app'))")
+               "CHECK (kind IN ('static','app'))")
     op.execute("ALTER TABLE artifacts ADD COLUMN gateways TEXT")
     op.execute("ALTER TABLE artifacts ADD COLUMN worker_name TEXT")
     op.execute("ALTER TABLE artifact_version_files ADD COLUMN sha256 TEXT")

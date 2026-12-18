@@ -128,3 +128,25 @@ def test_cli_error_leaves_page_byte_for_byte_unchanged(draft, monkeypatch, error
     result = add_map()
     assert result.exit_code != 0
     assert draft.read_bytes() == before
+
+
+
+def test_cli_refuses_an_app_before_fetching_the_map(tmp_path, monkeypatch):
+    db = tmp_path / "registry.sqlite3"
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "package.json").write_text("{}")
+    migrate(db)
+    monkeypatch.setenv("BATTUTA_ARTIFACT_DB", str(db))
+    monkeypatch.setattr("battuta_artifacts.files.allowed_link_root", lambda project: None)
+    Registry(db).register(slug="sizing", title="Sizing", description="Guide", source_root=str(source),
+                          entry_path="package.json", format="html", files={}, source_files={"package.json": "package.json"},
+                          project="procurement", name="sizing", kind="app")
+    fetched = []
+    monkeypatch.setattr(cli, "fetch_map", lambda map_id: fetched.append(map_id))
+
+    result = add_map()
+
+    assert result.exit_code != 0
+    assert "apps" in result.output
+    assert fetched == []

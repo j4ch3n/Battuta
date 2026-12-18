@@ -27,11 +27,13 @@ Worker's summary. Use research for evidence gaps and artifacts for production re
 3. Read [visual and interaction review](references/visual-and-interaction-review.md).
    Inspect the render and exercise actual controls. If browser access is unavailable,
    report that limitation; do not grant visual/interaction approval from source alone.
-   For a private app, also check persistence through its private link in a browser
-   signed in to Access (the local URL serves only the front end): save a change,
-   reopen the artifact in a fresh browser session and confirm the value shows, then save again and confirm the
-   next visit shows the update. Do not test shared gateways; check only the artifact's
-   own code and how it calls them, as the `artifacts` skill describes.
+   For an app, also check saved data and server functions. A private app is checked
+   through its private link in a browser signed in to Access; a public app through
+   its public URL (the local URL serves only the front end). Save a change, reopen
+   the app in the same browser and confirm the value shows, then save again and
+   confirm the next visit shows the update. Data is per browser, so do not expect
+   other browsers or people to see it. Do not test shared gateways; check only the
+   artifact's own code and how it calls them, as the `artifacts` skill describes.
 4. Return **ready**, **changes-required**, or **blocked**. Each finding gives location,
    observation, reader impact, a specific edit/restructure and the recheck needed.
    Separate blockers, required corrections and optional polish. Ready means ready

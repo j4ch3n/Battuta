@@ -1,7 +1,11 @@
 """Unit fixtures stay inside battuta_artifacts: the sibling project registry is a contract-faithful fake."""
 
+import json
+import shutil
+import tempfile
+from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import click
 import pytest
@@ -10,7 +14,12 @@ from fastapi.testclient import TestClient
 
 from battuta_artifacts.app import create_app
 from battuta_artifacts.cli import main
-from battuta_artifacts.registry import Registry, migrate
+from battuta_artifacts.registry import ArtifactError, Registry, migrate
+
+APP_INIT = ("--vendor", "mermaid", "--kind", "app", "--gateway", "gdrive")
+PRIVATE_BASE_URL = "https://artifacts.example.test/artifacts"
+PUBLIC_BASE_URL = "https://example.test"
+CLOUD_ENV = {"CLOUDFLARE_API_TOKEN": "token-secret-value", "CLOUDFLARE_ACCOUNT_ID": "account-test"}
 
 
 @pytest.fixture
@@ -99,3 +108,72 @@ def bundle(tmp_path, monkeypatch):
     created.code.mkdir(parents=True)
     migrate(created.store.path)
     return created
+
+
+def write_build_output(cwd: Path) -> None:
+    """What `vite build` leaves in a copy: the resolved worker config the CLI wrote, and two assets."""
+    worker = cwd / ".cloudflare/output/v1/workers/default"
+    (worker / "assets/assets").mkdir(parents=True)
+    shutil.copyfile(cwd / ".battuta/cloudflare.json", worker / "worker.config.json")
+    (cwd / ".cloudflare/output/config.json").write_text("{}")
+    (worker / "assets/index.html").write_text("<!doctype html><div id=root></div>")
+    (worker / "assets/assets/app.js").write_text("console.log('app')")
+
+
+class AppRunner:
+    """Stands in for runner.run for app steps: records every call with the files and config its step sees,
+    writes the build output at `vite build`, and fails one named step on request."""
+
+    def __init__(self):
+        self.calls = []
+        self.fail_step = None
+        self.fail_text = "boom"
+
+    def reset(self):
+        self.calls.clear()
+
+    def __call__(self, args, *, cwd, env=None, step):
+        cwd = Path(cwd)
+        config = cwd / ".battuta/cloudflare.json"
+        self.calls.append({
+            "args": list(args), "cwd": cwd, "env": env, "step": step,
+            "files": sorted(path.relative_to(cwd).as_posix() for path in cwd.rglob("*") if path.is_file()),
+            "config": json.loads(config.read_text()) if config.is_file() else None,
+        })
+        if step == self.fail_step:
+            raise ArtifactError(f"{step} failed: {self.fail_text}")
+        if step == "vite build":
+            write_build_output(cwd)
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    def steps(self):
+        return [call["step"] for call in self.calls]
+
+
+@pytest.fixture
+def app_runner(monkeypatch, tmp_path):
+    """Fake pnpm/cf runner; build copies go to a scratch temp directory so tests can check nothing is left."""
+    fake = AppRunner()
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(scratch))
+    fake.scratch = scratch
+    with patch("battuta_artifacts.runner.run", side_effect=fake):
+        yield fake
+
+
+@pytest.fixture
+def app(bundle, app_runner, monkeypatch, request):
+    """The `sizing` app, private by default; parametrize indirectly with True for a public app on `blog`."""
+    public = getattr(request, "param", False)
+    for name, value in {"BATTUTA_PRIVATE_ARTIFACT_BASE_URL": PRIVATE_BASE_URL,
+                        "BATTUTA_PUBLIC_ARTIFACT_BASE_URL": PUBLIC_BASE_URL, **CLOUD_ENV}.items():
+        monkeypatch.setenv(name, value)
+    settings = SimpleNamespace(domain="example.test")
+    extra = ("--subdomain", "blog") if public else ()
+    with patch("battuta_artifacts.cli.public_client", return_value=(settings, MagicMock(name="Cloudflare"))), \
+            patch("battuta_artifacts.cli.host_taken", return_value=False):
+        result = bundle.init(*APP_INIT, *extra)
+    assert result.exit_code == 0, result.output
+    app_runner.reset()
+    return bundle

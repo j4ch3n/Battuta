@@ -16,11 +16,14 @@ from .files import open_source
 from .gateways import load_gateways, resource_path
 from .models import Metadata, assemble_files, relative_path
 from .palette import project_colour
-from .registry import ArtifactError, Conflict
+from .registry import ArtifactError, Conflict, validate_subdomain
 from .vendors import Vendor, import_map, select_vendors
 
-APP_STARTER = Path(__file__).parent / "starters" / "private-app"
-WORKER_NAME = re.compile(r"^battuta-app-[a-z0-9]+(?:-[a-z0-9]+)*-api$")
+AUTHORING = Path(__file__).parent / "authoring"
+STARTER_ROOT = Path(__file__).parent / "starter"
+APP_STARTER = Path(__file__).parent / "starters" / "app"
+APP_EXCLUDED = frozenset({"node_modules", ".cloudflare", ".tanstack", ".battuta", "dist"})
+WORKER_NAME = re.compile(r"^battuta-app-[a-z0-9]+(?:-[a-z0-9]+)*$")
 
 
 class BundleFile(BaseModel):
@@ -130,30 +133,86 @@ def open_directory(path: Path):
         raise
 
 
+def app_worker_name(slug: str) -> str:
+    worker_name = f"battuta-app-{slug}"
+    if len(worker_name) > 63 or not WORKER_NAME.match(worker_name):
+        raise ArtifactError(f"App slug {slug!r} yields a Worker name that is invalid or longer than 63 characters.")
+    return worker_name
+
+
+def _app_files(project: str, vendors: tuple[Vendor, ...], gateways: tuple[str, ...]) -> dict[str, bytes]:
+    """The app starter with the project colour, shared theme and fonts, gateway types and vendor styles."""
+    contents = {}
+    for dirpath, dirnames, filenames in os.walk(APP_STARTER):
+        dirnames[:] = [name for name in dirnames if name not in APP_EXCLUDED]
+        for filename in filenames:
+            source = Path(dirpath, filename)
+            if source.is_symlink():
+                raise ArtifactError(f"Starter file must not be a link: {source.name}")
+            contents[source.relative_to(APP_STARTER).as_posix()] = source.read_bytes()
+    colour = project_colour(project)
+    contents["src/theme.css"] = _resource(Path(__file__).parent / "assets", "theme.css")
+    contents["public/fonts.js"] = _resource(STARTER_ROOT, "fonts.js")
+    contents["src/project.css"] = f":root {{ --paint: {colour['paint']}; --ink: {colour['ink']}; }}\n".encode()
+    catalog = load_gateways()
+    for gateway in gateways:
+        contents[f"src/gateways/{gateway}.d.ts"] = resource_path(catalog[gateway].types).read_bytes()
+    for vendor in vendors:
+        contents[f"src/vendor/{vendor.name}.css"] = _resource(AUTHORING, vendor.style)
+        for license_path in vendor.licenses:
+            contents[f"public/licenses/{Path(license_path).name}"] = _resource(AUTHORING, license_path)
+    contents["src/styles.css"] = _import_vendor_styles(contents["src/styles.css"].decode(), vendors)
+    return contents
+
+
+def _import_vendor_styles(styles: str, vendors: tuple[Vendor, ...]) -> bytes:
+    """CSS @import is only valid before other rules, so vendor imports follow the starter's import block."""
+    lines = styles.splitlines(keepends=True)
+    position = max((index + 1 for index, line in enumerate(lines) if line.startswith("@import")), default=0)
+    lines[position:position] = [f'@import "./vendor/{vendor.name}.css";\n' for vendor in vendors]
+    return "".join(lines).encode()
+
+
+def _install_app(directory: Path, vendors: tuple[Vendor, ...]) -> None:
+    """Install before registering so a failed install leaves no registry row to clean up."""
+    if vendors:
+        packages = [f"{vendor.npm}@{vendor.version}" for vendor in vendors]
+        runner.run(["pnpm", "add", "--save-exact", *packages], cwd=directory, step="pnpm add")
+    else:
+        runner.run(["pnpm", "install", "--frozen-lockfile"], cwd=directory, step="pnpm install")
+
+
 def initialize(store, *, project: str, name: str, slug: str, title: str, description: str, vendors: tuple[str, ...],
-               starter: Path | None = None, kind: str = "static", gateways: tuple[str, ...] = ()) -> dict:
+               starter: Path | None = None, kind: str = "static", gateways: tuple[str, ...] = (),
+               subdomain: str | None = None) -> dict:
     metadata = Metadata(slug=slug, title=title, description=description)
     Metadata(slug=name, title=title, description=description)
-    worker_name = f"battuta-app-{slug}-api" if kind == "private-app" else None
-    if worker_name and (len(worker_name) > 63 or not WORKER_NAME.match(worker_name)):
-        raise ArtifactError(f"App slug {slug!r} yields a Worker name that is invalid or longer than 63 characters.")
+    worker_name = app_worker_name(slug) if kind == "app" else None
+    if subdomain is not None:
+        validate_subdomain(subdomain)
     store.check_schema()
     owner = ProjectRegistry().load(project)
     resolved = select_vendors(vendors)
-    bundle, contents = load_bundle(vendors, starter=starter)
-    mapping = import_map(resolved)
-    serialized_map = json.dumps(mapping, separators=(",", ":")).replace("<", "\\u003c")
-    contents[bundle.entry] = Environment(autoescape=True, undefined=StrictUndefined).from_string(
-        contents[bundle.entry].decode("utf-8")).render(
-            title=title,
-            description=description,
-            import_map=Markup(serialized_map),
-            stylesheets=[f"vendor/{vendor.name}.css" for vendor in resolved],
-            colour=project_colour(project),
-        ).encode("utf-8")
-    contents["vendor/importmap.json"] = json.dumps(mapping, indent=2).encode() + b"\n"
-    if kind == "private-app":
-        contents["index.js"] = _resource(APP_STARTER, "index.js")
+    if kind == "app":
+        # App sources keep their dotfiles (.npmrc), which the served-file validator rejects, so they are not BundleFiles.
+        contents = _app_files(project, resolved, gateways)
+        entry_path, paths = "package.json", sorted(contents)
+        files = [{"path": path, "purpose": "App source file.", "serve": False} for path in paths]
+    else:
+        bundle, contents = load_bundle(vendors, starter=starter)
+        entry_path, paths = bundle.entry, [entry.path for entry in bundle.files]
+        files = [entry.model_dump() for entry in bundle.files]
+        mapping = import_map(resolved)
+        serialized_map = json.dumps(mapping, separators=(",", ":")).replace("<", "\\u003c")
+        contents[bundle.entry] = Environment(autoescape=True, undefined=StrictUndefined).from_string(
+            contents[bundle.entry].decode("utf-8")).render(
+                title=title,
+                description=description,
+                import_map=Markup(serialized_map),
+                stylesheets=[f"vendor/{vendor.name}.css" for vendor in resolved],
+                colour=project_colour(project),
+            ).encode("utf-8")
+        contents["vendor/importmap.json"] = json.dumps(mapping, indent=2).encode() + b"\n"
     if any(item["slug"] == slug or (item["project"], item["name"]) == (project, name) for item in store.list()):
         raise Conflict("Artifact identity is already registered.")
     directory = owner.root / "artifacts" / name
@@ -173,10 +232,10 @@ def initialize(store, *, project: str, name: str, slug: str, title: str, descrip
         try:
             target_fd = os.open(name, flags, dir_fd=artifacts_fd)
             try:
-                for entry in bundle.files:
+                for path in paths:
                     parent_fd = os.dup(target_fd)
                     try:
-                        parts = entry.path.split("/")
+                        parts = path.split("/")
                         for part in parts[:-1]:
                             try:
                                 os.mkdir(part, dir_fd=parent_fd)
@@ -188,19 +247,20 @@ def initialize(store, *, project: str, name: str, slug: str, title: str, descrip
                         descriptor = os.open(parts[-1], os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
                                              0o644, dir_fd=parent_fd)
                         with os.fdopen(descriptor, "wb") as output:
-                            output.write(contents[entry.path])
+                            output.write(contents[path])
                     finally:
                         os.close(parent_fd)
-                api = directory / "api"
-                if kind == "private-app":
-                    _write_app_api(api, gateways)
-                    # Install before registering so a failed install leaves no registry row to clean up.
-                    runner.run(["pnpm", "install", "--frozen-lockfile"], cwd=api, step="pnpm install")
-                served = tuple(entry.path for entry in bundle.files if entry.serve and entry.path != bundle.entry)
-                mapping = assemble_files(directory, bundle.entry, served, project=project)
+                if kind == "app":
+                    _install_app(directory, resolved)
+                    mapping = {"source_root": str(directory), "entry_path": entry_path, "format": "html",
+                               "files": {}, "source_files": {entry_path: entry_path}}
+                else:
+                    served = tuple(entry.path for entry in bundle.files if entry.serve and entry.path != entry_path)
+                    mapping = assemble_files(directory, entry_path, served, project=project)
                 item = store.register(**metadata.model_dump(), **mapping, status="draft", template=None,
                                        project=project, name=name, kind=kind, gateways=list(gateways),
-                                       worker_name=worker_name)
+                                       worker_name=worker_name, subdomain=subdomain,
+                                       is_public=subdomain is not None)
             finally:
                 os.close(target_fd)
         except BaseException:
@@ -210,27 +270,20 @@ def initialize(store, *, project: str, name: str, slug: str, title: str, descrip
     finally:
         os.close(artifacts_fd)
     selected = set(vendors)
-    result = {"artifact": item, "directory": str(directory), "files": [entry.model_dump() for entry in bundle.files],
+    if kind == "app":
+        guidance = ("App draft initialized from the starter with the selected packages installed. "
+                    "Author package.json, src/ and public/ in the working folder. ")
+    else:
+        guidance = ("Draft initialized with local extension CSS, which may fetch upstream CSS/fonts eagerly. "
+                    "JavaScript remains available through the import map "
+                    "until you author an import. Use the artifacts skill for lifecycle and dependency guidance. ")
+    result = {"artifact": item, "directory": str(directory), "files": files,
               "vendors": [vendor.summary(selected=vendor.name in selected) for vendor in resolved],
-              "guidance": "Draft initialized with local extension CSS, which may fetch upstream CSS/fonts eagerly. "
-                          "JavaScript remains available through the import map "
-                          "until you author an import. Use the artifacts skill for lifecycle and dependency guidance. "
-                          f"Status: draft — not publicly visible. Publish when ready: battuta-artifact publish --project "
-                          f"{project} --artifact {name}"}
-    if kind == "private-app":
-        result.update(kind=kind, gateways=list(gateways), worker_name=worker_name, api_directory=str(directory / "api"))
+              "guidance": guidance + f"Status: draft — not publicly visible. Publish when ready: battuta-artifact "
+                                     f"publish --project {project} --artifact {name}"}
+    if kind == "app":
+        result.update(kind=kind, gateways=list(gateways), worker_name=worker_name, subdomain=subdomain)
     return result
-
-
-def _write_app_api(api: Path, gateways: tuple[str, ...]) -> None:
-    """Copy the private-app Worker starter and the contract types of each bound gateway."""
-    shutil.copytree(APP_STARTER / "api", api, ignore=shutil.ignore_patterns("node_modules"))
-    gateways_dir = api / "src" / "gateways"
-    gateways_dir.mkdir(parents=True, exist_ok=True)
-    catalog = load_gateways()
-    for gateway_name in gateways:
-        types = resource_path(catalog[gateway_name].types)
-        (gateways_dir / f"{gateway_name}.d.ts").write_bytes(types.read_bytes())
 
 
 def file_tree(entries: list[dict]) -> str:

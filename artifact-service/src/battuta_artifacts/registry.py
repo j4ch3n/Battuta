@@ -192,21 +192,28 @@ class Registry:
 
     def _append_version(self, db, identifier, *, link_root, source_root: str, entry_path: str, format: str,
                         files: dict[str, str], version_paths: dict[str, str], status: str,
-                        origin_sha256: str | None = None, source_files: dict[str, str] | None = None) -> int:
+                        origin_sha256: str | None = None, source_files: dict[str, str] | None = None,
+                        read_root: str | None = None) -> int:
         # source_files (source path -> stored path) are copied into the snapshot with served=0: stored, never served.
+        # read_root, when given, is where the snapshot reads its files (an app build's copy); source_root stays the working folder.
         from .versions import snapshot
 
         version = db.execute("SELECT COALESCE(MAX(version), 0) + 1 FROM artifact_versions WHERE artifact_id=?",
                              (identifier,)).fetchone()[0]
         public = {path: version_paths.get(path, path) for path in files}
         stored = dict(source_files or {})
-        if version_paths.get(entry_path, entry_path) not in public.values():
+        entry = version_paths.get(entry_path, entry_path)
+        kind = db.execute("SELECT kind FROM artifacts WHERE id=?", (identifier,)).fetchone()[0]
+        # Apps may take their entry from stored (unserved) source files; pages must serve their entry.
+        allowed = set(public.values()) | (set(stored.values()) if kind == "app" else set())
+        if entry not in allowed:
             # Checked before copying anything: a version without its entry must never exist on disk.
             raise sqlite3.IntegrityError(f"Entry is not one of the artifact files: {entry_path}")
         previous = self._previous_hashes(db, identifier)
         directory = version_root(self.path) / identifier / str(version)
         try:
-            hashes = snapshot(directory, source_root, {**public, **stored}, link_root=link_root, previous=previous)
+            hashes = snapshot(directory, read_root or source_root, {**public, **stored}, link_root=link_root,
+                              previous=previous)
         except BaseException:
             shutil.rmtree(directory, ignore_errors=True)
             raise
@@ -221,6 +228,19 @@ class Registry:
                        VALUES (?, ?, ?, ?, ?, ?)""", rows)
         self._sync_status(db, identifier)
         return version
+
+    @staticmethod
+    def _working_rows(identifier, files: dict[str, str], entry_path: str, source_files: dict[str, str] | None,
+                      kind: str) -> list[tuple]:
+        # Stored source files are not working files (build would request them), except an app's entry,
+        # which the deferred entry foreign key requires in the working source. An app's working source is its
+        # entry alone: its build output is served from versions, never read from the working folder.
+        if kind == "app":
+            return [(identifier, entry_path, "application/json")]
+        rows = dict(files)
+        if entry_path in (source_files or {}):
+            rows.setdefault(entry_path, "application/json")
+        return [(identifier, path, media) for path, media in rows.items()]
 
     def list(self, *, published_only=False) -> list[dict]:
         with self.connect() as db:
@@ -238,10 +258,18 @@ class Registry:
                  entry_path: str, format: str, files: dict[str, str], status="draft", template=None,
                  project=None, name=None, version_paths: dict[str, str] | None = None,
                  origin_sha256: str | None = None, source_files: dict[str, str] | None = None,
-                 kind: str = "static", gateways: list[str] | None = None, worker_name: str | None = None) -> dict:
-        """Create an artifact with its working source and its first version (draft or published)."""
+                 kind: str = "static", gateways: list[str] | None = None, worker_name: str | None = None,
+                 subdomain: str | None = None, is_public: bool = False) -> dict:
+        """Create an artifact with its working source and its first version (draft or published).
+
+        A subdomain makes the artifact public on it; a public artifact without a subdomain is refused.
+        """
         from .files import allowed_link_root
 
+        if subdomain is not None:
+            validate_subdomain(subdomain)
+        elif is_public:
+            raise ArtifactError("A public artifact needs a subdomain.")
         now = _now()
         identifier = str(uuid4())
         with self.connect(write=True) as db:
@@ -250,14 +278,16 @@ class Registry:
                 raise Conflict(f"Slug already registered: {slug}")
             if project is not None and db.execute("SELECT 1 FROM artifacts WHERE project=? AND name=?", (project, name)).fetchone():
                 raise Conflict(f"Artifact already exists in project {project}: {name}")
+            if subdomain is not None and db.execute("SELECT 1 FROM artifacts WHERE subdomain=?", (subdomain,)).fetchone():
+                raise Conflict(f"Subdomain already taken: {subdomain}")
             db.execute("""INSERT INTO artifacts
                        (id, slug, title, description, source_root, entry_path, format, revision, created_at, updated_at,
-                        status, template, project, name, kind, gateways, worker_name)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, 'draft', ?, ?, ?, ?, ?, ?)""",
+                        status, template, project, name, kind, gateways, worker_name, subdomain, is_public)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?)""",
                        (identifier, slug, title, description, source_root, entry_path, format, now, now, template, project,
-                        name, kind, json.dumps(gateways) if gateways else None, worker_name))
-            db.executemany("INSERT INTO artifact_files VALUES (?, ?, ?)",
-                           [(identifier, path, media) for path, media in files.items()])
+                        name, kind, json.dumps(gateways) if gateways else None, worker_name, subdomain,
+                        int(subdomain is not None or is_public)))
+            db.executemany("INSERT INTO artifact_files VALUES (?, ?, ?)", self._working_rows(identifier, files, entry_path, source_files, kind))
             self._append_version(db, identifier, link_root=allowed_link_root(project), source_root=source_root,
                                  entry_path=entry_path, format=format, files=files,
                                  version_paths=version_paths or {}, status=status, origin_sha256=origin_sha256,
@@ -300,17 +330,23 @@ class Registry:
             return {"root": row["directory"], "entry_path": row["entry_path"], "format": row["format"], "files": files}
 
     def public_artifacts(self) -> list[dict]:
-        """Snapshots of public artifacts that have a served version, ordered by slug."""
+        """Snapshots of public static pages that have a served version, ordered by slug. Apps are never shared."""
         with self.connect() as db:
             db.execute("BEGIN")
-            slugs = [row["slug"] for row in db.execute("SELECT slug FROM artifacts WHERE is_public=1 ORDER BY slug")]
+            slugs = [row["slug"] for row in db.execute("SELECT slug FROM artifacts WHERE is_public=1 AND kind='static' "
+                                                       "ORDER BY slug")]
             snapshots = [self._snapshot(db, slug) for slug in slugs]
             return [item for item in snapshots if item["serving"] is not None]
 
     def add_version(self, slug: str, *, source_root: str, entry_path: str, format: str, files: dict[str, str],
                     status: str, version_paths: dict[str, str] | None = None, origin_sha256: str | None = None,
-                    source_files: dict[str, str] | None = None, expected_revision=None) -> dict:
-        """Append a new version from the given working source and set it as the working source."""
+                    source_files: dict[str, str] | None = None, expected_revision=None,
+                    snapshot_root: str | None = None) -> dict:
+        """Append a new version from the given working source and set it as the working source.
+
+        `snapshot_root`, when given, is the folder the version's files are read from (an app build's copy); the
+        working source stays `source_root`.
+        """
         from .files import allowed_link_root
 
         with self.connect(write=True) as db:
@@ -318,36 +354,15 @@ class Registry:
             item = self._find(db, slug)
             self._expect(item, expected_revision)
             db.execute("DELETE FROM artifact_files WHERE artifact_id=?", (item["id"],))
-            db.executemany("INSERT INTO artifact_files VALUES (?, ?, ?)",
-                           [(item["id"], path, media) for path, media in files.items()])
+            db.executemany("INSERT INTO artifact_files VALUES (?, ?, ?)", self._working_rows(item["id"], files, entry_path, source_files, item["kind"]))
             db.execute("UPDATE artifacts SET source_root=?, entry_path=?, format=? WHERE id=?",
                        (source_root, entry_path, format, item["id"]))
             self._append_version(db, item["id"], link_root=allowed_link_root(item["project"]), source_root=source_root,
                                  entry_path=entry_path, format=format, files=files,
                                  version_paths=version_paths or {}, status=status, origin_sha256=origin_sha256,
-                                 source_files=source_files)
+                                 source_files=source_files, read_root=snapshot_root)
             db.execute("UPDATE artifacts SET revision=revision+1, updated_at=? WHERE id=?", (_now(), item["id"]))
             return self._snapshot(db, slug)
-
-    def discard_version(self, slug: str, version: int) -> None:
-        """Remove the newest version when it is a draft: its rows and snapshot directory, in one transaction."""
-        with self.connect(write=True) as db:
-            db.execute("BEGIN IMMEDIATE")
-            item = self._find(db, slug)
-            row = db.execute("SELECT version, status, directory FROM artifact_versions WHERE artifact_id=? AND version=?",
-                             (item["id"], version)).fetchone()
-            if row is None:
-                raise NotFound(f"Version not found for {slug}: {version}")
-            newest = db.execute("SELECT MAX(version) FROM artifact_versions WHERE artifact_id=?", (item["id"],)).fetchone()[0]
-            if row["status"] != "draft" or row["version"] != newest:
-                raise Conflict(f"Only the newest draft version can be discarded: {slug} {version}")
-            db.execute("DELETE FROM artifact_version_files WHERE artifact_id=? AND version=?", (item["id"], version))
-            db.execute("DELETE FROM artifact_versions WHERE artifact_id=? AND version=?", (item["id"], version))
-            # Removed before the commit: a failed removal rolls the rows back too.
-            if Path(row["directory"]).exists():
-                shutil.rmtree(row["directory"])
-            self._sync_status(db, item["id"])
-            db.execute("UPDATE artifacts SET revision=revision+1, updated_at=? WHERE id=?", (_now(), item["id"]))
 
     def publish(self, slug: str, *, expected_revision=None, public: bool | None = None,
                 subdomain: str | None = None) -> dict:
@@ -442,10 +457,10 @@ class Registry:
                 selected.append(row)
         return selected
 
-    def project_private_apps(self, project: str, root: Path) -> list[dict]:
-        """Private apps the project owns, or whose working source lies under its checkout."""
+    def project_apps(self, project: str, root: Path) -> list[dict]:
+        """Apps (private or public) the project owns, or whose working source lies under its checkout."""
         with self.connect() as db:
-            slugs = [row["slug"] for row in self._project_rows(db, project, root) if row["kind"] == "private-app"]
+            slugs = [row["slug"] for row in self._project_rows(db, project, root) if row["kind"] == "app"]
         return [self.get(slug) for slug in slugs]
 
     def project_has_public(self, project: str, root: Path) -> bool:

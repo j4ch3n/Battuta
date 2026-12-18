@@ -93,13 +93,13 @@ def _zone_id(client: Any, settings: Settings) -> str:
     raise _failed(f"no Cloudflare zone for {settings.domain}")
 
 
-def host_taken(client: Any, settings: Settings, host: str) -> bool:
-    """A DNS record that this Worker's custom domain does not own blocks the host."""
+def host_taken(client: Any, settings: Settings, host: str, owner: str = WORKER_NAME) -> bool:
+    """A DNS record that the owning Worker's custom domain does not claim blocks the host."""
     zone_id = _zone_id(client, settings)
     if not list(client.dns.records.list(zone_id=zone_id, name={"exact": host})):
         return False
     owned = [d for d in client.workers.domains.list(account_id=settings.account_id, hostname=host)
-             if d.service == WORKER_NAME]
+             if d.service == owner]
     return not owned
 
 

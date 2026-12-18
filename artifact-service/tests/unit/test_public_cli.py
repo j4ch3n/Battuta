@@ -377,3 +377,21 @@ def test_sync_public_reports_hostnames(site):
     assert json.loads(result.output)["hosts"] == ["blog.example.test", "news.example.test"]
     human = site.run("sync-public")
     assert "blog.example.test" in human.output
+
+
+@pytest.mark.parametrize(("kind", "is_public", "expected"), [
+    ("app", True, {"url": "https://blog.example.test/", "public_url": "https://blog.example.test/"}),
+    ("app", False, {"url": "https://private.example.test/artifacts/a/demo/", "local_url": "http://127.0.0.1:8000/artifacts/a/demo/"}),
+    ("static", True, {"url": "https://private.example.test/artifacts/a/demo/", "public_url": "https://blog.example.test/"}),
+    ("static", False, {"url": "https://private.example.test/artifacts/a/demo/", "local_url": "http://127.0.0.1:8000/artifacts/a/demo/"}),
+], ids=["public-app", "private-app", "public-static", "private-static"])
+def test_presented_links_follow_visibility_and_kind(monkeypatch, kind, is_public, expected):
+    monkeypatch.setenv("BATTUTA_PRIVATE_ARTIFACT_BASE_URL", "https://private.example.test/artifacts")
+    monkeypatch.setenv("BATTUTA_PUBLIC_ARTIFACT_BASE_URL", "https://example.test")
+    item = {"slug": "demo", "status": "published", "kind": kind, "is_public": is_public, "subdomain": "blog"}
+
+    presented = cli_module.presented(item)
+
+    assert {key: presented[key] for key in expected} == expected
+    if kind == "app" and is_public:
+        assert "local_url" not in presented

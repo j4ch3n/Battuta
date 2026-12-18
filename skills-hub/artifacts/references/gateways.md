@@ -1,12 +1,16 @@
 # Gateways
 
-A gateway is a shared Worker that owns one integration. A private app reaches it
-through a binding that `battuta-artifact` generates for the app. Do not write
-gateway bindings yourself.
+A gateway is a shared Worker that owns one integration. An app reaches it through
+a binding that `battuta-artifact` generates for the app. Do not write gateway
+bindings yourself.
 
 ## Google Drive (`env.GDRIVE`)
 
-Call the binding from the backend code in `api/src`:
+Use it for large file upload and download only, bound with `--gateway gdrive`. It
+is not app data storage: the browser keeps small app data, and a database is not
+available yet. A public app may bind it too.
+
+Call the binding from server code in `src/server/`:
 
 - `env.GDRIVE.listFiles()`: list the files in this app's folder.
 - `env.GDRIVE.statFile(name)`: metadata for one file. Metadata has `name`,

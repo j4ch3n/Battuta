@@ -74,15 +74,26 @@ def _artifact(slug, project, **fields):
 def test_artifacts_list_only_this_projects_entries_with_default_kind(project, monkeypatch):
     listing = {"ok": True, "artifacts": [
         _artifact("report", "atlas-api", url="https://private/a/report/"),
-        _artifact("site", "atlas-api", kind="private-app", status="published", url="https://private/a/site/",
+        _artifact("site", "atlas-api", kind="app", status="published", url="https://site.example.com/",
                   public_url="https://site.example.com/"),
         _artifact("other", "harbor-web"),
     ]}
     monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: subprocess.CompletedProcess(args, 0, json.dumps(listing), ""))
     artifacts = explain_project(project).artifacts
-    assert [(item.slug, item.kind) for item in artifacts] == [("report", "static"), ("site", "private-app")]
+    assert [(item.slug, item.kind) for item in artifacts] == [("report", "static"), ("site", "app")]
     assert artifacts[0].public_url is None
     assert artifacts[1].public_url == "https://site.example.com/"
+
+
+def test_explain_links_a_public_app_only_to_its_public_url(project, monkeypatch):
+    listing = {"ok": True, "artifacts": [
+        _artifact("site", "atlas-api", kind="app", status="published", url="https://site.example.com/",
+                  public_url="https://site.example.com/"),
+    ]}
+    monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: subprocess.CompletedProcess(args, 0, json.dumps(listing), ""))
+    output = render("explain.md.j2", explain_project(project))
+    assert "- site (app, published): public https://site.example.com/ (no local copy)" in output
+    assert "private" not in output.split("site (app")[1].splitlines()[0]
 
 
 def _missing_binary(*args, **kwargs):
