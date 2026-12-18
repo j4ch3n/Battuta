@@ -48,6 +48,11 @@ Call `env.APP_FILES.listFiles()`, `statFile(name)`, `downloadFile(name)`,
 provided by the binding, never an RPC argument. Missing or malformed props
 fail closed.
 
+Private-app callers are bound by `battuta-artifact`, which generates each app's
+binding when it deploys the app and sets `props.appId` to the artifact's slug. App
+authors cannot set `appId` or other binding fields, so that generator is the only
+place that assigns it.
+
 Files are flat, direct children addressed by exact name, not Drive IDs or
 paths. Names cannot be empty, dot segments, contain separators, or contain
 control characters. Shortcuts and Google-native resources are not followed.

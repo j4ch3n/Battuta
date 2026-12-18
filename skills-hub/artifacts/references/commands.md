@@ -9,6 +9,13 @@ battuta-artifact init sizing --project procurement --title "VRAM sizing" \
   --description "Sizing assumptions and evidence" --vendor chartjs --slug procurement-sizing --json
 ```
 
+`--kind static|private-app` selects the artifact kind; the default is `static`. `private-app` requires `--gateway gdrive`, and `--gateway NAME` (repeatable) is accepted only with `private-app`. A private app also creates the backend folder `api/`, which `init` installs with `pnpm install --frozen-lockfile`. See [private app](private-app.md) and [gateways](gateways.md).
+
+```sh
+battuta-artifact init notes --project procurement --title "Site notes" \
+  --description "Checklist saved between visits" --vendor chartjs --kind private-app --gateway gdrive --json
+```
+
 `init NAME` requires `--project`, `--title`, `--description` and at least one repeated `--vendor NAME`. `--slug` defaults to NAME. Names/slugs use lowercase letters/digits separated by single hyphens. Titles/descriptions must be nonblank. Unknown projects/vendors, duplicate identities and existing destinations fail without overwriting work. The local registry must be initialized, but no server, public base URL, project selection, network or Linear access is needed.
 
 Success returns `artifact` (identity, `status: draft`, `latest_version: 1`, `served_version: null`, revision and runtime allowlist), `directory` (actual absolute location), `guidance`, `vendors` (purpose, imports, local stylesheets, selected/required status) and `files` (relative path, purpose and sharing flag). The bundle contains HTML, the shared theme with its font and the project's colour, base CSS, inert JS, private map companion/notices and one linked CSS per resolved extension. Required capabilities are included once; live-diagram includes Mermaid. No usage guide is generated: dependency references own activation examples. CSS/fonts may load eagerly; JS stays lazy. Manually synchronize inline and companion import maps after edits. Drafts have no public delivery URLs.
@@ -43,12 +50,24 @@ battuta-artifact publish --project procurement --artifact sizing --private --jso
 battuta-artifact sync-public --json
 ```
 
-Use `--public` only when the owner explicitly asks for a public link; otherwise publish privately. `--subdomain` is required with `--public` (unless the artifact already keeps one) and the page is at `https://<subdomain>.<domain>/`. The result reports the link as `public_url`. A subdomain is lowercase letters, digits and hyphens, not starting or ending with a hyphen, at most 63 characters. It is refused if another artifact or an existing DNS record already uses it.
+Use `--public` only when the owner explicitly asks for a public link; otherwise publish privately. Private apps cannot be `--public` yet. `--subdomain` is required with `--public` (unless the artifact already keeps one) and the page is at `https://<subdomain>.<domain>/`. The result reports the link as `public_url`. A subdomain is lowercase letters, digits and hyphens, not starting or ending with a hyphen, at most 63 characters. It is refused if another artifact or an existing DNS record already uses it.
 
 - Public needs an `index.html` entry, no `.md`/`.markdown` files (other assets such as CSS, images and JS are fine), every `.html`/`.htm` file with a closing `</body>`, and every file at most 25 MiB. Otherwise publish is refused before anything changes. Markdown copies have no project, so address them with `publish --slug <slug>` in place of `--project` and `--artifact`; they cannot be public.
 - A public artifact stays public on later `publish` and `rollback`; `--subdomain` is kept unless changed. `--private` withdraws the public link and clears its subdomain. `--public` and `--private` cannot be combined.
 - Public pages must not link to private artifacts.
 - Publishing or withdrawing records the change locally first, then updates the public site. If it fails with `PUBLIC_SYNC_FAILED` (exit `6`), the message names the failed step; fix its cause and run `sync-public --json` to re-deploy the whole public set. Do not republish just to retry.
+
+## Private apps
+
+For `--kind private-app`, the same commands also manage the backend:
+
+- `build` checks the front end and the backend (install, type check, backend tests and a Worker dry-run from a temporary copy of the version). It uses no credentials. If a step fails, no version is kept.
+- `publish` deploys the backend Worker first and publishes the front end only if that deploy succeeds. It needs the Cloudflare and Access settings. A failed deploy returns `DEPLOY_FAILED` (exit `7`) and the version stays a draft.
+- `rollback --to N` brings back the backend version recorded for N, then serves N's front end.
+- `deregister` and `deregister-project` delete the Worker and its route before removing the record. A failure returns `CLOUD_CLEANUP_FAILED` (exit `8`) and removes nothing; retry after fixing the cause.
+- `preview` also starts a local backend with an in-memory fake gateway. It needs no credentials.
+
+Recovery steps are in [private app](private-app.md).
 
 ## Location maps
 
@@ -95,4 +114,4 @@ battuta-artifact deregister procurement-sizing --expected-revision 4 --json
 
 Removes the record and mappings; subsequent requests return 404 and the index refreshes. Originals remain unchanged; in-flight streams and existing downloads cannot be recalled.
 
-JSON success has `ok: true`; failure has `ok: false` and `error.code`/`error.message`. Exit codes: `0` success, `2` invalid input, `3` missing artifact, `4` conflict, `5` storage/access/schema failure. On unavailable schema or sources (including a missing Markdown origin) report the blocker; never edit SQLite, relocate files, change services or delete existing work as a workaround.
+JSON success has `ok: true`; failure has `ok: false` and `error.code`/`error.message`. Exit codes: `0` success, `2` invalid input, `3` missing artifact, `4` conflict, `5` storage/access/schema failure, `6` public sync failure (`PUBLIC_SYNC_FAILED`), `7` backend deploy failure (`DEPLOY_FAILED`), `8` cloud cleanup failure (`CLOUD_CLEANUP_FAILED`). On unavailable schema or sources (including a missing Markdown origin) report the blocker; never edit SQLite, relocate files, change services or delete existing work as a workaround.

@@ -1,6 +1,6 @@
 # Artifact service setup
 
-Used by the main bundle. Run as the ordinary account that owns the artifacts. Requires Python 3.12+ and uv. Do not run a second process on the same port. Setup creates no Cloudflare configuration; public publishing changes the public Worker.
+Used by the main bundle. Run as the ordinary account that owns the artifacts. Requires Python 3.12+, uv, and Node and pnpm at the versions the release pins (private apps use them to install and check backends). Do not run a second process on the same port. Setup creates no Cloudflare configuration; public publishing changes the public Worker.
 
 ## Install and provision
 
@@ -28,7 +28,13 @@ Setup requires `BATTUTA_PRIVATE_ARTIFACT_BASE_URL` (the private base URL) and
 credentials). It fails before migrating if either is missing or invalid. Public
 publishing additionally needs `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` and
 `BATTUTA_PUBLIC_ARTIFACT_RUM_TOKEN`. The API token needs Workers Scripts edit,
-Workers custom domains edit, Zone read and DNS read permissions.
+Workers custom domains edit, Zone read and DNS read permissions. Publishing private
+apps also needs Workers Routes edit (zone scope).
+
+Publishing a private app additionally needs `BATTUTA_PRIVATE_ARTIFACT_ACCESS_TEAM_DOMAIN`
+(the bare Cloudflare Access team hostname, no scheme or path) and
+`BATTUTA_PRIVATE_ARTIFACT_ACCESS_AUD` (the Access application's AUD tag). Setup does not
+read them; a deploy with either missing is refused.
 
 Use the same `BATTUTA_ARTIFACT_DB` value across setup, CLI, and service if overriding the default. A systemd environment override is not automatically inherited by your terminal or bots. Artifact commands do not load `.env.prod` themselves.
 
@@ -55,11 +61,13 @@ need the uv tool PATH export above.
 ## Checks
 
 ```sh
+node --version
+pnpm --version
 battuta-artifact list --json >/dev/null
 curl -fsS http://127.0.0.1:8000/artifacts/ >/dev/null
 ```
 
-The first command is a pre-start check after provisioning; run the second only
-after an approved start. Both must exit zero. Stop and report if either fails; do not create registrations,
+The first three commands are pre-start checks after provisioning; run the `curl`
+only after an approved start. Every command must exit zero. Stop and report if either fails; do not create registrations,
 open a tunnel, or use a browser to recover setup validation. Tunnel, caching,
 and access policy are deployment concerns outside this setup guide.

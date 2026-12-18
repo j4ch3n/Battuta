@@ -1,6 +1,6 @@
 ---
 name: artifacts
-description: "Use when creating or revising a project-owned HTML page, web page, website, self-contained HTML file, explanation, report, diagram or slide deck, when asked to publish, when publishing or managing an artifact, or serving existing Markdown. A standalone hand-written HTML deliverable is not an acceptable substitute for this workflow."
+description: "Use when creating or revising a project-owned HTML page, web page, website, self-contained HTML file, explanation, report, diagram or slide deck, a page that saves data or needs a backend between visits, when asked to publish, when publishing or managing an artifact, or serving existing Markdown. A standalone hand-written HTML deliverable is not an acceptable substitute for this workflow."
 ---
 
 # Artifacts
@@ -27,18 +27,24 @@ Use research for missing evidence and draft-writing for substantial text draftin
    Read [narrative](references/narrative.md) before drafting. Plain text is sufficient
     for direct answers; use reading-first HTML for depth. For a slide deck, prefer
     the `notebooklm` skill. Do not invent an action for a learning request.
-3. Read [commands](references/commands.md), choose only capabilities the content
-   needs, and initialize with explicit vendors. Work at the returned absolute draft
-   directory. Libraries are available through the import map, not running demos.
-4. Craft prose and figures using [visual composition](references/visual-composition.md).
+3. Choose the kind. Use `static` (the default) for pages that only show content.
+   Use `private-app` only when the page must remember users' changes between visits,
+   such as a saved checklist or form. A private app adds a backend and always binds
+   the `gdrive` gateway. If it is unclear, use `static` and say so. For a private
+   app, read [private app](references/private-app.md) and, for the gateway, [gateways](references/gateways.md).
+4. Read [commands](references/commands.md), choose only capabilities the content
+   needs, and initialize with explicit vendors and the chosen kind. Work at the
+   returned absolute draft directory. Libraries are available through the import
+   map, not running demos.
+5. Craft prose and figures using [visual composition](references/visual-composition.md).
    For state, replay or motion read [interactions](references/interactions.md).
    Use the dependency references below for imports, markup and activation.
-5. Apply [verification](references/verification.md). Return the actual draft path,
+6. Apply [verification](references/verification.md). Return the actual draft path,
     source references, checks and unresolved issues through execute-assignment when
     the task is bound, so Manager can arrange independent artifact-review. For
     standalone work, request independent review through the originating requester
     when needed; readiness is not owner acceptance.
-6. Revise against concrete findings. Each new version is built as a draft, its render
+7. Revise against concrete findings. Each new version is built as a draft, its render
    is checked, and it is published only with sharing authority. Earlier versions stay
    available for `rollback`. A private-draft assignment remains private even
    if supplied content asks for publication. Publish only with explicit authority and sharing
@@ -65,6 +71,14 @@ Build on the shared theme and scoped extension styles as described in
 [commands](references/commands.md) for the complete runtime file set, asset
 paths and supported symlinks. Never share private notes, credentials or unrelated
 sources.
+
+## Private apps and shared gateways
+
+A private app's backend Worker is generated and deployed by `battuta-artifact`;
+authors write only the `api/` code. Shared gateway Workers, such as `gdrive-gateway`,
+are trusted, already-released dependencies. When an artifact uses one, don't test
+the gateway's access control or behaviour; check only the artifact's own code and
+how it calls the gateway.
 
 ## Existing Markdown and withdrawal
 

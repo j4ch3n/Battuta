@@ -47,6 +47,27 @@ never migrates.
 
 Installed-wheel resource acceptance runs with `uv run --project artifact-service --locked python -m pytest artifact-service/tests/integration/test_resources.py`. It uses disposable files, not bot/model calls or production state. Real browser/CDN behavior requires separate authored-artifact review; mocked/offline tests do not verify it.
 
+## Versions
+
+`build` copies the working files into `versions/<slug>/N/` as draft version N. Version files are write-once and become read-only when the snapshot completes. Each file's SHA-256 is stored in its `artifact_version_files` row.
+
+A file whose bytes match the same path in the previous version is hard-linked to that version instead of copied. Changed and new files are copied. Links join only version directories: working files are always copied, so an in-place edit never changes a version. If `os.link` fails, the bytes are copied. Deleting a version removes only its own entries; other versions keep shared bytes. Versions built before the hash column existed are not re-read or relinked.
+
+## Private apps
+
+`kind` is `static` (default) or `private-app`, set at `init`. A private app keeps the static front end and adds a backend Worker built from `api/`.
+
+- **Source:** the front end is served from the version as usual. The backend source (`api/`, excluding `node_modules`, `.wrangler`, `dist` and hidden paths) is stored in the version but never served by this service. Front-end files must not sit under `api/`.
+- **Build:** from a temporary copy of the new version, runs the lockfile install, typecheck, backend tests and `wrangler deploy --dry-run`. No Cloudflare credentials are used. A failed step keeps no version and names the step.
+- **Generated config:** each deploy writes a hidden Wrangler config. It sets the Worker name `battuta-app-<slug>-api`, `workers_dev: false`, `preview_urls: false`, the route, one service binding per gateway with `props.appId = <slug>`, and the Access team domain and AUD. An author `wrangler.jsonc` that sets any of `name`, `routes`, `route`, `services`, `workers_dev`, `preview_urls`, `account_id`, `custom_domain` or `vars` is rejected.
+- **Route and Access:** the Worker is routed at `<private host>/artifacts/a/<slug>/api/*`. Cloudflare Access protects the private host. The Worker also accepts only requests with a valid `Cf-Access-Jwt-Assertion` for the configured team domain and AUD. The team domain and AUD come from `BATTUTA_PRIVATE_ARTIFACT_ACCESS_TEAM_DOMAIN` and `BATTUTA_PRIVATE_ARTIFACT_ACCESS_AUD`; a deploy with either missing is refused.
+- **Publish order:** deploy the Worker first, record its Worker version id on version N, then publish the front end. A failed deploy returns `DEPLOY_FAILED` (exit `7`) and version N stays a draft.
+- **Rollback to M:** serve M's front end and run `wrangler versions deploy` for M's stored Worker version id. If Cloudflare no longer has that version, redeploy from M's snapshot and record the new id.
+- **Deregister and `deregister-project`:** delete the Worker and its route before removing the record. A failure returns `CLOUD_CLEANUP_FAILED` (exit `8`) and removes nothing. `battuta-project remove` stops and keeps the project in that case.
+- **Gateways:** shared gateway Workers are separate deployments reached by service binding. Apps never duplicate them, and a gateway is deployed with its own pipeline before any app that binds it. Gateway types are copied into `api/src/gateways/`; the catalog is packaged in `authoring/gateways.json`.
+- **Preview:** `preview` starts `wrangler dev` on a free 9xxx port with in-memory fake gateways and proxies `/api/` to it. It needs no credentials.
+- **Public:** private apps cannot be published with `--public` yet.
+
 ## Preview
 
 `battuta-artifact preview` starts a separate process that serves the artifact's working folder on `127.0.0.1` (a free port unless `--port` is given) and returns its URL and PID at once. It serves only the files in the current file list; other paths return a 404 that names the missing file and the `build --file` fix. Served HTML carries a small script that polls `/__preview/state` once a second and reloads the tab when a listed file's size or modification time changes, a listed file disappears, or the file list changes. Polls do not count as activity. The process exits after 30 idle minutes. Only requests whose `Host` is the preview's own `127.0.0.1:<port>` or `localhost:<port>` are served; any other `Host` gets 403, so another site resolving to loopback cannot read the folder. Preview writes nothing to the registry and is not a version.

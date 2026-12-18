@@ -10,6 +10,10 @@
 - **Behavior:** exercise controls, resets, backward/forward replay, multiple mounts,
   keyboard access, reduced motion, invalid/missing data and failed CDN loads.
   A model response or mock does not prove a real CDN integration works.
+- **Backend (private apps):** save a change, close the artifact, reopen it in a
+  fresh browser session and confirm the saved value shows. Save again and confirm
+  the next visit shows the update. Confirm the backend tests passed in `build`.
+  Do not test shared gateways; see [gateways](gateways.md).
 - **Sharing:** inspect `show` and the exact runtime allowlist. Keep private notes,
   map companions and notices private. Check intended images/modules/styles, not
   just HTML. Publication needs authority, not merely a ready draft.
