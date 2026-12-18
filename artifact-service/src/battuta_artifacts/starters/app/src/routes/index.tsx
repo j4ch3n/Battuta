@@ -24,51 +24,53 @@ function Checklist() {
   }, []);
 
   return (
-    <main className="mx-auto max-w-md p-6 font-sans">
-      <header className="page article-head">
+    <main className="page font-sans">
+      <header className="article-head">
         <h1 className="headline">Checklist</h1>
         <p className="standfirst">Items are saved in this browser only.</p>
       </header>
-      <form
-        className="mt-6 flex gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          setItems((current) => addItem(current, text, crypto.randomUUID()));
-          setText("");
-        }}
-      >
-        <input
-          aria-label="New item"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          className="flex-1 border border-rule bg-surface px-2 py-1"
-        />
-        <button type="submit" className="bg-paint px-3 py-1 text-ink">
-          Add
-        </button>
-      </form>
-      <ul className="mt-4 space-y-2">
-        {items.map((item) => (
-          <li key={item.id} className="flex items-center gap-2">
-            <label className="flex flex-1 items-center gap-2">
-              <input
-                type="checkbox"
-                checked={item.done}
-                onChange={() => setItems((current) => toggleItem(current, item.id))}
-              />
-              <span className={item.done ? "line-through opacity-70" : ""}>{item.text}</span>
-            </label>
-            <button
-              type="button"
-              className="px-2 py-1 underline"
-              onClick={() => setItems((current) => removeItem(current, item.id))}
-            >
-              Remove
-            </button>
-          </li>
-        ))}
-      </ul>
-      <footer className="mt-8 text-sm opacity-70">Server time: {serverTime || "loading"}</footer>
+      <section className="max-w-2xl pb-12">
+        <form
+          className="flex gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setItems((current) => addItem(current, text, crypto.randomUUID()));
+            setText("");
+          }}
+        >
+          <input
+            aria-label="New item"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            className="flex-1 border border-rule bg-surface px-2 py-1"
+          />
+          <button type="submit" className="bg-paint px-3 py-1 text-ink">
+            Add
+          </button>
+        </form>
+        <ul className="mt-4 space-y-2">
+          {items.map((item) => (
+            <li key={item.id} className="flex items-center gap-2">
+              <label className="flex flex-1 items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={item.done}
+                  onChange={() => setItems((current) => toggleItem(current, item.id))}
+                />
+                <span className={item.done ? "line-through opacity-70" : ""}>{item.text}</span>
+              </label>
+              <button
+                type="button"
+                className="px-2 py-1 underline"
+                onClick={() => setItems((current) => removeItem(current, item.id))}
+              >
+                Remove
+              </button>
+            </li>
+          ))}
+        </ul>
+        <footer className="mt-8 text-sm opacity-70">Server time: {serverTime || "loading"}</footer>
+      </section>
     </main>
   );
 }
