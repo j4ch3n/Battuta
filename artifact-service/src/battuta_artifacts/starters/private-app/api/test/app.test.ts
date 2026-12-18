@@ -46,9 +46,6 @@ class MemoryDrive implements GDriveGateway {
   }
 }
 
-const allow = async () => true;
-const deny = async () => false;
-
 function env(drive: GDriveGateway): Env {
   return { GDRIVE: drive };
 }
@@ -69,24 +66,24 @@ describe("handle", () => {
   it("returns saved items to a fresh session reading the same store", async () => {
     const drive = new MemoryDrive();
     const items = [{ text: "buy milk", done: false }];
-    const saved = await handle(put({ items }), env(drive), allow);
+    const saved = await handle(put({ items }), env(drive));
     expect(saved.status).toBe(200);
 
-    const read = await handle(new Request(url("items")), env(drive), allow);
+    const read = await handle(new Request(url("items")), env(drive));
     expect(await read.json()).toEqual({ items });
   });
 
   it("updates items on a second save", async () => {
     const drive = new MemoryDrive();
-    await handle(put({ items: [{ text: "a", done: false }] }), env(drive), allow);
-    await handle(put({ items: [{ text: "a", done: true }] }), env(drive), allow);
+    await handle(put({ items: [{ text: "a", done: false }] }), env(drive));
+    await handle(put({ items: [{ text: "a", done: true }] }), env(drive));
 
-    const read = await handle(new Request(url("items")), env(drive), allow);
+    const read = await handle(new Request(url("items")), env(drive));
     expect(await read.json()).toEqual({ items: [{ text: "a", done: true }] });
   });
 
   it("returns an empty list when no file exists yet", async () => {
-    const read = await handle(new Request(url("items")), env(new MemoryDrive()), allow);
+    const read = await handle(new Request(url("items")), env(new MemoryDrive()));
     expect(read.status).toBe(200);
     expect(await read.json()).toEqual({ items: [] });
   });
@@ -96,15 +93,9 @@ describe("handle", () => {
     drive.listFiles = async () => {
       throw new Error("gateway unavailable");
     };
-    await expect(handle(new Request(url("items")), env(drive), allow)).rejects.toThrow(
+    await expect(handle(new Request(url("items")), env(drive))).rejects.toThrow(
       "gateway unavailable",
     );
-  });
-
-  it("rejects unauthorized requests with 401", async () => {
-    const response = await handle(new Request(url("items")), env(new MemoryDrive()), deny);
-    expect(response.status).toBe(401);
-    expect(await response.json()).toEqual({ error: "unauthorized" });
   });
 
   it.each([
@@ -118,17 +109,17 @@ describe("handle", () => {
       { items: [{ text: "x".repeat(200), done: false }], pad: "y".repeat(64 * 1024) },
     ],
   ])("rejects an invalid body (%s) with 400", async (_name, body) => {
-    const response = await handle(put(body), env(new MemoryDrive()), allow);
+    const response = await handle(put(body), env(new MemoryDrive()));
     expect(response.status).toBe(400);
   });
 
   it("rejects malformed JSON with 400", async () => {
     const request = new Request(url("items"), { method: "PUT", body: "{not json" });
-    expect((await handle(request, env(new MemoryDrive()), allow)).status).toBe(400);
+    expect((await handle(request, env(new MemoryDrive()))).status).toBe(400);
   });
 
   it("returns 404 for an unknown path", async () => {
-    const response = await handle(new Request(url("unknown")), env(new MemoryDrive()), allow);
+    const response = await handle(new Request(url("unknown")), env(new MemoryDrive()));
     expect(response.status).toBe(404);
   });
 
@@ -136,7 +127,6 @@ describe("handle", () => {
     const response = await handle(
       new Request("https://example.test/items"),
       env(new MemoryDrive()),
-      allow,
     );
     expect(response.status).toBe(404);
   });
@@ -145,7 +135,6 @@ describe("handle", () => {
     const response = await handle(
       new Request(url("items"), { method: "DELETE" }),
       env(new MemoryDrive()),
-      allow,
     );
     expect(response.status).toBe(405);
   });

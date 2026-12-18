@@ -62,7 +62,7 @@ Use `--public` only when the owner explicitly asks for a public link; otherwise 
 For `--kind private-app`, the same commands also manage the backend:
 
 - `build` checks the front end and the backend (install, type check, backend tests and a Worker dry-run from a temporary copy of the version). It uses no credentials. If a step fails, no version is kept.
-- `publish` deploys the backend Worker first and publishes the front end only if that deploy succeeds. It needs the Cloudflare and Access settings. A failed deploy returns `DEPLOY_FAILED` (exit `7`) and the version stays a draft.
+- `publish` deploys the backend Worker first and publishes the front end only if that deploy succeeds. It needs the Cloudflare settings. A failed deploy returns `DEPLOY_FAILED` (exit `7`) and the version stays a draft.
 - `rollback --to N` reactivates the backend version Cloudflare tagged `vN` at publish, then serves N's front end. If that fails it returns `DEPLOY_FAILED` and changes nothing; build and publish instead.
 - `deregister` and `deregister-project` delete the Worker and its route before removing the record. A failure returns `CLOUD_CLEANUP_FAILED` (exit `8`) and removes nothing; retry after fixing the cause.
 - `preview` also starts a local backend with an in-memory fake gateway. It needs no credentials.

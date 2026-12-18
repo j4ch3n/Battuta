@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import shutil
 import tempfile
 from contextlib import contextmanager
@@ -18,15 +17,12 @@ from . import runner
 from .gateways import load_gateways
 from .registry import ArtifactError, CloudCleanupFailed, DeployFailed
 
-FORBIDDEN_KEYS = ("name", "routes", "route", "services", "workers_dev", "preview_urls", "account_id", "custom_domain", "vars")
+FORBIDDEN_KEYS = ("name", "routes", "route", "services", "workers_dev", "preview_urls", "account_id", "custom_domain")
 GENERATED_CONFIG_NAME = ".wrangler-battuta.jsonc"
 BACKEND_REQUIRED = ("api/package.json", "api/pnpm-lock.yaml", "api/wrangler.jsonc")
 BACKEND_SKIPPED_DIRS = ("node_modules", ".wrangler", "dist")
 CLOUDFLARE_CREDENTIAL_VARS = ("CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID")
-ACCESS_TEAM_DOMAIN_VAR = "BATTUTA_PRIVATE_ARTIFACT_ACCESS_TEAM_DOMAIN"
-ACCESS_AUD_VAR = "BATTUTA_PRIVATE_ARTIFACT_ACCESS_AUD"
 MODES = ("deploy", "preview")
-_TEAM_DOMAIN_RE = re.compile(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+")
 
 
 def _strip_comments(text: str) -> str:
@@ -118,12 +114,6 @@ class Binding:
     service: str
 
 
-@dataclass(frozen=True)
-class AccessSettings:
-    team_domain: str
-    aud: str = field(repr=False)
-
-
 def route_pattern(private_base_url: str, slug: str) -> str:
     try:
         host = urlsplit(private_base_url).hostname
@@ -142,21 +132,17 @@ def render_config(
     bindings: list[Binding],
     mode: str,
     private_base_url: str | None = None,
-    access: AccessSettings | None = None,
 ) -> dict:
     if mode not in MODES:
         raise ValueError(f"unknown deploy mode: {mode}")
     if mode == "deploy":
-        if not private_base_url or access is None:
-            raise ArtifactError("deploy requires the private artifact base URL and Access settings")
+        if not private_base_url:
+            raise ArtifactError("deploy requires the private artifact base URL")
         app_id = slug
-        injected = {
-            "routes": [route_pattern(private_base_url, slug)],
-            "vars": {"ACCESS_TEAM_DOMAIN": access.team_domain, "ACCESS_AUD": access.aud},
-        }
+        injected = {"routes": [route_pattern(private_base_url, slug)]}
     else:
         app_id = f"{slug}-dev"
-        injected = {"vars": {"ACCESS_MODE": "preview"}}
+        injected = {}
     services = [
         {"binding": b.binding, "service": b.service, "props": {"appId": app_id}} for b in bindings
     ]
@@ -174,17 +160,6 @@ def write_config(api_dir: Path, config: dict) -> Path:
     path = api_dir / GENERATED_CONFIG_NAME
     path.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
     return path
-
-
-def access_settings_from_env() -> AccessSettings:
-    team_domain = os.environ.get(ACCESS_TEAM_DOMAIN_VAR, "").strip()
-    aud = os.environ.get(ACCESS_AUD_VAR, "").strip()
-    missing = [name for name, value in ((ACCESS_TEAM_DOMAIN_VAR, team_domain), (ACCESS_AUD_VAR, aud)) if not value]
-    if missing:
-        raise ArtifactError(f"missing required environment variable(s): {', '.join(missing)}")
-    if not _TEAM_DOMAIN_RE.fullmatch(team_domain.lower()):
-        raise ArtifactError(f"{ACCESS_TEAM_DOMAIN_VAR} must be a bare hostname without scheme or path")
-    return AccessSettings(team_domain=team_domain.lower(), aud=aud)
 
 
 def _backend_skipped(part: str) -> bool:
@@ -270,7 +245,7 @@ def _cloud_env(credentials: CloudflareCredentials) -> dict[str, str]:
 
 
 def deploy_version(item: dict, version_number: int, version_directory: Path, *, private_base_url: str,
-                   access: AccessSettings, credentials: CloudflareCredentials) -> None:
+                   credentials: CloudflareCredentials) -> None:
     """Upload the snapshot's backend as a Worker version tagged v<N>; Cloudflare keeps the tag for rollback."""
     env = _cloud_env(credentials)
     try:
@@ -280,7 +255,7 @@ def deploy_version(item: dict, version_number: int, version_directory: Path, *, 
             bindings = [Binding(catalog[name].binding, catalog[name].service) for name in item["gateways"]]
             config = render_config(load_author_config(api / "wrangler.jsonc"), slug=item["slug"],
                                    worker_name=item["worker_name"], bindings=bindings, mode="deploy",
-                                   private_base_url=private_base_url, access=access)
+                                   private_base_url=private_base_url)
             config_path = write_config(api, config)
             runner.run(["pnpm", "exec", "wrangler", "deploy", "-c", str(config_path), "--tag", f"v{version_number}",
                         "--message", f"{item['slug']} v{version_number}"], cwd=api, env=env, step="wrangler deploy")

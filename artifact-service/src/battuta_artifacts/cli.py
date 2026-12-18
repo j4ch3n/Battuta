@@ -13,7 +13,6 @@ from pydantic import ValidationError
 from .cloudflare_sync import host_taken, settings_from_env, sync_public
 from .config import database_path, private_base_url, public_artifact_base_url, public_domain
 from .deploy import (
-    access_settings_from_env,
     activate_version,
     cloudflare_credentials_from_env,
     collect_backend_sources,
@@ -117,7 +116,7 @@ def cloudflare_client(settings):
 
 def private_app_settings():
     """Everything a private-app deploy needs; read before anything is deployed or changed."""
-    return private_base_url(), access_settings_from_env(), cloudflare_credentials_from_env()
+    return private_base_url(), cloudflare_credentials_from_env()
 
 
 def teardown_private_apps(apps):
@@ -318,10 +317,10 @@ def publish_private_app(ctx, store, current, *, make_public, expected_revision, 
         raise click.UsageError("Private apps cannot be public yet.")
     store._expect(current, expected_revision)
     if current["served_version"] != current["latest_version"]:
-        base, access, credentials = private_app_settings()
+        base, credentials = private_app_settings()
         number = current["latest_version"]
         deploy_version(current, number, Path(store.version(current["slug"], number)["root"]),
-                       private_base_url=base, access=access, credentials=credentials)
+                       private_base_url=base, credentials=credentials)
     item = store.publish(current["slug"], expected_revision=current["revision"])
     output(ctx, json_output, artifact=presented(item))
 
@@ -342,7 +341,7 @@ def rollback(ctx, project, artifact, slug, target, expected_revision, json_outpu
     current = store.get(slug)
     if current["kind"] == "private-app":
         store._expect(current, expected_revision)
-        _base, _access, credentials = private_app_settings()
+        _base, credentials = private_app_settings()
         version_directory = Path(store.version(slug, target)["root"])
         activate_version(current, target, version_directory, credentials=credentials)  # Registry unchanged on failure.
         item = store.rollback(slug, to=target, expected_revision=expected_revision)

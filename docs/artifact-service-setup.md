@@ -31,11 +31,6 @@ publishing additionally needs `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` an
 Workers custom domains edit, Zone read and DNS read permissions. Publishing private
 apps also needs Workers Routes edit (zone scope).
 
-Publishing a private app additionally needs `BATTUTA_PRIVATE_ARTIFACT_ACCESS_TEAM_DOMAIN`
-(the bare Cloudflare Access team hostname, no scheme or path) and
-`BATTUTA_PRIVATE_ARTIFACT_ACCESS_AUD` (the Access application's AUD tag). Setup does not
-read them; a deploy with either missing is refused.
-
 Use the same `BATTUTA_ARTIFACT_DB` value across setup, CLI, and service if overriding the default. A systemd environment override is not automatically inherited by your terminal or bots. Artifact commands do not load `.env.prod` themselves.
 
 ## Launch

@@ -24,14 +24,14 @@ installs from it.
 - Keep front-end files out of `api/`. Build rejects an `api/` folder that holds
   front-end files.
 - Put Worker code in `api/src` and its tests in `api/test`. Build runs the tests.
-- Keep the starter's Access check. The Worker accepts only requests with a valid
-  `Cf-Access-Jwt-Assertion` for the configured team domain and AUD.
+- The backend is protected by Cloudflare Access at the edge, which authenticates every
+  request before the Worker runs. The Worker does not check identity itself.
 
 ## `api/wrangler.jsonc`
 
 You may set compatibility and other Worker options. Do not set these keys:
 `name`, `routes`, `route`, `services`, `workers_dev`, `preview_urls`,
-`account_id`, `custom_domain` or `vars`. Build rejects them. `battuta-artifact`
+`account_id` or `custom_domain`. Build rejects them. `battuta-artifact`
 generates them for each deploy, including the gateway bindings. Each binding is
 scoped to this artifact's slug, so the app cannot choose another folder.
 

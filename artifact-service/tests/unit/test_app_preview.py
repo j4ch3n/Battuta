@@ -30,7 +30,6 @@ from battuta_artifacts.registry import Registry
 PRIVATE_APP = ("--vendor", "mermaid", "--kind", "private-app", "--gateway", "gdrive")
 PROJECT = "procurement"
 NAME = "sizing"
-ACCESS_VARS = ("BATTUTA_PRIVATE_ARTIFACT_ACCESS_TEAM_DOMAIN", "BATTUTA_PRIVATE_ARTIFACT_ACCESS_AUD")
 CREDENTIAL_VARS = ("CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "BATTUTA_PUBLIC_ARTIFACT_RUM_TOKEN")
 
 
@@ -200,7 +199,7 @@ def test_prepare_writes_hidden_app_config_without_routes(private, item):
     assert configs[0] == api / ".wrangler-battuta.jsonc"
     assert configs[0].name.startswith(".")  # Hidden, so builds never collect it.
     assert "routes" not in app_config
-    assert app_config["vars"]["ACCESS_MODE"] == "preview"
+    assert "vars" not in app_config
     assert {service["props"]["appId"] for service in app_config["services"]} == {f"{NAME}-dev"}
 
 
@@ -234,7 +233,7 @@ def test_backend_command_loads_every_config_on_loopback(private, item, monkeypat
         return SimpleNamespace(pid=1)
 
     monkeypatch.setattr("battuta_artifacts.preview.subprocess.Popen", popen)
-    for name in CREDENTIAL_VARS + ACCESS_VARS:
+    for name in CREDENTIAL_VARS:
         monkeypatch.setenv(name, "secret")
     configs = prepare_app_preview(item)
 
@@ -246,7 +245,7 @@ def test_backend_command_loads_every_config_on_loopback(private, item, monkeypat
     assert command[command.index("--ip") + 1] == "127.0.0.1"
     assert command[command.index("--port") + 1] == "9123"
     assert spawned["cwd"] == private.directory / "api"
-    assert not set(CREDENTIAL_VARS + ACCESS_VARS) & set(spawned["env"])
+    assert not set(CREDENTIAL_VARS) & set(spawned["env"])
     assert spawned["env"]["WRANGLER_SEND_METRICS"] == "false"
 
 
@@ -268,14 +267,14 @@ def test_serve_with_backend_starts_on_a_9xxx_port_and_stops_it_when_idle(private
         return backend
 
     monkeypatch.setattr(preview, "start_backend", fake_start)
-    for name in CREDENTIAL_VARS + ACCESS_VARS:
+    for name in CREDENTIAL_VARS:
         monkeypatch.setenv(name, "secret")
 
     serve_with_backend(private.store, PROJECT, NAME, listen_temp(), idle_seconds=0.2)
 
     assert 9000 <= started["port"] <= 9999
     assert started["configs"][0].name == ".wrangler-battuta.jsonc"
-    assert not set(CREDENTIAL_VARS + ACCESS_VARS) & set(started["env"])
+    assert not set(CREDENTIAL_VARS) & set(started["env"])
     assert signals == [(4321, signal.SIGTERM)]
 
 
@@ -318,8 +317,8 @@ def test_backend_runs_in_its_own_process_group(private, item, monkeypatch):
     assert spawned["start_new_session"] is True
 
 
-def test_launch_strips_access_vars_and_reports_the_api_url(private, monkeypatch):
-    for name in CREDENTIAL_VARS + ACCESS_VARS:
+def test_launch_strips_credentials_and_reports_the_api_url(private, monkeypatch):
+    for name in CREDENTIAL_VARS:
         monkeypatch.setenv(name, "secret")
     spawned = {}
 
@@ -332,5 +331,5 @@ def test_launch_strips_access_vars_and_reports_the_api_url(private, monkeypatch)
     info = launch(PROJECT, NAME)
 
     assert info["api_url"] == f"{info['url']}api/"
-    assert not set(CREDENTIAL_VARS + ACCESS_VARS) & set(spawned["env"])
+    assert not set(CREDENTIAL_VARS) & set(spawned["env"])
     assert spawned["env"].get("PATH") == os.environ.get("PATH")

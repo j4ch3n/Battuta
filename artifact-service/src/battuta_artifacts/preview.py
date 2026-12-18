@@ -17,7 +17,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 from .config import database_path
-from .deploy import ACCESS_AUD_VAR, ACCESS_TEAM_DOMAIN_VAR, Binding, load_author_config, render_config, write_config
+from .deploy import Binding, load_author_config, render_config, write_config
 from .files import allowed_link_root, open_source
 from .gateways import load_gateways, resource_path
 from .html_insert import insert_before_body_end
@@ -28,8 +28,6 @@ API_PREFIX = "/api/"
 PRIVATE_APP = "private-app"
 # The detached preview serves local files only; it must not hold the public Worker's credentials.
 PUBLIC_CREDENTIALS = ("CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "BATTUTA_PUBLIC_ARTIFACT_RUM_TOKEN")
-# Access settings belong to the deployed Worker; the local backend must not see them either.
-ACCESS_VARS = (ACCESS_TEAM_DOMAIN_VAR, ACCESS_AUD_VAR)
 HOP_BY_HOP = ("connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailer",
               "transfer-encoding", "upgrade")
 PREVIEW_DIR = ".battuta-preview"
@@ -93,7 +91,7 @@ def prepare_app_preview(item: dict) -> list[Path]:
 
 
 def backend_env() -> dict[str, str]:
-    env = {key: value for key, value in os.environ.items() if key not in PUBLIC_CREDENTIALS + ACCESS_VARS}
+    env = {key: value for key, value in os.environ.items() if key not in PUBLIC_CREDENTIALS}
     env["WRANGLER_SEND_METRICS"] = "false"
     return env
 
@@ -285,7 +283,7 @@ def launch(project: str, artifact: str, port: int = 0, idle_seconds: int = IDLE_
              "--artifact", artifact, "--idle-seconds", str(idle_seconds)],
             pass_fds=(fd,), start_new_session=True,
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            env={name: value for name, value in os.environ.items() if name not in PUBLIC_CREDENTIALS + ACCESS_VARS})
+            env={name: value for name, value in os.environ.items() if name not in PUBLIC_CREDENTIALS})
         url = f"http://127.0.0.1:{sock.getsockname()[1]}/"
     finally:
         sock.close()  # The child holds its own copy of the listening socket.

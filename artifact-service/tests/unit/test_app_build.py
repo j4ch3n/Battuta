@@ -99,7 +99,7 @@ def test_build_runs_checks_in_order_in_a_temporary_copy_without_credentials(app,
         assert not any(name in (call["env"] or {}) for name in CREDENTIALS)
     dry_run = recorder.calls[3]
     assert dry_run["env"]["WRANGLER_SEND_METRICS"] == "false"
-    assert dry_run["config"]["vars"] == {"ACCESS_MODE": "preview"}
+    assert "vars" not in dry_run["config"]
     assert "routes" not in dry_run["config"]
     assert dry_run["config"]["name"] == "battuta-app-sizing-api"
 

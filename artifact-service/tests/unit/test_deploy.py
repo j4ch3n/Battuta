@@ -6,9 +6,7 @@ import pytest
 import battuta_artifacts
 from battuta_artifacts.deploy import (
     FORBIDDEN_KEYS,
-    AccessSettings,
     Binding,
-    access_settings_from_env,
     load_author_config,
     parse_jsonc,
     render_config,
@@ -19,7 +17,6 @@ from battuta_artifacts.registry import ArtifactError
 
 STARTER = Path(battuta_artifacts.__file__).parent / "starters/private-app/api/wrangler.jsonc"
 BASE_URL = "https://artifacts.example.com"
-ACCESS = AccessSettings(team_domain="team.cloudflareaccess.com", aud="aud-secret-value")
 AUTHOR = {"main": "src/index.ts", "compatibility_date": "2026-12-16"}
 BINDINGS = [Binding(binding="GDRIVE", service="battuta-gateway-gdrive")]
 
@@ -61,6 +58,12 @@ def test_load_author_config_requires_main_and_compatibility_date(tmp_path, missi
         load_author_config(path)
 
 
+def test_load_author_config_keeps_author_vars():
+    author = {**AUTHOR, "vars": {"GREETING": "hi"}}
+    config = render_config(author, slug="my-app", worker_name="w", bindings=[], mode="preview")
+    assert config["vars"] == {"GREETING": "hi"}
+
+
 def test_load_author_config_accepts_starter():
     config = load_author_config(STARTER)
     assert config["main"] == "src/index.ts"
@@ -78,7 +81,7 @@ def test_route_pattern_rejects_url_without_hostname():
         route_pattern("not-a-url", "my-app")
 
 
-def test_render_config_deploy_sets_route_access_and_app_id():
+def test_render_config_deploy_sets_route_and_app_id():
     config = render_config(
         AUTHOR,
         slug="my-app",
@@ -86,20 +89,19 @@ def test_render_config_deploy_sets_route_access_and_app_id():
         bindings=BINDINGS + [Binding(binding="NOTES", service="battuta-gateway-notes")],
         mode="deploy",
         private_base_url=BASE_URL,
-        access=ACCESS,
     )
     assert config["name"] == "battuta-app-my-app-api"
     assert config["workers_dev"] is False
     assert config["preview_urls"] is False
     assert config["routes"] == ["artifacts.example.com/artifacts/a/my-app/api/*"]
-    assert config["vars"] == {"ACCESS_TEAM_DOMAIN": ACCESS.team_domain, "ACCESS_AUD": ACCESS.aud}
+    assert "vars" not in config
     assert len(config["services"]) == 2
     for service in config["services"]:
         assert service["props"]["appId"] == "my-app"
     assert config["main"] == AUTHOR["main"]
 
 
-def test_render_config_preview_has_no_route_or_access_values():
+def test_render_config_preview_has_no_route_or_injected_vars():
     config = render_config(
         AUTHOR,
         slug="my-app",
@@ -108,23 +110,15 @@ def test_render_config_preview_has_no_route_or_access_values():
         mode="preview",
     )
     assert "routes" not in config
-    assert config["vars"] == {"ACCESS_MODE": "preview"}
+    assert "vars" not in config
     assert config["services"][0]["props"]["appId"] == "my-app-dev"
     assert config["workers_dev"] is False
     assert config["preview_urls"] is False
-    assert ACCESS.aud not in json.dumps(config)
 
 
-@pytest.mark.parametrize(
-    "kwargs",
-    [
-        {"private_base_url": None, "access": ACCESS},
-        {"private_base_url": BASE_URL, "access": None},
-    ],
-)
-def test_render_config_deploy_requires_base_url_and_access(kwargs):
+def test_render_config_deploy_requires_base_url():
     with pytest.raises(ArtifactError):
-        render_config(AUTHOR, slug="my-app", worker_name="w", bindings=[], mode="deploy", **kwargs)
+        render_config(AUTHOR, slug="my-app", worker_name="w", bindings=[], mode="deploy")
 
 
 def test_render_config_unknown_mode_is_value_error():
@@ -138,30 +132,3 @@ def test_write_config_writes_hidden_round_trip_file(tmp_path):
     assert path == tmp_path / ".wrangler-battuta.jsonc"
     assert path.name.startswith(".")
     assert json.loads(path.read_text(encoding="utf-8")) == config
-
-
-@pytest.mark.parametrize("missing", ["team", "aud"])
-def test_access_settings_from_env_requires_both_values(monkeypatch, missing):
-    monkeypatch.setenv("BATTUTA_PRIVATE_ARTIFACT_ACCESS_TEAM_DOMAIN", "team.cloudflareaccess.com")
-    monkeypatch.setenv("BATTUTA_PRIVATE_ARTIFACT_ACCESS_AUD", "aud-value")
-    var = {
-        "team": "BATTUTA_PRIVATE_ARTIFACT_ACCESS_TEAM_DOMAIN",
-        "aud": "BATTUTA_PRIVATE_ARTIFACT_ACCESS_AUD",
-    }[missing]
-    monkeypatch.delenv(var)
-    with pytest.raises(ArtifactError, match=var):
-        access_settings_from_env()
-
-
-@pytest.mark.parametrize("value", ["https://team.cloudflareaccess.com", "team.cloudflareaccess.com/path"])
-def test_access_settings_from_env_rejects_team_domain_with_scheme_or_path(monkeypatch, value):
-    monkeypatch.setenv("BATTUTA_PRIVATE_ARTIFACT_ACCESS_TEAM_DOMAIN", value)
-    monkeypatch.setenv("BATTUTA_PRIVATE_ARTIFACT_ACCESS_AUD", "aud-value")
-    with pytest.raises(ArtifactError):
-        access_settings_from_env()
-
-
-def test_access_settings_from_env_returns_values(monkeypatch):
-    monkeypatch.setenv("BATTUTA_PRIVATE_ARTIFACT_ACCESS_TEAM_DOMAIN", "team.cloudflareaccess.com")
-    monkeypatch.setenv("BATTUTA_PRIVATE_ARTIFACT_ACCESS_AUD", "aud-value")
-    assert access_settings_from_env() == AccessSettings(team_domain="team.cloudflareaccess.com", aud="aud-value")

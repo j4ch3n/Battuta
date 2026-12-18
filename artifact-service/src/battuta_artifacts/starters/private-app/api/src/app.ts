@@ -2,9 +2,6 @@ import type { GDriveGateway } from "./gateways/gdrive";
 
 export interface Env {
   GDRIVE: GDriveGateway;
-  ACCESS_TEAM_DOMAIN?: string;
-  ACCESS_AUD?: string;
-  ACCESS_MODE?: string;
 }
 
 type Item = { text: string; done: boolean };
@@ -42,18 +39,13 @@ async function parseItems(request: Request): Promise<{ items: Item[] } | null> {
   return { items };
 }
 
-export async function handle(
-  request: Request,
-  env: Env,
-  verify: (req: Request, env: Env) => Promise<boolean>,
-): Promise<Response> {
+// Cloudflare Access at the edge authenticates every request before this Worker runs.
+export async function handle(request: Request, env: Env): Promise<Response> {
   const path = new URL(request.url).pathname;
   const marker = "/api/";
   const index = path.indexOf(marker);
   if (index === -1) return json({ error: "not_found" }, 404);
   const rest = path.slice(index + marker.length);
-
-  if (!(await verify(request, env))) return json({ error: "unauthorized" }, 401);
 
   if (rest !== "items") return json({ error: "not_found" }, 404);
 
