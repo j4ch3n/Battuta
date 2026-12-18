@@ -1,7 +1,10 @@
+import html
 import json
 import os
+import re
 import sqlite3
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -11,6 +14,7 @@ from battuta_artifacts.registry import NotFound
 VISIBILITY = pytest.mark.parametrize("app", [False, True], indirect=True, ids=["private", "public"])
 STEPS = ("pnpm install", "typecheck", "app tests", "vite build", "cf dry run")
 CREDENTIALS = ("CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID")
+RUM_TOKEN = "rum-test"  # the app fixture's token
 
 
 def served_and_stored(store, slug, version):
@@ -164,3 +168,55 @@ def test_build_warns_above_the_static_budget_without_failing(app, app_runner, mo
     assert result.exit_code == 0, result.output
     assert len(json.loads(result.output)["warnings"]) == expected
     assert app.store.get("sizing")["latest_version"] == 2
+
+
+def beacon_tokens(page: str) -> list[str]:
+    return [json.loads(html.unescape(value))["token"] for value in re.findall(r"data-cf-beacon='([^']*)'", page)]
+
+
+@pytest.mark.parametrize(("app", "expected"), [(False, []), (True, [RUM_TOKEN])], indirect=["app"],
+                         ids=["private", "public"])
+def test_public_app_pages_carry_the_analytics_beacon(app, app_runner, expected):
+    result = app.build()
+
+    assert result.exit_code == 0, result.output
+    root = Path(app.store.version("sizing", 2)["root"])
+    for page in ("_build/site/index.html", "_build/output/v1/workers/default/assets/index.html"):
+        text = (root / page).read_text()
+        assert beacon_tokens(text) == expected
+        assert text.endswith("</body>")
+
+
+@pytest.mark.parametrize("app", [True], indirect=True, ids=["public"])
+@pytest.mark.parametrize("token", ["", "  "], ids=["unset", "blank"])
+def test_public_app_build_needs_the_analytics_token(app, app_runner, monkeypatch, token):
+    monkeypatch.setenv("BATTUTA_PUBLIC_ARTIFACT_RUM_TOKEN", token)
+
+    result = app.build()
+
+    assert result.exit_code == 2, result.output
+    assert "BATTUTA_PUBLIC_ARTIFACT_RUM_TOKEN" in result.output
+    assert app_runner.calls == []
+    assert app.store.get("sizing")["latest_version"] == 1
+
+
+def test_private_app_build_does_not_need_an_analytics_token(app, app_runner, monkeypatch):
+    monkeypatch.delenv("BATTUTA_PUBLIC_ARTIFACT_RUM_TOKEN", raising=False)
+
+    assert app.build().exit_code == 0
+
+
+@pytest.mark.parametrize("app", [True], indirect=True, ids=["public"])
+def test_public_app_page_without_a_body_end_fails_the_build(app, app_runner):
+    def run(args, *, cwd, env=None, step):
+        done = app_runner(args, cwd=cwd, env=env, step=step)
+        if step == "vite build":
+            (Path(cwd) / ".cloudflare/output/v1/workers/default/assets/index.html").write_text("<div id=root></div>")
+        return done
+
+    with patch("battuta_artifacts.runner.run", side_effect=run):
+        result = app.build()
+
+    assert result.exit_code == 2, result.output
+    assert "closing body tag" in result.output
+    assert app.store.get("sizing")["latest_version"] == 1

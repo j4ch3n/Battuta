@@ -18,6 +18,7 @@ from . import runner
 from .config import private_base_url, public_domain
 from .gateways import load_gateways
 from .models import media_type
+from .public import HTML_SUFFIXES, app_rum_token, with_beacon
 from .registry import ArtifactError, CloudCleanupFailed, DeployFailed
 
 CLOUDFLARE_CREDENTIAL_VARS = ("CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID")
@@ -195,6 +196,18 @@ class AppBuild:
     warnings: list[str]
 
 
+def _add_beacon(site: Path, token: str) -> None:
+    """Add the public-app analytics beacon to every built HTML page, before deploy and snapshot both copy it."""
+    for rel in _files_under(site):
+        if rel.lower().endswith(HTML_SUFFIXES):
+            page = site / rel
+            try:
+                text = page.read_text(encoding="utf-8")
+            except UnicodeDecodeError:
+                raise ArtifactError(f"Public HTML file is not UTF-8: {rel}") from None
+            page.write_text(with_beacon(text, token, rel), encoding="utf-8")
+
+
 @contextmanager
 def app_build(item: dict, source_root: Path) -> Iterator[AppBuild]:
     """Copy the working folder to a temporary directory, check it, build it and dry-run the deploy there.
@@ -206,6 +219,7 @@ def app_build(item: dict, source_root: Path) -> Iterator[AppBuild]:
         raise ArtifactError(f"{BUILD_DIR}/ is reserved for battuta-artifact build output; remove it from the app folder")
     public = bool(item["is_public"])
     if public:
+        rum_token = app_rum_token()
         host = {"public_host": f"{item['subdomain']}.{public_domain()}"}
     else:
         host = {"private_host": urlsplit(private_base_url()).hostname or ""}
@@ -229,6 +243,8 @@ def app_build(item: dict, source_root: Path) -> Iterator[AppBuild]:
         runner.run(["pnpm", "run", "test"], cwd=root, env=env, step="app tests")
         runner.run(["pnpm", "run", "build"], cwd=root, env=env, step="vite build")
         output = root / ".cloudflare" / "output"
+        if public:
+            _add_beacon(output / ASSETS_DIR, rum_token)
         verify_output(output, expected)
         warnings = [warning] if (warning := size_warning(static_size(output))) else []
         runner.run(["pnpm", "exec", "cf", "deploy", "--prebuilt", "--dry-run", "--provision=false"], cwd=root,

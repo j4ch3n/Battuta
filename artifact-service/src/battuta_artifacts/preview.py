@@ -24,12 +24,13 @@ from .deploy import CLOUDFLARE_CREDENTIAL_VARS, Binding, base_path, render_app_c
 from .files import allowed_link_root, open_source
 from .gateways import load_gateways, resource_path
 from .html_insert import insert_before_body_end
+from .public import RUM_TOKEN_VAR
 from .registry import ArtifactError, NotFound, Registry
 
 STATE_PATH = "/__preview/state"
 APP = "app"
 # The detached preview serves local files only; it must not hold the public Worker's credentials.
-PUBLIC_CREDENTIALS = CLOUDFLARE_CREDENTIAL_VARS + ("BATTUTA_PUBLIC_ARTIFACT_RUM_TOKEN",)
+PUBLIC_CREDENTIALS = CLOUDFLARE_CREDENTIAL_VARS + (RUM_TOKEN_VAR,)
 IDLE_SECONDS = 1800
 APP_LIFETIME_SECONDS = 1800
 COMPATIBILITY_DATE = "2025-09-02"

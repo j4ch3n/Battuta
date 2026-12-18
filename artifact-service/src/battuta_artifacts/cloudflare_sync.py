@@ -15,7 +15,7 @@ from typing import Any
 from cloudflare import Cloudflare, CloudflareError, NotFoundError
 
 from .config import public_domain
-from .public import build_assets
+from .public import RUM_TOKEN_VAR, build_assets
 from .registry import PublicSyncFailed, Registry
 
 WORKER_NAME = "battuta-public-artifacts"
@@ -48,7 +48,7 @@ def settings_from_env() -> Settings:
         domain = public_domain()
     except ValueError as exc:
         raise _failed(str(exc)) from None
-    return Settings(domain=domain, rum_token=_env("BATTUTA_PUBLIC_ARTIFACT_RUM_TOKEN"),
+    return Settings(domain=domain, rum_token=_env(RUM_TOKEN_VAR),
                     account_id=_env("CLOUDFLARE_ACCOUNT_ID"), api_token=_env("CLOUDFLARE_API_TOKEN"))
 
 
