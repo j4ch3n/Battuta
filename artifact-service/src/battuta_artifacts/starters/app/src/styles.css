@@ -1,0 +1,11 @@
+@import "tailwindcss";
+@import "./theme.css" layer(base);
+
+/* Tailwind tokens point at the shared Battuta theme. */
+@theme inline {
+  --font-sans: var(--font);
+  --color-paint: var(--paint);
+  --color-ink: var(--ink);
+  --color-surface: var(--surface);
+  --color-rule: var(--rule);
+}
