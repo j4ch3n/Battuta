@@ -115,7 +115,7 @@ def cloudflare_client(settings):
 
 
 def private_app_settings():
-    """Everything a private-app deploy needs; read before anything is deployed or changed."""
+    """Everything a app deploy needs; read before anything is deployed or changed."""
     return private_base_url(), cloudflare_credentials_from_env()
 
 
@@ -212,19 +212,19 @@ def setup(ctx, json_output):
               type=click.Choice([vendor.name for vendor in load_vendors()]))
 @click.option("--title", required=True)
 @click.option("--description", required=True)
-@click.option("--kind", type=click.Choice(["static", "private-app"]), default="static", show_default=True,
-              help="static is a published page; private-app adds a gateway-bound Worker API.")
+@click.option("--kind", type=click.Choice(["static", "app"]), default="static", show_default=True,
+              help="static is a published page; app is a TanStack app with a gateway-bound Worker.")
 @click.option("--gateway", "gateways", multiple=True, type=click.Choice(list(load_gateways())),
-              help="Shared gateway the private app binds; repeat for each gateway. Requires --kind private-app.")
+              help="Shared gateway the private app binds; repeat for each gateway. Requires --kind app.")
 @json_option
 @click.pass_context
 def init(ctx, name, project, slug, vendors, title, description, kind, gateways, json_output):
     """Initialize a vendor-selected HTML starter as a private draft."""
     from .bundles import initialize
     if kind == "static" and gateways:
-        raise click.UsageError("--gateway requires --kind private-app.")
-    if kind == "private-app" and "gdrive" not in gateways:
-        raise click.UsageError("--kind private-app requires --gateway gdrive.")
+        raise click.UsageError("--gateway requires --kind app.")
+    if kind == "app" and "gdrive" not in gateways:
+        raise click.UsageError("--kind app requires --gateway gdrive.")
     output(ctx, json_output, **initialize(registry(), project=project, name=name, slug=slug or name,
                                           vendors=vendors, title=title, description=description, kind=kind,
                                           gateways=gateways))
@@ -244,7 +244,7 @@ def build(ctx, project, artifact, files, expected_revision, json_output):
     store._expect(current, expected_revision)
     paths = [path for path in current["files"] if path != current["entry_path"]]
     requested = tuple(dict.fromkeys([*paths, *files]))
-    private_app = current["kind"] == "private-app"
+    private_app = current["kind"] == "app"
     if private_app and any(path.startswith("api/") for path in requested):
         raise ArtifactError("api/ files are the backend and are collected automatically; do not pass them as --file.")
     mapping = assemble_files(Path(current["source_root"]), current["entry_path"], requested, project=project)
@@ -286,7 +286,7 @@ def publish(ctx, project, artifact, slug, make_public, make_private, subdomain, 
     store = registry()
     slug = target_slug(store, project, artifact, slug)
     current = store.get(slug)
-    if current["kind"] == "private-app":
+    if current["kind"] == "app":
         return publish_private_app(ctx, store, current, make_public=make_public or subdomain is not None,
                                    expected_revision=expected_revision, json_output=json_output)
     store._expect(current, expected_revision)
@@ -339,7 +339,7 @@ def rollback(ctx, project, artifact, slug, target, expected_revision, json_outpu
     store = registry()
     slug = target_slug(store, project, artifact, slug)
     current = store.get(slug)
-    if current["kind"] == "private-app":
+    if current["kind"] == "app":
         store._expect(current, expected_revision)
         _base, credentials = private_app_settings()
         version_directory = Path(store.version(slug, target)["root"])
@@ -498,7 +498,7 @@ def deregister(ctx, slug, expected_revision, json_output):
     """Remove registration only; never delete source files."""
     store = registry()
     item = store.get(slug)
-    if item["kind"] == "private-app":
+    if item["kind"] == "app":
         store._expect(item, expected_revision)
         teardown_private_apps([item])  # Torn down first: a failure keeps the registration.
     settings = client = None
@@ -521,7 +521,7 @@ def deregister_project(ctx, project, json_output):
 
     root = ProjectRegistry().load(project).root
     store = registry()
-    teardown_private_apps(store.project_private_apps(project, root))  # Before any record is removed.
+    teardown_private_apps(store.project_apps(project, root))  # Before any record is removed.
     settings = client = None
     if store.project_has_public(project, root):
         settings, client = public_client()  # Refused before removal when credentials are missing.

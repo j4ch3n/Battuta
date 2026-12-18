@@ -248,3 +248,19 @@ def test_fresh_registry_at_head_has_apps_and_hash_columns(path):
     assert {"kind", "gateways", "worker_name"} <= artifact_columns
     assert {"sha256", "served"} <= file_columns
     assert kind == "static"
+
+
+@pytest.mark.parametrize("kind", ["static", "app"])
+def test_kind_accepts_static_and_app(path, kind):
+    migrate(path)
+    with sqlite3.connect(path) as db:
+        db.execute("INSERT INTO artifacts (id, slug, title, description, source_root, entry_path, format, created_at, updated_at, kind) "
+                   "VALUES ('a', 'a', 'A', 'A', '/s', 'index.html', 'html', 'now', 'now', ?)", (kind,))
+
+
+@pytest.mark.parametrize("kind", ["private-app", "page"])
+def test_kind_rejects_other_values(path, kind):
+    migrate(path)
+    with sqlite3.connect(path) as db, pytest.raises(sqlite3.IntegrityError):
+        db.execute("INSERT INTO artifacts (id, slug, title, description, source_root, entry_path, format, created_at, updated_at, kind) "
+                   "VALUES ('a', 'a', 'A', 'A', '/s', 'index.html', 'html', 'now', 'now', ?)", (kind,))

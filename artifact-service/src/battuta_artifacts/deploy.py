@@ -1,4 +1,4 @@
-"""Generated Wrangler config for private-app backends. Pure functions: no subprocess, no network."""
+"""Generated Wrangler config for app backends. Pure functions: no subprocess, no network."""
 
 from __future__ import annotations
 

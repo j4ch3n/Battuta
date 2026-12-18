@@ -10,7 +10,7 @@ from cloudflare import CloudflareError, NotFoundError
 from battuta_artifacts import cli as cli_module
 from battuta_artifacts.registry import ArtifactError, NotFound
 
-PRIVATE_APP = ("--vendor", "mermaid", "--kind", "private-app", "--gateway", "gdrive")
+APP_OPTIONS = ("--vendor", "mermaid", "--kind", "app", "--gateway", "gdrive")
 GENERATED_CONFIG = ".wrangler-battuta.jsonc"
 TOKEN = "token-secret-value"
 ACCOUNT = "account-test"
@@ -58,7 +58,7 @@ def wrangler():
 def app(bundle, wrangler, monkeypatch):
     for name, value in ENV.items():
         monkeypatch.setenv(name, value)
-    result = bundle.init(*PRIVATE_APP)
+    result = bundle.init(*APP_OPTIONS)
     assert result.exit_code == 0, result.output
     built = bundle.build()  # The backend snapshot exists only from a build: version 2 is the first deployable draft.
     assert built.exit_code == 0, built.output
@@ -287,7 +287,7 @@ def test_cleanup_failure_keeps_the_registration(app, cloud, failure, monkeypatch
 
 def test_project_deregister_tears_down_every_private_app_before_removing_any(app, cloud):
     second = app.command("init", "ledger", "--project", "procurement", "--title", "Ledger", "--description", "D",
-                         *PRIVATE_APP)
+                         *APP_OPTIONS)
     assert second.exit_code == 0, second.output
 
     result = app.command("deregister-project", "procurement")
@@ -300,7 +300,7 @@ def test_project_deregister_tears_down_every_private_app_before_removing_any(app
 
 def test_project_deregister_keeps_every_app_when_one_teardown_fails(app, cloud):
     app.command("init", "ledger", "--project", "procurement", "--title", "Ledger", "--description", "D",
-                *PRIVATE_APP)
+                *APP_OPTIONS)
     original = cloud._delete_script
 
     def fail_second(name, *, account_id):

@@ -134,7 +134,7 @@ def initialize(store, *, project: str, name: str, slug: str, title: str, descrip
                starter: Path | None = None, kind: str = "static", gateways: tuple[str, ...] = ()) -> dict:
     metadata = Metadata(slug=slug, title=title, description=description)
     Metadata(slug=name, title=title, description=description)
-    worker_name = f"battuta-app-{slug}-api" if kind == "private-app" else None
+    worker_name = f"battuta-app-{slug}-api" if kind == "app" else None
     if worker_name and (len(worker_name) > 63 or not WORKER_NAME.match(worker_name)):
         raise ArtifactError(f"App slug {slug!r} yields a Worker name that is invalid or longer than 63 characters.")
     store.check_schema()
@@ -152,7 +152,7 @@ def initialize(store, *, project: str, name: str, slug: str, title: str, descrip
             colour=project_colour(project),
         ).encode("utf-8")
     contents["vendor/importmap.json"] = json.dumps(mapping, indent=2).encode() + b"\n"
-    if kind == "private-app":
+    if kind == "app":
         contents["index.js"] = _resource(APP_STARTER, "index.js")
     if any(item["slug"] == slug or (item["project"], item["name"]) == (project, name) for item in store.list()):
         raise Conflict("Artifact identity is already registered.")
@@ -192,7 +192,7 @@ def initialize(store, *, project: str, name: str, slug: str, title: str, descrip
                     finally:
                         os.close(parent_fd)
                 api = directory / "api"
-                if kind == "private-app":
+                if kind == "app":
                     _write_app_api(api, gateways)
                     # Install before registering so a failed install leaves no registry row to clean up.
                     runner.run(["pnpm", "install", "--frozen-lockfile"], cwd=api, step="pnpm install")
@@ -217,13 +217,13 @@ def initialize(store, *, project: str, name: str, slug: str, title: str, descrip
                           "until you author an import. Use the artifacts skill for lifecycle and dependency guidance. "
                           f"Status: draft — not publicly visible. Publish when ready: battuta-artifact publish --project "
                           f"{project} --artifact {name}"}
-    if kind == "private-app":
+    if kind == "app":
         result.update(kind=kind, gateways=list(gateways), worker_name=worker_name, api_directory=str(directory / "api"))
     return result
 
 
 def _write_app_api(api: Path, gateways: tuple[str, ...]) -> None:
-    """Copy the private-app Worker starter and the contract types of each bound gateway."""
+    """Copy the app Worker starter and the contract types of each bound gateway."""
     shutil.copytree(APP_STARTER / "api", api, ignore=shutil.ignore_patterns("node_modules"))
     gateways_dir = api / "src" / "gateways"
     gateways_dir.mkdir(parents=True, exist_ok=True)

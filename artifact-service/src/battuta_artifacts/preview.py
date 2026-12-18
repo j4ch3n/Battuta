@@ -25,7 +25,7 @@ from .registry import ArtifactError, NotFound, Registry
 
 STATE_PATH = "/__preview/state"
 API_PREFIX = "/api/"
-PRIVATE_APP = "private-app"
+APP = "app"
 # The detached preview serves local files only; it must not hold the public Worker's credentials.
 PUBLIC_CREDENTIALS = ("CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "BATTUTA_PUBLIC_ARTIFACT_RUM_TOKEN")
 HOP_BY_HOP = ("connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailer",
@@ -259,7 +259,7 @@ def serve_with_backend(store: Registry, project: str, artifact: str, sock: socke
                        idle_seconds: int = IDLE_SECONDS) -> None:
     """Serve the artifact; a private app also gets its wrangler dev backend, stopped when serving ends."""
     item = store.project_artifact(project, artifact)
-    if item["kind"] != PRIVATE_APP:
+    if item["kind"] != APP:
         serve_preview(make_server(store, project, artifact, sock), idle_seconds)
         return
     configs = prepare_app_preview(item)
@@ -288,7 +288,7 @@ def launch(project: str, artifact: str, port: int = 0, idle_seconds: int = IDLE_
     finally:
         sock.close()  # The child holds its own copy of the listening socket.
     result = {"url": url, "pid": child.pid}
-    if item["kind"] == PRIVATE_APP:
+    if item["kind"] == APP:
         result["api_url"] = f"{url}api/"
     return result
 

@@ -27,7 +27,7 @@ from battuta_artifacts.preview import (
 )
 from battuta_artifacts.registry import Registry
 
-PRIVATE_APP = ("--vendor", "mermaid", "--kind", "private-app", "--gateway", "gdrive")
+APP_OPTIONS = ("--vendor", "mermaid", "--kind", "app", "--gateway", "gdrive")
 PROJECT = "procurement"
 NAME = "sizing"
 CREDENTIAL_VARS = ("CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "BATTUTA_PUBLIC_ARTIFACT_RUM_TOKEN")
@@ -62,7 +62,7 @@ def call(base, method, path, body=None, headers=None):
 @pytest.fixture
 def private(bundle):
     with patch("battuta_artifacts.runner.run", return_value=subprocess.CompletedProcess([], 0, "", "")):
-        result = bundle.init(*PRIVATE_APP)
+        result = bundle.init(*APP_OPTIONS)
     assert result.exit_code == 0, result.output
     return bundle
 

@@ -10,7 +10,7 @@ import pytest
 from battuta_artifacts.deploy import collect_backend_sources
 from battuta_artifacts.registry import ArtifactError, NotFound
 
-PRIVATE_APP = ("--vendor", "mermaid", "--kind", "private-app", "--gateway", "gdrive")
+APP_OPTIONS = ("--vendor", "mermaid", "--kind", "app", "--gateway", "gdrive")
 STEPS = ("pnpm install", "typecheck", "backend tests", "wrangler dry run")
 CREDENTIALS = ("CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID")
 GENERATED_CONFIG = ".wrangler-battuta.jsonc"
@@ -42,7 +42,7 @@ def recorder():
 
 @pytest.fixture
 def app(bundle, recorder):
-    result = bundle.init(*PRIVATE_APP)
+    result = bundle.init(*APP_OPTIONS)
     assert result.exit_code == 0, result.output
     recorder.calls.clear()
     return bundle
