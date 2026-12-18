@@ -115,6 +115,15 @@ class CheckoutEntry(Model):
     is_directory: bool
 
 
+class ArtifactSummary(Model):
+    slug: str
+    name: str
+    kind: str
+    status: str
+    url: str | None = None
+    public_url: str | None = None
+
+
 class Explanation(Model):
     project: str
     root: Path
@@ -126,4 +135,5 @@ class Explanation(Model):
     agents: str | None
     sub_readmes: list[str]
     sub_agents: list[str]
+    artifacts: list[ArtifactSummary] | None = None  # None means the artifact registry was unavailable.
     tree: list[str]

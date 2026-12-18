@@ -26,6 +26,18 @@ Linear Project URL: {{ linear_project_url or 'not linked' }}
   - none found
 {% endfor %}
 
+## Artifacts
+
+{% if artifacts is none %}
+- unavailable (battuta-artifact list failed or is not installed)
+{% else %}
+{% for artifact in artifacts %}
+- {{ artifact.name }} ({{ artifact.kind }}, {{ artifact.status }}): private {{ artifact.url or 'not published' }}; public {{ artifact.public_url or 'not public' }}
+{% else %}
+- none registered
+{% endfor %}
+{% endif %}
+
 Directory tree (maximum 2 directory levels):
 {% for line in tree %}
 {{ line }}

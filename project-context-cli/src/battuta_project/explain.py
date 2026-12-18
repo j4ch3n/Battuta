@@ -1,12 +1,14 @@
 """Discover repository guidance and render a bounded checkout tree."""
 
+import json
 import os
+import subprocess
 from pathlib import Path
 
 import click
 
 from . import memory
-from .models import CheckoutEntry, Explanation, ProjectContext
+from .models import ArtifactSummary, CheckoutEntry, Explanation, ProjectContext
 from .storage import check_registry_root, file_errors
 
 
@@ -69,6 +71,23 @@ def overview_section(name: str) -> str:
     return f"{result['overview']['body'].strip()}\n\n(memory overview, written {written})"
 
 
+def artifact_section(name: str) -> list[ArtifactSummary] | None:
+    try:
+        result = subprocess.run(["battuta-artifact", "--json", "list"], capture_output=True, text=True)
+        if result.returncode:
+            return None
+        items = json.loads(result.stdout)["artifacts"]
+        return [
+            ArtifactSummary(
+                slug=item["slug"], name=item["name"], kind=item.get("kind") or "static",
+                status=item["status"], url=item.get("url"), public_url=item.get("public_url"),
+            )
+            for item in items if item.get("project") == name
+        ]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
 def explain_project(project: ProjectContext) -> Explanation:
     with file_errors():
         check_registry_root(project.root.parent)
@@ -86,5 +105,6 @@ def explain_project(project: ProjectContext) -> Explanation:
             agents="AGENTS.md" if "AGENTS.md" in documents else None,
             sub_readmes=sorted(path for path in documents if path.endswith("/README.md")),
             sub_agents=sorted(path for path in documents if path.endswith("/AGENTS.md")),
+            artifacts=artifact_section(project.name),
             tree=_tree(entries),
         )
