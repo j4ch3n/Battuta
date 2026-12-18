@@ -7,6 +7,7 @@ at build time. The served version is the highest-numbered published version.
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import sqlite3
@@ -147,6 +148,7 @@ class Registry:
     def _snapshot(cls, db, slug):
         item = cls._find(db, slug)
         item["files"] = dict(db.execute("SELECT public_path, media_type FROM artifact_files WHERE artifact_id=? ORDER BY public_path", (item["id"],)))
+        item["gateways"] = json.loads(item["gateways"]) if item["gateways"] else []
         versions = db.execute("SELECT * FROM artifact_versions WHERE artifact_id=? ORDER BY version", (item["id"],)).fetchall()
         published = [row for row in versions if row["status"] == "published"]
         item["latest_version"] = versions[-1]["version"] if versions else None
@@ -156,11 +158,22 @@ class Registry:
         if published:
             # Serving reads only the immutable snapshot of the highest published version.
             version = published[-1]
-            files = dict(db.execute("SELECT public_path, media_type FROM artifact_version_files WHERE artifact_id=? AND version=? ORDER BY public_path",
-                                    (item["id"], version["version"])))
+            files = dict(db.execute("SELECT public_path, media_type FROM artifact_version_files WHERE artifact_id=? AND version=? "
+                                    "AND served=1 ORDER BY public_path", (item["id"], version["version"])))
             item["serving"] = {"root": version["directory"], "entry_path": version["entry_path"],
                                "format": version["format"], "files": files}
         return item
+
+    @staticmethod
+    def _previous_hashes(db, identifier) -> dict[str, tuple[str, Path]] | None:
+        # Hashed files of the newest version, keyed by stored path; rows without a hash are copied, never linked.
+        latest = db.execute("SELECT version, directory FROM artifact_versions WHERE artifact_id=? "
+                            "ORDER BY version DESC LIMIT 1", (identifier,)).fetchone()
+        if latest is None:
+            return None
+        rows = db.execute("SELECT public_path, sha256 FROM artifact_version_files WHERE artifact_id=? AND version=? "
+                          "AND sha256 IS NOT NULL", (identifier, latest["version"])).fetchall()
+        return {row["public_path"]: (row["sha256"], Path(latest["directory"]) / row["public_path"]) for row in rows}
 
     @staticmethod
     def _sync_status(db, identifier):
@@ -169,27 +182,33 @@ class Registry:
 
     def _append_version(self, db, identifier, *, link_root, source_root: str, entry_path: str, format: str,
                         files: dict[str, str], version_paths: dict[str, str], status: str,
-                        origin_sha256: str | None = None) -> int:
+                        origin_sha256: str | None = None, source_files: dict[str, str] | None = None) -> int:
+        # source_files (source path -> stored path) are copied into the snapshot with served=0: stored, never served.
         from .versions import snapshot
 
         version = db.execute("SELECT COALESCE(MAX(version), 0) + 1 FROM artifact_versions WHERE artifact_id=?",
                              (identifier,)).fetchone()[0]
         public = {path: version_paths.get(path, path) for path in files}
+        stored = dict(source_files or {})
         if version_paths.get(entry_path, entry_path) not in public.values():
             # Checked before copying anything: a version without its entry must never exist on disk.
             raise sqlite3.IntegrityError(f"Entry is not one of the artifact files: {entry_path}")
+        previous = self._previous_hashes(db, identifier)
         directory = version_root(self.path) / identifier / str(version)
         try:
-            snapshot(directory, source_root, public, link_root=link_root)
+            hashes = snapshot(directory, source_root, {**public, **stored}, link_root=link_root, previous=previous)
         except BaseException:
             shutil.rmtree(directory, ignore_errors=True)
             raise
         now = _now()
-        db.execute("INSERT INTO artifact_versions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        db.execute("""INSERT INTO artifact_versions (artifact_id, version, status, entry_path, format, directory,
+                   origin_sha256, created_at, published_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                    (identifier, version, status, version_paths.get(entry_path, entry_path), format, str(directory),
                     origin_sha256, now, now if status == "published" else None))
-        db.executemany("INSERT INTO artifact_version_files VALUES (?, ?, ?, ?)",
-                       [(identifier, version, public[path], media) for path, media in files.items()])
+        rows = [(identifier, version, public[path], media, hashes[public[path]], 1) for path, media in files.items()]
+        rows += [(identifier, version, dst, "application/octet-stream", hashes[dst], 0) for dst in stored.values()]
+        db.executemany("""INSERT INTO artifact_version_files (artifact_id, version, public_path, media_type, sha256, served)
+                       VALUES (?, ?, ?, ?, ?, ?)""", rows)
         self._sync_status(db, identifier)
         return version
 
@@ -208,7 +227,7 @@ class Registry:
     def register(self, *, slug: str, title: str, description: str, source_root: str,
                  entry_path: str, format: str, files: dict[str, str], status="draft", template=None,
                  project=None, name=None, version_paths: dict[str, str] | None = None,
-                 origin_sha256: str | None = None) -> dict:
+                 origin_sha256: str | None = None, source_files: dict[str, str] | None = None) -> dict:
         """Create an artifact with its working source and its first version (draft or published)."""
         from .files import allowed_link_root
 
@@ -228,7 +247,8 @@ class Registry:
                            [(identifier, path, media) for path, media in files.items()])
             self._append_version(db, identifier, link_root=allowed_link_root(project), source_root=source_root,
                                  entry_path=entry_path, format=format, files=files,
-                                 version_paths=version_paths or {}, status=status, origin_sha256=origin_sha256)
+                                 version_paths=version_paths or {}, status=status, origin_sha256=origin_sha256,
+                                 source_files=source_files)
             return self._snapshot(db, slug)
 
     @staticmethod
@@ -263,8 +283,9 @@ class Registry:
             if row is None:
                 raise NotFound(f"Version not found for {slug}: {number}")
             files = dict(db.execute("SELECT public_path, media_type FROM artifact_version_files WHERE artifact_id=? "
-                                    "AND version=? ORDER BY public_path", (item["id"], number)))
-            return {"root": row["directory"], "entry_path": row["entry_path"], "format": row["format"], "files": files}
+                                    "AND version=? AND served=1 ORDER BY public_path", (item["id"], number)))
+            return {"root": row["directory"], "entry_path": row["entry_path"], "format": row["format"], "files": files,
+                    "worker_version_id": row["worker_version_id"], "deployed_at": row["deployed_at"]}
 
     def public_artifacts(self) -> list[dict]:
         """Snapshots of public artifacts that have a served version, ordered by slug."""
@@ -276,7 +297,7 @@ class Registry:
 
     def add_version(self, slug: str, *, source_root: str, entry_path: str, format: str, files: dict[str, str],
                     status: str, version_paths: dict[str, str] | None = None, origin_sha256: str | None = None,
-                    expected_revision=None) -> dict:
+                    source_files: dict[str, str] | None = None, expected_revision=None) -> dict:
         """Append a new version from the given working source and set it as the working source."""
         from .files import allowed_link_root
 
@@ -291,7 +312,8 @@ class Registry:
                        (source_root, entry_path, format, item["id"]))
             self._append_version(db, item["id"], link_root=allowed_link_root(item["project"]), source_root=source_root,
                                  entry_path=entry_path, format=format, files=files,
-                                 version_paths=version_paths or {}, status=status, origin_sha256=origin_sha256)
+                                 version_paths=version_paths or {}, status=status, origin_sha256=origin_sha256,
+                                 source_files=source_files)
             db.execute("UPDATE artifacts SET revision=revision+1, updated_at=? WHERE id=?", (_now(), item["id"]))
             return self._snapshot(db, slug)
 
