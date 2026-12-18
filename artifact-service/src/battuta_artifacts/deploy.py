@@ -12,9 +12,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from cloudflare import CloudflareError, NotFoundError
+
 from . import runner
 from .gateways import load_gateways
-from .registry import ArtifactError
+from .registry import ArtifactError, CloudCleanupFailed, DeployFailed
 
 FORBIDDEN_KEYS = ("name", "routes", "route", "services", "workers_dev", "preview_urls", "account_id", "custom_domain", "vars")
 GENERATED_CONFIG_NAME = ".wrangler-battuta.jsonc"
@@ -240,3 +242,90 @@ def verify_build(item: dict, version_directory: Path) -> None:
         config_path = write_config(api, config)
         runner.run(["pnpm", "exec", "wrangler", "deploy", "--dry-run", "-c", str(config_path)], cwd=api, env=env,
                    step="wrangler dry run")
+
+
+@dataclass(frozen=True)
+class CloudflareCredentials:
+    account_id: str
+    api_token: str = field(repr=False)
+
+
+def cloudflare_credentials_from_env() -> CloudflareCredentials:
+    values = {name: os.environ.get(name, "").strip() for name in CLOUDFLARE_CREDENTIAL_VARS}
+    missing = [name for name, value in values.items() if not value]
+    if missing:
+        raise DeployFailed(f"missing required environment variable(s): {', '.join(missing)}")
+    return CloudflareCredentials(account_id=values["CLOUDFLARE_ACCOUNT_ID"], api_token=values["CLOUDFLARE_API_TOKEN"])
+
+
+def _redact(text: str, credentials: CloudflareCredentials) -> str:
+    return text.replace(credentials.api_token, "***") if credentials.api_token else text
+
+
+def _cloud_env(credentials: CloudflareCredentials) -> dict[str, str]:
+    env = _build_env()
+    env["CLOUDFLARE_ACCOUNT_ID"] = credentials.account_id
+    env["CLOUDFLARE_API_TOKEN"] = credentials.api_token
+    return env
+
+
+def deploy_version(item: dict, version_number: int, version_directory: Path, *, private_base_url: str,
+                   access: AccessSettings, credentials: CloudflareCredentials) -> None:
+    """Upload the snapshot's backend as a Worker version tagged v<N>; Cloudflare keeps the tag for rollback."""
+    env = _cloud_env(credentials)
+    try:
+        with workdir(version_directory) as api:
+            runner.run(["pnpm", "install", "--frozen-lockfile"], cwd=api, env=env, step="pnpm install")
+            catalog = load_gateways()
+            bindings = [Binding(catalog[name].binding, catalog[name].service) for name in item["gateways"]]
+            config = render_config(load_author_config(api / "wrangler.jsonc"), slug=item["slug"],
+                                   worker_name=item["worker_name"], bindings=bindings, mode="deploy",
+                                   private_base_url=private_base_url, access=access)
+            config_path = write_config(api, config)
+            runner.run(["pnpm", "exec", "wrangler", "deploy", "-c", str(config_path), "--tag", f"v{version_number}",
+                        "--message", f"{item['slug']} v{version_number}"], cwd=api, env=env, step="wrangler deploy")
+    except (ArtifactError, OSError) as exc:
+        raise DeployFailed(f"Private app deploy failed: {_redact(str(exc), credentials)}") from None
+
+
+def activate_version(item: dict, version_number: int, version_directory: Path, *,
+                     credentials: CloudflareCredentials) -> None:
+    """Send 100% of traffic to the tagged Worker version v<N> that an earlier deploy uploaded."""
+    env = _cloud_env(credentials)
+    try:
+        with workdir(version_directory) as api:
+            runner.run(["pnpm", "install", "--frozen-lockfile"], cwd=api, env=env, step="pnpm install")
+            runner.run(["pnpm", "exec", "wrangler", "versions", "deploy", "--version-tag", f"v{version_number}@100%",
+                        "--name", item["worker_name"], "--yes"], cwd=api, env=env, step="wrangler versions deploy")
+    except (ArtifactError, OSError) as exc:
+        raise DeployFailed(
+            f"Private app version v{version_number} could not be activated; rebuild and publish instead. "
+            f"{_redact(str(exc), credentials)}") from None
+
+
+def _zone_for_host(client, host: str):
+    """The zone whose name is the longest suffix of the host."""
+    matches = [zone for zone in client.zones.list()
+               if host == zone.name or host.endswith("." + zone.name)]
+    if not matches:
+        return None
+    return max(matches, key=lambda zone: len(zone.name))
+
+
+def teardown(item: dict, *, private_base_url: str, credentials: CloudflareCredentials, client) -> None:
+    """Remove the app's routes in the host's zone, then its Worker script; a missing script is already gone."""
+    host = urlsplit(private_base_url).hostname or ""
+    try:
+        zone = _zone_for_host(client, host)
+        if zone is None:
+            raise CloudCleanupFailed(f"Private app cleanup failed: no Cloudflare zone for {host}")
+        for route in list(client.workers.routes.list(zone_id=zone.id)):
+            if route.script == item["worker_name"]:
+                client.workers.routes.delete(route.id, zone_id=zone.id)
+        try:
+            client.workers.scripts.delete(item["worker_name"], account_id=credentials.account_id)
+        except NotFoundError:
+            pass
+    except (CloudflareError, OSError) as exc:
+        raise CloudCleanupFailed(
+            f"Private app cleanup failed ({type(exc).__name__}): {_redact(str(exc), credentials)}") from None

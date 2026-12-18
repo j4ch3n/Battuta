@@ -48,6 +48,16 @@ class PublicSyncFailed(ArtifactError):
     exit_code = 6
 
 
+class DeployFailed(ArtifactError):
+    code = "DEPLOY_FAILED"
+    exit_code = 7
+
+
+class CloudCleanupFailed(ArtifactError):
+    code = "CLOUD_CLEANUP_FAILED"
+    exit_code = 8
+
+
 SUBDOMAIN = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
 
 
@@ -424,13 +434,19 @@ class Registry:
         """Artifacts owned by the project, or whose working source lies under its checkout."""
         root = root.resolve()
         selected = []
-        for row in db.execute("SELECT id, slug, project, source_root, is_public FROM artifacts ORDER BY slug").fetchall():
+        for row in db.execute("SELECT id, slug, project, source_root, is_public, kind FROM artifacts ORDER BY slug").fetchall():
             source = Path(row["source_root"]).resolve()
             files = db.execute("SELECT public_path FROM artifact_files WHERE artifact_id=?", (row["id"],))
             if (row["project"] == project or source.is_relative_to(root)
                     or any((source / item["public_path"]).is_relative_to(root) for item in files)):
                 selected.append(row)
         return selected
+
+    def project_private_apps(self, project: str, root: Path) -> list[dict]:
+        """Private apps the project owns, or whose working source lies under its checkout."""
+        with self.connect() as db:
+            slugs = [row["slug"] for row in self._project_rows(db, project, root) if row["kind"] == "private-app"]
+        return [self.get(slug) for slug in slugs]
 
     def project_has_public(self, project: str, root: Path) -> bool:
         """Whether deregistering the project would withdraw a public artifact."""
