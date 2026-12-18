@@ -39,7 +39,7 @@ Use research for missing evidence and draft-writing for substantial text draftin
 5. Read [commands](references/commands.md), choose only the capabilities the content
    needs, and initialize with the chosen kind. Pass explicit vendors for `static`.
    Work at the returned absolute draft directory.
-6. Craft prose and figures using [visual composition](references/visual-composition.md).
+6. Craft prose and figures as [visual composition](#visual-composition) describes.
    For state, replay or motion read [interactions](references/interactions.md).
 7. Apply [verification](references/verification.md). Return the draft path, source
    references, checks and unresolved issues through execute-assignment when bound, so
@@ -63,7 +63,7 @@ say what apps can do instead. Do not promise a date for an unsupported capabilit
 | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
 | Interactive pages, client routes, server functions without storage | Sign-in, user accounts, auth                                                       |
 | Data kept in one browser (localStorage, cookies)                   | Shared or cross-device data (database persistence)                                 |
-| Large file upload/download through the shared `gdrive` gateway    | Bucket/object storage other than the gdrive gateway, queues, scheduled jobs, email |
+| Large file upload/download through the shared `gdrive` gateway     | Bucket/object storage other than the gdrive gateway, queues, scheduled jobs, email |
 | Open-source packages (catalog first), bundled                      | Anything needing secrets or third-party API keys                                   |
 
 The `gdrive` gateway is for large files, not app data. Public apps may bind it too;
@@ -74,11 +74,28 @@ see [gateways](references/gateways.md).
 [Libraries and data](references/capabilities.md) lists every library, its data for
 static pages and apps, and its usage page. Read only the ones the content needs.
 
-Build on the shared theme and scoped extension styles as described in
-[visual composition](references/visual-composition.md). Follow
+Build on the shared theme; styling for each kind is in
+[libraries and data](references/capabilities.md#styling). Follow
 [commands](references/commands.md) for the complete runtime file set, asset
 paths and supported symlinks. Never share private notes, credentials or unrelated
 sources.
+
+## Visual composition
+
+Make the reasoning visible.
+
+- Start the first viewport with the answer, not a decorative hero. Keep a readable
+  prose column, heading hierarchy, white space and a restrained visual vocabulary.
+  Use substantial text when the reasoning needs it; do not force everything into
+  cards, bullets or diagrams.
+- Give each figure one supported claim. Draw the mechanism rather than an empty
+  named box; label arrows with actions and boundaries with their meaning.
+- Identify units, dates, sources and uncertainty. Compare like with like on common
+  scales. Do not encode status by colour alone. Inspect supplied images and keep
+  their credits.
+- For slides, prefer the `notebooklm` skill. If you build them here, give each slide
+  one consequential point, split overflow rather than shrinking text, and inspect
+  every slide and the printed output.
 
 ## Existing Markdown and withdrawal
 

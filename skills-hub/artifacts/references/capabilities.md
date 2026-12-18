@@ -5,16 +5,33 @@ Per-library recipes are in `dependencies/`. Libraries used together are in [inte
 
 ## Choose the kind's approach
 
-| Topic | Static page | App |
-| --- | --- | --- |
-| How the library loads | Pinned CDN URL through the inline import map in `index.html` | Pinned npm package, bundled. Heavy libraries load on demand with `import()` |
-| Where the code goes | `index.js` (ES module) | A React component. Hold the DOM node with `useRef`, create the library in `useEffect`, clean up on unmount |
-| Data the author writes | Inline in `index.js`, or a JSON file added with `build --file` | A `.ts` module or JSON under `src/`, imported directly |
-| Data computed at request time | Not available. A static page has no server code | A server function (`createServerFn`). It stores nothing |
-| Data the user supplies | No storage. Use an app to keep user data | Small values in this browser; large files through `gdrive` |
-| Asset files (images, models) | Added with `build --file`, fetched by relative URL. At most 25 MiB each when public | In `public/`, fetched with the base path. Built output has a 20 MB soft budget |
-| Adding a library later | Edit the import map and its companion `vendor/importmap.json` by hand, link the CSS, update the file list with `replace-files` | `pnpm add --save-exact`, copy the licence notice, import the CSS |
-| When a library fails to load | The CDN request fails and the library is missing. Keep the text or table so the page still reads | Bundled at build time. A missing package fails the build, not the visitor's page |
+| Topic                         | Static page                                                                                                                    | App                                                                                                        |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| How the library loads         | Pinned CDN URL through the inline import map in `index.html`                                                                   | Pinned npm package, bundled. Heavy libraries load on demand with `import()`                                |
+| Where the code goes           | `index.js` (ES module)                                                                                                         | A React component. Hold the DOM node with `useRef`, create the library in `useEffect`, clean up on unmount |
+| Data the author writes        | Inline in `index.js`, or a JSON file added with `build --file`                                                                 | A `.ts` module or JSON under `src/`, imported directly                                                     |
+| Data computed at request time | Not available. A static page has no server code                                                                                | A server function (`createServerFn`). It stores nothing                                                    |
+| Data the user supplies        | No storage. Use an app to keep user data                                                                                       | Small values in this browser; large files through `gdrive`                                                 |
+| Asset files (images, models)  | Added with `build --file`, fetched by relative URL. At most 25 MiB each when public                                            | In `public/`, fetched with the base path. Built output has a 20 MB soft budget                             |
+| Adding a library later        | Edit the import map and its companion `vendor/importmap.json` by hand, link the CSS, update the file list with `replace-files` | `pnpm add --save-exact`, copy the licence notice, import the CSS                                           |
+| When a library fails to load  | The CDN request fails and the library is missing. Keep the text or table so the page still reads                               | Bundled at build time. A missing package fails the build, not the visitor's page                           |
+
+## Styling
+
+Both kinds start from the shared theme: the article layout classes (`page`,
+`article-head`, `headline`, `standfirst`, `article-body`, `prose`) and the project
+colour as `--paint` and `--ink`. Build on it rather than replacing it.
+
+- **Static page:** the theme loads before the base `styles.css` and each library's
+  `vendor/<name>.css`. Base CSS owns the reading layout; each library's stylesheet
+  owns its scoped host and controls, and copied styles are editable. Load each
+  stylesheet once; do not add duplicate upstream links.
+- **App:** `src/styles.css` imports Tailwind, `src/theme.css`, `src/project.css` and
+  each `src/vendor/<name>.css`. Use the theme classes for the article layout and the
+  Tailwind tokens `paint`, `ink`, `surface` and `rule` (for example `bg-paint
+text-ink`) instead of new colours.
+- **Both:** keep each library's internal SVG and canvas sizing; no global SVG or
+  canvas overrides. CSS and fonts may load eagerly; keep JavaScript lazy.
 
 ## Reuse packages
 
@@ -31,16 +48,16 @@ Static pages use the catalog. A library added by hand needs the import-map steps
 
 ## Libraries
 
-| Library | Use for | Data | Static page source | App source |
-| --- | --- | --- | --- | --- |
-| [Chart.js](dependencies/chartjs.md) | Quantitative charts | Labels, series, units, source | Inline in `index.js`, or a JSON file via `build --file` | Imported JSON or TS, a server function, or saved browser data |
-| [Three.js](dependencies/three.md) | Spatial relationships that need 3D | Geometry built in code, or glTF/GLB files | Model via `build --file`, loaded by relative URL | `public/models/` with the base path; a stable CDN URL when large |
-| [Mermaid](dependencies/mermaid.md) | Static text-defined diagrams | Diagram source text | Source in `index.js` or the page | Source string in a component |
-| [live-diagram](dependencies/live-diagram.md) | Flowchart or state status, and replay | Diagram source and timeline events | Same as Mermaid | Same as Mermaid. Needs `mermaid` installed too |
-| [PhotoSwipe](dependencies/photoswipe.md) | Image inspection and galleries | Images with real pixel width and height | Each image via `build --file` | `public/` with the base path, or imported images |
-| [KaTeX](dependencies/katex.md) | Mathematical notation | TeX expressions | TeX in `index.js`, rendered by KaTeX | TeX string rendered with `katex.renderToString` |
-| [Anime.js](dependencies/animejs.md) | Motion on the author's own elements | None | Target elements in the page | Target refs in an effect |
-| [Leaflet](dependencies/leaflet.md) | Maps of places, routes and trails | Map JSON from the location service | `add-map --map-id` only | Copy `/maps/<map_id>` JSON into `src/maps/` before build, then draw with Leaflet |
+| Library                                      | Use for                               | Data                                      | Static page source                                      | App source                                                                       |
+| -------------------------------------------- | ------------------------------------- | ----------------------------------------- | ------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| [Chart.js](dependencies/chartjs.md)          | Quantitative charts                   | Labels, series, units, source             | Inline in `index.js`, or a JSON file via `build --file` | Imported JSON or TS, a server function, or saved browser data                    |
+| [Three.js](dependencies/three.md)            | Spatial relationships that need 3D    | Geometry built in code, or glTF/GLB files | Model via `build --file`, loaded by relative URL        | `public/models/` with the base path; a stable CDN URL when large                 |
+| [Mermaid](dependencies/mermaid.md)           | Static text-defined diagrams          | Diagram source text                       | Source in `index.js` or the page                        | Source string in a component                                                     |
+| [live-diagram](dependencies/live-diagram.md) | Flowchart or state status, and replay | Diagram source and timeline events        | Same as Mermaid                                         | Same as Mermaid. Needs `mermaid` installed too                                   |
+| [PhotoSwipe](dependencies/photoswipe.md)     | Image inspection and galleries        | Images with real pixel width and height   | Each image via `build --file`                           | `public/` with the base path, or imported images                                 |
+| [KaTeX](dependencies/katex.md)               | Mathematical notation                 | TeX expressions                           | TeX in `index.js`, rendered by KaTeX                    | TeX string rendered with `katex.renderToString`                                  |
+| [Anime.js](dependencies/animejs.md)          | Motion on the author's own elements   | None                                      | Target elements in the page                             | Target refs in an effect                                                         |
+| [Leaflet](dependencies/leaflet.md)           | Maps of places, routes and trails     | Map JSON from the location service        | `add-map --map-id` only                                 | Copy `/maps/<map_id>` JSON into `src/maps/` before build, then draw with Leaflet |
 
 ## Getting data in
 
@@ -83,7 +100,9 @@ const sales = await (await fetch(url)).json();
 // src/server/time.ts
 import { createServerFn } from "@tanstack/react-start";
 
-export const serverTime = createServerFn({ method: "GET" }).handler(async () => new Date().toISOString());
+export const serverTime = createServerFn({ method: "GET" }).handler(async () =>
+  new Date().toISOString(),
+);
 ```
 
 Call it from a component in an effect: `serverTime().then(setTime);`. The function stores nothing. There is no database.
