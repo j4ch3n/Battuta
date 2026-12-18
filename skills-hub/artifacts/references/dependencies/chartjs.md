@@ -1,9 +1,16 @@
 # Chart.js
 
-Select `--vendor chartjs` for standard quantitative charts, not relationships that
-are better expressed in prose or a diagram. Init links `vendor/chartjs.css` and
-maps Chart.js's required color dependency. Keep units, dates, source and a text/table
-equivalent visible. Chart.js canvas alone is not an accessible explanation.
+Use Chart.js for standard quantitative charts. Use prose or a diagram when the relationship is not a chart.
+
+## Data
+
+- Labels, series, units and source.
+- Static page: inline in `index.js`, or add a JSON file with `build --file` and fetch it by relative URL.
+- App: a JSON file under `src/`, a server function, or the user's saved browser data. See [capabilities](../capabilities.md).
+
+## Static page
+
+Select `--vendor chartjs` at `init`.
 
 ```html
 <div class="artifact-chart" style="position: relative; height: 20rem">
@@ -26,5 +33,66 @@ const chart = new Chart(document.querySelector("#chart"), {
 });
 ```
 
-Use one chart per canvas and call `chart.destroy()` before reusing/removing it.
-Preserve meaningful axes/scales and the evidence table on CDN/canvas failure.
+## App
+
+Use `init --kind app --vendor chartjs`, or add the library as [capabilities](../capabilities.md) describes. The data lives in `src/data/sales.json`.
+
+```tsx
+import { useEffect, useRef } from "react";
+import salesJson from "../data/sales.json";
+
+type Sales = { units: string; source: string; labels: string[]; values: number[] };
+const sales = salesJson as Sales;
+
+export function SalesChart() {
+  const canvas = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    const el = canvas.current;
+    if (!el) return;
+    let cancelled = false;
+    let chart: { destroy: () => void } | undefined;
+
+    import("chart.js/auto").then(({ default: Chart }) => {
+      if (cancelled) return;
+      chart = new Chart(el, {
+        type: "bar",
+        data: { labels: sales.labels, datasets: [{ label: sales.units, data: sales.values }] },
+        options: { responsive: true, maintainAspectRatio: false },
+      });
+    });
+
+    return () => {
+      cancelled = true;
+      chart?.destroy();
+    };
+  }, []);
+
+  return (
+    <figure>
+      <div style={{ position: "relative", height: 320 }}>
+        <canvas ref={canvas} role="img" aria-label={`${sales.units} by label`} />
+      </div>
+      <table>
+        <caption>{sales.units}. Source: {sales.source}</caption>
+        <thead>
+          <tr><th scope="col">Label</th><th scope="col">Value</th></tr>
+        </thead>
+        <tbody>
+          {sales.labels.map((label, i) => (
+            <tr key={label}><th scope="row">{label}</th><td>{sales.values[i]}</td></tr>
+          ))}
+        </tbody>
+      </table>
+    </figure>
+  );
+}
+```
+
+If typecheck rejects the JSON import, add `"resolveJsonModule": true` to `tsconfig.json`.
+
+## Rules
+
+- Keep the visible table or text equivalent. A canvas alone is not an accessible explanation.
+- Keep units, dates and source visible. Label illustrative values as illustrative.
+- One chart per canvas. Destroy it in cleanup.

@@ -5,10 +5,8 @@ functions, or data kept in the same browser. Otherwise use the default `static`
 kind. An app is private by default. It is served only behind the private host's
 Cloudflare Access login. `--subdomain` makes it public; see [commands](commands.md).
 
-Apps cannot do sign-in, shared or cross-device data, storage other than the
-gdrive gateway, queues, scheduled jobs, email, or anything that needs secrets or
-third-party API keys. Decline those requests. See the capability table in the
-[artifacts skill](../SKILL.md).
+For what apps support and must decline, see the capability table in
+[the artifacts skill](../SKILL.md).
 
 ## Layout
 
@@ -46,7 +44,8 @@ Built output is `_build/site/`. Its shell is `_build/site/index.html`.
 
 ## `cloudflare.config.ts`
 
-Set only the author's own settings: `compatibilityDate`, `compatibilityFlags`,
+`battuta-artifact` generates the app's Worker. Authors write the app code and set
+only the author's own settings: `compatibilityDate`, `compatibilityFlags`,
 `entrypoint`, and any own bindings or variables. The build generates these values
 and rejects any build whose output differs from them:
 
@@ -68,21 +67,13 @@ Use the starter's pattern: `usehooks-ts` `useLocalStorage` with
 - Private apps share one origin with other apps. Keep the base-path prefix so
   keys do not collide.
 - Keep stored data small. Cookies follow the same one-browser limit.
-- For large files, use the `gdrive` gateway (see [gateways](gateways.md)). Do not
-  store large files in the browser.
+- Do not store large files in the browser. Use the `gdrive` gateway instead.
 
 ## Packages
 
-Reuse before building. Plan with packages before writing code.
+Library and package choices are in [libraries and data](capabilities.md).
 
-- **Catalog first.** `--vendor NAME` adds a vendor from the approved catalog. The
-  CLI adds its pinned npm package and its CSS. Vendors are optional for apps.
-- **Other packages.** Use a maintained package with a permissive licence. Pin it
-  exactly (no `^` or `~`), install it with `pnpm`, and keep its licence notice in
-  `public/licenses/`. Report the package and its licence in the final report.
-- **Heavy libraries.** Load them with `import()` so they become on-demand chunks
-  that load when used.
-- Keep the lockfile. Build installs with `--frozen-lockfile`.
+Keep the lockfile. Build installs with `--frozen-lockfile`.
 
 ## Size
 
@@ -96,8 +87,8 @@ succeeds; the warning appears in `warnings` of the build output.
 ## Gateways
 
 Bind `gdrive` only for large file upload and download, with `--gateway gdrive`.
-A public app may bind it too. Do not use a gateway as app data storage. The
-gateway's methods and trust rule are in [gateways](gateways.md).
+It is not app data storage. A public app may bind it too. The gateway's methods
+and trust rule are in [gateways](gateways.md).
 
 ## Preview
 
@@ -105,10 +96,11 @@ gateway's methods and trust rule are in [gateways](gateways.md).
 battuta-artifact preview --project procurement --artifact notes --json
 ```
 
-Preview runs the app in `vite dev` on a free local port. Gateways are in-memory
-fakes, so preview needs no credentials and never touches real Drive files. It
-returns a `url` and a `pid`. The preview stops after 30 minutes. Stop it sooner
-with `kill <pid>`. Preview is a working check, not a publication.
+Preview runs the app in `vite dev` on a free local port and returns a `url` and a
+`pid`. Gateways are in-memory fakes, so preview needs no credentials and never
+touches real Drive files. It stops after 30 minutes; stop it sooner with
+`kill <pid>`. Preview is a working check, not a publication. Check the
+app as [verification](verification.md) describes.
 
 ## Build
 
@@ -141,8 +133,8 @@ the version stays a draft.
 - **Private app:** `artifact.url` is the private link. `artifact.local_url` serves
   only the front end.
 - **Public app:** `artifact.url` is the public URL.
-- Publish refuses `--private` and `--subdomain` on a public app, and `--public` on
-  a private app.
+- Public publishing rules, including which flags are refused for a private or
+  public app, are in [commands](commands.md#public-publishing).
 
 ## Rollback
 
@@ -156,18 +148,9 @@ command returns `DEPLOY_FAILED`. Build and publish a new version instead.
 
 ## Withdrawal
 
-`deregister` deletes the app's route (private) or custom domain (public), then the
+`deregister` (and `deregister-project` for each app in the project) deletes the app's route (private) or custom domain (public), then the
 Worker, then the record. If cleanup fails, nothing is removed and the command
 returns `CLOUD_CLEANUP_FAILED` (exit `8`).
-
-## Checking an app
-
-- **Before publishing:** check it in `preview`. Saved data works there in the same
-  browser.
-- **Private app, after publishing:** open `artifact.url` in a browser signed in to
-  Access. Save a change, reopen the app in the same browser and confirm the value
-  shows. Server-function calls must work here. The local URL cannot run them.
-- **Public app, after publishing:** repeat the same checks at the public URL.
 
 ## Recovery
 
