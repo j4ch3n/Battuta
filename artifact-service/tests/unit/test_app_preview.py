@@ -1,29 +1,30 @@
-import http.client
 import json
-import os
 import signal
 import socket
 import subprocess
 import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 from urllib.error import HTTPError
+from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 import pytest
 
 from battuta_artifacts import preview
+from battuta_artifacts.deploy import base_path
 from battuta_artifacts.gateways import load_gateways, resource_path
 from battuta_artifacts.preview import (
-    backend_env,
+    app_env,
     free_port,
     launch,
     make_server,
     prepare_app_preview,
-    serve_with_backend,
-    start_backend,
+    serve_app,
+    start_app,
     stop_backend,
+    supervise_app,
 )
 from battuta_artifacts.registry import Registry
 
@@ -43,17 +44,9 @@ def listen_temp() -> socket.socket:
     raise RuntimeError("no free port in 9000-9999")
 
 
-def serve_on(sock, handler):
-    server = ThreadingHTTPServer(sock.getsockname(), handler, bind_and_activate=False)
-    server.socket.close()
-    server.socket = sock
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    return server
-
-
-def call(base, method, path, body=None, headers=None):
+def call(base, method, path):
     try:
-        with urlopen(Request(base + path, data=body, method=method, headers=headers or {}), timeout=5) as response:
+        with urlopen(Request(base + path, method=method), timeout=5) as response:
             return response.status, response.headers, response.read()
     except HTTPError as error:
         return error.code, error.headers, error.read()
@@ -73,45 +66,52 @@ def item(private):
 
 
 @pytest.fixture
-def start_upstream():
-    """Echo upstream: reports method, path, body and X-Probe; answers 404 for paths containing `missing`."""
+def clock():
+    """Fake monotonic clock; sleeping advances it, so supervision runs without real waiting."""
 
-    class Echo(BaseHTTPRequestHandler):
-        def log_message(self, format, *args):
-            """Quiet test output."""
+    class Clock:
+        now = 0.0
 
-        def _echo(self):
-            length = int(self.headers.get("Content-Length") or 0)
-            payload = json.dumps({"method": self.command, "path": self.path, "body": self.rfile.read(length).decode(),
-                                  "probe": self.headers.get("X-Probe")}).encode()
-            self.send_response(404 if "missing" in self.path else 200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Content-Length", str(len(payload)))
-            self.end_headers()
-            self.wfile.write(payload)
+        def __call__(self):
+            return self.now
 
-        do_GET = do_PUT = do_POST = do_PATCH = do_DELETE = _echo
+        def sleep(self, seconds):
+            self.now += seconds
 
-    servers = []
+    return Clock()
 
-    def start():
-        sock = listen_temp()
-        servers.append(serve_on(sock, Echo))
-        return sock.getsockname()[1]
 
-    yield start
-    for server in servers:
-        server.shutdown()
-        server.server_close()
+class FakeVite:
+    """Stands in for the vite Popen; poll() reports exit once the fake clock reaches exit_at."""
+
+    pid = 4321
+
+    def __init__(self, clock, exit_at=None):
+        self.clock, self.exit_at = clock, exit_at
+
+    def poll(self):
+        if self.exit_at is not None and self.clock.now >= self.exit_at:
+            return 0
+        return None
+
+    def wait(self, timeout=None):
+        return 0
+
+
+@pytest.fixture
+def group_signals(monkeypatch):
+    signals = []
+    monkeypatch.setattr(preview.os, "killpg", lambda pid, signum: signals.append((pid, signum)))
+    return signals
 
 
 @pytest.fixture
 def start_preview(private):
     servers = []
 
-    def start(backend_port=None):
+    def start():
         sock = listen_temp()
-        server = make_server(private.store, PROJECT, NAME, sock, backend_port=backend_port)
+        server = make_server(private.store, PROJECT, NAME, sock)
         servers.append(server)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         return f"http://127.0.0.1:{sock.getsockname()[1]}"
@@ -122,102 +122,39 @@ def start_preview(private):
         server.server_close()
 
 
-@pytest.mark.parametrize("method", ["GET", "PUT"])
-def test_api_requests_round_trip_through_the_backend(start_preview, start_upstream, method):
-    base = start_preview(backend_port=start_upstream())
-    body = b'{"x":1}' if method == "PUT" else None
+@pytest.mark.parametrize("gateways", [[], ["gdrive"]])
+def test_prepare_writes_dev_config_without_routes(item, gateways):
+    item = {**item, "gateways": gateways}
 
-    status, headers, data = call(base, method, "/api/items?limit=2", body, headers={"X-Probe": "1"})
+    config, _ = prepare_app_preview(item)
 
-    assert status == 200
-    assert headers["Content-Type"] == "application/json"
-    assert headers["Cache-Control"] == "no-store"
-    assert json.loads(data) == {"method": method, "path": "/api/items?limit=2",
-                                "body": body.decode() if body else "", "probe": "1"}
-
-
-def test_upstream_error_status_and_body_pass_through(start_preview, start_upstream):
-    base = start_preview(backend_port=start_upstream())
-
-    status, headers, data = call(base, "GET", "/api/missing")
-
-    assert status == 404
-    assert json.loads(data)["path"] == "/api/missing"
+    assert config == Path(item["source_root"]) / ".battuta" / "cloudflare.json"
+    data = json.loads(config.read_text())
+    assert "triggers" not in data
+    assert "domains" not in data
+    assert all(binding["props"]["appId"] == f"{NAME}-dev" for binding in data["env"].values())
 
 
-@pytest.mark.parametrize("method", ["GET", "PUT"])
-def test_unreachable_backend_is_502(start_preview, method):
-    base = start_preview(backend_port=free_port())
+@pytest.mark.parametrize("gateways", [[], ["gdrive"]])
+def test_auxiliary_lists_one_stand_in_per_gateway(item, gateways):
+    item = {**item, "gateways": gateways}
 
-    status, _, data = call(base, method, "/api/items", b"{}" if method == "PUT" else None)
+    _, auxiliary = prepare_app_preview(item)
 
-    assert (status, data) == (502, b"backend is not running\n")
-
-
-@pytest.mark.parametrize("path", ["/", "/index.html"])
-def test_writes_outside_api_are_405(start_preview, start_upstream, path):
-    base = start_preview(backend_port=start_upstream())
-
-    status, _, _ = call(base, "PUT", path, b"x")
-
-    assert status == 405
-
-
-def test_write_with_foreign_host_is_403(start_preview, start_upstream):
-    base = start_preview(backend_port=start_upstream())
-    port = int(base.rsplit(":", 1)[1])
-    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-    connection.request("PUT", "/api/items", body=b"{}", headers={"Host": f"evil.example:{port}"})
-
-    assert connection.getresponse().status == 403
-    connection.close()
+    entries = json.loads(auxiliary.read_text())
+    assert [entry["config"]["name"] for entry in entries] == [load_gateways()[name].service for name in gateways]
+    for name in gateways:
+        gateway = load_gateways()[name]
+        directory = Path(item["source_root"]) / ".battuta" / "gateways" / name
+        assert (directory / "fake.ts").read_bytes() == resource_path(gateway.fake).read_bytes()
+        assert (directory / "types.d.ts").read_bytes() == resource_path(gateway.types).read_bytes()
+        assert entries[0]["config"]["entrypoint"] == str(directory / "fake.ts")
+        assert entries[0]["config"]["compatibilityDate"] == "2025-09-02"
 
 
-@pytest.mark.parametrize("method", ["PUT", "POST"])
-def test_static_preview_still_refuses_writes(start_preview, method):
-    base = start_preview(backend_port=None)
-
-    status, _, _ = call(base, method, "/api/items", b"{}")
-
-    assert status == 501
-
-
-def test_static_preview_treats_api_paths_as_plain_files(start_preview):
-    base = start_preview(backend_port=None)
-
-    status, _, data = call(base, "GET", "/api/items")
-
-    assert status == 404
-    assert b"not in the artifact's file list" in data
-
-
-def test_prepare_writes_hidden_app_config_without_routes(private, item):
-    configs = prepare_app_preview(item)
-
-    api = private.directory / "api"
-    app_config = json.loads((api / ".wrangler-battuta.jsonc").read_text())
-    assert configs[0] == api / ".wrangler-battuta.jsonc"
-    assert configs[0].name.startswith(".")  # Hidden, so builds never collect it.
-    assert "routes" not in app_config
-    assert "vars" not in app_config
-    assert {service["props"]["appId"] for service in app_config["services"]} == {f"{NAME}-dev"}
-
-
-def test_prepare_writes_gateway_stand_in_beside_its_types(private, item):
-    configs = prepare_app_preview(item)
-
-    gateway = load_gateways()["gdrive"]
-    gateway_dir = private.directory / "api" / ".battuta-preview" / "gdrive"
-    assert configs[1:] == [gateway_dir / "wrangler.jsonc"]
-    assert (gateway_dir / "fake.ts").read_bytes() == resource_path(gateway.fake).read_bytes()
-    assert (gateway_dir / "types.d.ts").read_bytes() == resource_path(gateway.types).read_bytes()
-    stand_in = json.loads((gateway_dir / "wrangler.jsonc").read_text())
-    assert (stand_in["name"], stand_in["main"]) == (gateway.service, "fake.ts")
-
-
-def test_prepare_regenerates_gateway_directory_each_launch(private, item):
+def test_prepare_regenerates_gateway_stand_ins_each_launch(item):
     prepare_app_preview(item)
-    stale = private.directory / "api" / ".battuta-preview" / "gdrive" / "stale.ts"
+    stale = Path(item["source_root"]) / ".battuta" / "gateways" / "gdrive" / "stale.ts"
     stale.write_text("old")
 
     prepare_app_preview(item)
@@ -225,7 +162,21 @@ def test_prepare_regenerates_gateway_directory_each_launch(private, item):
     assert not stale.exists()
 
 
-def test_backend_command_loads_every_config_on_loopback(private, item, monkeypatch):
+@pytest.mark.parametrize("public, base", [(False, "/artifacts/a/sizing/"), (True, "/")])
+def test_app_env_strips_credentials_and_sets_preview_variables(monkeypatch, public, base):
+    for name in CREDENTIAL_VARS:
+        monkeypatch.setenv(name, "secret")
+
+    env = app_env(Path("/work/.battuta/cloudflare.json"), Path("/work/.battuta/auxiliary.json"), base)
+
+    assert not set(CREDENTIAL_VARS) & set(env)
+    assert env["BATTUTA_CLOUDFLARE_CONFIG"] == "/work/.battuta/cloudflare.json"
+    assert env["BATTUTA_AUXILIARY_WORKERS"] == "/work/.battuta/auxiliary.json"
+    assert env["BATTUTA_BASE_PATH"] == base
+    assert env["CI"] == "true"
+
+
+def test_start_app_runs_vite_on_loopback_in_its_own_group(monkeypatch, tmp_path):
     spawned = {}
 
     def popen(command, **kwargs):
@@ -233,49 +184,73 @@ def test_backend_command_loads_every_config_on_loopback(private, item, monkeypat
         return SimpleNamespace(pid=1)
 
     monkeypatch.setattr("battuta_artifacts.preview.subprocess.Popen", popen)
-    for name in CREDENTIAL_VARS:
-        monkeypatch.setenv(name, "secret")
-    configs = prepare_app_preview(item)
 
-    start_backend(private.directory / "api", configs, 9123, backend_env())
+    start_app(tmp_path, 9123, {"CI": "true"})
 
-    command = spawned["command"]
-    assert command[:4] == ["pnpm", "exec", "wrangler", "dev"]
-    assert [command[i + 1] for i, arg in enumerate(command) if arg == "-c"] == [str(path) for path in configs]
-    assert command[command.index("--ip") + 1] == "127.0.0.1"
-    assert command[command.index("--port") + 1] == "9123"
-    assert spawned["cwd"] == private.directory / "api"
-    assert not set(CREDENTIAL_VARS) & set(spawned["env"])
-    assert spawned["env"]["WRANGLER_SEND_METRICS"] == "false"
+    assert spawned["command"] == ["pnpm", "exec", "vite", "dev", "--host", "127.0.0.1", "--port", "9123",
+                                  "--strictPort"]
+    assert spawned["cwd"] == tmp_path
+    assert spawned["env"] == {"CI": "true"}
+    assert spawned["start_new_session"] is True
 
 
-def test_serve_with_backend_starts_on_a_9xxx_port_and_stops_it_when_idle(private, monkeypatch):
+def test_supervise_stops_the_group_when_the_lifetime_passes(clock, group_signals):
+    process = FakeVite(clock)
+
+    supervise_app(process, lifetime=10, clock=clock, sleep=clock.sleep)
+
+    assert clock.now >= 10
+    assert group_signals == [(4321, signal.SIGTERM)]
+
+
+def test_supervise_returns_when_vite_exits_first(clock, group_signals):
+    process = FakeVite(clock, exit_at=3)
+
+    supervise_app(process, lifetime=1800, clock=clock, sleep=clock.sleep)
+
+    assert clock.now == 3
+    assert group_signals == [(4321, signal.SIGTERM)]
+
+
+def test_serve_app_starts_vite_with_the_app_base_path(private, monkeypatch, clock, group_signals):
     started = {}
-    signals = []
 
-    class Backend:
-        pid = 4321
+    def fake_start(folder, port, env):
+        started.update(folder=folder, port=port, env=env)
+        return FakeVite(clock, exit_at=0)
 
-        def wait(self, timeout=None):
-            return 0
+    monkeypatch.setattr(preview, "start_app", fake_start)
 
-    backend = Backend()
-    monkeypatch.setattr(preview.os, "killpg", lambda pid, signum: signals.append((pid, signum)))
+    serve_app(private.store, PROJECT, NAME, 9123, lifetime=1800)
 
-    def fake_start(api, configs, port, env):
-        started.update(port=port, configs=configs, env=env)
-        return backend
+    assert started["port"] == 9123
+    assert started["folder"] == Path(private.store.project_artifact(PROJECT, NAME)["source_root"])
+    assert started["env"]["BATTUTA_BASE_PATH"] == base_path(NAME, public=False)
 
-    monkeypatch.setattr(preview, "start_backend", fake_start)
+
+@pytest.mark.parametrize("public, base", [(False, "/artifacts/a/sizing/"), (True, "/")])
+def test_launch_app_returns_a_9xxx_vite_url_with_the_base_path(private, monkeypatch, public, base):
+    original = Registry.project_artifact
+    monkeypatch.setattr(Registry, "project_artifact",
+                        lambda self, project, artifact: {**original(self, project, artifact), "is_public": public})
     for name in CREDENTIAL_VARS:
         monkeypatch.setenv(name, "secret")
+    spawned = {}
 
-    serve_with_backend(private.store, PROJECT, NAME, listen_temp(), idle_seconds=0.2)
+    def popen(args, **kwargs):
+        spawned.update(args=args, **kwargs)
+        return SimpleNamespace(pid=1)
 
-    assert 9000 <= started["port"] <= 9999
-    assert started["configs"][0].name == ".wrangler-battuta.jsonc"
-    assert not set(CREDENTIAL_VARS) & set(started["env"])
-    assert signals == [(4321, signal.SIGTERM)]
+    monkeypatch.setattr("battuta_artifacts.preview.subprocess.Popen", popen)
+
+    info = launch(PROJECT, NAME)
+
+    parts = urlsplit(info["url"])
+    assert 9000 <= parts.port <= 9999
+    assert info["url"] == f"http://127.0.0.1:{parts.port}{base}"
+    assert spawned["args"][spawned["args"].index("--vite-port") + 1] == str(parts.port)
+    assert info["pid"] == 1
+    assert not set(CREDENTIAL_VARS) & set(spawned["env"])
 
 
 def test_stop_backend_kills_the_group_when_it_ignores_terminate(monkeypatch):
@@ -286,7 +261,7 @@ def test_stop_backend_kills_the_group_when_it_ignores_terminate(monkeypatch):
         pid = 4321
 
         def wait(self, timeout=None):
-            raise subprocess.TimeoutExpired("wrangler", timeout)
+            raise subprocess.TimeoutExpired("vite", timeout)
 
     stop_backend(Stubborn())
 
@@ -308,28 +283,23 @@ def test_stop_backend_ignores_a_group_that_already_exited(monkeypatch):
     stop_backend(Exited())
 
 
-def test_backend_runs_in_its_own_process_group(private, item, monkeypatch):
-    spawned = {}
-    monkeypatch.setattr("battuta_artifacts.preview.subprocess.Popen", lambda command, **kwargs: spawned.update(kwargs))
-
-    start_backend(private.directory / "api", prepare_app_preview(item), 9123, backend_env())
-
-    assert spawned["start_new_session"] is True
+def test_free_port_is_inside_the_preview_range():
+    assert 9000 <= free_port() <= 9999
 
 
-def test_launch_strips_credentials_and_reports_the_api_url(private, monkeypatch):
-    for name in CREDENTIAL_VARS:
-        monkeypatch.setenv(name, "secret")
-    spawned = {}
+@pytest.mark.parametrize("method", ["PUT", "POST"])
+def test_static_preview_still_refuses_writes(start_preview, method):
+    base = start_preview()
 
-    def popen(args, **kwargs):
-        spawned.update(kwargs)
-        return SimpleNamespace(pid=1)
+    status, _, _ = call(base, method, "/api/items")
 
-    monkeypatch.setattr("battuta_artifacts.preview.subprocess.Popen", popen)
+    assert status == 501
 
-    info = launch(PROJECT, NAME)
 
-    assert info["api_url"] == f"{info['url']}api/"
-    assert not set(CREDENTIAL_VARS) & set(spawned["env"])
-    assert spawned["env"].get("PATH") == os.environ.get("PATH")
+def test_static_preview_treats_api_paths_as_plain_files(start_preview):
+    base = start_preview()
+
+    status, _, data = call(base, "GET", "/api/items")
+
+    assert status == 404
+    assert b"not in the artifact's file list" in data
