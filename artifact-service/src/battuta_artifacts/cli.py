@@ -12,6 +12,7 @@ from pydantic import ValidationError
 
 from .cloudflare_sync import host_taken, settings_from_env, sync_public
 from .config import database_path, private_base_url, public_artifact_base_url, public_domain
+from .deploy import collect_backend_sources, verify_build
 from .gateways import load_gateways
 from .maps import fetch_map, insert_map, renderer_js
 from .models import Metadata, assemble_files, media_type
@@ -207,11 +208,22 @@ def build(ctx, project, artifact, files, expected_revision, json_output):
     current = store.project_artifact(project, artifact)
     store._expect(current, expected_revision)
     paths = [path for path in current["files"] if path != current["entry_path"]]
-    mapping = assemble_files(Path(current["source_root"]), current["entry_path"], tuple(dict.fromkeys([*paths, *files])),
-                             project=project)
+    requested = tuple(dict.fromkeys([*paths, *files]))
+    private_app = current["kind"] == "private-app"
+    if private_app and any(path.startswith("api/") for path in requested):
+        raise ArtifactError("api/ files are the backend and are collected automatically; do not pass them as --file.")
+    mapping = assemble_files(Path(current["source_root"]), current["entry_path"], requested, project=project)
+    source_files = collect_backend_sources(Path(current["source_root"])) if private_app else None
     item = store.add_version(current["slug"], source_root=mapping["source_root"], entry_path=mapping["entry_path"],
                              format=mapping["format"], files=mapping["files"], status="draft",
-                             expected_revision=current["revision"])
+                             source_files=source_files, expected_revision=current["revision"])
+    if private_app:
+        version = item["latest_version"]
+        try:
+            verify_build(item, Path(store.version(current["slug"], version)["root"]))
+        except BaseException:
+            store.discard_version(current["slug"], version)
+            raise
     # A build changes no served page, so it neither needs the public base URL nor reports a link.
     output(ctx, json_output, artifact=item)
 

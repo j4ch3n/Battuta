@@ -5,14 +5,22 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
+import tempfile
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from . import runner
+from .gateways import load_gateways
 from .registry import ArtifactError
 
 FORBIDDEN_KEYS = ("name", "routes", "route", "services", "workers_dev", "preview_urls", "account_id", "custom_domain", "vars")
 GENERATED_CONFIG_NAME = ".wrangler-battuta.jsonc"
+BACKEND_REQUIRED = ("api/package.json", "api/pnpm-lock.yaml", "api/wrangler.jsonc")
+BACKEND_SKIPPED_DIRS = ("node_modules", ".wrangler", "dist")
+CLOUDFLARE_CREDENTIAL_VARS = ("CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID")
 ACCESS_TEAM_DOMAIN_VAR = "BATTUTA_PRIVATE_ARTIFACT_ACCESS_TEAM_DOMAIN"
 ACCESS_AUD_VAR = "BATTUTA_PRIVATE_ARTIFACT_ACCESS_AUD"
 MODES = ("deploy", "preview")
@@ -175,3 +183,60 @@ def access_settings_from_env() -> AccessSettings:
     if not _TEAM_DOMAIN_RE.fullmatch(team_domain.lower()):
         raise ArtifactError(f"{ACCESS_TEAM_DOMAIN_VAR} must be a bare hostname without scheme or path")
     return AccessSettings(team_domain=team_domain.lower(), aud=aud)
+
+
+def _backend_skipped(part: str) -> bool:
+    return part.startswith(".") or part in BACKEND_SKIPPED_DIRS
+
+
+def collect_backend_sources(source_root: Path) -> dict[str, str]:
+    """Regular files under <source_root>/api as source path -> stored path, both `api/<rel>`; links and hidden paths skipped."""
+    api = source_root / "api"
+    if api.is_symlink() or not api.is_dir():
+        raise ArtifactError("Private-app backend directory api/ is missing.")
+    sources: dict[str, str] = {}
+    for dirpath, dirnames, filenames in os.walk(api):
+        base = Path(dirpath)
+        dirnames[:] = sorted(name for name in dirnames
+                             if not _backend_skipped(name) and not (base / name).is_symlink())
+        for name in sorted(filenames):
+            full = base / name
+            if _backend_skipped(name) or full.is_symlink() or not full.is_file():
+                continue
+            stored = f"api/{full.relative_to(api).as_posix()}"
+            sources[stored] = stored
+    missing = [path for path in BACKEND_REQUIRED if path not in sources]
+    if missing:
+        raise ArtifactError(f"Private-app backend is missing: {', '.join(missing)}")
+    return sources
+
+
+@contextmanager
+def workdir(version_directory: Path):
+    """A writable copy of the snapshot's api/ tree; snapshot files are read-only, so modes are not copied."""
+    with tempfile.TemporaryDirectory(prefix="battuta-deploy-") as tmp:
+        target = Path(tmp) / "api"
+        shutil.copytree(version_directory / "api", target, copy_function=shutil.copyfile)
+        yield target
+
+
+def _build_env() -> dict[str, str]:
+    env = {key: value for key, value in os.environ.items() if key not in CLOUDFLARE_CREDENTIAL_VARS}
+    env["WRANGLER_SEND_METRICS"] = "false"
+    return env
+
+
+def verify_build(item: dict, version_directory: Path) -> None:
+    """Check the snapshot's backend without credentials: install, typecheck, test, then a preview-mode dry run."""
+    env = _build_env()
+    with workdir(version_directory) as api:
+        runner.run(["pnpm", "install", "--frozen-lockfile"], cwd=api, env=env, step="pnpm install")
+        runner.run(["pnpm", "run", "typecheck"], cwd=api, env=env, step="typecheck")
+        runner.run(["pnpm", "run", "test"], cwd=api, env=env, step="backend tests")
+        catalog = load_gateways()
+        bindings = [Binding(catalog[name].binding, catalog[name].service) for name in item["gateways"]]
+        config = render_config(load_author_config(api / "wrangler.jsonc"), slug=item["slug"],
+                               worker_name=item["worker_name"], bindings=bindings, mode="preview")
+        config_path = write_config(api, config)
+        runner.run(["pnpm", "exec", "wrangler", "deploy", "--dry-run", "-c", str(config_path)], cwd=api, env=env,
+                   step="wrangler dry run")
