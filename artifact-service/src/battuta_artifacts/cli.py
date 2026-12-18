@@ -231,6 +231,8 @@ def publish(ctx, project, artifact, slug, make_public, make_private, subdomain, 
     current = store.get(slug)
     store._expect(current, expected_revision)
     public = make_public or (not make_private and bool(current["is_public"]))
+    if public and subdomain is None and not current["subdomain"]:
+        raise click.UsageError("Public artifacts need --subdomain.")
     if public:
         check_publishable(store.version(slug, current["latest_version"]))
     new_subdomain = subdomain is not None and subdomain != current["subdomain"]

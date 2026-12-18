@@ -16,7 +16,7 @@ from cloudflare import Cloudflare, CloudflareError, NotFoundError
 
 from .config import public_domain
 from .public import build_assets
-from .registry import SHARED_HOST, PublicSyncFailed, Registry
+from .registry import PublicSyncFailed, Registry
 
 WORKER_NAME = "battuta-public-artifacts"
 WORKER_SOURCE = Path(__file__).parent / "worker" / "worker.js"
@@ -104,10 +104,7 @@ def host_taken(client: Any, settings: Settings, host: str) -> bool:
 
 
 def _wanted_hosts(items: list[dict], domain: str) -> set[str]:
-    hosts = {f"{item['subdomain']}.{domain}" for item in items if item["subdomain"]}
-    if any(not item["subdomain"] for item in items):
-        hosts.add(f"{SHARED_HOST}.{domain}")
-    return hosts
+    return {f"{item['subdomain']}.{domain}" for item in items}
 
 
 def _upload_assets(client: Any, settings: Settings, assets: dict[str, bytes],

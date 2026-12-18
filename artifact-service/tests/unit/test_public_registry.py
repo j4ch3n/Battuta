@@ -80,7 +80,7 @@ def test_public_keeps_the_subdomain_unless_a_new_one_is_given(registry, tmp_path
     assert (kept["subdomain"], kept["revision"]) == ("blog", 2)
 
 
-@pytest.mark.parametrize("bad", ["", "-a", "a-", "A", "a.b", "x" * 64, "iamawesome"])
+@pytest.mark.parametrize("bad", ["", "-a", "a-", "A", "a.b", "x" * 64])
 def test_rejects_invalid_or_reserved_subdomains(registry, tmp_path, bad):
     register(registry, tmp_path, "demo")
 

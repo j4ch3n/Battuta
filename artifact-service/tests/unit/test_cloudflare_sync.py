@@ -101,7 +101,7 @@ def store(tmp_path):
 @pytest.fixture
 def public_store(store, tmp_path):
     publish(store, tmp_path, "blog-post", subdomain="blog")
-    publish(store, tmp_path, "scratch")
+    publish(store, tmp_path, "scratch", subdomain="scratch")
     return store
 
 
@@ -128,7 +128,7 @@ def test_full_sync_deploys_assets_and_reconciles_domains(public_store, tmp_path)
 
     hosts = sync_public(public_store, SETTINGS, client, make_upload_client=upload_factory(client, jwts))
 
-    assert hosts == ["blog.example.test", "iamawesome.example.test"]
+    assert hosts == ["blog.example.test", "scratch.example.test"]
     assert client.named("zones.list")[0][1] == {"name": "example.test"}
     [(_, manifest_kwargs)] = client.named("workers.scripts.assets.upload.create")
     assert manifest_kwargs["manifest"] == {
@@ -145,7 +145,7 @@ def test_full_sync_deploys_assets_and_reconciles_domains(public_store, tmp_path)
     assert update_kwargs["files"][0][0] == "worker.js"
     assert client.named("workers.scripts.subdomain.create")[0][1] == {"account_id": "acct", "enabled": False}
     attached = {kwargs["hostname"]: kwargs["zone_id"] for _, kwargs in client.named("workers.domains.update")}
-    assert attached == {"blog.example.test": "zone-1", "iamawesome.example.test": "zone-1"}
+    assert attached == {"blog.example.test": "zone-1", "scratch.example.test": "zone-1"}
 
 
 def test_script_assets_run_the_worker_first(public_store):
@@ -164,15 +164,6 @@ def test_script_upload_keeps_workers_logs_on(public_store):
 
     [(_, update_kwargs)] = client.named("workers.scripts.update")
     assert update_kwargs["metadata"]["observability"] == {"enabled": True, "head_sampling_rate": 1}
-
-
-def test_shared_host_is_not_wanted_when_every_artifact_has_a_subdomain(store, tmp_path):
-    publish(store, tmp_path, "blog-post", subdomain="blog")
-    client = FakeCloudflare()
-
-    hosts = sync_public(store, SETTINGS, client, make_upload_client=upload_factory(client, []))
-
-    assert hosts == ["blog.example.test"]
 
 
 def test_own_custom_domain_is_not_taken(public_store):
@@ -220,7 +211,7 @@ def test_new_hosts_are_attached_after_the_worker_script_is_uploaded(public_store
 def test_empty_public_set_detaches_all_domains(store):
     client = FakeCloudflare(domains=[
         domain("d1", "blog.example.test"),
-        domain("d2", "iamawesome.example.test"),
+        domain("d2", "old.example.test"),
         domain("d3", "other.example.net", "other-worker"),
     ])
 

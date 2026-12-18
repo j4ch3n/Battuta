@@ -103,7 +103,7 @@ def test_public_publish_refuses_markdown_before_touching_registry_or_cloudflare(
     site.add("notes", entry="notes.md", status="draft")
     before = site.store.get("notes")
 
-    result = site.run(*publish_args("notes", "--public"), env=NO_CLOUDFLARE)
+    result = site.run(*publish_args("notes", "--public", "--subdomain", "blog"), env=NO_CLOUDFLARE)
 
     assert result.exit_code == 2, result.output
     after = site.store.get("notes")
@@ -182,7 +182,7 @@ def test_publish_by_slug_reaches_the_markdown_refusal(site, monkeypatch):
 
     monkeypatch.setattr(cli_module, "check_publishable", spy)
 
-    result = site.run("publish", "--slug", "notes", "--public", "--json", env=NO_CLOUDFLARE)
+    result = site.run("publish", "--slug", "notes", "--public", "--subdomain", "blog", "--json", env=NO_CLOUDFLARE)
 
     assert len(checked) == 1
     assert result.exit_code == 2, result.output
@@ -204,14 +204,16 @@ def test_public_publish_serves_subdomain_and_reports_public_url(site):
     assert "https://blog.example.test/" in human.output
 
 
-def test_public_publish_without_subdomain_uses_shared_host(site):
+def test_public_publish_without_subdomain_is_refused_before_any_change(site):
     site.add("demo")
+    before = site.store.get("demo")
 
-    result = site.run(*publish_args("demo", "--public"), "--json")
+    result = site.run(*publish_args("demo", "--public"))
 
-    assert result.exit_code == 0, result.output
-    assert json.loads(result.output)["artifact"]["public_url"] == "https://iamawesome.example.test/demo/"
-    assert site.fake.worker_hosts() == ["iamawesome.example.test"]
+    assert result.exit_code == 2, result.output
+    after = site.store.get("demo")
+    assert (after["is_public"], after["subdomain"], after["revision"]) == (0, None, before["revision"])
+    assert site.made == []
 
 
 def test_public_is_sticky_across_publish_and_rollback(site):
@@ -280,7 +282,7 @@ def test_sync_failure_after_deregister_keeps_cleanup_warning(site, monkeypatch, 
     registry_for = SimpleNamespace(load=lambda name: SimpleNamespace(root=site.source))
     monkeypatch.setattr("battuta_project.registry.ProjectRegistry", lambda: registry_for)
     site.add("demo")
-    assert site.run(*publish_args("demo", "--public")).exit_code == 0
+    assert site.run(*publish_args("demo", "--public", "--subdomain", "blog")).exit_code == 0
     # A version directory replaced by a symlink is reported as a failed copy removal.
     scope = version_root(site.db) / site.store.get("demo")["id"]
     shutil.rmtree(scope)
@@ -316,7 +318,7 @@ def test_deregister_project_public_without_credentials_is_refused_before_removal
     registry_for = SimpleNamespace(load=lambda name: SimpleNamespace(root=site.source))
     monkeypatch.setattr("battuta_project.registry.ProjectRegistry", lambda: registry_for)
     site.add("demo")
-    assert site.run(*publish_args("demo", "--public")).exit_code == 0
+    assert site.run(*publish_args("demo", "--public", "--subdomain", "blog")).exit_code == 0
 
     result = site.run("deregister-project", PROJECT, "--json", env=NO_CLOUDFLARE)
 
@@ -367,11 +369,11 @@ def test_sync_public_reports_hostnames(site):
     site.add("blog-post")
     site.add("scratch")
     assert site.run(*publish_args("blog-post", "--public", "--subdomain", "blog")).exit_code == 0
-    assert site.run(*publish_args("scratch", "--public")).exit_code == 0
+    assert site.run(*publish_args("scratch", "--public", "--subdomain", "news")).exit_code == 0
 
     result = site.run("sync-public", "--json")
 
     assert result.exit_code == 0, result.output
-    assert json.loads(result.output)["hosts"] == ["blog.example.test", "iamawesome.example.test"]
+    assert json.loads(result.output)["hosts"] == ["blog.example.test", "news.example.test"]
     human = site.run("sync-public")
     assert "blog.example.test" in human.output

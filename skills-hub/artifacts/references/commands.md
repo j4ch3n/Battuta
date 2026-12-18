@@ -43,7 +43,7 @@ battuta-artifact publish --project procurement --artifact sizing --private --jso
 battuta-artifact sync-public --json
 ```
 
-Use `--public` only when the owner explicitly asks for a public link; otherwise publish privately. `--subdomain` is optional: without it the page is at `https://iamawesome.<domain>/<slug>/`; with it, at `https://<subdomain>.<domain>/`. The result reports the link as `public_url`. A subdomain is lowercase letters, digits and hyphens, not starting or ending with a hyphen, at most 63 characters; `iamawesome` is reserved. It is refused if another artifact or an existing DNS record already uses it.
+Use `--public` only when the owner explicitly asks for a public link; otherwise publish privately. `--subdomain` is required with `--public` (unless the artifact already keeps one) and the page is at `https://<subdomain>.<domain>/`. The result reports the link as `public_url`. A subdomain is lowercase letters, digits and hyphens, not starting or ending with a hyphen, at most 63 characters. It is refused if another artifact or an existing DNS record already uses it.
 
 - Public needs an `index.html` entry, no `.md`/`.markdown` files (other assets such as CSS, images and JS are fine), every `.html`/`.htm` file with a closing `</body>`, and every file at most 25 MiB. Otherwise publish is refused before anything changes. Markdown copies have no project, so address them with `publish --slug <slug>` in place of `--project` and `--artifact`; they cannot be public.
 - A public artifact stays public on later `publish` and `rollback`; `--subdomain` is kept unless changed. `--private` withdraws the public link and clears its subdomain. `--public` and `--private` cannot be combined.

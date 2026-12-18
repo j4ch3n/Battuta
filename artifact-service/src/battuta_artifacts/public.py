@@ -43,7 +43,7 @@ def check_publishable(version: dict) -> None:
 
 
 def host_label(item: dict) -> str:
-    return item["subdomain"] or f"iamawesome/{item['slug']}"
+    return item["subdomain"]
 
 
 def beacon(token: str) -> str:
@@ -73,6 +73,4 @@ def build_assets(items: list[dict], rum_token: str) -> dict[str, bytes]:
 
 
 def public_url(item: dict, domain: str) -> str:
-    if item["subdomain"]:
-        return f"https://{item['subdomain']}.{domain}/"
-    return f"https://iamawesome.{domain}/{item['slug']}/"
+    return f"https://{item['subdomain']}.{domain}/"

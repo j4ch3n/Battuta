@@ -48,11 +48,10 @@ class PublicSyncFailed(ArtifactError):
 
 
 SUBDOMAIN = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
-SHARED_HOST = "iamawesome"
 
 
 def validate_subdomain(subdomain: str) -> str:
-    if not SUBDOMAIN.fullmatch(subdomain) or subdomain == SHARED_HOST:
+    if not SUBDOMAIN.fullmatch(subdomain):
         raise ArtifactError(f"Invalid subdomain: {subdomain}")
     return subdomain
 
