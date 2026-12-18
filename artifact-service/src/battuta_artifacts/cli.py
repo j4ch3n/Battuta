@@ -12,6 +12,7 @@ from pydantic import ValidationError
 
 from .cloudflare_sync import host_taken, settings_from_env, sync_public
 from .config import database_path, private_base_url, public_artifact_base_url, public_domain
+from .gateways import load_gateways
 from .maps import fetch_map, insert_map, renderer_js
 from .models import Metadata, assemble_files, media_type
 from .preview import launch
@@ -175,13 +176,22 @@ def setup(ctx, json_output):
               type=click.Choice([vendor.name for vendor in load_vendors()]))
 @click.option("--title", required=True)
 @click.option("--description", required=True)
+@click.option("--kind", type=click.Choice(["static", "private-app"]), default="static", show_default=True,
+              help="static is a published page; private-app adds a gateway-bound Worker API.")
+@click.option("--gateway", "gateways", multiple=True, type=click.Choice(list(load_gateways())),
+              help="Shared gateway the private app binds; repeat for each gateway. Requires --kind private-app.")
 @json_option
 @click.pass_context
-def init(ctx, name, project, slug, vendors, title, description, json_output):
+def init(ctx, name, project, slug, vendors, title, description, kind, gateways, json_output):
     """Initialize a vendor-selected HTML starter as a private draft."""
     from .bundles import initialize
+    if kind == "static" and gateways:
+        raise click.UsageError("--gateway requires --kind private-app.")
+    if kind == "private-app" and "gdrive" not in gateways:
+        raise click.UsageError("--kind private-app requires --gateway gdrive.")
     output(ctx, json_output, **initialize(registry(), project=project, name=name, slug=slug or name,
-                                          vendors=vendors, title=title, description=description))
+                                          vendors=vendors, title=title, description=description, kind=kind,
+                                          gateways=gateways))
 
 
 @main.command()

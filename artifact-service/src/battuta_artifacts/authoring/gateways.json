@@ -1,0 +1,8 @@
+{
+  "gdrive": {
+    "service": "gdrive-gateway",
+    "binding": "GDRIVE",
+    "types": "gateways/gdrive/types.d.ts",
+    "fake": "gateways/gdrive/fake.ts"
+  }
+}

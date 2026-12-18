@@ -26,6 +26,7 @@ export default defineConfig(
     files: [
       "artifact-service/src/battuta_artifacts/assets/*.js",
       "artifact-service/src/battuta_artifacts/starter/**/*.js",
+      "artifact-service/src/battuta_artifacts/starters/private-app/*.js",
     ],
     languageOptions: { globals: globals.browser },
   },

@@ -227,7 +227,8 @@ class Registry:
     def register(self, *, slug: str, title: str, description: str, source_root: str,
                  entry_path: str, format: str, files: dict[str, str], status="draft", template=None,
                  project=None, name=None, version_paths: dict[str, str] | None = None,
-                 origin_sha256: str | None = None, source_files: dict[str, str] | None = None) -> dict:
+                 origin_sha256: str | None = None, source_files: dict[str, str] | None = None,
+                 kind: str = "static", gateways: list[str] | None = None, worker_name: str | None = None) -> dict:
         """Create an artifact with its working source and its first version (draft or published)."""
         from .files import allowed_link_root
 
@@ -241,8 +242,10 @@ class Registry:
                 raise Conflict(f"Artifact already exists in project {project}: {name}")
             db.execute("""INSERT INTO artifacts
                        (id, slug, title, description, source_root, entry_path, format, revision, created_at, updated_at,
-                        status, template, project, name) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, 'draft', ?, ?, ?)""",
-                       (identifier, slug, title, description, source_root, entry_path, format, now, now, template, project, name))
+                        status, template, project, name, kind, gateways, worker_name)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, 'draft', ?, ?, ?, ?, ?, ?)""",
+                       (identifier, slug, title, description, source_root, entry_path, format, now, now, template, project,
+                        name, kind, json.dumps(gateways) if gateways else None, worker_name))
             db.executemany("INSERT INTO artifact_files VALUES (?, ?, ?)",
                            [(identifier, path, media) for path, media in files.items()])
             self._append_version(db, identifier, link_root=allowed_link_root(project), source_root=source_root,
