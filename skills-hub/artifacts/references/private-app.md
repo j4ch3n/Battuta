@@ -55,8 +55,9 @@ are checked after publishing.
 - `publish` deploys the backend Worker first. The front end is published only if
   that deploy succeeds. A failed deploy returns `DEPLOY_FAILED` (exit `7`) and the
   version stays a draft.
-- `rollback --to M` brings back the backend version recorded for M, then serves M's
-  front end. Interface and backend change together.
+- `rollback --to M` reactivates the backend version tagged `vM` on Cloudflare, then
+  serves M's front end. Interface and backend change together. If the tag can't be
+  activated, nothing changes (`DEPLOY_FAILED`); build and publish instead.
 - `deregister` and `deregister-project` delete the app's Worker and route first,
   then remove the record. If cleanup fails, nothing is removed and the command
   returns `CLOUD_CLEANUP_FAILED` (exit `8`).

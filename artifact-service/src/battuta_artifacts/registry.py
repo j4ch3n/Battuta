@@ -287,8 +287,7 @@ class Registry:
                 raise NotFound(f"Version not found for {slug}: {number}")
             files = dict(db.execute("SELECT public_path, media_type FROM artifact_version_files WHERE artifact_id=? "
                                     "AND version=? AND served=1 ORDER BY public_path", (item["id"], number)))
-            return {"root": row["directory"], "entry_path": row["entry_path"], "format": row["format"], "files": files,
-                    "worker_version_id": row["worker_version_id"], "deployed_at": row["deployed_at"]}
+            return {"root": row["directory"], "entry_path": row["entry_path"], "format": row["format"], "files": files}
 
     def public_artifacts(self) -> list[dict]:
         """Snapshots of public artifacts that have a served version, ordered by slug."""
