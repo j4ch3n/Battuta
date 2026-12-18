@@ -126,8 +126,10 @@ systemctl --user status >/dev/null
 ```
 
 Every check must succeed. The release requires managed Python 3.12 and the exact
-Node/pnpm versions declared in `bots/release.json`. GitHub, PyPI, npm, and Node
-download access are needed; there is no offline dependency bundle.
+Node/pnpm versions declared in `bots/release.json`. Main also needs `node` and
+`pnpm` on the PATH of the bots that run `battuta-artifact`, because private-app
+builds and publishes run them. GitHub, PyPI, npm, and Node download access are needed; there is no offline
+dependency bundle.
 For the influencer bundle, also run `command -v adb`; the owner must provide an
 authorized Android device with USB debugging, and configure `ANDROID_SERIAL` when
 needed. Unicode input requires ADBKeyboard. Device readiness is checked on launch,
@@ -355,8 +357,8 @@ In the same trusted private shell (from the download directory holding
 `herald-drills.zip`), load the same environment used by services.
 For the main bundle provision memory, Studio models, artifacts, and Herald; the influencer bundle
 uses none of them. Before `battuta-artifact setup`, the env file must contain both
-`BATTUTA_ARTIFACT_BASE_URL` and `BATTUTA_PUBLIC_ARTIFACT_BASE_URL` (`https://<domain>`);
-setup stops before any schema change otherwise:
+`BATTUTA_PRIVATE_ARTIFACT_BASE_URL` and `BATTUTA_PUBLIC_ARTIFACT_BASE_URL` (`https://<domain>`);
+setup stops before any schema change otherwise. Existing installs must first rename `BATTUTA_ARTIFACT_BASE_URL` to `BATTUTA_PRIVATE_ARTIFACT_BASE_URL` in the env file; the old name is no longer read. Public artifacts now require a subdomain; republish any public artifact that has none with `--subdomain` before its next public sync:
 
 ```bash
 env_file="$HOME/.battuta/.env.prod"
@@ -370,6 +372,8 @@ if [[ "${deployment:?Choose main or influencer}" == main ]]; then
   battuta-memory doctor --json
   battuta-packaging install-studio-models
   battuta-packaging verify-studio-models
+  node --version
+  pnpm --version
   battuta-artifact setup
   battuta-herald sync-drill --zip herald-drills.zip --preserve-existing
   battuta-herald reconcile-system-jobs
@@ -513,6 +517,14 @@ them the fixes do not take effect, and CoS will not start.
 
 After the upgrade, a failed Spark drill run alerts CoS, at most once per six
 hours for each job and error.
+
+## Shared gateways
+
+Shared gateway Workers are separate Cloudflare Workers that private apps reach
+through service bindings. Today the only gateway is `gdrive-gateway`. Deploy it with
+its existing manual workflow, described in [Google Drive gateway](docs/gdrive-gateway.md),
+before publishing any private app that binds it. Gateway deployment has its own
+owner prerequisites and acceptance checks; this runbook does not repeat them.
 
 ## Human acceptance
 

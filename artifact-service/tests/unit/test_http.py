@@ -1,6 +1,7 @@
 import os
 import re
 import sqlite3
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -176,3 +177,15 @@ def test_published_html_is_served_byte_for_byte(http):
     response = http.client().get("/artifacts/a/demo/")
     assert response.status_code == 200
     assert response.content == page
+
+
+def test_stored_but_unserved_version_file_returns_404(http):
+    http.registry.add_version("demo", source_root=str(http.source), entry_path="index.html", format="html",
+                              files={"index.html": "text/html", "js/app.js": "text/javascript"},
+                              source_files={"secret.txt": "stored/secret.txt"}, status="published")
+    client = http.client()
+
+    assert client.get("/artifacts/a/demo/index.html").status_code == 200
+    assert client.get("/artifacts/a/demo/stored/secret.txt").status_code == 404
+    assert "stored/secret.txt" not in http.registry.get("demo")["serving"]["files"]
+    assert (Path(http.registry.version("demo", 2)["root"]) / "stored/secret.txt").read_text() == "private"

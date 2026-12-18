@@ -20,7 +20,7 @@ def make_version(root: Path, files: dict[str, str], *, format="html", entry="ind
             "files": {path: "text/html" for path in files}}
 
 
-def make_item(slug: str, version: dict, subdomain: str | None = None) -> dict:
+def make_item(slug: str, version: dict, subdomain: str = "blog") -> dict:
     return {"slug": slug, "subdomain": subdomain, "serving": version}
 
 
@@ -65,28 +65,24 @@ def test_check_publishable_accepts_html_artifact(tmp_path):
     check_publishable(version)
 
 
-@pytest.mark.parametrize("subdomain, expected", [
-    ("blog", "blog/index.html"),
-    (None, "iamawesome/demo/index.html"),
-])
-def test_asset_keys_use_host_label(tmp_path, subdomain, expected):
+def test_asset_keys_use_host_label(tmp_path):
     version = make_version(tmp_path / "v", {"index.html": PAGE})
-    assets = build_assets([make_item("demo", version, subdomain)], "token")
-    assert list(assets) == [f"/{expected}"]
+    assets = build_assets([make_item("demo", version)], "token")
+    assert list(assets) == ["/blog/index.html"]
 
 
 def test_beacon_only_in_html(tmp_path):
     version = make_version(tmp_path / "v", {"index.html": PAGE, "app.css": "body{}", "app.js": "1"})
     assets = build_assets([make_item("demo", version)], "token")
-    html = assets["/iamawesome/demo/index.html"].decode()
+    html = assets["/blog/index.html"].decode()
     assert html.count("beacon.min.js") == 1
-    assert b"beacon.min.js" not in assets["/iamawesome/demo/app.css"]
-    assert b"beacon.min.js" not in assets["/iamawesome/demo/app.js"]
+    assert b"beacon.min.js" not in assets["/blog/app.css"]
+    assert b"beacon.min.js" not in assets["/blog/app.js"]
 
 
 def test_beacon_is_spliced_before_body_end(tmp_path):
     version = make_version(tmp_path / "v", {"index.html": PAGE})
-    html = build_assets([make_item("demo", version)], "token")["/iamawesome/demo/index.html"].decode()
+    html = build_assets([make_item("demo", version)], "token")["/blog/index.html"].decode()
     assert html.index("beacon.min.js") < html.index("</body>")
     assert html.startswith("<html><body><p>hi</p>")
 
@@ -102,7 +98,7 @@ def test_snapshot_files_unchanged_on_disk(tmp_path):
 def test_token_is_escaped_and_round_trips(tmp_path):
     token = "'\"<"
     version = make_version(tmp_path / "v", {"index.html": PAGE})
-    html = build_assets([make_item("demo", version)], token)["/iamawesome/demo/index.html"].decode()
+    html = build_assets([make_item("demo", version)], token)["/blog/index.html"].decode()
     assert json.loads(beacon_src(html))["token"] == token
 
 
@@ -126,14 +122,9 @@ def test_total_file_count_limit(tmp_path, monkeypatch):
         build_assets([make_item("demo", version)], "token")
 
 
-@pytest.mark.parametrize("subdomain, slug, expected", [
-    ("blog", "demo", "https://blog.example.com/"),
-    (None, "demo", "https://iamawesome.example.com/demo/"),
-])
-def test_public_url(subdomain, slug, expected):
-    assert public_url(make_item(slug, {}, subdomain), "example.com") == expected
+def test_public_url():
+    assert public_url(make_item("demo", {}), "example.com") == "https://blog.example.com/"
 
 
-def test_host_label_for_shared_artifact():
-    assert host_label(make_item("demo", {}, None)) == "iamawesome/demo"
-    assert host_label(make_item("demo", {}, "blog")) == "blog"
+def test_host_label_is_subdomain():
+    assert host_label(make_item("demo", {})) == "blog"

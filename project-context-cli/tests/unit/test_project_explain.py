@@ -1,5 +1,10 @@
 """Documentation indexes are recursive; directory presentation is bounded."""
 
+import json
+import subprocess
+
+import pytest
+
 from battuta_project.explain import explain_project
 from battuta_project.models import GithubConfig
 from battuta_project.presentation import render
@@ -60,3 +65,36 @@ def test_missing_repository_is_reported_without_inventing_a_url(project):
     })
     output = render("explain.md.j2", explain_project(unlinked))
     assert "Repository URL: no GitHub repository linked yet" in output
+
+
+def _artifact(slug, project, **fields):
+    return {"slug": slug, "name": slug, "project": project, "status": "published", **fields}
+
+
+def test_artifacts_list_only_this_projects_entries_with_default_kind(project, monkeypatch):
+    listing = {"ok": True, "artifacts": [
+        _artifact("report", "atlas-api", url="https://private/a/report/"),
+        _artifact("site", "atlas-api", kind="private-app", status="published", url="https://private/a/site/",
+                  public_url="https://site.example.com/"),
+        _artifact("other", "harbor-web"),
+    ]}
+    monkeypatch.setattr(subprocess, "run", lambda *args, **kwargs: subprocess.CompletedProcess(args, 0, json.dumps(listing), ""))
+    artifacts = explain_project(project).artifacts
+    assert [(item.slug, item.kind) for item in artifacts] == [("report", "static"), ("site", "private-app")]
+    assert artifacts[0].public_url is None
+    assert artifacts[1].public_url == "https://site.example.com/"
+
+
+def _missing_binary(*args, **kwargs):
+    raise FileNotFoundError("battuta-artifact")
+
+
+@pytest.mark.parametrize("behaviour", [
+    pytest.param(lambda *args, **kwargs: subprocess.CompletedProcess(args, 1, "", "boom"), id="nonzero-exit"),
+    pytest.param(lambda *args, **kwargs: subprocess.CompletedProcess(args, 0, "not json", ""), id="invalid-json"),
+    pytest.param(lambda *args, **kwargs: subprocess.CompletedProcess(args, 0, "{}", ""), id="missing-key"),
+    pytest.param(_missing_binary, id="missing-binary"),
+])
+def test_unavailable_artifact_registry_does_not_fail_explain(project, monkeypatch, behaviour):
+    monkeypatch.setattr(subprocess, "run", behaviour)
+    assert explain_project(project).artifacts is None

@@ -235,3 +235,16 @@ def test_incompatible_schema_is_not_modified(registry, path):
     with pytest.raises(SchemaError, match="setup"):
         Registry(path).check_schema()
     assert path.read_bytes() == before
+
+
+def test_fresh_registry_at_head_has_apps_and_hash_columns(path):
+    migrate(path)
+    with sqlite3.connect(path) as db:
+        artifact_columns = {row[1] for row in db.execute("PRAGMA table_info(artifacts)")}
+        file_columns = {row[1] for row in db.execute("PRAGMA table_info(artifact_version_files)")}
+        kind = db.execute("INSERT INTO artifacts (id, slug, title, description, source_root, entry_path, format, created_at, updated_at) "
+                          "VALUES ('a', 'a', 'A', 'A', '/s', 'index.html', 'html', 'now', 'now') RETURNING kind").fetchone()[0]
+
+    assert {"kind", "gateways", "worker_name"} <= artifact_columns
+    assert {"sha256", "served"} <= file_columns
+    assert kind == "static"

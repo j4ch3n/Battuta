@@ -20,7 +20,7 @@ def cli(tmp_path):
     (source / "app.js").write_text("console.log('demo')")
     db = root / "registry.sqlite3"
     runner = CliRunner(env={"BATTUTA_ARTIFACT_DB": str(db),
-                            "BATTUTA_ARTIFACT_BASE_URL": "https://artifacts.example.test/artifacts",
+                            "BATTUTA_PRIVATE_ARTIFACT_BASE_URL": "https://artifacts.example.test/artifacts",
                             "BATTUTA_PUBLIC_ARTIFACT_BASE_URL": "https://example.test"})
 
     def run(*args):
@@ -85,9 +85,9 @@ def test_single_file_and_json_output_before_subcommand(cli):
 
 
 @pytest.mark.parametrize("value", ["", "http://example.test", "https://example.test/path", "example.test"])
-def test_setup_rejects_invalid_public_base_url(tmp_path, value):
+def test_setup_rejects_invalid_public_origin(tmp_path, value):
     runner = CliRunner(env={"BATTUTA_ARTIFACT_DB": str(tmp_path / "r.db"),
-                            "BATTUTA_ARTIFACT_BASE_URL": "https://a.example.test/artifacts",
+                            "BATTUTA_PRIVATE_ARTIFACT_BASE_URL": "https://a.example.test/artifacts",
                             "BATTUTA_PUBLIC_ARTIFACT_BASE_URL": value})
     result = runner.invoke(main, ["setup"])
     assert result.exit_code == 2
@@ -96,11 +96,11 @@ def test_setup_rejects_invalid_public_base_url(tmp_path, value):
 
 
 def test_setup_requires_private_base_url(tmp_path):
-    runner = CliRunner(env={"BATTUTA_ARTIFACT_DB": str(tmp_path / "r.db"), "BATTUTA_ARTIFACT_BASE_URL": "",
+    runner = CliRunner(env={"BATTUTA_ARTIFACT_DB": str(tmp_path / "r.db"), "BATTUTA_PRIVATE_ARTIFACT_BASE_URL": "",
                             "BATTUTA_PUBLIC_ARTIFACT_BASE_URL": "https://example.test"})
     result = runner.invoke(main, ["setup"])
     assert result.exit_code == 2
-    assert "BATTUTA_ARTIFACT_BASE_URL" in result.output
+    assert "BATTUTA_PRIVATE_ARTIFACT_BASE_URL" in result.output
     assert not (tmp_path / "r.db").exists()
 
 
@@ -109,11 +109,11 @@ def test_public_domain_is_url_host(monkeypatch):
     assert public_domain() == "example.test"
 
 
-def test_public_base_url_is_required_for_artifact_output(registered):
-    runner = CliRunner(env={"BATTUTA_ARTIFACT_DB": str(registered.db), "BATTUTA_ARTIFACT_BASE_URL": ""})
+def test_private_base_url_is_required_for_artifact_output(registered):
+    runner = CliRunner(env={"BATTUTA_ARTIFACT_DB": str(registered.db), "BATTUTA_PRIVATE_ARTIFACT_BASE_URL": ""})
     result = runner.invoke(main, ("list", "--json"))
     assert result.exit_code == 2, result.output
-    assert "BATTUTA_ARTIFACT_BASE_URL" in result.output
+    assert "BATTUTA_PRIVATE_ARTIFACT_BASE_URL" in result.output
 
 
 @pytest.mark.parametrize(

@@ -10,7 +10,7 @@ The service exposes published artifacts and explicitly allowlisted host files at
 - The registry has `artifacts` and `artifact_files` tables, plus Alembic's revision table. Status is constrained to `draft`/`published`, with a draft database default. Updates, publication and file-list replacement are transactional; optional expected revisions detect conflicting changes.
 - A persistent read-only aiosqlite connection checks SQLite `data_version` every second. SSE refresh hints update open indexes; a five-second browser fetch also covers silently buffered streams. Every catalog request queries SQLite, so no event delivery is required for correctness.
 
-The default registry is `~/.battuta/artifacts/registry.sqlite3`. `BATTUTA_ARTIFACT_DB` overrides it for setup, CLI, and service; all must use the same value. `BATTUTA_ARTIFACT_BASE_URL` supplies published URLs and is validated before publication; set it in `.env.prod` from the `.env.example` entry and load it for direct CLI use. Initialization and draft inspection do not need it. It does not rewrite HTTP routes: preserve the `/artifacts` prefix.
+The default registry is `~/.battuta/artifacts/registry.sqlite3`. `BATTUTA_ARTIFACT_DB` overrides it for setup, CLI, and service; all must use the same value. `BATTUTA_PRIVATE_ARTIFACT_BASE_URL` supplies published URLs and is validated before publication; set it in `.env.prod` from the `.env.example` entry and load it for direct CLI use. Initialization and draft inspection do not need it. It does not rewrite HTTP routes: preserve the `/artifacts` prefix.
 
 ## Service operation
 
@@ -47,6 +47,27 @@ never migrates.
 
 Installed-wheel resource acceptance runs with `uv run --project artifact-service --locked python -m pytest artifact-service/tests/integration/test_resources.py`. It uses disposable files, not bot/model calls or production state. Real browser/CDN behavior requires separate authored-artifact review; mocked/offline tests do not verify it.
 
+## Versions
+
+`build` copies the working files into `versions/<slug>/N/` as draft version N. Version files are write-once and become read-only when the snapshot completes. Each file's SHA-256 is stored in its `artifact_version_files` row.
+
+A file whose bytes match the same path in the previous version is hard-linked to that version instead of copied. Changed and new files are copied. Links join only version directories: working files are always copied, so an in-place edit never changes a version. If `os.link` fails, the bytes are copied. Deleting a version removes only its own entries; other versions keep shared bytes. Versions built before the hash column existed are not re-read or relinked.
+
+## Private apps
+
+`kind` is `static` (default) or `private-app`, set at `init`. A private app keeps the static front end and adds a backend Worker built from `api/`.
+
+- **Source:** the front end is served from the version as usual. The backend source (`api/`, excluding `node_modules`, `.wrangler`, `dist` and hidden paths) is stored in the version but never served by this service. Front-end files must not sit under `api/`.
+- **Build:** from a temporary copy of the new version, runs the lockfile install, typecheck, backend tests and `wrangler deploy --dry-run`. No Cloudflare credentials are used. A failed step keeps no version and names the step.
+- **Generated config:** each deploy writes a hidden Wrangler config. It sets the Worker name `battuta-app-<slug>-api`, `workers_dev: false`, `preview_urls: false`, the route, and one service binding per gateway with `props.appId = <slug>`. It injects no `vars`. An author `wrangler.jsonc` that sets any of `name`, `routes`, `route`, `services`, `workers_dev`, `preview_urls`, `account_id` or `custom_domain` is rejected.
+- **Route and Access:** the Worker is routed at `<private host>/artifacts/a/<slug>/api/*`. Cloudflare Access on the private host authenticates every request at the edge before the Worker route runs. The Worker itself does not check identity, so the Access application must cover `/artifacts/a/*/api/*` with no bypass rule.
+- **Publish order:** deploy the Worker first with the Cloudflare version tag `v<N>`, then publish the front end. Cloudflare's tagged versions are the backend's version history; the registry stores nothing about them and no Wrangler output is kept. A failed deploy returns `DEPLOY_FAILED` (exit `7`) and version N stays a draft.
+- **Rollback to M:** activate the Worker version tagged `v<M>` (`wrangler versions deploy --version-tag v<M>@100%`), then serve M's front end. If Cloudflare cannot activate that tag, rollback returns `DEPLOY_FAILED` and changes nothing; build and publish instead.
+- **Deregister and `deregister-project`:** delete the Worker and its route before removing the record. A failure returns `CLOUD_CLEANUP_FAILED` (exit `8`) and removes nothing. `battuta-project remove` stops and keeps the project in that case.
+- **Gateways:** shared gateway Workers are separate deployments reached by service binding. Apps never duplicate them, and a gateway is deployed with its own pipeline before any app that binds it. Gateway types are copied into `api/src/gateways/`; the catalog is packaged in `authoring/gateways.json`.
+- **Preview:** `preview` starts `wrangler dev` on a free 9xxx port with in-memory fake gateways and proxies `/api/` to it. It needs no credentials.
+- **Public:** private apps cannot be published with `--public` yet.
+
 ## Preview
 
 `battuta-artifact preview` starts a separate process that serves the artifact's working folder on `127.0.0.1` (a free port unless `--port` is given) and returns its URL and PID at once. It serves only the files in the current file list; other paths return a 404 that names the missing file and the `build --file` fix. Served HTML carries a small script that polls `/__preview/state` once a second and reloads the tab when a listed file's size or modification time changes, a listed file disappears, or the file list changes. Polls do not count as activity. The process exits after 30 idle minutes. Only requests whose `Host` is the preview's own `127.0.0.1:<port>` or `localhost:<port>` are served; any other `Host` gets 403, so another site resolving to loopback cannot read the folder. Preview writes nothing to the registry and is not a version.
@@ -55,7 +76,7 @@ Installed-wheel resource acceptance runs with `uv run --project artifact-service
 
 `publish --public`, `publish --private` and `sync-public` update one Cloudflare Worker, `battuta-public-artifacts`. Private operations never read Cloudflare credentials or touch the network. Public operations need `BATTUTA_PUBLIC_ARTIFACT_BASE_URL`, `BATTUTA_PUBLIC_ARTIFACT_RUM_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` (see [artifact service setup](artifact-service-setup.md)).
 
-- **Layout:** every public change rebuilds the whole Worker from the registry. Each public artifact's files are uploaded as assets under its host label: `<subdomain>/…` for a subdomain, or `iamawesome/<slug>/…` without one. HTML copies get the measurement beacon before `</body>` at deploy time; registry snapshots are unchanged. The workers.dev route is disabled on every deploy.
+- **Layout:** every public change rebuilds the whole Worker from the registry. `--subdomain` is required for `--public` unless the artifact already keeps one. Each public artifact's files are uploaded as assets under its subdomain: `<subdomain>/…`. HTML copies get the measurement beacon before `</body>` at deploy time; registry snapshots are unchanged. The workers.dev route is disabled on every deploy.
 - **Routing:** the Worker answers only `<label>.<domain>` hosts whose label is a single DNS label, and rejects encoded path separators (`%2f`, `%5c`). It maps a request to `/<label><path>`, so one label cannot reach another's files. Redirects that point inside the label have the internal prefix removed.
 - **Sync:** each sync runs under `public-sync.lock` beside the registry, so concurrent publishes serialize. It refuses a subdomain whose DNS record this Worker does not own, never overwrites an existing DNS record, and detaches only custom domains attached to this Worker. With no public artifacts, every such domain is detached and the Worker is deleted with its files; the next public publish creates it again.
 - **Failures:** a Cloudflare or filesystem error raises `PUBLIC_SYNC_FAILED` (exit `6`). The message names the step that failed (for example asset upload or domain attach) and the SDK error type, with credentials redacted. The registry change made before the sync stays recorded; fix the cause and run `sync-public`, which re-deploys the whole public set. A failure can leave domain changes partly applied, so re-running `sync-public` is the recovery.

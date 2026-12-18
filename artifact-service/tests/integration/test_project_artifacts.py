@@ -17,7 +17,7 @@ def test_project_without_valid_checkout_rejects_links(tmp_path, monkeypatch):
     home = tmp_path.resolve()
     database = home / "registry.db"
     for name, value in {"HOME": str(home), "BATTUTA_ARTIFACT_DB": str(database),
-                        "BATTUTA_ARTIFACT_BASE_URL": "https://example.test/artifacts", "LINEAR_API_TOKEN": ""}.items():
+                        "BATTUTA_PRIVATE_ARTIFACT_BASE_URL": "https://example.test/artifacts", "LINEAR_API_TOKEN": ""}.items():
         monkeypatch.setenv(name, value)
     project = home / ".battuta/projects/procurement"
     code = project / "code"

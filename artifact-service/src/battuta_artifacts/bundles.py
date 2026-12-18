@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import shutil
 from pathlib import Path
 
@@ -10,11 +11,16 @@ from jinja2 import Environment, StrictUndefined
 from markupsafe import Markup
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 
+from . import runner
 from .files import open_source
+from .gateways import load_gateways, resource_path
 from .models import Metadata, assemble_files, relative_path
 from .palette import project_colour
 from .registry import ArtifactError, Conflict
 from .vendors import Vendor, import_map, select_vendors
+
+APP_STARTER = Path(__file__).parent / "starters" / "private-app"
+WORKER_NAME = re.compile(r"^battuta-app-[a-z0-9]+(?:-[a-z0-9]+)*-api$")
 
 
 class BundleFile(BaseModel):
@@ -125,9 +131,12 @@ def open_directory(path: Path):
 
 
 def initialize(store, *, project: str, name: str, slug: str, title: str, description: str, vendors: tuple[str, ...],
-               starter: Path | None = None) -> dict:
+               starter: Path | None = None, kind: str = "static", gateways: tuple[str, ...] = ()) -> dict:
     metadata = Metadata(slug=slug, title=title, description=description)
     Metadata(slug=name, title=title, description=description)
+    worker_name = f"battuta-app-{slug}-api" if kind == "private-app" else None
+    if worker_name and (len(worker_name) > 63 or not WORKER_NAME.match(worker_name)):
+        raise ArtifactError(f"App slug {slug!r} yields a Worker name that is invalid or longer than 63 characters.")
     store.check_schema()
     owner = ProjectRegistry().load(project)
     resolved = select_vendors(vendors)
@@ -143,6 +152,8 @@ def initialize(store, *, project: str, name: str, slug: str, title: str, descrip
             colour=project_colour(project),
         ).encode("utf-8")
     contents["vendor/importmap.json"] = json.dumps(mapping, indent=2).encode() + b"\n"
+    if kind == "private-app":
+        contents["index.js"] = _resource(APP_STARTER, "index.js")
     if any(item["slug"] == slug or (item["project"], item["name"]) == (project, name) for item in store.list()):
         raise Conflict("Artifact identity is already registered.")
     directory = owner.root / "artifacts" / name
@@ -180,10 +191,16 @@ def initialize(store, *, project: str, name: str, slug: str, title: str, descrip
                             output.write(contents[entry.path])
                     finally:
                         os.close(parent_fd)
+                api = directory / "api"
+                if kind == "private-app":
+                    _write_app_api(api, gateways)
+                    # Install before registering so a failed install leaves no registry row to clean up.
+                    runner.run(["pnpm", "install", "--frozen-lockfile"], cwd=api, step="pnpm install")
                 served = tuple(entry.path for entry in bundle.files if entry.serve and entry.path != bundle.entry)
                 mapping = assemble_files(directory, bundle.entry, served, project=project)
                 item = store.register(**metadata.model_dump(), **mapping, status="draft", template=None,
-                                       project=project, name=name)
+                                       project=project, name=name, kind=kind, gateways=list(gateways),
+                                       worker_name=worker_name)
             finally:
                 os.close(target_fd)
         except BaseException:
@@ -193,13 +210,27 @@ def initialize(store, *, project: str, name: str, slug: str, title: str, descrip
     finally:
         os.close(artifacts_fd)
     selected = set(vendors)
-    return {"artifact": item, "directory": str(directory), "files": [entry.model_dump() for entry in bundle.files],
-            "vendors": [vendor.summary(selected=vendor.name in selected) for vendor in resolved],
-            "guidance": "Draft initialized with local extension CSS, which may fetch upstream CSS/fonts eagerly. "
-                        "JavaScript remains available through the import map "
-                        "until you author an import. Use the artifacts skill for lifecycle and dependency guidance. "
-                        f"Status: draft — not publicly visible. Publish when ready: battuta-artifact publish --project "
-                        f"{project} --artifact {name}"}
+    result = {"artifact": item, "directory": str(directory), "files": [entry.model_dump() for entry in bundle.files],
+              "vendors": [vendor.summary(selected=vendor.name in selected) for vendor in resolved],
+              "guidance": "Draft initialized with local extension CSS, which may fetch upstream CSS/fonts eagerly. "
+                          "JavaScript remains available through the import map "
+                          "until you author an import. Use the artifacts skill for lifecycle and dependency guidance. "
+                          f"Status: draft — not publicly visible. Publish when ready: battuta-artifact publish --project "
+                          f"{project} --artifact {name}"}
+    if kind == "private-app":
+        result.update(kind=kind, gateways=list(gateways), worker_name=worker_name, api_directory=str(directory / "api"))
+    return result
+
+
+def _write_app_api(api: Path, gateways: tuple[str, ...]) -> None:
+    """Copy the private-app Worker starter and the contract types of each bound gateway."""
+    shutil.copytree(APP_STARTER / "api", api, ignore=shutil.ignore_patterns("node_modules"))
+    gateways_dir = api / "src" / "gateways"
+    gateways_dir.mkdir(parents=True, exist_ok=True)
+    catalog = load_gateways()
+    for gateway_name in gateways:
+        types = resource_path(catalog[gateway_name].types)
+        (gateways_dir / f"{gateway_name}.d.ts").write_bytes(types.read_bytes())
 
 
 def file_tree(entries: list[dict]) -> str:

@@ -11,10 +11,10 @@ def database_path() -> Path:
     return Path(os.environ.get("BATTUTA_ARTIFACT_DB", "~/.battuta/artifacts/registry.sqlite3")).expanduser().absolute()
 
 
-def public_base_url() -> str:
-    value = os.environ.get("BATTUTA_ARTIFACT_BASE_URL", "").rstrip("/")
+def private_base_url() -> str:
+    value = os.environ.get("BATTUTA_PRIVATE_ARTIFACT_BASE_URL", "").rstrip("/")
     if not value:
-        raise ValueError("BATTUTA_ARTIFACT_BASE_URL is required")
+        raise ValueError("BATTUTA_PRIVATE_ARTIFACT_BASE_URL is required")
     return value
 
 

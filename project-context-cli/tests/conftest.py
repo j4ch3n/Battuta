@@ -28,8 +28,10 @@ def root(home):
 
 @pytest.fixture
 def clone(home):
-    """GitHub cloning stubbed at the process boundary; yields the patched ``subprocess.run``."""
+    """GitHub cloning and other subprocess calls stubbed at the process boundary; yields the patched ``subprocess.run``."""
     def clone_repo(args, **kwargs):
+        if args[:2] != ["gh", "repo"]:  # Other binaries (battuta-artifact) report unavailable unless a test stubs them.
+            return subprocess.CompletedProcess(args, 1, "", "stubbed unavailable")
         Path(args[4]).mkdir()
         return subprocess.CompletedProcess(args, 0)
 

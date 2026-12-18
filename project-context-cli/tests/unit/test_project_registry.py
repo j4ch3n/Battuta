@@ -49,6 +49,17 @@ def test_remove_fails_closed_and_reports_partial_state(registry, clone):
     assert project.root.exists()
 
 
+def test_remove_keeps_project_when_private_app_cloud_cleanup_fails(registry, clone):
+    project = registry.init("atlas")
+    clone.side_effect = None
+    clone.return_value = subprocess.CompletedProcess(
+        [], 8, '{"ok":false,"error":{"code":"CLOUD_CLEANUP_FAILED","message":"worker delete rejected"}}', "",
+    )
+    with pytest.raises(click.ClickException, match="worker delete rejected"):
+        registry.remove("atlas")
+    assert project.root.exists()
+
+
 def test_remove_reports_artifact_process_stderr_when_output_is_not_json(registry, clone):
     project = registry.init("atlas")
     clone.side_effect = None
