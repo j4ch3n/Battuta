@@ -153,16 +153,8 @@ jobs:
             "battuta-verify-${{ matrix.platform }}" uv run --no-project --python 3.12 \
             --with "pytest>=8,<10" python -m pytest /source/scripts/packaging/tests/integration/test_release_install.py -q
 
-  deploy-supabase:
-    name: Deploy Supabase
-    needs: [verify-install]
-    permissions:
-      contents: read
-    uses: ./.github/workflows/supabase-deploy.yml
-    secrets: inherit
-
   promote:
-    needs: [verify-install, deploy-supabase]
+    needs: [verify-install]
     runs-on: ubuntu-24.04-arm
     permissions:
       contents: write

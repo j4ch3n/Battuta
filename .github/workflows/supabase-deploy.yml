@@ -1,6 +1,7 @@
 name: Deploy Supabase
 
 on:
+  workflow_dispatch:
   workflow_call:
     inputs:
       dry-run:
@@ -18,6 +19,7 @@ concurrency:
 jobs:
   deploy:
     name: ${{ inputs.dry-run && 'Dry-run database migrations' || 'Deploy Supabase' }}
+    if: ${{ inputs.dry-run || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') }}
     runs-on: ubuntu-latest
     env:
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
