@@ -24,7 +24,7 @@ Use research for missing evidence and draft-writing for substantial text draftin
    project and paths and report essential gaps through execute-assignment. For
    standalone project discovery, use project-management.
 2. State what the reader should understand and outline the connected explanation.
-   Read [narrative](references/narrative.md) before drafting. Plain text is enough
+   Follow [narrative](#narrative) when drafting. Plain text is enough
    for direct answers; use reading-first HTML for depth. For a slide deck, prefer
    the `notebooklm` skill. Do not invent an action for a learning request.
 3. Choose the kind. Use `static` (the default) for pages that only show content.
@@ -79,6 +79,32 @@ Build on the shared theme; styling for each kind is in
 [commands](references/commands.md) for the complete runtime file set, asset
 paths and supported symlinks. Never share private notes, credentials or unrelated
 sources.
+
+## Narrative
+
+Build an explanation, not a topic inventory. Complete "After reading this, the
+audience can explain \_\_\_" and narrow it to one useful insight. Begin with the
+reader's question and the best-supported answer; introduce actors and stakes
+before acronyms. A learning outcome needs no invented recommendation or hook.
+
+- Outline the chain: question → takeaway → mechanism → evidence and alternatives
+  → implications and limits. Each section answers a question the previous one
+  raised. Order research by this chain, not by who produced it. Headings state
+  supported findings, not generic topics.
+- Break complexity into an overview, one relationship at a time, then a concrete
+  example and its limits. Define terms at first use and keep one term per concept.
+  Prose gives orientation and transitions; figures show a mechanism or comparison.
+- Compare alternatives on the same criteria and scales. Put consequential caveats
+  beside the claim.
+- Never invent anecdotes, measurements, causal links or certainty. Distinguish
+  reported claims, observations, calculations, inference and simulation.
+
+Before: "Asynchronous validation with eventual persistence facilitates
+resilience." After: "The receiver saves the request before replying. A worker
+validates it later. If that worker stops, it can retry the saved request. Whether
+that retry is safe depends on whether repeating the action can create duplicate
+effects." The rewrite separates actors, sequence and the safety condition without
+claiming more than the evidence; source the mechanism before stating it as fact.
 
 ## Visual composition
 
