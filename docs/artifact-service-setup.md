@@ -1,6 +1,6 @@
 # Artifact service setup
 
-Used by the main bundle. Run as the ordinary account that owns the artifacts. Requires Python 3.12+, uv, and Node and pnpm at the versions the release pins (private apps use them to install and check backends). Do not run a second process on the same port. Setup creates no Cloudflare configuration; public publishing changes the public Worker.
+Used by the main bundle. Run as the ordinary account that owns the artifacts. Requires Python 3.12+, uv, and Node and pnpm at the versions the release pins (apps use them to install, build and check). Do not run a second process on the same port. Setup creates no Cloudflare configuration; public publishing changes the public Worker.
 
 ## Install and provision
 
@@ -28,8 +28,12 @@ Setup requires `BATTUTA_PRIVATE_ARTIFACT_BASE_URL` (the private base URL) and
 credentials). It fails before migrating if either is missing or invalid. Public
 publishing additionally needs `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` and
 `BATTUTA_PUBLIC_ARTIFACT_RUM_TOKEN`. The API token needs Workers Scripts edit,
-Workers custom domains edit, Zone read and DNS read permissions. Publishing private
-apps also needs Workers Routes edit (zone scope).
+Workers Routes edit (zone scope), Workers custom domains edit and Zone read
+permissions. Public static pages also read DNS records during sync.
+
+Each app has its own `node_modules`, about 660 MB apparent. pnpm hard-links from
+its store, so keep the store on the same filesystem as the artifact registry and
+the project folders. Plan disk space for every app, not only one.
 
 Use the same `BATTUTA_ARTIFACT_DB` value across setup, CLI, and service if overriding the default. A systemd environment override is not automatically inherited by your terminal or bots. Artifact commands do not load `.env.prod` themselves.
 

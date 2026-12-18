@@ -53,28 +53,59 @@ Installed-wheel resource acceptance runs with `uv run --project artifact-service
 
 A file whose bytes match the same path in the previous version is hard-linked to that version instead of copied. Changed and new files are copied. Links join only version directories: working files are always copied, so an in-place edit never changes a version. If `os.link` fails, the bytes are copied. Deleting a version removes only its own entries; other versions keep shared bytes. Versions built before the hash column existed are not re-read or relinked.
 
-## Private apps
+## Apps
 
-`kind` is `static` (default) or `private-app`, set at `init`. A private app keeps the static front end and adds a backend Worker built from `api/`.
+`kind` is `static` (default) or `app`, set at `init`. An app is a TanStack Start app in SPA mode, with React, Tailwind v4, `@cloudflare/vite-plugin` and the `cf` CLI. Its code runs as one Worker, `battuta-app-<slug>`, for both visibilities. The front end is built static files; server functions run in the Worker.
 
-- **Source:** the front end is served from the version as usual. The backend source (`api/`, excluding `node_modules`, `.wrangler`, `dist` and hidden paths) is stored in the version but never served by this service. Front-end files must not sit under `api/`.
-- **Build:** from a temporary copy of the new version, runs the lockfile install, typecheck, backend tests and `wrangler deploy --dry-run`. No Cloudflare credentials are used. A failed step keeps no version and names the step.
-- **Generated config:** each deploy writes a hidden Wrangler config. It sets the Worker name `battuta-app-<slug>-api`, `workers_dev: false`, `preview_urls: false`, the route, and one service binding per gateway with `props.appId = <slug>`. It injects no `vars`. An author `wrangler.jsonc` that sets any of `name`, `routes`, `route`, `services`, `workers_dev`, `preview_urls`, `account_id` or `custom_domain` is rejected.
-- **Route and Access:** the Worker is routed at `<private host>/artifacts/a/<slug>/api/*`. Cloudflare Access on the private host authenticates every request at the edge before the Worker route runs. The Worker itself does not check identity, so the Access application must cover `/artifacts/a/*/api/*` with no bypass rule.
-- **Publish order:** deploy the Worker first with the Cloudflare version tag `v<N>`, then publish the front end. Cloudflare's tagged versions are the backend's version history; the registry stores nothing about them and no Wrangler output is kept. A failed deploy returns `DEPLOY_FAILED` (exit `7`) and version N stays a draft.
-- **Rollback to M:** activate the Worker version tagged `v<M>` (`wrangler versions deploy --version-tag v<M>@100%`), then serve M's front end. If Cloudflare cannot activate that tag, rollback returns `DEPLOY_FAILED` and changes nothing; build and publish instead.
-- **Deregister and `deregister-project`:** delete the Worker and its route before removing the record. A failure returns `CLOUD_CLEANUP_FAILED` (exit `8`) and removes nothing. `battuta-project remove` stops and keeps the project in that case.
-- **Gateways:** shared gateway Workers are separate deployments reached by service binding. Apps never duplicate them, and a gateway is deployed with its own pipeline before any app that binds it. Gateway types are copied into `api/src/gateways/`; the catalog is packaged in `authoring/gateways.json`.
-- **Preview:** `preview` starts `wrangler dev` on a free 9xxx port with in-memory fake gateways and proxies `/api/` to it. It needs no credentials.
-- **Public:** private apps cannot be published with `--public` yet.
+- **Visibility:** an app is private unless `init --subdomain` is given. A private app is routed at `<private host>/artifacts/a/<slug>/_serverFn/*`. Cloudflare Access on the private host authenticates every request at the edge before the route runs; the Worker does not check identity, so Access must cover that path with no bypass. A public app is served on its custom domain `<subdomain>.<public domain>` by its own Worker. It is not part of the shared public Worker. `workers.dev` and preview URLs are disabled for both.
+- **Base path:** `BATTUTA_BASE_PATH` is `/artifacts/a/<slug>/` for a private app and `/` for a public app. The CLI sets it for preview and build.
+- **Working folder:** the author edits `package.json` (the entry), `cloudflare.config.ts`, `src/`, `public/` and `test/`. battuta-artifact owns the rest of the fixed paths below. Hidden paths and `node_modules`, `dist` and `.cloudflare` are never stored in versions.
+
+| Path                                     | Owner          | Purpose                                                                         |
+| ---------------------------------------- | -------------- | ------------------------------------------------------------------------------- |
+| `package.json`                           | author         | The app's entry (`entry_path`).                                                 |
+| `cloudflare.config.ts`                   | author         | Compatibility date, flags, entrypoint, the author's own bindings and variables. |
+| `vite.config.ts`                         | starter        | Reads the three `BATTUTA_*` variables; keep that wiring.                        |
+| `src/`, `public/`, `test/`               | author         | App code, static files, tests.                                                  |
+| `src/theme.css`                          | battuta (init) | Copy of the shared theme.                                                       |
+| `public/fonts.js`                        | battuta (init) | Copy of the shared font loader.                                                 |
+| `src/project.css`                        | battuta (init) | Project colour (`--paint`, `--ink`).                                            |
+| `src/vendor/<name>.css`                  | battuta (init) | Catalog vendor styles, imported by `styles.css`.                                |
+| `public/licenses/`                       | battuta (init) | Licence notices of catalog vendors.                                             |
+| `src/gateways/<name>.d.ts`               | battuta (init) | Gateway contract types, one per bound gateway.                                  |
+| `.battuta/cloudflare.json`               | battuta        | Generated config merged by `vite.config.ts`; rewritten for each preview/build.  |
+| `.battuta/auxiliary.json`                | battuta        | Preview-only auxiliary Worker list (gateway fakes).                             |
+| `_build/`                                | reserved       | Must not exist in source; build refuses it.                                     |
+| `node_modules/`, `dist/`, `.cloudflare/` | tooling        | Never stored in versions.                                                       |
+
+- **Version folder:** `<registry>/versions/<artifact-id>/<N>/` mirrors the working folder's files at their own paths, plus `_build/`:
+
+| Path             | Stored as                         | Contents                                                                                            |
+| ---------------- | --------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `<source paths>` | served = 0                        | The working folder's files at their own paths (so `package.json` is at the root), minus exclusions. |
+| `_build/site/`   | served = 1 (private) / 0 (public) | Built static files: `_build/site/index.html` (the SPA shell) and `_build/site/assets/…`.            |
+| `_build/output/` | served = 0                        | Cloudflare build output (`v1/config.json`, `v1/workers/default/…`); what publish deploys.           |
+
+- `entry_path` of every app version is `package.json`. The starter writes the SPA shell as `index.html`, so the shell is always `_build/site/index.html`. The shell must stay route-neutral: every route is `ssr: false`.
+- **Generated config:** each preview and build writes `.battuta/cloudflare.json`. `vite.config.ts` merges it through the plugin's `config` hook, so CLI values win: `name`, routes or domains, `workersDev: false`, `previewUrls: false` and gateway bindings with `props.appId = <slug>`. Build verifies the resolved `worker.config.json` in the output and fails if it differs from the expected values.
+- **Build:** runs in a temporary copy of the working folder. It refuses a top-level `_build/`, writes the deploy config, runs `pnpm install --frozen-lockfile`, typecheck, tests and `vite build`, verifies `worker.config.json`, warns above the size budget, runs `cf deploy --prebuilt --dry-run` with no credentials, then writes the snapshot (source, `_build/site/`, `_build/output/`) in one step. Unchanged files hard-link to the previous version. Any failure discards the build.
+- **Publish:** copies the version's `_build/output/` to `<temp>/.cloudflare/output/` and runs `cf deploy --prebuilt --tag v<N> --message …` in `<temp>`. Nothing is rebuilt. A failed deploy returns `DEPLOY_FAILED` (exit `7`) and version N stays a draft. Public apps refuse `--private` and subdomain changes; private apps refuse `--public`.
+- **Rollback to M:** the Python SDK lists the Worker's versions, selects the one whose `annotations["workers/tag"]` is `v<M>`, and calls `deployments.create(strategy="percentage", versions=[{version_id, percentage: 100}])`. Then M's `_build/site/` is served. If the tag cannot be activated, rollback returns `DEPLOY_FAILED` and changes nothing.
+- **Teardown:** `deregister` and `deregister-project` delete the Worker's route in the private zone (private) or its custom domain (public), then the Worker, then the record. A failure returns `CLOUD_CLEANUP_FAILED` (exit `8`) and removes nothing. `battuta-project remove` stops and keeps the project in that case.
+- **Preview:** `vite dev` runs on a free 9xxx port with the dev config. Gateways are fakes as auxiliary Workers with `appId = <slug>-dev`. Credentials are stripped, the process has its own process group, and it stops after a fixed 30-minute lifetime. It does not build.
+- **Local serving (private):** `/artifacts/a/<slug>/<path>` serves `_build/site/<path>`. `/` and extensionless paths with no matching file serve `_build/site/index.html` (SPA fallback). A public app has no local serving.
+- **Size:** the static output has a soft budget of 20 MB. Build warns above it and never fails.
+- **Gateways:** shared gateway Workers are separate deployments reached by service binding, and are deployed before any app that binds them. `--gateway` copies the gateway's types into `src/gateways/`; the catalog is packaged in `authoring/gateways.json`.
+- **Packages:** `vendors.json` entries carry the npm package name at the catalog version. Apps get exact npm dependencies and the vendor CSS. Static pages keep CDN import maps.
+- **Exit codes:** `0` success, `2` invalid input, `3` missing artifact, `4` conflict, `5` storage, access or schema failure, `6` public sync failure, `7` backend deploy failure (`DEPLOY_FAILED`), `8` cloud cleanup failure (`CLOUD_CLEANUP_FAILED`).
 
 ## Preview
 
-`battuta-artifact preview` starts a separate process that serves the artifact's working folder on `127.0.0.1` (a free port unless `--port` is given) and returns its URL and PID at once. It serves only the files in the current file list; other paths return a 404 that names the missing file and the `build --file` fix. Served HTML carries a small script that polls `/__preview/state` once a second and reloads the tab when a listed file's size or modification time changes, a listed file disappears, or the file list changes. Polls do not count as activity. The process exits after 30 idle minutes. Only requests whose `Host` is the preview's own `127.0.0.1:<port>` or `localhost:<port>` are served; any other `Host` gets 403, so another site resolving to loopback cannot read the folder. Preview writes nothing to the registry and is not a version.
+`battuta-artifact preview` starts a separate process that serves the artifact's working folder on `127.0.0.1` (a free port unless `--port` is given) and returns its URL and PID at once. It serves only the files in the current file list; other paths return a 404 that names the missing file and the `build --file` fix. Served HTML carries a small script that polls `/__preview/state` once a second and reloads the tab when a listed file's size or modification time changes, a listed file disappears, or the file list changes. Polls do not count as activity. The process exits after 30 idle minutes. Only requests whose `Host` is the preview's own `127.0.0.1:<port>` or `localhost:<port>` are served; any other `Host` gets 403, so another site resolving to loopback cannot read the folder. Preview writes nothing to the registry and is not a version. App preview is described under Apps.
 
 ## Public publishing
 
-`publish --public`, `publish --private` and `sync-public` update one Cloudflare Worker, `battuta-public-artifacts`. Private operations never read Cloudflare credentials or touch the network. Public operations need `BATTUTA_PUBLIC_ARTIFACT_BASE_URL`, `BATTUTA_PUBLIC_ARTIFACT_RUM_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` (see [artifact service setup](artifact-service-setup.md)).
+`publish --public`, `publish --private` and `sync-public` update one Cloudflare Worker, `battuta-public-artifacts`, which serves static pages only. Apps have their own Worker; see Apps. Private operations never read Cloudflare credentials or touch the network. Public operations need `BATTUTA_PUBLIC_ARTIFACT_BASE_URL`, `BATTUTA_PUBLIC_ARTIFACT_RUM_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` (see [artifact service setup](artifact-service-setup.md)).
 
 - **Layout:** every public change rebuilds the whole Worker from the registry. `--subdomain` is required for `--public` unless the artifact already keeps one. Each public artifact's files are uploaded as assets under its subdomain: `<subdomain>/…`. HTML copies get the measurement beacon before `</body>` at deploy time; registry snapshots are unchanged. The workers.dev route is disabled on every deploy.
 - **Routing:** the Worker answers only `<label>.<domain>` hosts whose label is a single DNS label, and rejects encoded path separators (`%2f`, `%5c`). It maps a request to `/<label><path>`, so one label cannot reach another's files. Redirects that point inside the label have the internal prefix removed.

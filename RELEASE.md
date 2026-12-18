@@ -127,7 +127,7 @@ systemctl --user status >/dev/null
 
 Every check must succeed. The release requires managed Python 3.12 and the exact
 Node/pnpm versions declared in `bots/release.json`. Main also needs `node` and
-`pnpm` on the PATH of the bots that run `battuta-artifact`, because private-app
+`pnpm` on the PATH of the bots that run `battuta-artifact`, because app
 builds and publishes run them. GitHub, PyPI, npm, and Node download access are needed; there is no offline
 dependency bundle.
 For the influencer bundle, also run `command -v adb`; the owner must provide an
@@ -520,10 +520,10 @@ hours for each job and error.
 
 ## Shared gateways
 
-Shared gateway Workers are separate Cloudflare Workers that private apps reach
+Shared gateway Workers are separate Cloudflare Workers that apps reach
 through service bindings. Today the only gateway is `gdrive-gateway`. Deploy it with
 its existing manual workflow, described in [Google Drive gateway](docs/gdrive-gateway.md),
-before publishing any private app that binds it. Gateway deployment has its own
+before publishing any app that binds it. Gateway deployment has its own
 owner prerequisites and acceptance checks; this runbook does not repeat them.
 
 ## Human acceptance

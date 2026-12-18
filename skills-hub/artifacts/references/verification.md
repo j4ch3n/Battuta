@@ -10,13 +10,15 @@
 - **Behavior:** exercise controls, resets, backward/forward replay, multiple mounts,
   keyboard access, reduced motion, invalid/missing data and failed CDN loads.
   A model response or mock does not prove a real CDN integration works.
-- **Backend (private apps):** in `preview` before publishing, and through the
-  private link (`artifact.url`) in a browser signed in to Access after publishing,
-  save a change, close the artifact, reopen it in a fresh browser session and
-  confirm the saved value shows. Save again and confirm the next visit shows the
-  update. Confirm the backend tests passed in `build`. The local URL serves only the
-  front end, so it cannot check the backend; see [private app](private-app.md).
-  Do not test shared gateways; see [gateways](gateways.md).
+- **Apps (server functions and saved data):** check in `preview` before publishing.
+  After publishing, check a private app through its private link (`artifact.url`)
+  in a browser signed in to Access, and a public app through its public URL. Save a
+  change, reopen the app in the same browser and confirm the value shows. Save
+  again and confirm the next visit shows the update. Confirm server-function calls
+  work. Data is kept in one browser only, so do not expect other browsers or people
+  to see it. The local URL serves only the front end and cannot run server
+  functions; see [apps](app.md). Do not test shared gateways; see
+  [gateways](gateways.md).
 - **Sharing:** inspect `show` and the exact runtime allowlist. Keep private notes,
   map companions and notices private. Check intended images/modules/styles, not
   just HTML. Publication needs authority, not merely a ready draft.
