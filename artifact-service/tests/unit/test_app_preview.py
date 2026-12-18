@@ -1,6 +1,7 @@
 import http.client
 import json
 import os
+import signal
 import socket
 import subprocess
 import threading
@@ -251,17 +252,16 @@ def test_backend_command_loads_every_config_on_loopback(private, item, monkeypat
 
 def test_serve_with_backend_starts_on_a_9xxx_port_and_stops_it_when_idle(private, monkeypatch):
     started = {}
+    signals = []
 
     class Backend:
-        terminated = False
-
-        def terminate(self):
-            self.terminated = True
+        pid = 4321
 
         def wait(self, timeout=None):
             return 0
 
     backend = Backend()
+    monkeypatch.setattr(preview.os, "killpg", lambda pid, signum: signals.append((pid, signum)))
 
     def fake_start(api, configs, port, env):
         started.update(port=port, configs=configs, env=env)
@@ -276,27 +276,46 @@ def test_serve_with_backend_starts_on_a_9xxx_port_and_stops_it_when_idle(private
     assert 9000 <= started["port"] <= 9999
     assert started["configs"][0].name == ".wrangler-battuta.jsonc"
     assert not set(CREDENTIAL_VARS + ACCESS_VARS) & set(started["env"])
-    assert backend.terminated
+    assert signals == [(4321, signal.SIGTERM)]
 
 
-def test_stop_backend_kills_a_process_that_ignores_terminate():
+def test_stop_backend_kills_the_group_when_it_ignores_terminate(monkeypatch):
+    signals = []
+    monkeypatch.setattr(preview.os, "killpg", lambda pid, signum: signals.append((pid, signum)))
+
     class Stubborn:
-        killed = False
-
-        def terminate(self):
-            pass
+        pid = 4321
 
         def wait(self, timeout=None):
             raise subprocess.TimeoutExpired("wrangler", timeout)
 
-        def kill(self):
-            self.killed = True
+    stop_backend(Stubborn())
 
-    process = Stubborn()
+    assert signals == [(4321, signal.SIGTERM), (4321, signal.SIGKILL)]
 
-    stop_backend(process)
 
-    assert process.killed
+def test_stop_backend_ignores_a_group_that_already_exited(monkeypatch):
+    def gone(pid, signum):
+        raise ProcessLookupError
+
+    monkeypatch.setattr(preview.os, "killpg", gone)
+
+    class Exited:
+        pid = 4321
+
+        def wait(self, timeout=None):
+            return 0
+
+    stop_backend(Exited())
+
+
+def test_backend_runs_in_its_own_process_group(private, item, monkeypatch):
+    spawned = {}
+    monkeypatch.setattr("battuta_artifacts.preview.subprocess.Popen", lambda command, **kwargs: spawned.update(kwargs))
+
+    start_backend(private.directory / "api", prepare_app_preview(item), 9123, backend_env())
+
+    assert spawned["start_new_session"] is True
 
 
 def test_launch_strips_access_vars_and_reports_the_api_url(private, monkeypatch):

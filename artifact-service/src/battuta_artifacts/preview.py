@@ -6,6 +6,7 @@ import http.client
 import json
 import os
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -102,16 +103,25 @@ def start_backend(api: Path, configs: list[Path], port: int, env: dict[str, str]
     for config in configs:
         command += ["-c", str(config)]
     command += ["--ip", "127.0.0.1", "--port", str(port)]
-    return subprocess.Popen(command, cwd=api, env=env,
+    # Own process group: pnpm, wrangler and workerd are stopped together, never left running after the preview.
+    return subprocess.Popen(command, cwd=api, env=env, start_new_session=True,
                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+def _signal_group(process, signum) -> None:
+    try:
+        os.killpg(process.pid, signum)
+    except ProcessLookupError:
+        pass
+
+
 def stop_backend(process) -> None:
-    process.terminate()
+    """Stop the backend's whole process group: SIGTERM, then SIGKILL if it outlives a short wait."""
+    _signal_group(process, signal.SIGTERM)
     try:
         process.wait(timeout=5)
     except subprocess.TimeoutExpired:
-        process.kill()
+        _signal_group(process, signal.SIGKILL)
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -292,5 +302,7 @@ if __name__ == "__main__":
     parser.add_argument("--artifact", required=True)
     parser.add_argument("--idle-seconds", type=int, default=IDLE_SECONDS)
     args = parser.parse_args()
+    # `kill <pid>` must still run serve_with_backend's cleanup, so the backend never outlives the preview.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     serve_with_backend(Registry(database_path()), args.project, args.artifact, socket.socket(fileno=args.fd),
                        args.idle_seconds)
