@@ -17,9 +17,10 @@ gateway, not to the app. An app's own domain data lives in its app database.
 `auth-gateway`. It also renders the `/pending` page. Every other path on
 `auth.<public domain>` returns `404`.
 
-The pending page offers **Sign out** when its `app` slug is a registered, enabled
-app. `auth-callback` asks `auth-gateway` for that app's origin; the origin comes from
-`_platform_apps`, never from the query. The button posts to the app's
+The pending page exists only for a registered, enabled app: `/pending` returns `404`
+unless its `app` query names one. `auth-callback` asks `auth-gateway` for that app's
+origin; the origin comes from `_platform_apps`, never from the query. The page's
+**Sign out** button posts to the app's
 `/api/auth/pending-sign-out`, which clears every `ba-` auth cookie for the app and
 redirects to the app's home. Google then shows its account chooser on the next
 sign-in.

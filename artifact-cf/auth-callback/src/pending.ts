@@ -7,13 +7,11 @@ const FAILED_BODY = 'Please go back to the app and try again.';
 
 // The Worker renders the page so the query can be read server-side; the page itself carries no JavaScript.
 // The only link is the sign-out form, whose origin comes from the registry, never from the query.
-export function renderPending(searchParams: URLSearchParams, appOrigin: string | null = null): string {
+export function renderPending(searchParams: URLSearchParams, appOrigin: string): string {
 	const waiting = searchParams.get('error') === 'account_pending';
 	const app = searchParams.get('app') ?? '';
 	const appLine = APP_ID_PATTERN.test(app) ? `<p class="app">${escapeHtml(app)}</p>` : '';
-	const signOut = appOrigin
-		? `<form method="post" action="${escapeHtml(appOrigin)}/api/auth/pending-sign-out"><button type="submit">Sign out</button></form>`
-		: '';
+	const signOut = `<form method="post" action="${escapeHtml(appOrigin)}/api/auth/pending-sign-out"><button type="submit">Sign out</button></form>`;
 	return `<!doctype html>
 <html lang="en">
 <head>

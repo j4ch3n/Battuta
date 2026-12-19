@@ -46,8 +46,8 @@ describe('pending page', () => {
 	});
 
 	it.each([undefined, '', 'account_pending_extra', 'ACCOUNT_PENDING'])('uses the generic message for error=%j', async (error) => {
-		const generic = await pendingBody('error=state_mismatch');
-		const body = await pendingBody(error === undefined ? '' : `error=${encodeURIComponent(error)}`);
+		const generic = await pendingBody('error=state_mismatch&app=notes');
+		const body = await pendingBody(error === undefined ? 'app=notes' : `error=${encodeURIComponent(error)}&app=notes`);
 		expect(body).toBe(generic);
 	});
 
@@ -59,21 +59,26 @@ describe('pending page', () => {
 		'-notes',
 		'notes--app',
 		'notes/../admin',
-	])('does not reflect a non-slug app value: %j', async (app) => {
-		const body = await pendingBody(`error=account_pending&app=${encodeURIComponent(app)}`);
-		expect(body).not.toContain(app);
-		expect(body).not.toContain('<script');
-		expect(body).not.toContain('onerror');
-		expect(body).not.toContain('javascript:');
+	])('returns 404 for a non-slug app value: %j', async (app) => {
+		const response = await get(`/pending?error=account_pending&app=${encodeURIComponent(app)}`);
+		expect(response.status).toBe(404);
+		expect(await response.text()).toBe('');
 	});
 
-	it('shows a valid slug app value as text', async () => {
-		const body = await pendingBody('error=account_pending&app=team-notes-2');
-		expect(body).toContain('team-notes-2');
+	it.each(['error=account_pending', 'error=account_pending&app=unknown-app', ''])(
+		'returns 404 without a registered app: %j',
+		async (query) => {
+			expect((await get(`/pending?${query}`)).status).toBe(404);
+		},
+	);
+
+	it('shows the registered app slug as text', async () => {
+		const body = await pendingBody('error=account_pending&app=notes');
+		expect(body).toContain('notes');
 	});
 
 	it('does not reflect a hostile error value', async () => {
-		const body = await pendingBody(`error=${encodeURIComponent('<img src=x onerror=alert(1)>')}`);
+		const body = await pendingBody(`error=${encodeURIComponent('<img src=x onerror=alert(1)>')}&app=notes`);
 		expect(body).not.toContain('onerror');
 		expect(body).not.toContain('<img');
 	});
@@ -95,12 +100,6 @@ describe('pending sign-out', () => {
 		const body = await response.text();
 		expect(body).toContain('action="https://notes.example.com/api/auth/pending-sign-out"');
 		expect(response.headers.get('content-security-policy')).toContain('form-action https://notes.example.com');
-	});
-
-	it.each(['unknown-app', '', 'Notes', 'notes.evil.example'])('offers no form for app=%j', async (app) => {
-		const response = await get(`/pending?error=account_pending&app=${encodeURIComponent(app)}`);
-		expect(await response.text()).not.toContain('<form');
-		expect(response.headers.get('content-security-policy')).toContain("form-action 'none'");
 	});
 });
 

@@ -7,9 +7,8 @@ const PENDING_CSS_PATH = '/pending.css';
 const APP_ID_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 // The only form the page may submit is sign-out on the app's own origin, looked up from the registry.
-function pendingCsp(appOrigin: string | null): string {
-	const formAction = appOrigin ? appOrigin : "'none'";
-	return `default-src 'none'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action ${formAction}; frame-ancestors 'none'`;
+function pendingCsp(appOrigin: string): string {
+	return `default-src 'none'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action ${appOrigin}; frame-ancestors 'none'`;
 }
 
 type AppOriginLookup = { appOrigin(appId: string): Promise<string | null> };
@@ -46,6 +45,8 @@ async function forwardCallback(request: Request, env: Env): Promise<Response> {
 
 async function pendingPage(url: URL, env: Env): Promise<Response> {
 	const appOrigin = await lookupAppOrigin(url.searchParams.get('app'), env);
+	// The page exists only for a registered, enabled app.
+	if (!appOrigin) return notFound();
 	return withHeaders(
 		new Response(renderPending(url.searchParams, appOrigin), { headers: { 'Content-Type': 'text/html; charset=utf-8' } }),
 		{ 'Cache-Control': 'no-store', 'Content-Security-Policy': pendingCsp(appOrigin) },

@@ -76,7 +76,7 @@ export async function createCallbackAuth(env: Env) {
 		baseURL: env.AUTH_CALLBACK_ORIGIN,
 		secret: await deriveCallbackSecret(env.AUTH_MASTER_SECRET),
 		account: { storeStateStrategy: 'cookie' },
-		// Failed callbacks land on the callback host's own pending page; it serves no Better Auth error page.
+		// The callback host serves no Better Auth error page; a failed callback with no app ends on its 404.
 		onAPIError: { errorURL: `${env.AUTH_CALLBACK_ORIGIN}/pending` },
 		socialProviders: {
 			google: { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET },
