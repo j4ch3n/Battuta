@@ -130,8 +130,8 @@ The main bundle's private environment must set SPARK_LOCAL_TOKEN (see docs/spark
 service installation and CoS launch stop without it.
 
 App builds and publishes run `node` and `pnpm` at the pinned versions (RELEASE.md step 1),
-and RELEASE.md step 5 checks them. Shared gateway Workers, such as `gdrive-gateway`, must be
-deployed before any app that binds them; see "Shared gateways" in RELEASE.md.
+and RELEASE.md step 5 checks them. Shared gateway Workers, such as `gdrive-gateway` and the auth
+gateway, must be deployed before any app that binds them; see "Shared gateways" in RELEASE.md.
 {%- else %}
 
 ADB is required on this machine: the owner provides an authorized Android device

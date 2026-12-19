@@ -1,0 +1,9 @@
+-- First migration for this app's D1 database. Migrations only add: write each change as a new file
+-- (0002_..., 0003_...) and never edit one that has been published, because rollback keeps the schema.
+--
+-- Example table:
+-- CREATE TABLE notes (
+--   id INTEGER PRIMARY KEY AUTOINCREMENT,
+--   body TEXT NOT NULL,
+--   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+-- );

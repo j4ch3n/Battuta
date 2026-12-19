@@ -20,7 +20,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 from .config import database_path
-from .deploy import CLOUDFLARE_CREDENTIAL_VARS, Binding, base_path, render_app_config, write_app_config
+from .deploy import CLOUDFLARE_CREDENTIAL_VARS, base_path, gateway_bindings, render_app_config, write_app_config
 from .files import allowed_link_root, open_source
 from .gateways import load_gateways, resource_path
 from .html_insert import insert_before_body_end
@@ -77,7 +77,8 @@ def prepare_app_preview(item: dict) -> tuple[Path, Path]:
     folder = Path(item["source_root"])
     gateways = [load_gateways()[name] for name in item["gateways"]]
     config = render_app_config(slug=item["slug"], worker_name=item["worker_name"],
-                               bindings=[Binding(g.binding, g.service) for g in gateways], mode="preview")
+                               bindings=gateway_bindings(item["gateways"]), mode="preview",
+                               has_database=item["has_database"])
     config_path = write_app_config(folder, config)
     shutil.rmtree(folder / GATEWAY_DIR, ignore_errors=True)  # Regenerated on every launch.
     auxiliary = []

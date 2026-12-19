@@ -20,6 +20,33 @@ Call the binding from server code in `src/server/`:
   replace the file with the same name.
 - `env.GDRIVE.deleteFile(name)`: move the file to Trash.
 
+## Sign-in (`env.AUTH`)
+
+Use it for Google sign-in, bound with `--gateway auth`. It is public-only: `init`
+and `publish` refuse it for a private app, so the app needs `--subdomain`. Users
+start disabled, and the owner activates each one outside the app, so a new user
+gets no session until then.
+
+The starter files for `auth` are already in the app:
+
+- `src/routes/api/auth/$.ts` forwards `/api/auth/*` to the gateway. Do not change it.
+- `src/server/auth.ts` exports `currentUser()`, a server function that returns
+  `{ user: { id, name, email, image }, session: { id, expiresAt } }`, or `null` when
+  signed out or not active.
+- `src/components/SignInScreen.tsx` is the full-page sign-in screen:
+  `<SignInScreen title="…" subtitle="…" />`. Show it when `currentUser()` is `null`;
+  keep how sign-in works off the screen.
+- `src/components/SignIn.tsx` is the Google button it uses.
+
+Call the binding from server code only:
+
+- `env.AUTH.getSession({ cookie, authorization })` is what `currentUser()` uses.
+- `env.AUTH.getUsersByIds(ids)` returns up to 100 `{ id, name, image, enabled }`
+  entries with no email. Use it to show names for stored user IDs.
+
+Key the app's own data by `user.id`. Preview signs in a fixed preview user and never
+touches a real account.
+
 ## File names
 
 - Files are flat. Use a plain name with no `/` or `\`, no control characters,

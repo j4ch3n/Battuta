@@ -1,4 +1,7 @@
 import json
+import shutil
+import sqlite3
+from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
@@ -104,6 +107,20 @@ def test_missing_credentials_refuse_the_publish_before_any_command(app, app_runn
     assert app.store.get("sizing")["served_version"] is None
 
 
+def test_publish_refuses_auth_on_a_private_app_before_any_cloud_command(app, app_runner):
+    assert app.build().exit_code == 0
+    app_runner.reset()
+    with sqlite3.connect(app.store.path) as db:
+        db.execute("UPDATE artifacts SET gateways = ? WHERE slug = 'sizing'", ('["auth"]',))
+
+    result = publish(app)
+
+    assert result.exit_code != 0, result.output
+    assert "needs a public app" in result.output
+    assert app_runner.calls == []
+    assert app.store.get("sizing")["served_version"] is None
+
+
 @pytest.mark.parametrize(("app", "flags"), [
     (False, ("--public",)),
     (False, ("--subdomain", "blog")),
@@ -128,8 +145,15 @@ def test_visibility_changes_that_apps_refuse_leave_everything_unchanged(app, app
 class FakeCloud:
     """Workers versions, deployments, routes, custom domains and scripts in memory; each mutation is recorded."""
 
-    def __init__(self, *, versions=(), zones=None, routes=None, domains=None, error=None, script_missing=False):
+    def __init__(self, *, versions=(), zones=None, routes=None, domains=None, error=None, script_missing=False,
+                 databases=(), database_error=None, database_missing=False):
         self.versions = list(versions)
+        self.databases = list(databases)
+        self.database_error = database_error
+        self.database_missing = database_missing
+        self.database_creates = []
+        self.database_deletes = []
+        self.events = []
         self.zones = [SimpleNamespace(id="zone-short", name="example.test"),
                       SimpleNamespace(id="zone-long", name="artifacts.example.test")] if zones is None else zones
         self.routes = routes if routes is not None else {
@@ -155,7 +179,9 @@ class FakeCloud:
                     deployments=SimpleNamespace(create=self._deploy),
                     delete=self._delete_script),
                 routes=SimpleNamespace(list=self._routes, delete=self._delete_route),
-                domains=SimpleNamespace(list=self._domains, delete=self._delete_domain)))
+                domains=SimpleNamespace(list=self._domains, delete=self._delete_domain)),
+            d1=SimpleNamespace(database=SimpleNamespace(
+                list=self._list_databases, create=self._create_database, delete=self._delete_database)))
 
     def _check(self):
         if self.error is not None:
@@ -189,9 +215,36 @@ class FakeCloud:
         self._check()
         self.snapshots.append(sorted(item["slug"] for item in self.store.list()) if self.store else None)
         if self.script_missing:
-            request = httpx.Request("DELETE", "https://api.cloudflare.test")
-            raise NotFoundError("not found", response=httpx.Response(404, request=request), body=None)
+            raise not_found()
         self.script_deletes.append((name, account_id))
+        self.events.append(("worker", name))
+
+    def _list_databases(self, *, account_id, name):
+        """Loose like the API: every database comes back, so callers must match the exact name."""
+        self._check()
+        if self.database_error is not None:
+            raise self.database_error
+        return list(self.databases)
+
+    def _create_database(self, *, account_id, name):
+        self._check()
+        self.database_creates.append(name)
+        database = SimpleNamespace(uuid=f"db-{name}", name=name)
+        self.databases.append(database)
+        return database
+
+    def _delete_database(self, database_id, *, account_id):
+        if self.database_missing:
+            raise not_found()
+        if self.database_error is not None:
+            raise self.database_error
+        self.database_deletes.append((database_id, account_id))
+        self.events.append(("d1", database_id))
+
+
+def not_found():
+    request = httpx.Request("DELETE", "https://api.cloudflare.test")
+    return NotFoundError("not found", response=httpx.Response(404, request=request), body=None)
 
 
 class Annotated:
@@ -344,3 +397,164 @@ def test_project_withdrawal_keeps_every_app_when_one_teardown_fails(app, cloud, 
 
     assert result.exit_code == 8, result.output
     assert sorted(item["slug"] for item in app.store.list()) == ["ledger", "sizing"]
+
+
+LEDGER_WORKER = "battuta-app-ledger"
+LEDGER_DATABASE = "battuta-app-ledger"
+MIGRATE = ["pnpm", "exec", "cf", "d1", "migrations", "apply", f"db-{LEDGER_DATABASE}", "--dir", "migrations"]
+
+
+@pytest.fixture
+def ledger(app, app_runner):
+    """A private app with a database, beside `sizing`."""
+    result = app.command("init", "ledger", "--project", "procurement", "--title", "Ledger", "--description", "D",
+                         "--vendor", "mermaid", "--kind", "app", "--gateway", "gdrive", "--database")
+    assert result.exit_code == 0, result.output
+    app_runner.reset()
+    return app
+
+
+def ledger_command(app, *args):
+    return app.command(*args, "--project", "procurement", "--artifact", "ledger")
+
+
+def test_publish_ensures_the_database_migrates_it_then_deploys_with_the_binding(ledger, app_runner, cloud):
+    assert ledger_command(ledger, "build").exit_code == 0
+    app_runner.reset()
+
+    result = ledger_command(ledger, "publish")
+
+    assert result.exit_code == 0, result.output
+    assert cloud.database_creates == [LEDGER_DATABASE]
+    assert app_runner.steps() == ["pnpm install", "d1 migrations", "cf deploy"]
+    migrate = app_runner.calls[1]
+    assert migrate["args"] == MIGRATE
+    assert "migrations/0001_init.sql" in migrate["files"]
+    assert migrate["env"]["CLOUDFLARE_API_TOKEN"] == TOKEN
+    assert app_runner.calls[2]["worker"]["env"]["DB"] == {"type": "d1", "id": f"db-{LEDGER_DATABASE}"}
+    item = ledger.store.get("ledger")
+    assert (item["status"], item["served_version"], item["d1_database_id"]) == (
+        "published", 2, f"db-{LEDGER_DATABASE}")
+
+
+def test_build_keeps_the_migrations_in_the_version_snapshot(ledger):
+    assert ledger_command(ledger, "build").exit_code == 0
+
+    root = Path(ledger.store.version("ledger", 2)["root"])
+
+    assert (root / "migrations/0001_init.sql").is_file()
+
+
+def test_existing_database_is_adopted_by_exact_name(ledger, app_runner, cloud):
+    cloud.databases = [SimpleNamespace(uuid="db-old", name="battuta-app-ledger-old"),
+                       SimpleNamespace(uuid="db-exact", name=LEDGER_DATABASE)]
+    assert ledger_command(ledger, "build").exit_code == 0
+    app_runner.reset()
+
+    result = ledger_command(ledger, "publish")
+
+    assert result.exit_code == 0, result.output
+    assert cloud.database_creates == []
+    assert app_runner.calls[0]["args"] == ["pnpm", "install", "--frozen-lockfile"]
+    assert app_runner.calls[1]["args"] == ["pnpm", "exec", "cf", "d1", "migrations", "apply", "db-exact",
+                                           "--dir", "migrations"]
+    assert ledger.store.get("ledger")["d1_database_id"] == "db-exact"
+
+
+def test_failed_migration_stops_the_deploy_and_leaves_a_draft(ledger, app_runner, cloud):
+    assert ledger_command(ledger, "build").exit_code == 0
+    app_runner.reset()
+    app_runner.fail_step = "d1 migrations"
+    app_runner.fail_text = f"migration failed for {TOKEN}"
+
+    result = ledger_command(ledger, "publish", "--json")
+
+    assert result.exit_code == 7, result.output
+    assert json.loads(result.output)["error"]["code"] == "DEPLOY_FAILED"
+    assert TOKEN not in result.output
+    assert app_runner.steps() == ["pnpm install", "d1 migrations"]
+    item = ledger.store.get("ledger")
+    assert (item["status"], item["served_version"], item["latest_version"]) == ("draft", None, 2)
+
+
+def test_database_failure_at_publish_is_a_deploy_failure_with_no_deploy(ledger, app_runner, cloud):
+    assert ledger_command(ledger, "build").exit_code == 0
+    app_runner.reset()
+    cloud.database_error = CloudflareError(f"denied for {TOKEN}")
+
+    result = ledger_command(ledger, "publish", "--json")
+
+    assert result.exit_code == 7, result.output
+    assert TOKEN not in result.output
+    assert app_runner.calls == []
+    assert ledger.store.get("ledger")["served_version"] is None
+
+
+def test_deregister_keeps_the_database_and_reports_it(ledger, app_runner, cloud):
+    assert ledger_command(ledger, "build").exit_code == 0
+    assert ledger_command(ledger, "publish").exit_code == 0
+
+    result = ledger.command("deregister", "ledger", "--json")
+
+    assert result.exit_code == 0, result.output
+    assert cloud.database_deletes == []
+    assert json.loads(result.output)["databases_kept"] == [{"name": LEDGER_DATABASE, "id": f"db-{LEDGER_DATABASE}"}]
+
+
+def test_deregister_delete_data_removes_the_database_after_the_worker(ledger, app_runner, cloud):
+    assert ledger_command(ledger, "build").exit_code == 0
+    assert ledger_command(ledger, "publish").exit_code == 0
+
+    result = ledger.command("deregister", "ledger", "--delete-data", "--json")
+
+    assert result.exit_code == 0, result.output
+    assert cloud.events == [("worker", LEDGER_WORKER), ("d1", f"db-{LEDGER_DATABASE}")]
+    assert json.loads(result.output)["databases_kept"] == []
+    with pytest.raises(NotFound):
+        ledger.store.get("ledger")
+
+
+def test_database_already_gone_at_delete_data_is_not_an_error(ledger, app_runner, cloud):
+    assert ledger_command(ledger, "build").exit_code == 0
+    assert ledger_command(ledger, "publish").exit_code == 0
+    cloud.database_missing = True
+
+    result = ledger.command("deregister", "ledger", "--delete-data")
+
+    assert result.exit_code == 0, result.output
+
+
+def test_database_delete_failure_keeps_the_registration(ledger, app_runner, cloud):
+    assert ledger_command(ledger, "build").exit_code == 0
+    assert ledger_command(ledger, "publish").exit_code == 0
+    cloud.database_error = CloudflareError(f"denied for {TOKEN}")
+
+    result = ledger.command("deregister", "ledger", "--delete-data", "--json")
+
+    assert result.exit_code == 8, result.output
+    assert json.loads(result.output)["error"]["code"] == "CLOUD_CLEANUP_FAILED"
+    assert TOKEN not in result.output
+    assert ledger.store.get("ledger")["slug"] == "ledger"
+
+
+def test_project_withdrawal_keeps_databases_unless_asked(ledger, app_runner, cloud):
+    assert ledger_command(ledger, "build").exit_code == 0
+    assert ledger_command(ledger, "publish").exit_code == 0
+
+    kept = ledger.command("deregister-project", "procurement", "--json")
+    assert kept.exit_code == 0, kept.output
+    assert json.loads(kept.output)["databases_kept"] == [{"name": LEDGER_DATABASE, "id": f"db-{LEDGER_DATABASE}"}]
+    assert cloud.database_deletes == []
+    assert ledger.store.list() == []
+
+    # A later app with the same slug adopts the kept database by name, then --delete-data removes it.
+    shutil.rmtree(ledger.project / "artifacts/ledger")  # Deregistration keeps the source folder.
+    assert ledger.command("init", "ledger", "--project", "procurement", "--title", "Ledger", "--description", "D",
+                          "--vendor", "mermaid", "--kind", "app", "--gateway", "gdrive", "--database").exit_code == 0
+    assert ledger_command(ledger, "build").exit_code == 0
+    assert ledger_command(ledger, "publish").exit_code == 0
+    assert cloud.database_creates == [LEDGER_DATABASE]
+    cleared = ledger.command("deregister-project", "procurement", "--delete-data", "--json")
+    assert cleared.exit_code == 0, cleared.output
+    assert json.loads(cleared.output)["databases_kept"] == []
+    assert cloud.database_deletes == [(f"db-{LEDGER_DATABASE}", ACCOUNT)]

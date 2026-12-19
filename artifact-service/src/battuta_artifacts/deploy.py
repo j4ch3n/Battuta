@@ -26,8 +26,18 @@ CLOUDFLARE_CREDENTIAL_VARS = ("CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID")
 
 @dataclass(frozen=True)
 class Binding:
+    """A gateway binding. `export_name` selects the gateway's entrypoint; with one, the props are role-based
+    (`auth`), otherwise they carry only the app id (`app_id`)."""
     binding: str
     service: str
+    export_name: str | None = None
+    props: str = "app_id"
+
+
+def gateway_bindings(names) -> list[Binding]:
+    catalog = load_gateways()
+    return [Binding(catalog[name].binding, catalog[name].service, catalog[name].export_name,
+                    "auth" if catalog[name].export_name else "app_id") for name in names]
 
 
 def _build_env() -> dict[str, str]:
@@ -76,32 +86,71 @@ WORKER_CONFIG = Path("v1/workers/default/worker.config.json")
 ASSETS_DIR = Path("v1/workers/default/assets")
 
 
+def _binding_entry(binding: Binding, *, app_id: str, origin: str | None) -> dict:
+    if binding.props == "auth":
+        # Sign-in needs the app's own origin; preview has none, and its fake ignores props.
+        props = {"role": "app", "appId": app_id, "providers": ["google"]}
+        if origin is not None:
+            props["origin"] = origin
+    else:
+        props = {"appId": app_id}
+    entry = {"type": "worker", "worker": binding.service, "props": props}
+    if binding.export_name is not None:
+        entry["exportName"] = binding.export_name
+    return entry
+
+
+def database_binding(database_id: str | None) -> dict:
+    """The app's D1 binding: local in preview, the account's database by ID for a deploy."""
+    return {"type": "d1"} if database_id is None else {"type": "d1", "id": database_id}
+
+
+def database_name(slug: str) -> str:
+    return f"battuta-app-{slug}"
+
+
 def render_app_config(*, slug: str, worker_name: str, bindings: list[Binding], mode: str,
-                      private_host: str | None = None, public_host: str | None = None) -> dict:
-    """Camel-case Cloudflare fragment that vite.config.ts merges over the author's worker config."""
+                      private_host: str | None = None, public_host: str | None = None,
+                      has_database: bool = False, database_id: str | None = None) -> dict:
+    """Camel-case Cloudflare fragment that vite.config.ts merges over the author's worker config.
+
+    A deploy build is rendered before publish, when the database ID is not known yet; the deploy then writes
+    the binding into the built config (see deploy_app_version). Only a deploy with an ID renders it here.
+    """
+    origin = None
+    database = {}
     if mode == "preview":
         if private_host is not None or public_host is not None:
             raise ValueError("preview config takes no hosts")
+        if database_id is not None:
+            raise ValueError("preview config takes no database ID")
         app_id = f"{slug}-dev"
         routing: dict = {}
+        if has_database:
+            database = {"DB": database_binding(None)}
     elif mode == "deploy":
         if (private_host is None) == (public_host is None):
             raise ValueError("deploy config needs exactly one of private_host or public_host")
         app_id = slug
         if private_host is not None:
+            if any(b.props == "auth" for b in bindings):
+                raise ValueError("auth gateway needs a public app")
             # No zone: Cloudflare resolves the zone from the host (phase 0 confirms this).
             routing = {"triggers": [{"type": "fetch", "pattern": f"{private_host}/artifacts/a/{slug}/_serverFn/*"}]}
         else:
             routing = {"domains": [public_host]}
+            origin = f"https://{public_host}"
+        if database_id is not None:
+            if not has_database:
+                raise ValueError("database ID given for an app without a database")
+            database = {"DB": database_binding(database_id)}
     else:
         raise ValueError(f"unknown mode: {mode}")
     return {
         "name": worker_name,
         "workersDev": False,
         "previewUrls": False,
-        "env": {
-            b.binding: {"type": "worker", "worker": b.service, "props": {"appId": app_id}} for b in bindings
-        },
+        "env": {**{b.binding: _binding_entry(b, app_id=app_id, origin=origin) for b in bindings}, **database},
         **routing,
     }
 
@@ -160,6 +209,7 @@ BUILD_DIR = "_build"
 SITE_DIR = f"{BUILD_DIR}/site"
 OUTPUT_DIR = f"{BUILD_DIR}/output"
 APP_DEPLOY_FILES = ("package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml")
+MIGRATIONS_DIR = "migrations"
 SOURCE_SKIPPED_DIRS = ("node_modules", "dist", BUILD_DIR)
 
 
@@ -223,10 +273,9 @@ def app_build(item: dict, source_root: Path) -> Iterator[AppBuild]:
         host = {"public_host": f"{item['subdomain']}.{public_domain()}"}
     else:
         host = {"private_host": urlsplit(private_base_url()).hostname or ""}
-    catalog = load_gateways()
-    bindings = [Binding(catalog[name].binding, catalog[name].service) for name in item["gateways"]]
+    bindings = gateway_bindings(item["gateways"])
     expected = render_app_config(slug=item["slug"], worker_name=item["worker_name"], bindings=bindings,
-                                 mode="deploy", **host)
+                                 mode="deploy", has_database=item["has_database"], **host)
     paths = app_source_paths(source_root)
     with tempfile.TemporaryDirectory(prefix="battuta-build-") as tmp:
         root = Path(tmp)
@@ -262,8 +311,38 @@ def app_build(item: dict, source_root: Path) -> Iterator[AppBuild]:
         yield AppBuild(root=root, served=served, stored=stored, warnings=warnings)
 
 
-def deploy_app_version(item: dict, number: int, version_directory: Path, *, credentials: CloudflareCredentials) -> None:
-    """Upload the version's built Worker as v<N> from its snapshot; no rebuild."""
+def ensure_app_database(client, credentials: CloudflareCredentials, slug: str) -> str:
+    """The app's D1 database: the account's database with the exact name, else a new one. Returns its ID."""
+    name = database_name(slug)
+    try:
+        matches = [database for database in client.d1.database.list(account_id=credentials.account_id, name=name)
+                   if database.name == name]
+        if matches:
+            return matches[0].uuid
+        return client.d1.database.create(account_id=credentials.account_id, name=name).uuid
+    except (CloudflareError, OSError) as exc:
+        raise DeployFailed(
+            f"App database could not be ensured ({type(exc).__name__}): {_redact(str(exc), credentials)}") from None
+
+
+def delete_app_database(client, credentials: CloudflareCredentials, database_id: str) -> None:
+    """Delete an app's database; one already gone is not an error."""
+    try:
+        client.d1.database.delete(database_id, account_id=credentials.account_id)
+    except NotFoundError:
+        pass
+    except (CloudflareError, OSError) as exc:
+        raise CloudCleanupFailed(
+            f"App cleanup failed ({type(exc).__name__}): {_redact(str(exc), credentials)}") from None
+
+
+def deploy_app_version(item: dict, number: int, version_directory: Path, *, credentials: CloudflareCredentials,
+                       database_id: str | None = None) -> None:
+    """Upload the version's built Worker as v<N> from its snapshot; no rebuild.
+
+    An app with a database first applies the version's migrations to it, and only then deploys; a failure of
+    either stops the deploy with the version still a draft.
+    """
     env = _cloud_env(credentials)
     env["CI"] = "true"
     try:
@@ -274,12 +353,32 @@ def deploy_app_version(item: dict, number: int, version_directory: Path, *, cred
                             copy_function=shutil.copyfile)
             for name in APP_DEPLOY_FILES:
                 shutil.copyfile(version_directory / name, root / name)
+            if item["has_database"]:
+                if database_id is None:
+                    raise ArtifactError("app database ID is unknown")
+                _bind_database(root, database_id)
+                migrations = root / MIGRATIONS_DIR
+                if (version_directory / MIGRATIONS_DIR).is_dir():
+                    shutil.copytree(version_directory / MIGRATIONS_DIR, migrations, copy_function=shutil.copyfile)
+                else:
+                    migrations.mkdir()
             runner.run(["pnpm", "install", "--frozen-lockfile"], cwd=root, env=env, step="pnpm install")
+            if item["has_database"]:
+                runner.run(["pnpm", "exec", "cf", "d1", "migrations", "apply", database_id, "--dir", MIGRATIONS_DIR],
+                           cwd=root, env=env, step="d1 migrations")
             runner.run(["pnpm", "exec", "cf", "deploy", "--prebuilt", "--tag", f"v{number}",
                         "--message", f"{item['slug']} v{number}", "--provision=false"],
                        cwd=root, env=env, step="cf deploy")
-    except (ArtifactError, OSError) as exc:
+    except (ArtifactError, OSError, ValueError) as exc:
         raise DeployFailed(f"App deploy failed: {_redact(str(exc), credentials)}") from None
+
+
+def _bind_database(root: Path, database_id: str) -> None:
+    """Add the D1 binding to the built worker config; the build ran before the database ID was known."""
+    path = root / ".cloudflare" / "output" / WORKER_CONFIG
+    config = json.loads(path.read_text(encoding="utf-8"))
+    config.setdefault("env", {})["DB"] = database_binding(database_id)
+    path.write_text(json.dumps(config), encoding="utf-8")
 
 
 def _annotations(version) -> dict:

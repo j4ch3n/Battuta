@@ -122,7 +122,7 @@ def start_preview(private):
         server.server_close()
 
 
-@pytest.mark.parametrize("gateways", [[], ["gdrive"]])
+@pytest.mark.parametrize("gateways", [[], ["gdrive"], ["auth"]])
 def test_prepare_writes_dev_config_without_routes(item, gateways):
     item = {**item, "gateways": gateways}
 
@@ -135,7 +135,7 @@ def test_prepare_writes_dev_config_without_routes(item, gateways):
     assert all(binding["props"]["appId"] == f"{NAME}-dev" for binding in data["env"].values())
 
 
-@pytest.mark.parametrize("gateways", [[], ["gdrive"]])
+@pytest.mark.parametrize("gateways", [[], ["gdrive"], ["auth"]])
 def test_auxiliary_lists_one_stand_in_per_gateway(item, gateways):
     item = {**item, "gateways": gateways}
 
@@ -303,3 +303,12 @@ def test_static_preview_treats_api_paths_as_plain_files(start_preview):
 
     assert status == 404
     assert b"not in the artifact's file list" in data
+
+
+@pytest.mark.parametrize("database", [False, True], ids=["no-database", "database"])
+def test_prepare_binds_the_local_database_only_for_apps_with_one(item, database):
+    item = {**item, "gateways": [], "has_database": database}
+
+    config, _ = prepare_app_preview(item)
+
+    assert ("DB" in json.loads(config.read_text())["env"]) == database

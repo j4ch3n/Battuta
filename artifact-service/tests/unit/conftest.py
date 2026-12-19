@@ -121,6 +121,11 @@ def write_build_output(cwd: Path) -> None:
     (worker / "assets/assets/app.js").write_text("console.log('app')")
 
 
+def _built_worker(cwd: Path) -> dict | None:
+    path = cwd / ".cloudflare/output/v1/workers/default/worker.config.json"
+    return json.loads(path.read_text()) if path.is_file() else None
+
+
 class AppRunner:
     """Stands in for runner.run for app steps: records every call with the files and config its step sees,
     writes the build output at `vite build`, and fails one named step on request."""
@@ -140,6 +145,7 @@ class AppRunner:
             "args": list(args), "cwd": cwd, "env": env, "step": step,
             "files": sorted(path.relative_to(cwd).as_posix() for path in cwd.rglob("*") if path.is_file()),
             "config": json.loads(config.read_text()) if config.is_file() else None,
+            "worker": _built_worker(cwd),
         })
         if step == self.fail_step:
             raise ArtifactError(f"{step} failed: {self.fail_text}")
