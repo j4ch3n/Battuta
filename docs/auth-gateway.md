@@ -50,12 +50,18 @@ sign-in.
 
 ## Owner prerequisites
 
-1. Create the D1 database and put its ID in `artifact-cf/auth-gateway/wrangler.jsonc`.
-   The ID is not secret:
+1. Create the D1 database, then replace the placeholders in the two Worker configs.
+   None of these values is secret:
 
    ```sh
    pnpm exec wrangler d1 create auth-db
    ```
+
+   - `artifact-cf/auth-gateway/wrangler.jsonc`: `database_id` (the new ID),
+     `PUBLIC_DOMAIN` (the public apps' domain) and `AUTH_CALLBACK_ORIGIN`
+     (`https://auth.<public domain>`).
+   - `artifact-cf/auth-callback/wrangler.jsonc`: the custom domain
+     `auth.<public domain>`.
 
 2. Create the GitHub environment `auth-production`. Restrict it to `main`, require a
    reviewer, and add these secrets before the first release:
