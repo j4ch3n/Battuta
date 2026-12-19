@@ -90,14 +90,14 @@ describe('app registration', () => {
 });
 
 describe('new users with default_user_active = 0', () => {
-	it('stores the user disabled, ignores a client-sent status, creates no session and goes to pending', async () => {
+	it('stores the user disabled, ignores a client-sent enabled flag, creates no session and goes to pending', async () => {
 		const appId = freshAppId('pend');
 		await prepareApp(appId, 0);
-		const { appResponse } = await completeSignIn(appId, ALICE, { status: 'active' });
+		const { appResponse } = await completeSignIn(appId, ALICE, { enabled: true });
 
 		expect(appResponse.status).toBe(302);
 		expect(appResponse.headers.get('location')).toBe(`${CALLBACK_ORIGIN}/pending?error=account_pending&app=${appId}`);
-		expect((await userRow(appId, ALICE.email))?.status).toBe('disabled');
+		expect((await userRow(appId, ALICE.email))?.enabled).toBe(0);
 		expect(await sessionCount(appId)).toBe(0);
 		expect(appResponse.headers.getSetCookie().some((cookie) => cookie.includes('.session_token=;'))).toBe(true);
 	});
@@ -107,7 +107,7 @@ describe('new users with default_user_active = 0', () => {
 		await prepareApp(appId, 0);
 		await completeSignIn(appId, ALICE);
 		const user = await userRow(appId, ALICE.email);
-		await env.AUTH_DB.prepare(`UPDATE app_${appId.replaceAll('-', '_')}_user SET status = 'active' WHERE id = ?1`)
+		await env.AUTH_DB.prepare(`UPDATE app_${appId.replaceAll('-', '_')}_user SET enabled = 1 WHERE id = ?1`)
 			.bind(user?.id)
 			.run();
 
@@ -122,12 +122,12 @@ describe('new users with default_user_active = 0', () => {
 		await completeSignIn(appId, ALICE);
 		const prefix = appId.replaceAll('-', '_');
 		const user = await userRow(appId, ALICE.email);
-		await env.AUTH_DB.prepare(`UPDATE app_${prefix}_user SET status = 'active' WHERE id = ?1`).bind(user?.id).run();
+		await env.AUTH_DB.prepare(`UPDATE app_${prefix}_user SET enabled = 1 WHERE id = ?1`).bind(user?.id).run();
 		const signedIn = await completeSignIn(appId, ALICE);
 		const cookie = cookieHeader(signedIn.appResponse);
 		expect(await appGateway(appId).getSession({ cookie })).not.toBeNull();
 
-		await env.AUTH_DB.prepare(`UPDATE app_${prefix}_user SET status = 'disabled' WHERE id = ?1`).bind(user?.id).run();
+		await env.AUTH_DB.prepare(`UPDATE app_${prefix}_user SET enabled = 0 WHERE id = ?1`).bind(user?.id).run();
 		expect(await appGateway(appId).getSession({ cookie })).toBeNull();
 		const body = await (await appRequest(appId, '/api/auth/get-session', { cookie })).text();
 		expect(body).toBe('null');
@@ -140,7 +140,7 @@ describe('new users with default_user_active = 1', () => {
 		await prepareApp(appId, 1);
 		const { appResponse } = await completeSignIn(appId, ALICE);
 
-		expect((await userRow(appId, ALICE.email))?.status).toBe('active');
+		expect((await userRow(appId, ALICE.email))?.enabled).toBe(1);
 		expect(appResponse.headers.get('location')).toBe(`${originFor(appId)}/`);
 		expect(await sessionCount(appId)).toBe(1);
 		const session = await appGateway(appId).getSession({ cookie: cookieHeader(appResponse) });
@@ -183,7 +183,7 @@ describe('getUsersByIds', () => {
 
 		const users = await appGateway(appId).getUsersByIds([alice!.id, alice!.id, bob!.id]);
 		expect(users).toHaveLength(2);
-		for (const user of users) expect(Object.keys(user).sort()).toEqual(['id', 'image', 'name', 'status']);
+		for (const user of users) expect(Object.keys(user).sort()).toEqual(['enabled', 'id', 'image', 'name']);
 	});
 
 	it('refuses more than 100 distinct ids and accepts 100 with duplicates', async () => {
@@ -225,5 +225,45 @@ describe('unbound entrypoint', () => {
 	it('returns 404 from the default export', async () => {
 		const response = await exports.default.fetch(new Request('https://auth-gateway.invalid/'));
 		expect(response.status).toBe(404);
+	});
+});
+
+describe('pending sign-out', () => {
+	it('clears every auth cookie for the app and redirects to its home', async () => {
+		const appId = freshAppId('leave');
+		await prepareApp(appId, 0);
+		const response = await appRequest(appId, '/api/auth/pending-sign-out', { method: 'POST' });
+		expect(response.status).toBe(303);
+		expect(response.headers.get('location')).toBe(`${originFor(appId)}/`);
+		const cleared = response.headers.getSetCookie();
+		const prefix = `__Secure-ba-app_${appId.replaceAll('-', '_')}.`;
+		expect(cleared.some((cookie) => cookie.startsWith(`${prefix}session_token=;`))).toBe(true);
+		expect(cleared.every((cookie) => cookie.startsWith(prefix) && cookie.includes('Max-Age=0'))).toBe(true);
+	});
+
+	it('refuses other methods', async () => {
+		const appId = freshAppId('leave-get');
+		await prepareApp(appId, 0);
+		expect((await appRequest(appId, '/api/auth/pending-sign-out')).status).toBe(405);
+	});
+});
+
+describe('appOrigin', () => {
+	it('returns a registered app origin to the callback host only', async () => {
+		const appId = freshAppId('origin');
+		await prepareApp(appId, 0);
+		expect(await callbackGateway().appOrigin(appId)).toBe(originFor(appId));
+		expect(await rejectionOf(appGateway(appId).appOrigin(appId))).toBeInstanceOf(Error);
+	});
+
+	it.each(['unknown-app', '../x', 'Bad'])('returns null for %s', async (appId) => {
+		expect(await callbackGateway().appOrigin(appId)).toBeNull();
+	});
+
+	it('returns null for a disabled app', async () => {
+		const appId = freshAppId('origin-off');
+		await prepareApp(appId, 0);
+		await setSwitch(appId, 'enabled', 0);
+		expect(await callbackGateway().appOrigin(appId)).toBeNull();
 	});
 });

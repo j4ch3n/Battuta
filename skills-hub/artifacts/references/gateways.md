@@ -33,12 +33,15 @@ The starter files for `auth` are already in the app:
 - `src/server/auth.ts` exports `currentUser()`, a server function that returns
   `{ user: { id, name, email, image }, session: { id, expiresAt } }`, or `null` when
   signed out or not active.
-- `src/components/SignIn.tsx` is a Google sign-in button.
+- `src/components/SignInScreen.tsx` is the full-page sign-in screen:
+  `<SignInScreen title="…" subtitle="…" />`. Show it when `currentUser()` is `null`;
+  keep how sign-in works off the screen.
+- `src/components/SignIn.tsx` is the Google button it uses.
 
 Call the binding from server code only:
 
 - `env.AUTH.getSession({ cookie, authorization })` is what `currentUser()` uses.
-- `env.AUTH.getUsersByIds(ids)` returns up to 100 `{ id, name, image, status }`
+- `env.AUTH.getUsersByIds(ids)` returns up to 100 `{ id, name, image, enabled }`
   entries with no email. Use it to show names for stored user IDs.
 
 Key the app's own data by `user.id`. Preview signs in a fixed preview user and never

@@ -4,7 +4,15 @@ const CALLBACK_PATH = '/api/auth/callback/google';
 const PENDING_PATH = '/pending';
 const PENDING_CSS_PATH = '/pending.css';
 
-const PENDING_CSP = "default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const APP_ID_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+
+// The only form the page may submit is sign-out on the app's own origin, looked up from the registry.
+function pendingCsp(appOrigin: string | null): string {
+	const formAction = appOrigin ? appOrigin : "'none'";
+	return `default-src 'none'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action ${formAction}; frame-ancestors 'none'`;
+}
+
+type AppOriginLookup = { appOrigin(appId: string): Promise<string | null> };
 
 export default {
 	async fetch(request: Request, env: Env): Promise<Response> {
@@ -15,7 +23,7 @@ export default {
 			case CALLBACK_PATH:
 				return forwardCallback(request, env);
 			case PENDING_PATH:
-				return pendingPage(url);
+				return pendingPage(url, env);
 			case PENDING_CSS_PATH:
 				return withHeaders(await env.ASSETS.fetch(request));
 			default:
@@ -36,11 +44,23 @@ async function forwardCallback(request: Request, env: Env): Promise<Response> {
 	});
 }
 
-function pendingPage(url: URL): Response {
-	return withHeaders(new Response(renderPending(url.searchParams), { headers: { 'Content-Type': 'text/html; charset=utf-8' } }), {
-		'Cache-Control': 'no-store',
-		'Content-Security-Policy': PENDING_CSP,
-	});
+async function pendingPage(url: URL, env: Env): Promise<Response> {
+	const appOrigin = await lookupAppOrigin(url.searchParams.get('app'), env);
+	return withHeaders(
+		new Response(renderPending(url.searchParams, appOrigin), { headers: { 'Content-Type': 'text/html; charset=utf-8' } }),
+		{ 'Cache-Control': 'no-store', 'Content-Security-Policy': pendingCsp(appOrigin) },
+	);
+}
+
+// The origin comes from auth-gateway's registry, never from the query, so the page cannot point anywhere else.
+async function lookupAppOrigin(app: string | null, env: Env): Promise<string | null> {
+	if (!app || !APP_ID_PATTERN.test(app)) return null;
+	try {
+		const origin = await (env.AUTH as unknown as AppOriginLookup).appOrigin(app);
+		return typeof origin === 'string' && /^https:\/\/[a-z0-9.-]+$/.test(origin) ? origin : null;
+	} catch {
+		return null;
+	}
 }
 
 function notFound(): Response {

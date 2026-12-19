@@ -89,6 +89,21 @@ describe('pending page', () => {
 	});
 });
 
+describe('pending sign-out', () => {
+	it("offers sign-out only on the registered app's origin", async () => {
+		const response = await get('/pending?error=account_pending&app=notes');
+		const body = await response.text();
+		expect(body).toContain('action="https://notes.example.com/api/auth/pending-sign-out"');
+		expect(response.headers.get('content-security-policy')).toContain('form-action https://notes.example.com');
+	});
+
+	it.each(['unknown-app', '', 'Notes', 'notes.evil.example'])('offers no form for app=%j', async (app) => {
+		const response = await get(`/pending?error=account_pending&app=${encodeURIComponent(app)}`);
+		expect(await response.text()).not.toContain('<form');
+		expect(response.headers.get('content-security-policy')).toContain("form-action 'none'");
+	});
+});
+
 describe('static assets', () => {
 	it('serves the pending stylesheet with the no-referrer policy', async () => {
 		const response = await get('/pending.css');

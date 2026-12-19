@@ -14,8 +14,15 @@ gateway, not to the app. An app's own domain data lives in its app database.
 | `AUTH_DB`       | D1 database `auth-db`       | Bound only to `auth-gateway`            | —             |
 
 `auth-callback` receives Google's callback and forwards it unmodified to
-`auth-gateway`. It also serves the static `/pending` page. Every other path on
+`auth-gateway`. It also renders the `/pending` page. Every other path on
 `auth.<public domain>` returns `404`.
+
+The pending page offers **Sign out** when its `app` slug is a registered, enabled
+app. `auth-callback` asks `auth-gateway` for that app's origin; the origin comes from
+`_platform_apps`, never from the query. The button posts to the app's
+`/api/auth/pending-sign-out`, which clears every `ba-` auth cookie for the app and
+redirects to the app's home. Google then shows its account chooser on the next
+sign-in.
 
 ## Trust model
 
@@ -65,12 +72,13 @@ gateway, not to the app. An app's own domain data lives in its app database.
 5. Dispatch **Deploy Cloudflare Worker** on `main` with option `auth`. See
    [Cloudflare Worker release](cloudflare-workers-release.md).
 
-Public apps use `auth.<public domain>` for sign-in. Users who are not yet active are
+Public apps use `auth.<public domain>` for sign-in. Users who are not yet enabled are
 redirected to `auth.<public domain>/pending`.
 
 ## Activating users
 
-Run admin SQL against the shared database. Dates are ISO 8601 text, so "now" is
+Each app's user table has an `enabled` column (`1` or `0`). New users get the app's
+`default_user_active` value. Run admin SQL against the shared database. Dates are ISO 8601 text, so "now" is
 `strftime('%Y-%m-%dT%H:%M:%fZ','now')`. Substitute the app slug in table names.
 
 ```sh
@@ -83,9 +91,9 @@ UPDATE _platform_apps SET default_user_active = 1, updated_at = strftime('%Y-%m-
 UPDATE _platform_apps SET enabled = 0, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE app_id = 'notes';
 
 -- Users awaiting activation, activate, disable and drop sessions
-SELECT id, email, name, createdAt FROM app_notes_user WHERE status = 'disabled' ORDER BY createdAt DESC;
-UPDATE app_notes_user SET status = 'active', updatedAt = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE email = 'alice@example.com';
-UPDATE app_notes_user SET status = 'disabled', updatedAt = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE email = 'alice@example.com';
+SELECT id, email, name, createdAt FROM app_notes_user WHERE enabled = 0 ORDER BY createdAt DESC;
+UPDATE app_notes_user SET enabled = 1, updatedAt = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE email = 'alice@example.com';
+UPDATE app_notes_user SET enabled = 0, updatedAt = strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE email = 'alice@example.com';
 DELETE FROM app_notes_session WHERE userId = (SELECT id FROM app_notes_user WHERE email = 'alice@example.com');
 
 -- Optional cleanup

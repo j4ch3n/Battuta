@@ -32,6 +32,6 @@ export default class FakeAuthGateway extends WorkerEntrypoint<unknown, { appId: 
   async getUsersByIds(ids: string[]): Promise<AuthUserSummary[]> {
     return [...new Set(ids)]
       .filter((id) => id === user.id)
-      .map((id) => ({ id, name: user.name, image: null, status: "active" }));
+      .map((id) => ({ id, name: user.name, image: null, enabled: true }));
   }
 }

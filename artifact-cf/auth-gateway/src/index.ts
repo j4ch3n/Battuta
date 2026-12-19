@@ -1,10 +1,13 @@
 import { WorkerEntrypoint } from 'cloudflare:workers';
 import { createAppAuth, createCallbackAuth } from './auth';
 import { ensureApp, loadApp } from './registry';
-import { parseProps, tablePrefix } from './props';
+import { SLUG, parseProps, tablePrefix } from './props';
 import type { AppProps, GatewayProps } from './props';
 
 const CALLBACK_PATH = '/api/auth/callback/google';
+const PENDING_SIGN_OUT_PATH = '/api/auth/pending-sign-out';
+// Every cookie Better Auth may set for an app, cleared on pending sign-out.
+const AUTH_COOKIES = ['session_token', 'session_data', 'account_data', 'dont_remember', 'state'];
 const MAX_USER_IDS = 100;
 
 export type Session = {
@@ -12,7 +15,7 @@ export type Session = {
 	session: { id: string; expiresAt: string };
 };
 
-export type PlatformUser = { id: string; name: string; image: string | null; status: string };
+export type PlatformUser = { id: string; name: string; image: string | null; enabled: boolean };
 
 export default {
 	// Auth has no public route. A caller that reaches this handler is misbound.
@@ -46,6 +49,8 @@ export class AuthGateway extends WorkerEntrypoint<Env, GatewayProps> {
 		}
 		const row = await this.#activeApp(props);
 		if (!row) return new Response('Forbidden', { status: 403 });
+		const url = new URL(request.url);
+		if (url.pathname === PENDING_SIGN_OUT_PATH) return pendingSignOut(request, props);
 		const auth = await createAppAuth(this.env, this.ctx, props, row);
 		return auth.handler(request);
 	}
@@ -63,6 +68,16 @@ export class AuthGateway extends WorkerEntrypoint<Env, GatewayProps> {
 		return new Response(upstream.body, { status: upstream.status, statusText: upstream.statusText, headers });
 	}
 
+	// The callback host's pending page asks for an app's origin by slug to offer sign-out there. The origin
+	// comes from the registry, never from the page's query, so the page cannot be made to point elsewhere.
+	async appOrigin(appId: string): Promise<string | null> {
+		const props = this.#props();
+		if (props.role !== 'oauth-callback') throw new Error('Caller is not the callback host');
+		if (typeof appId !== 'string' || !SLUG.test(appId)) return null;
+		const row = await loadApp(this.env, appId);
+		return row && row.enabled === 1 ? row.origin : null;
+	}
+
 	async getSession(input: { cookie?: string; authorization?: string }): Promise<Session | null> {
 		const app = this.#appProps();
 		const row = await this.#activeApp(app);
@@ -72,7 +87,7 @@ export class AuthGateway extends WorkerEntrypoint<Env, GatewayProps> {
 		if (input.authorization) headers.set('authorization', input.authorization);
 		const auth = await createAppAuth(this.env, this.ctx, app, row);
 		const result = await auth.api.getSession({ headers });
-		if (!result || result.user.status !== 'active') return null;
+		if (!result || result.user.enabled !== true) return null;
 		const { user, session } = result;
 		return {
 			user: { id: user.id, name: user.name, email: user.email, image: user.image ?? null },
@@ -90,9 +105,20 @@ export class AuthGateway extends WorkerEntrypoint<Env, GatewayProps> {
 		if (!row) return [];
 		const placeholders = unique.map((_, index) => `?${index + 1}`).join(', ');
 		const table = `${tablePrefix(app.appId)}_user`;
-		const result = await this.env.AUTH_DB.prepare(`SELECT id, name, image, status FROM "${table}" WHERE id IN (${placeholders})`)
+		const result = await this.env.AUTH_DB.prepare(`SELECT id, name, image, enabled FROM "${table}" WHERE id IN (${placeholders})`)
 			.bind(...unique)
-			.all<PlatformUser>();
-		return result.results;
+			.all<Omit<PlatformUser, 'enabled'> & { enabled: number }>();
+		return result.results.map((user) => ({ ...user, enabled: user.enabled === 1 }));
 	}
+}
+
+// Reached from the pending page's form, a cross-site POST that carries no cookies, so every Better Auth cookie for
+// the app is cleared by name. Clearing cookies is all it does; it needs no session.
+function pendingSignOut(request: Request, app: AppProps): Response {
+	if (request.method !== 'POST') return new Response(null, { status: 405, headers: { Allow: 'POST' } });
+	const headers = new Headers({ Location: `${app.origin}/`, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+	for (const name of AUTH_COOKIES) {
+		headers.append('set-cookie', `__Secure-ba-${tablePrefix(app.appId)}.${name}=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax`);
+	}
+	return new Response(null, { status: 303, headers });
 }

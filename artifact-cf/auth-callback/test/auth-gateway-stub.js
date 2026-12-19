@@ -17,6 +17,11 @@ export class AuthGateway extends WorkerEntrypoint {
 		headers.set('location', 'https://app.example.com/');
 		return new Response('stub', { status: 302, headers });
 	}
+
+	// Registered apps the stub knows; anything else is unknown.
+	async appOrigin(appId) {
+		return appId === 'notes' ? 'https://notes.example.com' : null;
+	}
 }
 
 export default {

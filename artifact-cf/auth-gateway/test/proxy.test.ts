@@ -90,7 +90,7 @@ describe('oAuth proxy profile', () => {
 		await prepareApp(appId);
 		const { appResponse } = await completeSignIn(appId, ALICE);
 		expect(appResponse.headers.get('location')).toBe(`${originFor(appId)}/`);
-		expect((await userRow(appId, ALICE.email))?.status).toBe('active');
+		expect((await userRow(appId, ALICE.email))?.enabled).toBe(1);
 	});
 });
 

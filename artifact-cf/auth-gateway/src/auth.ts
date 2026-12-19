@@ -30,13 +30,14 @@ export async function createAppAuth(env: Env, ctx: WaitUntil, app: AppProps, row
 		},
 		account: { ...tables.account, storeStateStrategy: 'database' },
 		socialProviders: {
-			google: { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET },
+			// select_account lets a signed-out user pick another Google account.
+			google: { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET, prompt: 'select_account' },
 		},
 		databaseHooks: {
 			user: {
 				create: {
 					before: async (user) => ({
-						data: { ...user, status: row.default_user_active === 1 ? 'active' : 'disabled' },
+						data: { ...user, enabled: row.default_user_active === 1 },
 					}),
 				},
 			},
@@ -54,14 +55,14 @@ export async function createAppAuth(env: Env, ctx: WaitUntil, app: AppProps, row
 		hooks: {
 			after: createAuthMiddleware(async (ctx) => {
 				const created = ctx.context.newSession;
-				if (created && created.user.status !== 'active') {
+				if (created && created.user.enabled !== true) {
 					await ctx.context.internalAdapter.deleteSession(created.session.token);
 					ctx.setCookie(ctx.context.authCookies.sessionToken.name, '', { maxAge: 0, path: '/' });
 					throw ctx.redirect(`${pendingURL}?error=account_pending&app=${app.appId}`);
 				}
 				if (ctx.path === '/get-session') {
 					const session = ctx.context.session;
-					if (session && session.user.status !== 'active') return ctx.json(null);
+					if (session && session.user.enabled !== true) return ctx.json(null);
 				}
 			}),
 		},

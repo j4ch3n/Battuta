@@ -70,7 +70,7 @@ def test_auth_starter_files_are_copied_only_with_the_auth_gateway(bundle, instal
 
     assert result.exit_code == 0, result.output
     for relative in ("src/routes/api/auth/$.ts", "src/server/auth.ts", "src/components/SignIn.tsx",
-                     "src/routeTree.gen.ts"):
+                     "src/components/SignInScreen.tsx", "src/routeTree.gen.ts"):
         assert (bundle.directory / relative).read_bytes() == (SOURCE / "starters/auth" / relative).read_bytes()
     assert (bundle.directory / "src/gateways/auth.d.ts").read_bytes() == resource_path(
         load_gateways()["auth"].types).read_bytes()

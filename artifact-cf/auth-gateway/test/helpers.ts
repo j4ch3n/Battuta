@@ -145,9 +145,9 @@ export async function sessionCount(appId: string): Promise<number> {
 }
 
 export async function userRow(appId: string, email: string) {
-	return env.AUTH_DB.prepare(`SELECT id, email, status FROM app_${appId.replaceAll('-', '_')}_user WHERE email = ?1`)
+	return env.AUTH_DB.prepare(`SELECT id, email, enabled FROM app_${appId.replaceAll('-', '_')}_user WHERE email = ?1`)
 		.bind(email)
-		.first<{ id: string; email: string; status: string }>();
+		.first<{ id: string; email: string; enabled: number }>();
 }
 
 let appCounter = 0;

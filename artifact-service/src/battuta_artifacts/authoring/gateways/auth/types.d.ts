@@ -17,7 +17,7 @@ export interface AuthUserSummary {
   id: string;
   name: string;
   image: string | null;
-  status: "active" | "disabled";
+  enabled: boolean;
 }
 
 export interface AuthGateway {
