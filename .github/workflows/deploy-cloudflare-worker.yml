@@ -1,0 +1,132 @@
+name: Deploy Cloudflare Worker
+
+on:
+  workflow_dispatch:
+    inputs:
+      option:
+        description: Worker set to deploy
+        type: choice
+        required: true
+        options:
+          - gdrive-gateway
+          - auth
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudflare-worker-production
+  cancel-in-progress: false
+
+env:
+  CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV: "false"
+  WRANGLER_LOAD_DOT_ENV: "false"
+  WRANGLER_SEND_METRICS: "false"
+
+jobs:
+  verify:
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Resolve packages for the option
+        id: packages
+        env:
+          OPTION: ${{ inputs.option }}
+        run: |
+          case "$OPTION" in
+            gdrive-gateway) packages="gdrive-gateway" ;;
+            auth) packages="auth-gateway auth-callback" ;;
+            *) echo "Unknown option: $OPTION" >&2; exit 1 ;;
+          esac
+          echo "packages=$packages" >> "$GITHUB_OUTPUT"
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10.20.0
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+      - name: Install, type generation, tests, type checks and dry run
+        env:
+          PACKAGES: ${{ steps.packages.outputs.packages }}
+        run: |
+          set -euo pipefail
+          for package in $PACKAGES; do
+            cd "$GITHUB_WORKSPACE/artifact-cf/$package"
+            pnpm install --frozen-lockfile
+            pnpm run cf-typegen
+            pnpm exec vitest run
+            pnpm exec tsc --noEmit
+            pnpm exec tsc -p test --noEmit
+            pnpm exec wrangler deploy --dry-run -c wrangler.test.jsonc
+            cd "$GITHUB_WORKSPACE"
+          done
+
+  deploy:
+    needs: verify
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: ${{ inputs.option }}-production
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Resolve packages for the option
+        id: packages
+        env:
+          OPTION: ${{ inputs.option }}
+        run: |
+          case "$OPTION" in
+            gdrive-gateway) packages="gdrive-gateway" ;;
+            auth) packages="auth-gateway auth-callback" ;;
+            *) echo "Unknown option: $OPTION" >&2; exit 1 ;;
+          esac
+          echo "packages=$packages" >> "$GITHUB_OUTPUT"
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10.20.0
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+      - name: Require the dispatch revision to remain main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DISPATCH_SHA: ${{ github.sha }}
+        run: |
+          main_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)"
+          if [[ "$main_sha" != "$DISPATCH_SHA" ]]; then
+            echo "Main has advanced; start a new dispatch." >&2
+            exit 1
+          fi
+      - name: Install gateway dependencies
+        env:
+          PACKAGES: ${{ steps.packages.outputs.packages }}
+        run: |
+          set -euo pipefail
+          for package in $PACKAGES; do
+            (cd "$GITHUB_WORKSPACE/artifact-cf/$package" && pnpm install --frozen-lockfile)
+          done
+      - name: Sync secrets and deploy Workers
+        env:
+          PACKAGES: ${{ steps.packages.outputs.packages }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          GDRIVE_ARTIFACT_ROOT_FOLDER_ID: ${{ secrets.GDRIVE_ARTIFACT_ROOT_FOLDER_ID }}
+          GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
+          GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
+          GDRIVE_REFRESH_TOKEN: ${{ secrets.GDRIVE_REFRESH_TOKEN }}
+          AUTH_MASTER_SECRET: ${{ secrets.AUTH_MASTER_SECRET }}
+          OAUTH_PROXY_SECRET: ${{ secrets.OAUTH_PROXY_SECRET }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+        run: |
+          set -euo pipefail
+          for package in $PACKAGES; do
+            "$GITHUB_WORKSPACE/scripts/cloudflare/deploy-worker.sh" "$GITHUB_WORKSPACE/artifact-cf/$package"
+          done

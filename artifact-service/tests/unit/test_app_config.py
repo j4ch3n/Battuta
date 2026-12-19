@@ -9,12 +9,14 @@ from battuta_artifacts.deploy import (
     WORKER_CONFIG,
     Binding,
     base_path,
+    gateway_bindings,
     render_app_config,
     size_warning,
     static_size,
     verify_output,
     write_app_config,
 )
+from battuta_artifacts.gateways import load_gateways
 from battuta_artifacts.registry import ArtifactError
 
 SLUG = "notes"
@@ -86,6 +88,36 @@ def test_render_app_config_rejects_invalid_combinations(kwargs):
                          ids=["public", "private"])
 def test_base_path(public, expected):
     assert base_path(SLUG, public) == expected
+
+
+def test_auth_binding_carries_entrypoint_and_role_props_with_the_public_origin():
+    config = render_app_config(slug=SLUG, worker_name=WORKER, bindings=gateway_bindings(["auth"]), mode="deploy",
+                               public_host=PUBLIC_HOST)
+
+    assert config["env"] == {"AUTH": {
+        "type": "worker", "worker": "auth-gateway", "exportName": "AuthGateway",
+        "props": {"role": "app", "appId": SLUG, "origin": f"https://{PUBLIC_HOST}", "providers": ["google"]},
+    }}
+
+
+def test_auth_preview_binding_omits_the_origin():
+    config = render_app_config(slug=SLUG, worker_name=WORKER, bindings=gateway_bindings(["auth"]), mode="preview")
+
+    assert config["env"]["AUTH"]["props"] == {"role": "app", "appId": f"{SLUG}-dev", "providers": ["google"]}
+
+
+def test_auth_binding_refuses_a_private_host():
+    with pytest.raises(ValueError):
+        render_app_config(slug=SLUG, worker_name=WORKER, bindings=gateway_bindings(["auth"]), mode="deploy",
+                          private_host=PRIVATE_HOST)
+
+
+def test_gdrive_binding_keeps_app_id_props_without_entrypoint():
+    config = render_app_config(slug=SLUG, worker_name=WORKER, bindings=gateway_bindings(["gdrive"]), mode="deploy",
+                               public_host=PUBLIC_HOST)
+
+    assert config["env"] == {"GDRIVE": {"type": "worker", "worker": load_gateways()["gdrive"].service,
+                                        "props": {"appId": SLUG}}}
 
 
 def test_write_app_config_writes_json_under_battuta_dir(tmp_path):
@@ -166,3 +198,43 @@ def test_static_size_over_budget_warns(tmp_path):
         handle.truncate(STATIC_BUDGET_BYTES + 1)
 
     assert size_warning(static_size(tmp_path)) is not None
+
+
+def test_preview_database_binding_is_local_d1():
+    config = render_app_config(slug=SLUG, worker_name=WORKER, bindings=BINDINGS, mode="preview", has_database=True)
+
+    assert config["env"]["DB"] == {"type": "d1"}
+
+
+def test_deploy_database_binding_carries_the_database_id():
+    config = render_app_config(slug=SLUG, worker_name=WORKER, bindings=BINDINGS, mode="deploy",
+                               public_host=PUBLIC_HOST, has_database=True, database_id="db-1")
+
+    assert config["env"]["DB"] == {"type": "d1", "id": "db-1"}
+    assert config["env"]["GDRIVE"]["props"] == {"appId": SLUG}
+
+
+def test_deploy_build_without_an_id_leaves_the_database_for_the_deploy():
+    config = render_app_config(slug=SLUG, worker_name=WORKER, bindings=BINDINGS, mode="deploy",
+                               private_host=PRIVATE_HOST, has_database=True)
+
+    assert "DB" not in config["env"]
+
+
+def test_apps_without_a_database_have_no_database_binding():
+    config = render_app_config(slug=SLUG, worker_name=WORKER, bindings=BINDINGS, mode="preview")
+
+    assert "DB" not in config["env"]
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"mode": "preview", "has_database": True, "database_id": "db-1"},
+        {"mode": "deploy", "public_host": PUBLIC_HOST, "database_id": "db-1"},
+    ],
+    ids=["preview-with-id", "id-without-database"],
+)
+def test_database_id_is_refused_where_it_does_not_apply(kwargs):
+    with pytest.raises(ValueError):
+        render_app_config(slug=SLUG, worker_name=WORKER, bindings=BINDINGS, **kwargs)

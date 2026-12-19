@@ -13,7 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 
 from . import runner
 from .files import open_source
-from .gateways import load_gateways, resource_path
+from .gateways import check_visibility, load_gateways, resource_path
 from .models import Metadata, assemble_files, relative_path
 from .palette import project_colour
 from .registry import ArtifactError, Conflict, validate_subdomain
@@ -22,6 +22,7 @@ from .vendors import Vendor, import_map, select_vendors
 AUTHORING = Path(__file__).parent / "authoring"
 STARTER_ROOT = Path(__file__).parent / "starter"
 APP_STARTER = Path(__file__).parent / "starters" / "app"
+GATEWAY_STARTERS = Path(__file__).parent / "starters"  # starters/<gateway>/ holds app files only that gateway needs.
 APP_EXCLUDED = frozenset({"node_modules", ".cloudflare", ".tanstack", ".battuta", "dist"})
 WORKER_NAME = re.compile(r"^battuta-app-[a-z0-9]+(?:-[a-z0-9]+)*$")
 
@@ -140,7 +141,23 @@ def app_worker_name(slug: str) -> str:
     return worker_name
 
 
-def _app_files(project: str, vendors: tuple[Vendor, ...], gateways: tuple[str, ...]) -> dict[str, bytes]:
+def _overlay_files(name: str) -> dict[str, bytes]:
+    """Files of a starters/<name>/ overlay, copied only when the app selects that gateway or option."""
+    root = GATEWAY_STARTERS / name
+    if not root.is_dir():
+        return {}
+    contents = {}
+    for dirpath, _, filenames in os.walk(root):
+        for filename in filenames:
+            source = Path(dirpath, filename)
+            if source.is_symlink():
+                raise ArtifactError(f"Starter file must not be a link: {source.name}")
+            contents[source.relative_to(root).as_posix()] = source.read_bytes()
+    return contents
+
+
+def _app_files(project: str, vendors: tuple[Vendor, ...], gateways: tuple[str, ...],
+               database: bool = False) -> dict[str, bytes]:
     """The app starter with the project colour, shared theme and fonts, gateway types and vendor styles."""
     contents = {}
     for dirpath, dirnames, filenames in os.walk(APP_STARTER):
@@ -157,6 +174,9 @@ def _app_files(project: str, vendors: tuple[Vendor, ...], gateways: tuple[str, .
     catalog = load_gateways()
     for gateway in gateways:
         contents[f"src/gateways/{gateway}.d.ts"] = resource_path(catalog[gateway].types).read_bytes()
+        contents.update(_overlay_files(gateway))
+    if database:
+        contents.update(_overlay_files("database"))
     for vendor in vendors:
         contents[f"src/vendor/{vendor.name}.css"] = _resource(AUTHORING, vendor.style)
         for license_path in vendor.licenses:
@@ -184,18 +204,21 @@ def _install_app(directory: Path, vendors: tuple[Vendor, ...]) -> None:
 
 def initialize(store, *, project: str, name: str, slug: str, title: str, description: str, vendors: tuple[str, ...],
                starter: Path | None = None, kind: str = "static", gateways: tuple[str, ...] = (),
-               subdomain: str | None = None) -> dict:
+               subdomain: str | None = None, database: bool = False) -> dict:
     metadata = Metadata(slug=slug, title=title, description=description)
     Metadata(slug=name, title=title, description=description)
     worker_name = app_worker_name(slug) if kind == "app" else None
     if subdomain is not None:
         validate_subdomain(subdomain)
+    check_visibility(gateways, public=subdomain is not None)
+    if database and kind != "app":
+        raise ArtifactError("--database requires an app.")
     store.check_schema()
     owner = ProjectRegistry().load(project)
     resolved = select_vendors(vendors)
     if kind == "app":
         # App sources keep their dotfiles (.npmrc), which the served-file validator rejects, so they are not BundleFiles.
-        contents = _app_files(project, resolved, gateways)
+        contents = _app_files(project, resolved, gateways, database)
         entry_path, paths = "package.json", sorted(contents)
         files = [{"path": path, "purpose": "App source file.", "serve": False} for path in paths]
     else:
@@ -260,7 +283,7 @@ def initialize(store, *, project: str, name: str, slug: str, title: str, descrip
                 item = store.register(**metadata.model_dump(), **mapping, status="draft", template=None,
                                        project=project, name=name, kind=kind, gateways=list(gateways),
                                        worker_name=worker_name, subdomain=subdomain,
-                                       is_public=subdomain is not None)
+                                       is_public=subdomain is not None, has_database=database)
             finally:
                 os.close(target_fd)
         except BaseException:
@@ -282,7 +305,8 @@ def initialize(store, *, project: str, name: str, slug: str, title: str, descrip
               "guidance": guidance + f"Status: draft — not publicly visible. Publish when ready: battuta-artifact "
                                      f"publish --project {project} --artifact {name}"}
     if kind == "app":
-        result.update(kind=kind, gateways=list(gateways), worker_name=worker_name, subdomain=subdomain)
+        result.update(kind=kind, gateways=list(gateways), worker_name=worker_name, subdomain=subdomain,
+                      has_database=database)
     return result
 
 

@@ -65,6 +65,35 @@ def test_app_init_copies_gateway_types_per_bound_gateway(bundle, install, args):
     assert (gateways / "gdrive.d.ts").read_bytes() == types.read_bytes()
 
 
+def test_auth_starter_files_are_copied_only_with_the_auth_gateway(bundle, install, cloudflare):
+    result = bundle.init(*APP_OPTIONS, "--gateway", "auth", "--subdomain", "sizing-site")
+
+    assert result.exit_code == 0, result.output
+    for relative in ("src/routes/api/auth/$.ts", "src/server/auth.ts", "src/components/SignIn.tsx",
+                     "src/routeTree.gen.ts"):
+        assert (bundle.directory / relative).read_bytes() == (SOURCE / "starters/auth" / relative).read_bytes()
+    assert (bundle.directory / "src/gateways/auth.d.ts").read_bytes() == resource_path(
+        load_gateways()["auth"].types).read_bytes()
+
+
+def test_gdrive_app_init_has_no_auth_starter_files(bundle, install):
+    result = bundle.init(*APP_OPTIONS)
+
+    assert result.exit_code == 0, result.output
+    assert not (bundle.directory / "src/routes/api").exists()
+    assert not (bundle.directory / "src/server/auth.ts").exists()
+
+
+def test_auth_gateway_refuses_a_private_app_and_writes_nothing(bundle, install):
+    result = bundle.init(*APP_OPTIONS, "--gateway", "auth")
+
+    assert result.exit_code != 0, result.output
+    assert "needs a public app" in result.output
+    assert not bundle.directory.exists()
+    assert bundle.store.list() == []
+    install.assert_not_called()
+
+
 def test_app_init_adds_vendor_packages_once_and_imports_their_styles(bundle, install):
     result = bundle.init(*APP_OPTIONS, *VENDOR_OPTIONS)
 
@@ -164,6 +193,34 @@ def test_too_long_worker_name_is_refused_before_creating_a_draft(bundle, install
     result = bundle.init(*APP_OPTIONS, "--slug", "a" * 52)
 
     assert result.exit_code == 2, result.output
+    assert not bundle.directory.exists()
+    assert bundle.store.list() == []
+    install.assert_not_called()
+
+
+def test_database_option_adds_migrations_database_module_and_type(bundle, install):
+    result = bundle.init(*APP_OPTIONS, "--database")
+
+    assert result.exit_code == 0, result.output
+    for relative in ("migrations/0001_init.sql", "src/server/db.ts", "src/database.d.ts"):
+        assert (bundle.directory / relative).read_bytes() == (SOURCE / "starters/database" / relative).read_bytes()
+    assert bundle.store.get("sizing")["has_database"] is True
+
+
+def test_apps_without_the_database_option_have_no_database_files(bundle, install):
+    result = bundle.init(*APP_OPTIONS)
+
+    assert result.exit_code == 0, result.output
+    assert not (bundle.directory / "migrations").exists()
+    assert not (bundle.directory / "src/server/db.ts").exists()
+    assert bundle.store.get("sizing")["has_database"] is False
+
+
+def test_database_option_is_refused_for_static_pages_and_writes_nothing(bundle, install):
+    result = bundle.init("--vendor", "mermaid", "--database")
+
+    assert result.exit_code == 2, result.output
+    assert "requires --kind app" in result.output
     assert not bundle.directory.exists()
     assert bundle.store.list() == []
     install.assert_not_called()

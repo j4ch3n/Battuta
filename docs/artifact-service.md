@@ -61,22 +61,24 @@ A file whose bytes match the same path in the previous version is hard-linked to
 - **Base path:** `BATTUTA_BASE_PATH` is `/artifacts/a/<slug>/` for a private app and `/` for a public app. The CLI sets it for preview and build.
 - **Working folder:** the author edits `package.json` (the entry), `cloudflare.config.ts`, `src/`, `public/` and `test/`. battuta-artifact owns the rest of the fixed paths below. Hidden paths and `node_modules`, `dist` and `.cloudflare` are never stored in versions.
 
-| Path                                     | Owner          | Purpose                                                                         |
-| ---------------------------------------- | -------------- | ------------------------------------------------------------------------------- |
-| `package.json`                           | author         | The app's entry (`entry_path`).                                                 |
-| `cloudflare.config.ts`                   | author         | Compatibility date, flags, entrypoint, the author's own bindings and variables. |
-| `vite.config.ts`                         | starter        | Reads the three `BATTUTA_*` variables; keep that wiring.                        |
-| `src/`, `public/`, `test/`               | author         | App code, static files, tests.                                                  |
-| `src/theme.css`                          | battuta (init) | Copy of the shared theme.                                                       |
-| `public/fonts.js`                        | battuta (init) | Copy of the shared font loader.                                                 |
-| `src/project.css`                        | battuta (init) | Project colour (`--paint`, `--ink`).                                            |
-| `src/vendor/<name>.css`                  | battuta (init) | Catalog vendor styles, imported by `styles.css`.                                |
-| `public/licenses/`                       | battuta (init) | Licence notices of catalog vendors.                                             |
-| `src/gateways/<name>.d.ts`               | battuta (init) | Gateway contract types, one per bound gateway.                                  |
-| `.battuta/cloudflare.json`               | battuta        | Generated config merged by `vite.config.ts`; rewritten for each preview/build.  |
-| `.battuta/auxiliary.json`                | battuta        | Preview-only auxiliary Worker list (gateway fakes).                             |
-| `_build/`                                | reserved       | Must not exist in source; build refuses it.                                     |
-| `node_modules/`, `dist/`, `.cloudflare/` | tooling        | Never stored in versions.                                                       |
+| Path                                     | Owner          | Purpose                                                                                |
+| ---------------------------------------- | -------------- | -------------------------------------------------------------------------------------- |
+| `package.json`                           | author         | The app's entry (`entry_path`).                                                        |
+| `cloudflare.config.ts`                   | author         | Compatibility date, flags, entrypoint, the author's own bindings and variables.        |
+| `vite.config.ts`                         | starter        | Reads the three `BATTUTA_*` variables; keep that wiring.                               |
+| `src/`, `public/`, `test/`               | author         | App code, static files, tests.                                                         |
+| `src/theme.css`                          | battuta (init) | Copy of the shared theme.                                                              |
+| `public/fonts.js`                        | battuta (init) | Copy of the shared font loader.                                                        |
+| `src/project.css`                        | battuta (init) | Project colour (`--paint`, `--ink`).                                                   |
+| `src/vendor/<name>.css`                  | battuta (init) | Catalog vendor styles, imported by `styles.css`.                                       |
+| `public/licenses/`                       | battuta (init) | Licence notices of catalog vendors.                                                    |
+| `src/gateways/<name>.d.ts`               | battuta (init) | Gateway contract types, one per bound gateway.                                         |
+| `migrations/`                            | author         | D1 migrations, applied in name order (`--database` only; starts with `0001_init.sql`). |
+| `src/server/db.ts`, `src/database.d.ts`  | battuta (init) | `db()` returns the app's D1 database; the `DB` binding type (`--database` only).       |
+| `.battuta/cloudflare.json`               | battuta        | Generated config merged by `vite.config.ts`; rewritten for each preview/build.         |
+| `.battuta/auxiliary.json`                | battuta        | Preview-only auxiliary Worker list (gateway fakes).                                    |
+| `_build/`                                | reserved       | Must not exist in source; build refuses it.                                            |
+| `node_modules/`, `dist/`, `.cloudflare/` | tooling        | Never stored in versions.                                                              |
 
 - **Version folder:** `<registry>/versions/<artifact-id>/<N>/` mirrors the working folder's files at their own paths, plus `_build/`:
 
@@ -87,16 +89,18 @@ A file whose bytes match the same path in the previous version is hard-linked to
 | `_build/output/` | served = 0                        | Cloudflare build output (`v1/config.json`, `v1/workers/default/…`); what publish deploys.           |
 
 - `entry_path` of every app version is `package.json`. The starter writes the SPA shell as `index.html`, so the shell is always `_build/site/index.html`. The shell must stay route-neutral: every route is `ssr: false`.
-- **Generated config:** each preview and build writes `.battuta/cloudflare.json`. `vite.config.ts` merges it through the plugin's `config` hook, so CLI values win: `name`, routes or domains, `workersDev: false`, `previewUrls: false` and gateway bindings with `props.appId = <slug>`. Build verifies the resolved `worker.config.json` in the output and fails if it differs from the expected values.
+- **Generated config:** each preview and build writes `.battuta/cloudflare.json`. `vite.config.ts` merges it through the plugin's `config` hook, so CLI values win: `name`, routes or domains, `workersDev: false`, `previewUrls: false` and gateway bindings with `props.appId = <slug>`. The `auth` binding also names its `AuthGateway` entrypoint and props `role: "app"`, `origin` (the app's `https://<subdomain>.<public domain>`) and `providers: ["google"]`; preview omits `origin`. Build verifies the resolved `worker.config.json` in the output and fails if it differs from the expected values.
 - **Build:** runs in a temporary copy of the working folder. It refuses a top-level `_build/`, writes the deploy config, runs `pnpm install --frozen-lockfile`, typecheck, tests and `vite build`, verifies `worker.config.json`, warns above the size budget, runs `cf deploy --prebuilt --dry-run` with no credentials, then writes the snapshot (source, `_build/site/`, `_build/output/`) in one step. Unchanged files hard-link to the previous version. Any failure discards the build.
 - **Analytics:** a public app's build adds the Cloudflare Web Analytics beacon, with `BATTUTA_PUBLIC_ARTIFACT_RUM_TOKEN`, before `</body>` of every built HTML page, so the deployed Worker and `_build/site/` both carry it. The build fails if the token is unset or a page has no closing `</body>`. Private apps get no beacon. Static public pages use the same token; the hostname tells artifacts apart. An app made public earlier reports only after it is rebuilt and published.
 - **Publish:** copies the version's `_build/output/` to `<temp>/.cloudflare/output/` and runs `cf deploy --prebuilt --tag v<N> --message …` in `<temp>`. Nothing is rebuilt. A failed deploy returns `DEPLOY_FAILED` (exit `7`) and version N stays a draft. Public apps refuse `--private` and subdomain changes; private apps refuse `--public`.
 - **Rollback to M:** the Python SDK lists the Worker's versions, selects the one whose `annotations["workers/tag"]` is `v<M>`, and calls `deployments.create(strategy="percentage", versions=[{version_id, percentage: 100}])`. Then M's `_build/site/` is served. If the tag cannot be activated, rollback returns `DEPLOY_FAILED` and changes nothing.
-- **Teardown:** `deregister` and `deregister-project` delete the Worker's route in the private zone (private) or its custom domain (public), then the Worker, then the record. A failure returns `CLOUD_CLEANUP_FAILED` (exit `8`) and removes nothing. `battuta-project remove` stops and keeps the project in that case.
+- **Database:** `init --database` (apps only; `--database` on a static page is refused) adds `migrations/0001_init.sql`, a commented example, and `src/server/db.ts`, and records `has_database` on the artifact. Migrations are stored in every version like other source files. Publish finds the Cloudflare D1 database named `battuta-app-<slug>` (exact name; otherwise it creates one) and records its ID on the artifact. Then it runs `cf d1 migrations apply <id> --dir migrations` on the version's `migrations/` before `cf deploy`. A failed database step or migration returns `DEPLOY_FAILED` (exit `7`) and the version stays a draft. The Worker's `DB` binding is written into the built config at deploy, because the build runs before the ID is known. Migrations only add: rollback switches code, not schema, so write each change as a new migration file. In preview, the starter applies the migrations to a local D1 itself on first use, with no cloud access.
+- **Teardown:** `deregister` and `deregister-project` delete the Worker's route in the private zone (private) or its custom domain (public), then the Worker, then the record. A failure returns `CLOUD_CLEANUP_FAILED` (exit `8`) and removes nothing. `battuta-project remove` stops and keeps the project in that case. An app's D1 database is kept by default, and the output lists it as `databases_kept` with its `name` and `id`. `--delete-data` deletes the database after the Worker; a database already gone is not an error. A later app with the same slug and `--database` adopts a kept database by name.
 - **Preview:** `vite dev` runs on a free 9xxx port with the dev config. Gateways are fakes as auxiliary Workers with `appId = <slug>-dev`. Credentials are stripped, the process has its own process group, and it stops after a fixed 30-minute lifetime. It does not build.
 - **Local serving (private):** `/artifacts/a/<slug>/<path>` serves `_build/site/<path>`. `/` and extensionless paths with no matching file serve `_build/site/index.html` (SPA fallback). A public app has no local serving.
 - **Size:** the static output has a soft budget of 20 MB. Build warns above it and never fails.
 - **Gateways:** shared gateway Workers are separate deployments reached by service binding, and are deployed before any app that binds them. `--gateway` copies the gateway's types into `src/gateways/`; the catalog is packaged in `authoring/gateways.json`.
+- **Auth gateway:** `--gateway auth` is public-only. `init` and `publish` refuse it for a private app. Only this gateway adds starter files: the `/api/auth/*` server route, `src/server/auth.ts` (`currentUser()`) and `src/components/SignIn.tsx`. Preview uses a fake that signs in one fixed user and never touches `AUTH_DB`. Users are activated by the owner in the gateway's database, not by this CLI.
 - **Packages:** `vendors.json` entries carry the npm package name at the catalog version. Apps get exact npm dependencies and the vendor CSS. Static pages keep CDN import maps.
 - **Exit codes:** `0` success, `2` invalid input, `3` missing artifact, `4` conflict, `5` storage, access or schema failure, `6` public sync failure, `7` backend deploy failure (`DEPLOY_FAILED`), `8` cloud cleanup failure (`CLOUD_CLEANUP_FAILED`).
 

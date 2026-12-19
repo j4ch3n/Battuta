@@ -4,5 +4,13 @@
     "binding": "GDRIVE",
     "types": "gateways/gdrive/types.d.ts",
     "fake": "gateways/gdrive/fake.ts"
+  },
+  "auth": {
+    "service": "auth-gateway",
+    "binding": "AUTH",
+    "export_name": "AuthGateway",
+    "public_only": true,
+    "types": "gateways/auth/types.d.ts",
+    "fake": "gateways/auth/fake.ts"
   }
 }

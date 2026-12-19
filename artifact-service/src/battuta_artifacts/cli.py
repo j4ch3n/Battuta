@@ -17,10 +17,13 @@ from .deploy import (
     activate_tag,
     app_build,
     cloudflare_credentials_from_env,
+    database_name,
+    delete_app_database,
     deploy_app_version,
+    ensure_app_database,
     teardown_app,
 )
-from .gateways import load_gateways
+from .gateways import check_visibility, load_gateways
 from .maps import fetch_map, insert_map, renderer_js
 from .models import Metadata, assemble_files, media_type
 from .preview import launch
@@ -116,10 +119,13 @@ def cloudflare_client(settings):
     return Cloudflare(api_token=settings.api_token)
 
 
-def teardown_apps(apps):
-    """Tear down every app before any registry record is removed; a failed teardown raises and keeps them all."""
+def teardown_apps(apps, *, delete_data=False) -> list[dict]:
+    """Tear down every app before any registry record is removed; a failed teardown raises and keeps them all.
+
+    Databases are kept unless delete_data; the kept ones are returned as {name, id} for the report.
+    """
     if not apps:
-        return
+        return []
     try:
         credentials = cloudflare_credentials_from_env()
     except DeployFailed as exc:
@@ -127,8 +133,22 @@ def teardown_apps(apps):
     client = cloudflare_client(credentials)
     private_host = (urlsplit(private_base_url()).hostname or "") if any(not app["is_public"] for app in apps) else ""
     domain = public_domain() if any(app["is_public"] for app in apps) else ""
+    kept = []
     for app in apps:
         teardown_app(app, private_host=private_host, public_domain=domain, credentials=credentials, client=client)
+        if app["has_database"] and app["d1_database_id"]:
+            if delete_data:
+                delete_app_database(client, credentials, app["d1_database_id"])
+            else:
+                kept.append({"name": database_name(app["slug"]), "id": app["d1_database_id"]})
+    return kept
+
+
+def kept_message(kept: list[dict]) -> str:
+    if not kept:
+        return ""
+    names = ", ".join(f"{item['name']} ({item['id']})" for item in kept)
+    return f"\nKept D1 database(s): {names}. Pass --delete-data to delete them."
 
 
 def public_client():
@@ -220,9 +240,10 @@ def setup(ctx, json_output):
 @click.option("--gateway", "gateways", multiple=True, type=click.Choice(list(load_gateways())),
               help="Shared gateway the private app binds; repeat for each gateway. Requires --kind app.")
 @click.option("--subdomain", help="Public host label for an app; requires --kind app.")
+@click.option("--database", is_flag=True, help="Give the app a D1 database and migrations/ folder; requires --kind app.")
 @json_option
 @click.pass_context
-def init(ctx, name, project, slug, vendors, title, description, kind, gateways, subdomain, json_output):
+def init(ctx, name, project, slug, vendors, title, description, kind, gateways, subdomain, database, json_output):
     """Initialize a vendor-selected HTML starter or an app as a private draft."""
     from .bundles import app_worker_name, initialize
     slug = slug or name
@@ -233,13 +254,15 @@ def init(ctx, name, project, slug, vendors, title, description, kind, gateways, 
             raise click.UsageError("--gateway requires --kind app.")
         if subdomain is not None:
             raise click.UsageError("--subdomain requires --kind app.")
+        if database:
+            raise click.UsageError("--database requires --kind app.")
     if subdomain is not None:
         validate_subdomain(subdomain)
         settings, client = public_client()
         check_host(settings, client, subdomain, owner=app_worker_name(slug))
     output(ctx, json_output, **initialize(registry(), project=project, name=name, slug=slug, vendors=vendors,
                                           title=title, description=description, kind=kind, gateways=gateways,
-                                          subdomain=subdomain))
+                                          subdomain=subdomain, database=database))
 
 
 @main.command()
@@ -337,11 +360,18 @@ def publish_app(ctx, store, current, *, make_public, make_private, subdomain, ex
         raise click.UsageError("Public apps cannot be made private.")
     if not current["is_public"] and make_public:
         raise click.UsageError("Private apps cannot be made public yet.")
+    check_visibility(current["gateways"], public=current["is_public"])
     store._expect(current, expected_revision)
     number = current["latest_version"]
     if current["served_version"] != number:
+        credentials = cloudflare_credentials_from_env()
+        database_id = None
+        if current["has_database"]:
+            # Found by name or created, then recorded; migrations run in the deploy before the Worker goes live.
+            database_id = ensure_app_database(cloudflare_client(credentials), credentials, current["slug"])
+            store.set_database_id(current["slug"], database_id)
         deploy_app_version(current, number, Path(store.version(current["slug"], number)["root"]),
-                           credentials=cloudflare_credentials_from_env())
+                           credentials=credentials, database_id=database_id)
     item = store.publish(current["slug"], expected_revision=current["revision"])
     output(ctx, json_output, artifact=presented(item))
 
@@ -514,44 +544,48 @@ def show(ctx, slug, json_output):
 @main.command()
 @click.argument("slug")
 @click.option("--expected-revision", type=click.IntRange(min=1))
+@click.option("--delete-data", is_flag=True, help="Also delete the app's D1 database and its data.")
 @json_option
 @click.pass_context
-def deregister(ctx, slug, expected_revision, json_output):
-    """Remove registration only; never delete source files."""
+def deregister(ctx, slug, expected_revision, delete_data, json_output):
+    """Remove registration only; never delete source files. An app's database is kept unless --delete-data."""
     store = registry()
     item = store.get(slug)
+    kept = []
     if item["kind"] == "app":
         store._expect(item, expected_revision)
-        teardown_apps([item])  # Torn down first: a failure keeps the registration.
+        kept = teardown_apps([item], delete_data=delete_data)  # Torn down first: a failure keeps the registration.
     settings = client = None
     if item["is_public"]:
         settings, client = public_client()  # Refused before removal when credentials are missing.
     cleanup = store.deregister(slug, expected_revision=expected_revision)
     if settings is not None:
         resync_after_withdraw(store, cleanup, settings, client)
-    output(ctx, json_output, message=f"Deregistered {slug}; source files unchanged." + cleanup_warning(cleanup),
-           version_cleanup=cleanup.as_dict())
+    output(ctx, json_output, message=f"Deregistered {slug}; source files unchanged." + cleanup_warning(cleanup)
+           + kept_message(kept), version_cleanup=cleanup.as_dict(), databases_kept=kept)
 
 
 @main.command("deregister-project")
 @click.argument("project")
+@click.option("--delete-data", is_flag=True, help="Also delete each app's D1 database and its data.")
 @json_option
 @click.pass_context
-def deregister_project(ctx, project, json_output):
-    """Withdraw all artifacts owned by a registered project."""
+def deregister_project(ctx, project, delete_data, json_output):
+    """Withdraw all artifacts owned by a registered project. App databases are kept unless --delete-data."""
     from battuta_project.registry import ProjectRegistry
 
     root = ProjectRegistry().load(project).root
     store = registry()
-    teardown_apps(store.project_apps(project, root))  # Before any record is removed.
+    kept = teardown_apps(store.project_apps(project, root), delete_data=delete_data)  # Before any record is removed.
     settings = client = None
     if store.project_has_public(project, root):
         settings, client = public_client()  # Refused before removal when credentials are missing.
     slugs, cleanup = store.deregister_project(project, root)
     if settings is not None:
         resync_after_withdraw(store, cleanup, settings, client)
-    output(ctx, json_output, artifacts_removed=slugs, version_cleanup=cleanup.as_dict(),
-           message=f"Deregistered {len(slugs)} artifact(s); source files unchanged." + cleanup_warning(cleanup))
+    output(ctx, json_output, artifacts_removed=slugs, version_cleanup=cleanup.as_dict(), databases_kept=kept,
+           message=f"Deregistered {len(slugs)} artifact(s); source files unchanged." + cleanup_warning(cleanup)
+           + kept_message(kept))
 
 
 @main.command("sync-public")

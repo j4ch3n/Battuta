@@ -159,6 +159,7 @@ class Registry:
         item = cls._find(db, slug)
         item["files"] = dict(db.execute("SELECT public_path, media_type FROM artifact_files WHERE artifact_id=? ORDER BY public_path", (item["id"],)))
         item["gateways"] = json.loads(item["gateways"]) if item["gateways"] else []
+        item["has_database"] = bool(item["has_database"])
         versions = db.execute("SELECT * FROM artifact_versions WHERE artifact_id=? ORDER BY version", (item["id"],)).fetchall()
         published = [row for row in versions if row["status"] == "published"]
         item["latest_version"] = versions[-1]["version"] if versions else None
@@ -259,7 +260,7 @@ class Registry:
                  project=None, name=None, version_paths: dict[str, str] | None = None,
                  origin_sha256: str | None = None, source_files: dict[str, str] | None = None,
                  kind: str = "static", gateways: list[str] | None = None, worker_name: str | None = None,
-                 subdomain: str | None = None, is_public: bool = False) -> dict:
+                 subdomain: str | None = None, is_public: bool = False, has_database: bool = False) -> dict:
         """Create an artifact with its working source and its first version (draft or published).
 
         A subdomain makes the artifact public on it; a public artifact without a subdomain is refused.
@@ -282,11 +283,11 @@ class Registry:
                 raise Conflict(f"Subdomain already taken: {subdomain}")
             db.execute("""INSERT INTO artifacts
                        (id, slug, title, description, source_root, entry_path, format, revision, created_at, updated_at,
-                        status, template, project, name, kind, gateways, worker_name, subdomain, is_public)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?)""",
+                        status, template, project, name, kind, gateways, worker_name, subdomain, is_public, has_database)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                        (identifier, slug, title, description, source_root, entry_path, format, now, now, template, project,
                         name, kind, json.dumps(gateways) if gateways else None, worker_name, subdomain,
-                        int(subdomain is not None or is_public)))
+                        int(subdomain is not None or is_public), int(has_database)))
             db.executemany("INSERT INTO artifact_files VALUES (?, ?, ?)", self._working_rows(identifier, files, entry_path, source_files, kind))
             self._append_version(db, identifier, link_root=allowed_link_root(project), source_root=source_root,
                                  entry_path=entry_path, format=format, files=files,
@@ -363,6 +364,13 @@ class Registry:
                                  source_files=source_files, read_root=snapshot_root)
             db.execute("UPDATE artifacts SET revision=revision+1, updated_at=? WHERE id=?", (_now(), item["id"]))
             return self._snapshot(db, slug)
+
+    def set_database_id(self, slug: str, database_id: str) -> None:
+        """Record the app's D1 database ID; not a revision change, so a publish guarded by revision still applies."""
+        with self.connect(write=True) as db:
+            db.execute("BEGIN IMMEDIATE")
+            item = self._find(db, slug)
+            db.execute("UPDATE artifacts SET d1_database_id=? WHERE id=?", (database_id, item["id"]))
 
     def publish(self, slug: str, *, expected_revision=None, public: bool | None = None,
                 subdomain: str | None = None) -> dict:

@@ -521,10 +521,12 @@ hours for each job and error.
 ## Shared gateways
 
 Shared gateway Workers are separate Cloudflare Workers that apps reach
-through service bindings. Today the only gateway is `gdrive-gateway`. Deploy it with
-its existing manual workflow, described in [Google Drive gateway](docs/gdrive-gateway.md),
-before publishing any app that binds it. Gateway deployment has its own
-owner prerequisites and acceptance checks; this runbook does not repeat them.
+through service bindings: `gdrive-gateway`, and the `auth-gateway` and
+`auth-callback` pair for public app sign-in. Deploy each one with the manual
+**Deploy Cloudflare Worker** workflow, described in
+[Cloudflare Worker release](docs/cloudflare-workers-release.md), before publishing any app that binds it.
+Each gateway's owner prerequisites and acceptance checks are in its own guide;
+this runbook does not repeat them.
 
 ## Human acceptance
 
@@ -547,6 +549,8 @@ the owner confirms it.
 | NotebookLM MCP for CoS and researcher harness (main only)              | [NotebookLM setup](docs/notebooklm-setup.md)                                    |
 | Colab machine tools for CoS and ML worker runs (main only)             | [Colab machine tools setup](docs/colab-service-setup.md)                        |
 | Artifact service and CLI                                               | [Artifact setup](docs/artifact-service-setup.md)                                |
+| Shared Cloudflare gateways (Google Drive, auth)                        | [Cloudflare Worker release](docs/cloudflare-workers-release.md)                 |
+| Google sign-in for public apps (auth gateway)                          | [Auth gateway](docs/auth-gateway.md)                                            |
 | Project-management CLI                                                 | Installed with the Python wheels above                                          |
 | Assignment MCP                                                         | [Assignment setup](docs/assignments-setup.md)                                   |
 | Assignment remote files                                                | [Remote files setup](docs/assignment-remote-files-setup.md)                     |

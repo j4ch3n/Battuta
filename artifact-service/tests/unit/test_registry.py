@@ -245,7 +245,7 @@ def test_fresh_registry_at_head_has_apps_and_hash_columns(path):
         kind = db.execute("INSERT INTO artifacts (id, slug, title, description, source_root, entry_path, format, created_at, updated_at) "
                           "VALUES ('a', 'a', 'A', 'A', '/s', 'index.html', 'html', 'now', 'now') RETURNING kind").fetchone()[0]
 
-    assert {"kind", "gateways", "worker_name"} <= artifact_columns
+    assert {"kind", "gateways", "worker_name", "has_database", "d1_database_id"} <= artifact_columns
     assert {"sha256", "served"} <= file_columns
     assert kind == "static"
 
@@ -264,3 +264,18 @@ def test_kind_rejects_other_values(path, kind):
     with sqlite3.connect(path) as db, pytest.raises(sqlite3.IntegrityError):
         db.execute("INSERT INTO artifacts (id, slug, title, description, source_root, entry_path, format, created_at, updated_at, kind) "
                    "VALUES ('a', 'a', 'A', 'A', '/s', 'index.html', 'html', 'now', 'now', ?)", (kind,))
+
+
+def test_database_flag_and_id_round_trip(registry, tmp_path):
+    source = write_source(tmp_path / "source", {"package.json": "{}"})
+    item = registry.register(slug="ledger", title="Ledger", description="Ledger", source_root=str(source),
+                             entry_path="package.json", format="html", files={},
+                             source_files={"package.json": "package.json"}, kind="app",
+                             worker_name="battuta-app-ledger", has_database=True)
+    assert item["has_database"] is True
+    assert item["d1_database_id"] is None
+
+    registry.set_database_id("ledger", "db-1")
+
+    item = registry.get("ledger")
+    assert (item["has_database"], item["d1_database_id"], item["revision"]) == (True, "db-1", 1)

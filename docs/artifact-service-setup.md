@@ -26,13 +26,13 @@ Each app has its own `node_modules` (about 660 MB apparent), so plan disk space 
 
 Artifact commands do not load `.env.prod`, and a systemd environment override does not reach your terminal or bots. Set these wherever the commands run.
 
-| Variable                                        | Needed by                            | Value                                                                                                                                                  |
-| ----------------------------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `BATTUTA_PRIVATE_ARTIFACT_BASE_URL`             | setup                                | The private base URL.                                                                                                                                  |
-| `BATTUTA_PUBLIC_ARTIFACT_BASE_URL`              | setup                                | `https://<domain>`, with no port, path, query or credentials.                                                                                          |
-| `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | public publishing                    | An API token with Workers Scripts edit, Workers Routes edit (zone scope), Workers custom domains edit and Zone read; DNS read for public static pages. |
-| `BATTUTA_PUBLIC_ARTIFACT_RUM_TOKEN`             | public publishing, public app builds | The token of a Cloudflare Web Analytics site with manual setup.                                                                                        |
-| `BATTUTA_ARTIFACT_DB`                           | optional                             | If you override the default, use the same value for setup, CLI and service.                                                                            |
+| Variable                                        | Needed by                            | Value                                                                                                                                                                                                  |
+| ----------------------------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `BATTUTA_PRIVATE_ARTIFACT_BASE_URL`             | setup                                | The private base URL.                                                                                                                                                                                  |
+| `BATTUTA_PUBLIC_ARTIFACT_BASE_URL`              | setup                                | `https://<domain>`, with no port, path, query or credentials.                                                                                                                                          |
+| `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | public publishing                    | An API token with Workers Scripts edit, Workers Routes edit (zone scope), Workers custom domains edit and Zone read; DNS read for public static pages; Account → D1 → Edit for apps with `--database`. |
+| `BATTUTA_PUBLIC_ARTIFACT_RUM_TOKEN`             | public publishing, public app builds | The token of a Cloudflare Web Analytics site with manual setup.                                                                                                                                        |
+| `BATTUTA_ARTIFACT_DB`                           | optional                             | If you override the default, use the same value for setup, CLI and service.                                                                                                                            |
 
 Setup fails before migrating if either base URL is missing or invalid. It creates no Cloudflare configuration; public publishing changes the public Worker.
 

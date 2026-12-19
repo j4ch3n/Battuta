@@ -23,7 +23,9 @@ not rename or move them.
 | `src/project.css`                        | battuta (init) | Project colour.                                                                                    |
 | `src/vendor/<name>.css`                  | battuta (init) | Vendor styles for catalog vendors.                                                                 |
 | `public/licenses/`                       | battuta (init) | Licence notices for catalog vendors.                                                               |
-| `src/gateways/<name>.d.ts`               | battuta (init) | Types for a bound gateway, such as `gdrive`.                                                       |
+| `src/gateways/<name>.d.ts`               | battuta (init) | Types for a bound gateway, such as `gdrive` or `auth`.                                             |
+| `migrations/`                            | author         | Database migrations, with `--database`. Applied in name order.                                     |
+| `src/server/db.ts`, `src/database.d.ts`  | battuta (init) | `db()` returns the app's database, with `--database`.                                              |
 | `.battuta/`                              | battuta        | Generated config, rewritten for each preview and build. Do not edit.                               |
 | `_build/`                                | reserved       | Must not exist in source. Build refuses it.                                                        |
 | `node_modules/`, `dist/`, `.cloudflare/` | tooling        | Installed or generated. Never stored in versions.                                                  |
@@ -90,6 +92,10 @@ Bind `gdrive` only for large file upload and download, with `--gateway gdrive`.
 It is not app data storage. A public app may bind it too. The gateway's methods
 and trust rule are in [gateways](gateways.md).
 
+Bind `auth` with `--gateway auth` for Google sign-in. It needs a public app
+(`--subdomain`). The app gets the sign-in route, `currentUser()` and a sign-in
+button; see [gateways](gateways.md#sign-in-envauth).
+
 ## Preview
 
 ```sh
@@ -119,6 +125,22 @@ Build works on a temporary copy of the working folder. It:
 
 If a step fails, no version is kept and the error names the step. Fix that step
 and build again. Read `warnings` in the result, for example the size warning.
+
+## Database
+
+Add `--database` at `init --kind app` to give the app a D1 database. It is
+refused for static pages. Write schema changes in `migrations/` as new numbered
+files, such as `0002_notes.sql`. Use `db()` from `src/server/db.ts` to reach the
+database in server code.
+
+- Publish creates the database `battuta-app-<slug>`, or uses one of that name, and
+  applies the version's migrations before it deploys. A failed migration returns
+  `DEPLOY_FAILED` and the version stays a draft; fix the migration in a new version.
+- Migrations only add. Rollback switches code, not schema, so an earlier version
+  can run against a newer schema. Never edit or delete a migration that has been
+  published.
+- Preview applies the migrations to a local database on its own; it needs no
+  cloud access.
 
 ## Publish
 
@@ -151,6 +173,11 @@ command returns `DEPLOY_FAILED`. Build and publish a new version instead.
 `deregister` (and `deregister-project` for each app in the project) deletes the app's route (private) or custom domain (public), then the
 Worker, then the record. If cleanup fails, nothing is removed and the command
 returns `CLOUD_CLEANUP_FAILED` (exit `8`).
+
+An app's database is kept by default, and the output lists it under
+`databases_kept` with its `name` and `id`. Pass `--delete-data` to delete it as
+well; that removes the app's data permanently. A later app with the same slug and
+`--database` reuses a kept database.
 
 ## Recovery
 

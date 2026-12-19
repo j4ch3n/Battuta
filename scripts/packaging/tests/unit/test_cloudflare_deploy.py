@@ -1,0 +1,100 @@
+"""deploy-worker.sh runs the optional hook, syncs required secrets, then deploys, using a stubbed pnpm."""
+
+import os
+import subprocess
+from pathlib import Path
+
+import pytest
+
+
+ROOT = Path(__file__).resolve().parents[4]
+SCRIPT = ROOT / "scripts/cloudflare/deploy-worker.sh"
+SECRETS = {"WORKER_ALPHA": "alpha-value-123", "WORKER_BETA": "beta-value-456"}
+
+WRANGLER_JSONC = """{
+  // Comments and trailing commas are allowed in the config.
+  "name": "worker-under-test",
+  "secrets": {
+    "required": ["WORKER_ALPHA", "WORKER_BETA",],
+  },
+}
+"""
+
+PNPM_STUB = """#!/usr/bin/env bash
+set -euo pipefail
+if [[ "$1 $2 $3" == "exec wrangler secret" ]]; then
+  printf 'secret-put %s %s\\n' "$5" "$(cat)" >> "$STUB_LOG"
+else
+  printf 'pnpm %s\\n' "$*" >> "$STUB_LOG"
+fi
+"""
+
+PREDEPLOY = """#!/usr/bin/env bash
+set -euo pipefail
+pnpm exec wrangler d1 migrations apply AUTH_DB --remote
+"""
+
+
+@pytest.fixture
+def workspace(tmp_path):
+    package = tmp_path / "worker"
+    (package / "scripts").mkdir(parents=True)
+    (package / "wrangler.jsonc").write_text(WRANGLER_JSONC)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "pnpm").write_text(PNPM_STUB)
+    (bin_dir / "pnpm").chmod(0o755)
+    return package, bin_dir, tmp_path / "stub.log"
+
+
+def run_deploy(package, bin_dir, log, env_overrides):
+    env = {"PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "STUB_LOG": str(log)}
+    env.update(env_overrides)
+    return subprocess.run(
+        ["bash", str(SCRIPT), str(package)], env=env, capture_output=True, text=True, cwd=package.parent
+    )
+
+
+@pytest.mark.parametrize("with_predeploy", [True, False])
+def test_deploy_runs_predeploy_then_puts_secrets_then_deploys_in_order(workspace, with_predeploy):
+    package, bin_dir, log = workspace
+    if with_predeploy:
+        (package / "scripts/predeploy.sh").write_text(PREDEPLOY)
+
+    result = run_deploy(package, bin_dir, log, SECRETS)
+
+    assert result.returncode == 0, result.stderr
+    expected = ["pnpm exec wrangler d1 migrations apply AUTH_DB --remote"] if with_predeploy else []
+    expected += [f"secret-put {name} {value}" for name, value in SECRETS.items()]
+    expected.append("pnpm exec wrangler deploy")
+    assert log.read_text().splitlines() == expected
+
+
+def test_missing_secret_fails_before_any_call_and_never_echoes_values(workspace):
+    package, bin_dir, log = workspace
+    result = run_deploy(package, bin_dir, log, {"WORKER_ALPHA": SECRETS["WORKER_ALPHA"]})
+
+    assert result.returncode != 0
+    assert "WORKER_BETA" in result.stderr
+    assert not log.exists()
+    for value in SECRETS.values():
+        assert value not in result.stdout + result.stderr
+
+
+def test_secret_values_are_not_echoed_on_success(workspace):
+    package, bin_dir, log = workspace
+    result = run_deploy(package, bin_dir, log, SECRETS)
+
+    assert result.returncode == 0, result.stderr
+    for value in SECRETS.values():
+        assert value not in result.stdout + result.stderr
+
+
+def test_failing_predeploy_stops_before_any_secret_is_written(workspace):
+    package, bin_dir, log = workspace
+    (package / "scripts/predeploy.sh").write_text("#!/usr/bin/env bash\nexit 3\n")
+
+    result = run_deploy(package, bin_dir, log, SECRETS)
+
+    assert result.returncode != 0
+    assert not log.exists()

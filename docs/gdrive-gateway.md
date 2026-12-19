@@ -78,18 +78,20 @@ reduced to allowlisted reasons.
 
 ## Manual release
 
-After the owner confirms prerequisites and approves a release, dispatch
-**Deploy Google Drive gateway** on `main`. There is no revision input: the
-workflow checks out the SHA captured by the dispatch. It runs the frozen
-install, type generation, package tests, type checks and a
-dummy-config dry run before the protected deployment job receives secrets.
-Releases are serialized. The deployment job rechecks the current remote `main`
-SHA after approval; if it changed, start a new dispatch rather than rerunning
-the stale one. Main can still advance between this check and the deployment;
-coordinate merges during the release window.
+Release with the **Deploy Cloudflare Worker** workflow on `main`, option
+`gdrive-gateway`, after the owner prerequisites above are in place. The shared
+procedure, including the main-SHA check and the environment approval, is in
+[Cloudflare Worker release](cloudflare-workers-release.md).
 
-The workflow validates all credentials before syncing the four Worker secrets,
-then deploys. For local development, supply `GDRIVE_ARTIFACT_ROOT_FOLDER_ID`,
+Gdrive specifics:
+
+- The deployment uses the `gdrive-gateway-production` environment and its six
+  secrets. The Worker secrets are the four Drive secrets; the Cloudflare token and
+  account ID are used for the deployment itself.
+- The package's `scripts/predeploy.sh` checks that `GDRIVE_ARTIFACT_ROOT_FOLDER_ID`
+  is a bare Drive ID before the Worker deploys.
+
+For local development, supply `GDRIVE_ARTIFACT_ROOT_FOLDER_ID`,
 `GDRIVE_CLIENT_ID`, `GDRIVE_CLIENT_SECRET`, and `GDRIVE_REFRESH_TOKEN` in the
 gitignored `artifact-cf/gdrive-gateway/.dev.vars`. Never commit credentials.
 

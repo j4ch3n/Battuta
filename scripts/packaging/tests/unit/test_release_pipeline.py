@@ -57,3 +57,36 @@ def test_supabase_dry_runs_in_ci_and_deploys_manually_from_main():
     assert not any(job.get("uses") == "./.github/workflows/supabase-deploy.yml" for job in release_jobs.values())
     assert "deploy-supabase" not in release_jobs["promote"]["needs"]
 
+
+
+def test_cloudflare_worker_deploy_is_manual_main_only_and_serialized():
+    workflow = yaml.safe_load((ROOT / ".github/workflows/deploy-cloudflare-worker.yml").read_text())
+    triggers = workflow.get("on") or workflow[True]
+    assert list(triggers) == ["workflow_dispatch"]
+
+    option = triggers["workflow_dispatch"]["inputs"]["option"]
+    assert option["type"] == "choice"
+    assert option["required"] is True
+    assert option["options"]
+
+    assert workflow["concurrency"]["group"] == "cloudflare-worker-production"
+    assert workflow["concurrency"]["cancel-in-progress"] is False
+
+    jobs = workflow["jobs"]
+    assert jobs["deploy"]["environment"] == "${{ inputs.option }}-production"
+    assert "verify" in jobs["deploy"]["needs"]
+    for job in ("verify", "deploy"):
+        assert "github.event_name == 'workflow_dispatch'" in jobs[job]["if"]
+        assert "github.ref == 'refs/heads/main'" in jobs[job]["if"]
+
+    packages_steps = [step for step in jobs["verify"]["steps"] if step.get("id") == "packages"]
+    assert len(packages_steps) == 1
+    case_script = packages_steps[0]["run"]
+    for choice in option["options"]:
+        assert f"{choice})" in case_script
+
+    deploy_steps = jobs["deploy"]["steps"]
+    assert any("git/ref/heads/main" in step.get("run", "") for step in deploy_steps)
+    deploy_runs = [step["run"] for step in deploy_steps if "deploy-worker.sh" in step.get("run", "")]
+    assert len(deploy_runs) == 1
+    assert 'for package in $PACKAGES' in deploy_runs[0]
