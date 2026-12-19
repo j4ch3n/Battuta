@@ -54,6 +54,9 @@ gateway, not to the app. An app's own domain data lives in its app database.
    `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `AUTH_MASTER_SECRET`,
    `OAUTH_PROXY_SECRET`, `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
    `AUTH_MASTER_SECRET` and `OAUTH_PROXY_SECRET` must be different values.
+   The Cloudflare token needs Account → Workers Scripts → Edit, Account → D1 → Edit
+   (migrations on `auth-db`), and Zone → Workers Routes → Edit on the public domain's
+   zone (the `auth.<public domain>` custom domain).
 3. In Google Cloud Console, add the redirect URI
    `https://auth.<public domain>/api/auth/callback/google` and publish the consent
    screen. In Testing mode, only listed test users can sign in.
