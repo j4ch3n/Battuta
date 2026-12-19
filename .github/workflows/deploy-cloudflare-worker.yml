@@ -121,6 +121,8 @@ jobs:
           GDRIVE_CLIENT_ID: ${{ secrets.GDRIVE_CLIENT_ID }}
           GDRIVE_CLIENT_SECRET: ${{ secrets.GDRIVE_CLIENT_SECRET }}
           GDRIVE_REFRESH_TOKEN: ${{ secrets.GDRIVE_REFRESH_TOKEN }}
+          AUTH_DB_ID: ${{ vars.AUTH_DB_ID }}
+          BATTUTA_PUBLIC_ARTIFACT_BASE_URL: ${{ vars.BATTUTA_PUBLIC_ARTIFACT_BASE_URL }}
           AUTH_MASTER_SECRET: ${{ secrets.AUTH_MASTER_SECRET }}
           OAUTH_PROXY_SECRET: ${{ secrets.OAUTH_PROXY_SECRET }}
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}

@@ -50,18 +50,23 @@ sign-in.
 
 ## Owner prerequisites
 
-1. Create the D1 database, then replace the placeholders in the two Worker configs.
-   None of these values is secret:
+1. Fresh start only: create the D1 database once, before the first release, and keep
+   its ID. Later releases reuse it; never create it again, because it holds every
+   app's users:
 
    ```sh
    pnpm exec wrangler d1 create auth-db
    ```
 
-   - `artifact-cf/auth-gateway/wrangler.jsonc`: `database_id` (the new ID),
-     `PUBLIC_DOMAIN` (the public apps' domain) and `AUTH_CALLBACK_ORIGIN`
-     (`https://auth.<public domain>`).
-   - `artifact-cf/auth-callback/wrangler.jsonc`: the custom domain
-     `auth.<public domain>`.
+   The Worker configs hold no deployment values. The deploy script fills them from
+   two environment values, neither of them secret:
+   - `AUTH_DB_ID`: the new database ID.
+   - `BATTUTA_PUBLIC_ARTIFACT_BASE_URL`: the public apps' origin, the same value
+     `battuta-artifact` uses. Its host becomes `PUBLIC_DOMAIN`, and the callback
+     host is `auth.<public domain>`.
+
+   For a release, add both as variables of the `auth-production` environment. For a
+   deploy by hand from the host, put them in `.env.prod`.
 
 2. Create the GitHub environment `auth-production`. Restrict it to `main`, require a
    reviewer, and add these secrets before the first release:
@@ -85,7 +90,8 @@ redirected to `auth.<public domain>/pending`.
 ## Activating users
 
 Each app's user table has an `enabled` column (`1` or `0`). New users get the app's
-`default_user_active` value. Run admin SQL against the shared database. Dates are ISO 8601 text, so "now" is
+`default_user_active` value. Run admin SQL against the shared database from a folder
+with no Wrangler config, so `wrangler` finds `auth-db` by name. Dates are ISO 8601 text, so "now" is
 `strftime('%Y-%m-%dT%H:%M:%fZ','now')`. Substitute the app slug in table names.
 
 ```sh

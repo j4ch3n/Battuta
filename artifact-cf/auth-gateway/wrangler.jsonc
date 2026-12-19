@@ -12,13 +12,13 @@
 		{
 			"binding": "AUTH_DB",
 			"database_name": "auth-db",
-			"database_id": "00000000-0000-0000-0000-000000000000",
+			"database_id": "${AUTH_DB_ID}",
 			"migrations_dir": "migrations",
 		},
 	],
 	"vars": {
-		"PUBLIC_DOMAIN": "example.com",
-		"AUTH_CALLBACK_ORIGIN": "https://auth.example.com",
+		"PUBLIC_DOMAIN": "${PUBLIC_DOMAIN}",
+		"AUTH_CALLBACK_ORIGIN": "https://auth.${PUBLIC_DOMAIN}",
 	},
 	"secrets": {
 		"required": ["AUTH_MASTER_SECRET", "OAUTH_PROXY_SECRET", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"],

@@ -24,6 +24,9 @@ PNPM_STUB = """#!/usr/bin/env bash
 set -euo pipefail
 if [[ "$1 $2 $3" == "exec wrangler secret" ]]; then
   printf 'secret-put %s %s\\n' "$5" "$(cat)" >> "$STUB_LOG"
+elif [[ "$1 $2 $3" == "exec wrangler deploy" ]]; then
+  printf 'pnpm exec wrangler deploy\\n' >> "$STUB_LOG"
+  cp "$5" "$STUB_LOG.deployed-config"
 else
   printf 'pnpm %s\\n' "$*" >> "$STUB_LOG"
 fi
@@ -32,6 +35,14 @@ fi
 PREDEPLOY = """#!/usr/bin/env bash
 set -euo pipefail
 pnpm exec wrangler d1 migrations apply AUTH_DB --remote
+"""
+
+MARKED_JSONC = """{
+  "name": "worker-under-test",
+  "d1_databases": [{ "binding": "DB", "database_id": "${WORKER_DB_ID}" }],
+  "vars": { "ORIGIN": "https://auth.${PUBLIC_DOMAIN}" },
+  "secrets": { "required": ["WORKER_ALPHA"] },
+}
 """
 
 
@@ -98,3 +109,38 @@ def test_failing_predeploy_stops_before_any_secret_is_written(workspace):
 
     assert result.returncode != 0
     assert not log.exists()
+
+
+def test_markers_are_filled_from_the_environment_and_the_filled_config_is_removed(workspace):
+    package, bin_dir, log = workspace
+    (package / "wrangler.jsonc").write_text(MARKED_JSONC)
+
+    result = run_deploy(package, bin_dir, log, {
+        "WORKER_ALPHA": "alpha-value-123", "WORKER_DB_ID": "db-123",
+        "BATTUTA_PUBLIC_ARTIFACT_BASE_URL": "https://apps.example.org",
+    })
+
+    assert result.returncode == 0, result.stderr
+    deployed = Path(f"{log}.deployed-config").read_text()
+    assert '"database_id": "db-123"' in deployed
+    assert '"ORIGIN": "https://auth.apps.example.org"' in deployed
+    assert "${" not in deployed
+    assert not (package / "wrangler.deploy.jsonc").exists()
+    assert "${WORKER_DB_ID}" in (package / "wrangler.jsonc").read_text()
+
+
+@pytest.mark.parametrize("missing", ["WORKER_DB_ID", "BATTUTA_PUBLIC_ARTIFACT_BASE_URL"])
+def test_a_missing_marker_value_fails_before_any_call(workspace, missing):
+    package, bin_dir, log = workspace
+    (package / "wrangler.jsonc").write_text(MARKED_JSONC)
+    env = {"WORKER_ALPHA": "alpha-value-123", "WORKER_DB_ID": "db-123",
+           "BATTUTA_PUBLIC_ARTIFACT_BASE_URL": "https://apps.example.org"}
+    del env[missing]
+
+    result = run_deploy(package, bin_dir, log, env)
+
+    assert result.returncode != 0
+    assert not log.exists()
+    assert not (package / "wrangler.deploy.jsonc").exists()
+    assert "alpha-value-123" not in result.stdout + result.stderr
+

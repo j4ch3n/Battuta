@@ -166,3 +166,6 @@ dist
 !.env.example
 .wrangler/
 /worker-configuration.d.ts
+
+# Filled-in config written and removed by scripts/cloudflare/deploy-worker.sh
+wrangler.deploy.jsonc

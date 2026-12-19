@@ -38,6 +38,12 @@ during the release window.
   missing, and pipes each value to `wrangler secret put`. It never prints values.
 - The environment supplies only its own secrets; the workflow passes every known
   name and the empty ones are ignored.
+- Deployment values stay out of the repository. A `${NAME}` marker in a package's
+  `wrangler.jsonc` is filled from the environment into a temporary
+  `wrangler.deploy.jsonc` used for the whole deploy and then removed. A missing value
+  stops the release before anything changes. `PUBLIC_DOMAIN` defaults to the host of
+  `BATTUTA_PUBLIC_ARTIFACT_BASE_URL`. The workflow passes these from the environment's
+  variables (`vars`), not its secrets.
 - A package's `scripts/predeploy.sh` runs before any of its secrets are written.
   `gdrive-gateway` checks its root folder ID format; `auth-gateway` applies pending D1
   migrations to `AUTH_DB`. A failing hook stops the release before secrets change.
