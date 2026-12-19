@@ -24,7 +24,8 @@ class Metadata(BaseModel):
 
 
 def relative_path(value: str) -> str:
-    if not value or any(not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_. -]*", part) for part in value.split("/")):
+    # `$` is allowed for file-based route params, such as TanStack's `$id.tsx` and catch-all `$.ts`.
+    if not value or any(not re.fullmatch(r"[A-Za-z0-9_$][A-Za-z0-9_.$ -]*", part) for part in value.split("/")):
         raise ArtifactError(f"Invalid relative file path: {value}")
     return value
 

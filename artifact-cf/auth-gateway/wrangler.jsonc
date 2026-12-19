@@ -12,13 +12,13 @@
 		{
 			"binding": "AUTH_DB",
 			"database_name": "auth-db",
-			"database_id": "00000000-0000-0000-0000-000000000000",
+			"database_id": "0c0bc2a3-54ac-4b9b-9007-b66530816905",
 			"migrations_dir": "migrations",
 		},
 	],
 	"vars": {
-		"PUBLIC_DOMAIN": "example.com",
-		"AUTH_CALLBACK_ORIGIN": "https://auth.example.com",
+		"PUBLIC_DOMAIN": "fiscum.co.uk",
+		"AUTH_CALLBACK_ORIGIN": "https://auth.fiscum.co.uk",
 	},
 	"secrets": {
 		"required": ["AUTH_MASTER_SECRET", "OAUTH_PROXY_SECRET", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"],

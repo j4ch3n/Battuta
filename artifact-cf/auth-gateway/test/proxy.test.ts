@@ -107,4 +107,12 @@ describe('callback host', () => {
 		expect(hasSessionCookie(forwarded)).toBe(false);
 		expect(cookieHeader(forwarded)).not.toContain('session_token');
 	});
+
+	it('sends a callback without valid state to the pending page', async () => {
+		const forwarded = await callbackGateway().fetch(
+			new Request(`${CALLBACK_ORIGIN}/api/auth/callback/google?code=x&state=forged`, { redirect: 'manual' }),
+		);
+		expect(forwarded.status).toBe(302);
+		expect(new URL(forwarded.headers.get('location') ?? '').href.startsWith(`${CALLBACK_ORIGIN}/pending`)).toBe(true);
+	});
 });
