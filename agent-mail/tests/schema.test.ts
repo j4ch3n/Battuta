@@ -7,6 +7,7 @@ import {
   SendArguments,
   sendRequest,
   replyRequest,
+  StoredMessage,
   validate,
   type Message,
 } from "../schemas.ts";
@@ -133,6 +134,64 @@ test("injected JSON includes current and parent composite references", () => {
   });
   assert.equal(packed.response_due, null);
   assert.equal(envelope({ ...message, in_reply_to: null }).in_reply_to, null);
+});
+
+// Herald (a separate package) mails a flat {project, objective, body?} chat from sender "herald".
+// These rows are package-local, contract-faithful copies of that wire shape; both Herald
+// completion kinds map into the existing strict content, with no native kind/intent field.
+const heraldRow = (heraldContent: Record<string, unknown>): Record<string, unknown> => ({
+  conversation_id: randomUUID(),
+  id: "c9e13a5d6f84",
+  sender: "herald",
+  recipient: "manager",
+  message_type: "chat",
+  delivery: "steer",
+  content: heraldContent,
+  status: "created",
+  in_reply_to: null,
+  response_due: null,
+  created_at: "2026-12-21T10:00:00Z",
+  read_at: null,
+  replied_at: null,
+});
+const header = "[Herald job=demo id=job_1 run=run_1 drill=demo kind=script]";
+const context = JSON.stringify({ q: 'say "hi"\\n', lines: "a\nb", uni: "✅ 🚀 中" });
+
+test.each([
+  [
+    "message",
+    { project: "atlas", objective: "Herald: demo (demo)", body: `${header}\nAll green.` },
+  ],
+  ["command", { project: "atlas", objective: "Recheck PR 12", body: `${header}\n${context}` }],
+  ["command without context", { project: "atlas", objective: "Recheck PR 12", body: header }],
+  [
+    "limits (UTF-16 units)",
+    {
+      project: "p".repeat(200),
+      objective: "o".repeat(2000),
+      body: `${header}\n${"🚀".repeat(1950)}`,
+    },
+  ],
+])(
+  "Herald %s mail satisfies the strict stored contract and keeps its body",
+  (_name, heraldContent) => {
+    const row = validate(StoredMessage, heraldRow(heraldContent));
+    assert.deepEqual(envelope(row).content, heraldContent);
+    const wire = JSON.parse(JSON.stringify(envelope(row))) as { content: { body: string } };
+    assert.equal(wire.content.body, heraldContent.body);
+    assert.equal(envelope(row).response_due, null);
+  },
+);
+
+test.each([
+  ["a native kind field", { kind: "command" }],
+  ["a native intent field", { intent: "command" }],
+  ["a native context field", { context: { a: 1 } }],
+  ["an over-long body", { body: "x".repeat(4001) }],
+  ["an over-long objective", { objective: "o".repeat(2001) }],
+])("stored contract still rejects Herald content with %s", (_name, extra) => {
+  const heraldContent = { project: "atlas", objective: "Recheck PR 12", body: header, ...extra };
+  assert.throws(() => envelope(validate(StoredMessage, heraldRow(heraldContent))));
 });
 
 test("one role-independent schema requires explicit requests and evidence-backed completion", () => {

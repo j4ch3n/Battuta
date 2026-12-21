@@ -2,12 +2,21 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import datetime, timezone
 from typing import Annotated, Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from croniter import croniter
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 from battuta_herald.config import JOB_NAME_PATTERN, DRILL_ID_PATTERN
 
@@ -47,19 +56,86 @@ class DecisionResult(BaseModel):
     notify_probability: float = Field(ge=0, le=1)
 
 
+CompletionKind = Literal["message", "command"]
+NonBlankText = Annotated[str, Field(pattern=r"\S")]
+CompletionContext = str | dict[str, Any]
+# Reserved job-params key: per-invocation completion input for `prompt` drills.
+PROMPT_COMPLETION_PARAM = "herald_completion"
+
+
+class MessageCompletion(BaseModel):
+    """Completion that delivers plain message text."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["message"]
+    message: NonBlankText
+
+
+class CommandCompletion(BaseModel):
+    """Completion that delivers an objective for the recipient, with optional context."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["command"]
+    objective: NonBlankText
+    context: CompletionContext | None = None
+
+
+Completion = Annotated[MessageCompletion | CommandCompletion, Field(discriminator="kind")]
+_COMPLETION = TypeAdapter(Completion)
+
+
+def parse_completion(raw: Mapping[str, Any]) -> MessageCompletion | CommandCompletion:
+    """Check kind, required fields and shape of one typed completion. This is the only check."""
+    if not isinstance(raw, Mapping):
+        raise ValueError("completion must be an object")
+    try:
+        return _COMPLETION.validate_python(dict(raw))
+    except ValidationError as exc:
+        raise ValueError(
+            "; ".join(f"{'.'.join(map(str, e['loc'])) or 'completion'}: {e['msg']}" for e in exc.errors())
+        ) from None
+
+
 class InvokeResult(BaseModel):
-    """Structured return contract for `async def invoke(ctx, params)`."""
+    """Structured return contract for `async def invoke(ctx, params)`.
+
+    `kind` selects a typed completion: `message` requires `message`; `command` requires
+    `objective` and accepts `context` (text or a JSON object). Without `kind` the result is
+    legacy: `message`, then `data`, then `objective` supply the notification text.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
     status: Literal["ok", "error"] = "ok"
     notify: bool | None = None
+    kind: CompletionKind | None = None
     objective: str | None = None
     message: str | None = None
+    context: CompletionContext | None = None
     data: dict[str, Any] | None = None
     error_code: str | None = None
     stop: bool = False
     delivery: DeliveryMode | None = None
+
+    @model_validator(mode="after")
+    def _check_completion(self) -> InvokeResult:
+        # Silent (notify=false) and error results deliver nothing, so they stay as lenient as before.
+        if self.status != "ok" or self.notify is False:
+            return self
+        if self.kind is None:
+            if self.context is not None:
+                raise ValueError("context requires kind='command'")
+            return self
+        fields = {
+            "kind": self.kind,
+            "message": self.message,
+            "objective": self.objective,
+            "context": self.context,
+        }
+        parse_completion({k: v for k, v in fields.items() if v is not None})
+        return self
 
 
 class CronSchedule(BaseModel):

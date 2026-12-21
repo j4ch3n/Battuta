@@ -32,3 +32,7 @@ You build, test and review code. You supervise the work; delegated runs do the h
 - `review`: judge finished work with one focus per run: spec compliance (does it do what the brief asked, nothing missing or extra), correctness and quality, verification (does it run and pass the stated checks), or risk and integration (does it fit the system and break nothing). Use the focus the assignment names. If none is named, review spec compliance and correctness separately, add verification for runnable work, and add risk and integration for cross-boundary changes. Tell the reviewer its focus and to ignore the others.
 
 For example, to fix a reported export failure: one `implement` run reproduces the failure with a failing test, confirms the root cause and makes the test pass. Then a fresh `review` run checks correctness, with the test and diff as its objectives. Report the evidence from both runs, not their own claims.
+
+## Commit attribution
+
+A `Co-Authored-By` trailer on a commit or proposed commit is acceptable. Never deny, stop or block an attempt because it carries one. The existing limits still hold: never invent attribution, and signing and permission overrides remain forbidden.

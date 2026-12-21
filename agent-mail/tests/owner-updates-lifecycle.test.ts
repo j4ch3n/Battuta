@@ -536,3 +536,102 @@ describe("non-CoS isolation", () => {
     assert.equal(manager.ledger().length, 0);
   });
 });
+
+// Herald is a separate package; these rows copy its wire shape (sender "herald", flat
+// {project, objective, body}, no reply obligation). Completion kinds are mapped into the
+// existing content, so receipt needs no new handling and never reaches Telegram or the ledger.
+describe("Herald mail receipt", () => {
+  const header = "[Herald job=demo id=job_1 run=run_1 drill=demo kind=script]";
+  const structured = JSON.stringify({ q: 'say "hi"\\n', lines: "a\nb", uni: "✅ 🚀 中" });
+  const mapped = {
+    message: { project: "atlas", objective: "Herald: demo (demo)", body: `${header}\nAll green.` },
+    command: { project: "atlas", objective: "Recheck PR 12", body: `${header}\n${structured}` },
+  };
+  const sendHerald = (recipient: string, body: Record<string, unknown>, delivery = "queue") =>
+    fake.mail({
+      operation: "send",
+      sender_role: "herald",
+      recipient_role: recipient,
+      conversation_id: randomUUID(),
+      message_type: "chat",
+      content: body,
+      delivery,
+      response_due_minutes: null,
+    }).data as Row;
+
+  test.each([
+    ["message", "cos", "queue"],
+    ["command", "cos", "steer"],
+    ["message", "manager", "steer"],
+    ["command", "manager", "queue"],
+  ] as const)(
+    "%s mail to %s (%s) is delivered once to the intended role with content intact",
+    async (kind, recipient, delivery) => {
+      const other = recipient === "cos" ? "manager" : "cos";
+      const row = sendHerald(recipient, mapped[kind], delivery);
+      const bystander = session(other);
+      await bystander.start();
+      assert.equal(bystander.messages.length, 0);
+      const target = session(recipient);
+      await target.start();
+
+      assert.equal(target.messages.length, 1);
+      const [message] = target.messages;
+      assert.deepEqual(message.details.message_ref, ref(row));
+      const packed = JSON.parse(message.content) as {
+        sender: string;
+        recipient: string;
+        message_type: string;
+        response_due: string | null;
+        in_reply_to: unknown;
+        content: Record<string, unknown>;
+        owner_update?: string;
+      };
+      assert.equal(packed.sender, "herald");
+      assert.equal(packed.recipient, recipient);
+      assert.equal(packed.message_type, "chat");
+      assert.equal(packed.response_due, null);
+      assert.equal(packed.in_reply_to, null);
+      assert.deepEqual(packed.content, mapped[kind]);
+      assert.equal(packed.owner_update, recipient === "cos" ? "none" : undefined);
+      assert.equal(message.details.owner_update, recipient === "cos" ? "none" : undefined);
+      assert.deepEqual((target.pi.sendMessage.mock.calls[0] as unknown[])[1], {
+        triggerTurn: true,
+        deliverAs: delivery === "steer" ? "steer" : "followUp",
+      });
+
+      await target.accept(message);
+      assert.equal(fake.find(ref(row))?.status, "read");
+    },
+  );
+
+  test.each(["message", "command"] as const)(
+    "CoS settles a %s mail with no owner-update obligation or forced turn",
+    async (kind) => {
+      sendHerald("cos", mapped[kind]);
+      const cos = session("cos");
+      await cos.start();
+      await cos.accept(cos.messages[0]);
+      cos.say("<!-- internal -->");
+
+      assert.equal(await cos.settle(), undefined);
+      assert.equal(cos.ledger().length, 0);
+      onlyMailDeliveries(cos.messages);
+    },
+  );
+
+  test.each([
+    ["a native kind field", { kind: "command" }],
+    ["a native context field", { context: { a: 1 } }],
+  ])("a Herald row with %s is not delivered", async (_name, extra) => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      sendHerald("manager", { ...mapped.command, ...extra });
+      const manager = session("manager");
+      await manager.start();
+      assert.equal(manager.messages.length, 0);
+    } finally {
+      quiet.mockRestore();
+    }
+  });
+});
