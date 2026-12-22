@@ -1,6 +1,6 @@
 ---
 name: artifacts
-description: "Use when creating or revising a project-owned HTML page, web page, website, self-contained HTML file, explanation, report, diagram or slide deck, an interactive app, private or public, that keeps data in the browser or uploads large files, when asked to publish, when publishing or managing an artifact, or serving existing Markdown. A standalone hand-written HTML deliverable is not an acceptable substitute for this workflow."
+description: "Use when creating or revising a project-owned HTML page, web page, website, self-contained HTML file, explanation, report, diagram or slide deck, an interactive app, private or public, that keeps data in the browser or a database, signs users in with Google, or uploads large files, when asked to publish, when publishing or managing an artifact, or serving existing Markdown. A standalone hand-written HTML deliverable is not an acceptable substitute for this workflow."
 ---
 
 # Artifacts
@@ -29,7 +29,8 @@ Use research for missing evidence and draft-writing for substantial text draftin
    the `notebooklm` skill. Do not invent an action for a learning request.
 3. Choose the kind. Use `static` (the default) for pages that only show content.
    Use `app` for an interactive page: client routes, server functions, data kept in
-   the same browser, or large file upload through the `gdrive` gateway. Read
+   the same browser or a database, Google sign-in on a public app, or large file
+   upload through the `gdrive` gateway. Read
    [app](references/app.md) for an app. An app is private by default; add
    `--subdomain` only for a public app, with the owner's explicit approval. If it is
    unclear, use `static` and say so. Check the request against the capability table below.
@@ -54,20 +55,27 @@ Use research for missing evidence and draft-writing for substantial text draftin
    After publishing, check the result as [verification](references/verification.md)
    describes.
 
-## App capabilities
+## Capabilities
 
-Apps support only the capabilities in this table. Decline the other requests, and
-say what apps can do instead. Do not promise a date for an unsupported capability.
+Each capability is available on the surfaces marked Yes. Gateways and the database
+are opt-in: enable only what the content needs, with the flag shown. Apps support only
+the capabilities in this table. For anything else, say what apps can do instead, and
+do not promise a date for an unsupported capability.
 
-| Supported now                                                      | Not supported (decline)                                                            |
-| ------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
-| Interactive pages, client routes, server functions without storage | Sign-in, user accounts, auth                                                       |
-| Data kept in one browser (localStorage, cookies)                   | Shared or cross-device data (database persistence)                                 |
-| Large file upload/download through the shared `gdrive` gateway     | Bucket/object storage other than the gdrive gateway, queues, scheduled jobs, email |
-| Open-source packages (catalog first), bundled                      | Anything needing secrets or third-party API keys                                   |
+| Capability                                                            | Static page | Private app | Public app | Enable with                          |
+| --------------------------------------------------------------------- | ----------- | ----------- | ---------- | ------------------------------------ |
+| Pages, figures and open-source libraries (catalog first), bundled     | Yes         | Yes         | Yes        | Default; `--vendor` at `init`        |
+| Client routes and server functions without storage                    | No          | Yes         | Yes        | `init --kind app`                    |
+| Data kept in one browser (localStorage, cookies)                      | No          | Yes         | Yes        | `init --kind app`                    |
+| Database shared across visits and devices (D1)                        | No          | Yes         | Yes        | `init --kind app --database`         |
+| Large file upload and download (`gdrive` gateway)                     | No          | Yes         | Yes        | `--gateway gdrive`                   |
+| Google sign-in and `currentUser()` (`auth` gateway)                   | No          | No          | Yes        | `--gateway auth` with `--subdomain`  |
 
-The `gdrive` gateway is for large files, not app data. Public apps may bind it too;
-see [gateways](references/gateways.md).
+Not supported (decline): queues, scheduled jobs, email, object storage other than the
+`gdrive` gateway, and anything that needs secrets or third-party API keys.
+
+The `gdrive` gateway stores large files, not app data; use the app's database for
+shared records. Gateways are described in [gateways](references/gateways.md).
 
 ## Libraries and data
 

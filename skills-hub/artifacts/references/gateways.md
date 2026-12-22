@@ -7,8 +7,8 @@ bindings yourself.
 ## Google Drive (`env.GDRIVE`)
 
 Use it for large file upload and download only, bound with `--gateway gdrive`. It
-is not app data storage: the browser keeps small app data, and a database is not
-available yet. A public app may bind it too.
+is not app data storage: keep small values in the browser, and shared records in the
+app's database (`--database`). A public app may bind it too.
 
 Call the binding from server code in `src/server/`:
 
