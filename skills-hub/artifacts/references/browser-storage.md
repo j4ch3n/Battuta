@@ -1,0 +1,23 @@
+# Browser storage
+
+Use browser storage to keep small values, such as a checklist or preferences, in the
+reader's own browser. Available to private and public apps (`init --kind app`).
+
+## Pattern
+
+Use the starter's pattern: `usehooks-ts` `useLocalStorage` with
+`initializeWithValue: false`, and a key built from the base path. The starter's
+`storageKey(import.meta.env.BASE_URL, name)` helper builds the key.
+
+```tsx
+const [items, setItems] = useLocalStorage(storageKey(import.meta.env.BASE_URL, "items"), []);
+```
+
+## Rules
+
+- Data stays in one browser. Another browser or person starts empty. Say so to the
+  reader. Do not promise shared or cross-device data; use the [database](database.md).
+- Private apps share one origin with other apps. Keep the base-path prefix so keys
+  do not collide.
+- Keep stored data small. Cookies follow the same one-browser limit.
+- Do not store large files in the browser. Use [gdrive](gdrive.md).

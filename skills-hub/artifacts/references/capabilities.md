@@ -109,8 +109,9 @@ Call it from a component in an effect: `serverTime().then(setTime);`. The functi
 
 ### App: data the user supplies
 
-- **Small values:** keep them in this browser with the `useLocalStorage` pattern. See [app](app.md#saving-data-in-the-browser).
-- **Large files:** upload and download them through `env.GDRIVE` from server code. See [gateways](gateways.md).
+- **Small values:** keep them in this browser with the `useLocalStorage` pattern. See [browser storage](browser-storage.md).
+- **Shared records:** keep them in the app's D1 database. See [database](database.md).
+- **Large files:** upload and download them through `env.GDRIVE` from server code. See [large files](gdrive.md).
 
 ### Location data (maps)
 

@@ -1,7 +1,8 @@
 # Apps
 
 Use an app when the page must respond to the user: client routes, server
-functions, or data kept in the same browser. Otherwise use the default `static`
+functions, data kept in the same browser or a database, sign-in, or large file
+upload. Otherwise use the default `static`
 kind. An app is private by default. It is served only behind the private host's
 Cloudflare Access login. `--subdomain` makes it public; see [commands](commands.md).
 
@@ -32,17 +33,17 @@ not rename or move them.
 
 Built output is `_build/site/`. Its shell is `_build/site/index.html`.
 
-## Routes and server functions
+## Capabilities
 
-- Put pages in `src/routes/` (file-based TanStack routes). Mark each route
-  `ssr: false`. The shell must stay route-neutral: without the flag, unknown
-  deep links fail to hydrate.
-- Put server code in `src/server/`. Define each function with `createServerFn`
-  and check its input with `.validator()`. The example in the starter returns the
-  server time and stores nothing.
-- Server functions run in the app's Worker. A private app's server functions
-  reach the Worker only through the private link, behind Access. Browsers calling
-  them from another site are refused.
+Each capability has its own reference. Enable the ones the content needs with the
+flags in [the artifacts skill](../SKILL.md#capabilities).
+
+- [Routes and server functions](server-functions.md)
+- [Browser storage](browser-storage.md)
+- [Database (D1)](database.md)
+- [Large files (gdrive)](gdrive.md)
+- [Google sign-in (auth)](sign-in.md)
+- [Data and asset files](static-files.md)
 
 ## `cloudflare.config.ts`
 
@@ -58,19 +59,6 @@ and rejects any build whose output differs from them:
 Do not set these keys. Build fails when the resolved Worker config differs from
 what battuta-artifact expects.
 
-## Saving data in the browser
-
-Use the starter's pattern: `usehooks-ts` `useLocalStorage` with
-`initializeWithValue: false`, and a key built from the base path. The starter's
-`storageKey(import.meta.env.BASE_URL, name)` helper does this.
-
-- Data stays in one browser. Another browser or person starts empty. Say so to the
-  user. Do not promise shared or cross-device data.
-- Private apps share one origin with other apps. Keep the base-path prefix so
-  keys do not collide.
-- Keep stored data small. Cookies follow the same one-browser limit.
-- Do not store large files in the browser. Use the `gdrive` gateway instead.
-
 ## Packages
 
 Library and package choices are in [libraries and data](capabilities.md).
@@ -85,16 +73,6 @@ succeeds; the warning appears in `warnings` of the build output.
 - Prefer on-demand chunks (`import()`) over one large bundle.
 - For large media, use an existing, stable CDN URL instead of bundling the file.
   Do not load the app's own scripts from a CDN.
-
-## Gateways
-
-Bind `gdrive` only for large file upload and download, with `--gateway gdrive`.
-It is not app data storage. A public app may bind it too. The gateway's methods
-and trust rule are in [gateways](gateways.md).
-
-Bind `auth` with `--gateway auth` for Google sign-in. It needs a public app
-(`--subdomain`). The app gets the sign-in route, `currentUser()` and a sign-in
-button; see [gateways](gateways.md#sign-in-envauth).
 
 ## Preview
 
@@ -125,22 +103,6 @@ Build works on a temporary copy of the working folder. It:
 
 If a step fails, no version is kept and the error names the step. Fix that step
 and build again. Read `warnings` in the result, for example the size warning.
-
-## Database
-
-Add `--database` at `init --kind app` to give the app a D1 database. It is
-refused for static pages. Write schema changes in `migrations/` as new numbered
-files, such as `0002_notes.sql`. Use `db()` from `src/server/db.ts` to reach the
-database in server code.
-
-- Publish creates the database `battuta-app-<slug>`, or uses one of that name, and
-  applies the version's migrations before it deploys. A failed migration returns
-  `DEPLOY_FAILED` and the version stays a draft; fix the migration in a new version.
-- Migrations only add. Rollback switches code, not schema, so an earlier version
-  can run against a newer schema. Never edit or delete a migration that has been
-  published.
-- Preview applies the migrations to a local database on its own; it needs no
-  cloud access.
 
 ## Publish
 

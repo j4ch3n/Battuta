@@ -107,4 +107,4 @@ export function ModelView() {
 - Give every consequential view or control a labelled keyboard alternative.
 - Dispose the renderer, geometry and materials in cleanup. The `cancelled` flag stops a late model from attaching to a removed page.
 - Keep a text alternative. WebGL can fail.
-- A model the user uploads goes through the `gdrive` gateway and a server function. See [gateways](../gateways.md).
+- A model the user uploads goes through the `gdrive` gateway and a server function. See [large files](../gdrive.md).

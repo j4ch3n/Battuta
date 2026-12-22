@@ -57,25 +57,38 @@ Use research for missing evidence and draft-writing for substantial text draftin
 
 ## Capabilities
 
-Each capability is available on the surfaces marked Yes. Gateways and the database
-are opt-in: enable only what the content needs, with the flag shown. Apps support only
-the capabilities in this table. For anything else, say what apps can do instead, and
-do not promise a date for an unsupported capability.
+Each capability is available on the surfaces marked Yes. Read the capability's
+reference before using it. Apps support only the capabilities in this table. For
+anything else, say what apps can do instead, and do not promise a date for an
+unsupported capability.
 
-| Capability                                                            | Static page | Private app | Public app | Enable with                          |
-| --------------------------------------------------------------------- | ----------- | ----------- | ---------- | ------------------------------------ |
-| Pages, figures and open-source libraries (catalog first), bundled     | Yes         | Yes         | Yes        | Default; `--vendor` at `init`        |
-| Client routes and server functions without storage                    | No          | Yes         | Yes        | `init --kind app`                    |
-| Data kept in one browser (localStorage, cookies)                      | No          | Yes         | Yes        | `init --kind app`                    |
-| Database shared across visits and devices (D1)                        | No          | Yes         | Yes        | `init --kind app --database`         |
-| Large file upload and download (`gdrive` gateway)                     | No          | Yes         | Yes        | `--gateway gdrive`                   |
-| Google sign-in and `currentUser()` (`auth` gateway)                   | No          | No          | Yes        | `--gateway auth` with `--subdomain`  |
+Gateways and the database are opt-in: enable only what the content needs, with the
+flag shown.
+
+| Capability                              | Static page | Private app | Public app | Enable with                                 | Reference                                                              |
+| --------------------------------------- | ----------- | ----------- | ---------- | ------------------------------------------- | ---------------------------------------------------------------------- |
+| Pages, figures and text                 | Yes         | Yes         | Yes        | Default                                     | This skill                                                             |
+| Data and asset files                    | Yes         | Yes         | Yes        | `build --file` (static); `public/` (app)    | [static files](references/static-files.md)                             |
+| Client routes and server functions      | No          | Yes         | Yes        | `init --kind app`                           | [server functions](references/server-functions.md)                     |
+| Data kept in one browser                | No          | Yes         | Yes        | `init --kind app`                           | [browser storage](references/browser-storage.md)                       |
+| Shared records (D1 database)            | No          | Yes         | Yes        | `init --kind app --database`                | [database](references/database.md)                                     |
+| Large file upload and download          | No          | Yes         | Yes        | `--gateway gdrive`                          | [large files](references/gdrive.md)                                    |
+| Google sign-in and `currentUser()`      | No          | No          | Yes        | `--gateway auth` with `--subdomain`         | [sign-in](references/sign-in.md)                                       |
+| Standard charts                         | Yes         | Yes         | Yes        | `--vendor chartjs`                          | [Chart.js](references/dependencies/chartjs.md)                         |
+| 3D scenes                               | Yes         | Yes         | Yes        | `--vendor three`                            | [Three.js](references/dependencies/three.md)                           |
+| Flowcharts and sequence diagrams        | Yes         | Yes         | Yes        | `--vendor mermaid`                          | [Mermaid](references/dependencies/mermaid.md)                          |
+| Flowchart or state status and replay    | Yes         | Yes         | Yes        | `--vendor live-diagram`                     | [live-diagram](references/dependencies/live-diagram.md)                |
+| Maps of places, routes and trails       | Yes         | Yes         | Yes        | `--vendor leaflet`; static also `add-map`   | [Leaflet](references/dependencies/leaflet.md)                          |
+| Image galleries and inspection          | Yes         | Yes         | Yes        | `--vendor photoswipe`                       | [PhotoSwipe](references/dependencies/photoswipe.md)                    |
+| Mathematical notation                   | Yes         | Yes         | Yes        | `--vendor katex`                            | [KaTeX](references/dependencies/katex.md)                              |
+| Motion on the author's own elements     | Yes         | Yes         | Yes        | `--vendor animejs`                          | [Anime.js](references/dependencies/animejs.md)                         |
+| Other open-source packages              | No          | Yes         | Yes        | App only: `pnpm add --save-exact`           | [libraries and data](references/capabilities.md#reuse-packages)        |
 
 Not supported (decline): queues, scheduled jobs, email, object storage other than the
 `gdrive` gateway, and anything that needs secrets or third-party API keys.
 
 The `gdrive` gateway stores large files, not app data; use the app's database for
-shared records. Gateways are described in [gateways](references/gateways.md).
+shared records. Gateways share one trust rule, described in [gateways](references/gateways.md).
 
 ## Libraries and data
 
