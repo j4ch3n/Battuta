@@ -11,7 +11,7 @@ Per-library recipes are in `dependencies/`. Libraries used together are in [inte
 | Where the code goes           | `index.js` (ES module)                                                                                                         | A React component. Hold the DOM node with `useRef`, create the library in `useEffect`, clean up on unmount |
 | Data the author writes        | Inline in `index.js`, or a JSON file added with `build --file`                                                                 | A `.ts` module or JSON under `src/`, imported directly                                                     |
 | Data computed at request time | Not available. A static page has no server code                                                                                | A server function (`createServerFn`). It stores nothing                                                    |
-| Data the user supplies        | No storage. Use an app to keep user data                                                                                       | Small values in this browser; large files through `gdrive`                                                 |
+| Data the user supplies        | No storage. Use an app to keep user data                                                                                       | Small values in this browser; shared records in the D1 database (`--database`); large files through `gdrive` |
 | Asset files (images, models)  | Added with `build --file`, fetched by relative URL. At most 25 MiB each when public                                            | In `public/`, fetched with the base path. Built output has a 20 MB soft budget                             |
 | Adding a library later        | Edit the import map and its companion `vendor/importmap.json` by hand, link the CSS, update the file list with `replace-files` | `pnpm add --save-exact`, copy the licence notice, import the CSS                                           |
 | When a library fails to load  | The CDN request fails and the library is missing. Keep the text or table so the page still reads                               | Bundled at build time. A missing package fails the build, not the visitor's page                           |
@@ -109,8 +109,9 @@ Call it from a component in an effect: `serverTime().then(setTime);`. The functi
 
 ### App: data the user supplies
 
-- **Small values:** keep them in this browser with the `useLocalStorage` pattern. See [app](app.md#saving-data-in-the-browser).
-- **Large files:** upload and download them through `env.GDRIVE` from server code. See [gateways](gateways.md).
+- **Small values:** keep them in this browser with the `useLocalStorage` pattern. See [browser storage](browser-storage.md).
+- **Shared records:** keep them in the app's D1 database. See [database](database.md).
+- **Large files:** upload and download them through `env.GDRIVE` from server code. See [large files](gdrive.md).
 
 ### Location data (maps)
 

@@ -9,7 +9,7 @@ battuta-artifact init sizing --project procurement --title "VRAM sizing" \
   --description "Sizing assumptions and evidence" --vendor chartjs --slug procurement-sizing --json
 ```
 
-`--kind static|app` selects the artifact kind; the default is `static`. `--database` (app only) gives the app a D1 database and `migrations/`; see [apps](app.md#database). `--vendor NAME` (repeatable) is required for `static`, with at least one, and optional for `app`. `--gateway NAME` (repeatable) and `--subdomain S` are accepted only with `app`. An app is private unless `--subdomain` is given. `--gateway auth` is refused without `--subdomain`. For an app, `init` runs `pnpm add --save-exact` for each selected vendor; without vendors it runs `pnpm install --frozen-lockfile`. See [apps](app.md) and [gateways](gateways.md).
+`--kind static|app` selects the artifact kind; the default is `static`. `--database` (app only) gives the app a D1 database and `migrations/`; see [database](database.md). `--vendor NAME` (repeatable) is required for `static`, with at least one, and optional for `app`. `--gateway NAME` (repeatable) and `--subdomain S` are accepted only with `app`. An app is private unless `--subdomain` is given. `--gateway auth` is refused without `--subdomain`. For an app, `init` runs `pnpm add --save-exact` for each selected vendor; without vendors it runs `pnpm install --frozen-lockfile`. See [apps](app.md), and the gateway references [large files](gdrive.md) and [sign-in](sign-in.md).
 
 ```sh
 battuta-artifact init notes --project procurement --title "Site notes" \

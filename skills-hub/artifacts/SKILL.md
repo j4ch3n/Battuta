@@ -1,6 +1,6 @@
 ---
 name: artifacts
-description: "Use when creating or revising a project-owned HTML page, web page, website, self-contained HTML file, explanation, report, diagram or slide deck, an interactive app, private or public, that keeps data in the browser or uploads large files, when asked to publish, when publishing or managing an artifact, or serving existing Markdown. A standalone hand-written HTML deliverable is not an acceptable substitute for this workflow."
+description: "Use when creating or revising a project-owned HTML page, web page, website, self-contained HTML file, explanation, report, diagram or slide deck, an interactive app, private or public, that keeps data in the browser or a database, signs users in with Google, or uploads large files, when asked to publish, when publishing or managing an artifact, or serving existing Markdown. A standalone hand-written HTML deliverable is not an acceptable substitute for this workflow."
 ---
 
 # Artifacts
@@ -29,7 +29,8 @@ Use research for missing evidence and draft-writing for substantial text draftin
    the `notebooklm` skill. Do not invent an action for a learning request.
 3. Choose the kind. Use `static` (the default) for pages that only show content.
    Use `app` for an interactive page: client routes, server functions, data kept in
-   the same browser, or large file upload through the `gdrive` gateway. Read
+   the same browser or a database, Google sign-in on a public app, or large file
+   upload through the `gdrive` gateway. Read
    [app](references/app.md) for an app. An app is private by default; add
    `--subdomain` only for a public app, with the owner's explicit approval. If it is
    unclear, use `static` and say so. Check the request against the capability table below.
@@ -54,20 +55,57 @@ Use research for missing evidence and draft-writing for substantial text draftin
    After publishing, check the result as [verification](references/verification.md)
    describes.
 
-## App capabilities
+## Capabilities
 
-Apps support only the capabilities in this table. Decline the other requests, and
-say what apps can do instead. Do not promise a date for an unsupported capability.
+Each capability is available on the surfaces marked Yes. Read the capability's
+reference before using it. Apps support only the capabilities in this table. For
+anything else, say what apps can do instead, and do not promise a date for an
+unsupported capability.
 
-| Supported now                                                      | Not supported (decline)                                                            |
-| ------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
-| Interactive pages, client routes, server functions without storage | Sign-in, user accounts, auth                                                       |
-| Data kept in one browser (localStorage, cookies)                   | Shared or cross-device data (database persistence)                                 |
-| Large file upload/download through the shared `gdrive` gateway     | Bucket/object storage other than the gdrive gateway, queues, scheduled jobs, email |
-| Open-source packages (catalog first), bundled                      | Anything needing secrets or third-party API keys                                   |
+Gateways and the database are opt-in: enable only what the content needs, with the
+flag shown.
 
-The `gdrive` gateway is for large files, not app data. Public apps may bind it too;
-see [gateways](references/gateways.md).
+| Capability                              | Static page | Private app | Public app | Enable with                                 | Reference                                                              |
+| --------------------------------------- | ----------- | ----------- | ---------- | ------------------------------------------- | ---------------------------------------------------------------------- |
+| Pages, figures and text                 | Yes         | Yes         | Yes        | Default                                     | This skill                                                             |
+| Data and asset files                    | Yes         | Yes         | Yes        | `build --file` (static); `public/` (app)    | [static files](references/static-files.md)                             |
+| Client routes and server functions      | No          | Yes         | Yes        | `init --kind app`                           | [server functions](references/server-functions.md)                     |
+| Light personal data in one browser      | No          | Yes         | Yes        | `init --kind app`                           | [browser storage](references/browser-storage.md)                       |
+| Shared records for several people (D1)  | No          | Yes         | Yes        | `init --kind app --database`                | [database](references/database.md)                                     |
+| Large files, or files the owner asks for in Drive | No | Yes      | Yes        | `--gateway gdrive`                          | [large files](references/gdrive.md)                                    |
+| Google sign-in and `currentUser()`      | No          | No          | Yes        | `--gateway auth` with `--subdomain`         | [sign-in](references/sign-in.md)                                       |
+| Standard charts                         | Yes         | Yes         | Yes        | `--vendor chartjs`                          | [Chart.js](references/dependencies/chartjs.md)                         |
+| 3D scenes                               | Yes         | Yes         | Yes        | `--vendor three`                            | [Three.js](references/dependencies/three.md)                           |
+| Flowcharts and sequence diagrams        | Yes         | Yes         | Yes        | `--vendor mermaid`                          | [Mermaid](references/dependencies/mermaid.md)                          |
+| Flowchart or state status and replay    | Yes         | Yes         | Yes        | `--vendor live-diagram`                     | [live-diagram](references/dependencies/live-diagram.md)                |
+| Maps of places, routes and trails       | Yes         | Yes         | Yes        | `--vendor leaflet`; static also `add-map`   | [Leaflet](references/dependencies/leaflet.md)                          |
+| Image galleries and inspection          | Yes         | Yes         | Yes        | `--vendor photoswipe`                       | [PhotoSwipe](references/dependencies/photoswipe.md)                    |
+| Mathematical notation                   | Yes         | Yes         | Yes        | `--vendor katex`                            | [KaTeX](references/dependencies/katex.md)                              |
+| Motion on the author's own elements     | Yes         | Yes         | Yes        | `--vendor animejs`                          | [Anime.js](references/dependencies/animejs.md)                         |
+| Other open-source packages              | No          | Yes         | Yes        | App only: `pnpm add --save-exact`           | [libraries and data](references/capabilities.md#reuse-packages)        |
+
+Not supported (decline): small file storage (bucket), queues, scheduled jobs, email,
+object storage other than the `gdrive` gateway, and anything that needs secrets or
+third-party API keys.
+
+### Choosing storage
+
+- **Light, personal data** that one person keeps in one browser, such as preferences
+  or a personal checklist: [browser storage](references/browser-storage.md).
+- **Several people** whose records must be remembered between visits: a public app
+  with [sign-in](references/sign-in.md) and the [database](references/database.md).
+  Sign-in is what ties each record to a person. Without it, the app cannot tell
+  people apart.
+- **Large files**, or files the owner asks to keep in Drive: the `gdrive` gateway,
+  [large files](references/gdrive.md). Do not use it for small files by default.
+- **Small files**: bucket storage is not supported yet. Decline it, say so, and ask
+  the owner whether Drive is acceptable instead.
+
+Private apps and private pages are protected by Cloudflare Access automatically. Do
+not wire the `auth` gateway for them; it is only for public apps where visitors sign in.
+
+Connected gateways are trusted. Use them as their references describe, and do not
+test their functionality when you build an app. See [gateways](references/gateways.md).
 
 ## Libraries and data
 
