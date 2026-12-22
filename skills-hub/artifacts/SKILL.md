@@ -101,7 +101,11 @@ third-party API keys.
 - **Small files**: bucket storage is not supported yet. Decline it, say so, and ask
   the owner whether Drive is acceptable instead.
 
-Gateways share one trust rule, described in [gateways](references/gateways.md).
+Private apps and private pages are protected by Cloudflare Access automatically. Do
+not wire the `auth` gateway for them; it is only for public apps where visitors sign in.
+
+Connected gateways are trusted. Use them as their references describe, and do not
+test their functionality when you build an app. See [gateways](references/gateways.md).
 
 ## Libraries and data
 

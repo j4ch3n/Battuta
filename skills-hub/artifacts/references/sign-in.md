@@ -4,6 +4,10 @@ Use sign-in when several people use one app and it must remember each person's
 records between visits. Sign-in is what identifies the person, so pair it with the
 [database](database.md). Sign-in is available only for public apps.
 
+Private apps and private pages are already protected by Cloudflare Access, set up
+automatically. Do not add `--gateway auth` to a private app; it is refused, and
+private access needs no wiring.
+
 ## Enable
 
 ```sh

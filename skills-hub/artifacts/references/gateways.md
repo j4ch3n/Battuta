@@ -11,6 +11,12 @@ yourself.
 
 ## Trust
 
-Shared gateway Workers, such as `gdrive-gateway`, are trusted, already-released
-dependencies. When an artifact uses one, don't test the gateway's access control or
-behaviour; check only the artifact's own code and how it calls the gateway.
+Connected gateways are trusted, already-released dependencies. Use each one as its
+reference describes. Do not test a gateway's functionality, access control or behaviour
+when you build an app; check only the artifact's own code and how it calls the gateway.
+
+## Private apps need no gateway for sign-in
+
+A private app or private page is already protected by Cloudflare Access, which is set
+up automatically. Do not wire `auth` or any other gateway to add sign-in to a private
+app. The `auth` gateway is only for public apps where visitors must sign in.
