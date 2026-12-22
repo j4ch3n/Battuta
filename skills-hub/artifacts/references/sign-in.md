@@ -1,7 +1,8 @@
 # Google sign-in (auth gateway)
 
-Use sign-in when the app must know who the reader is, for example to keep each
-person's records apart. Sign-in is available only for public apps.
+Use sign-in when several people use one app and it must remember each person's
+records between visits. Sign-in is what identifies the person, so pair it with the
+[database](database.md). Sign-in is available only for public apps.
 
 ## Enable
 

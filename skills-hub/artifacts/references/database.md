@@ -1,7 +1,10 @@
 # Database (D1)
 
-Use the database for records that must survive between visits and be shared across
-browsers and devices. Available to private and public apps. Static pages cannot use it.
+Use the database for multi-person use: records several people share and that must be
+remembered between visits, across browsers and devices. Pair it with
+[sign-in](sign-in.md) on a public app, so each record belongs to a person. Private
+apps have no sign-in, so the app cannot tell people apart there. Static pages cannot
+use the database.
 
 ## Enable
 

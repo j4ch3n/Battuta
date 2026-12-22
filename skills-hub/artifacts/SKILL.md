@@ -70,9 +70,9 @@ flag shown.
 | Pages, figures and text                 | Yes         | Yes         | Yes        | Default                                     | This skill                                                             |
 | Data and asset files                    | Yes         | Yes         | Yes        | `build --file` (static); `public/` (app)    | [static files](references/static-files.md)                             |
 | Client routes and server functions      | No          | Yes         | Yes        | `init --kind app`                           | [server functions](references/server-functions.md)                     |
-| Data kept in one browser                | No          | Yes         | Yes        | `init --kind app`                           | [browser storage](references/browser-storage.md)                       |
-| Shared records (D1 database)            | No          | Yes         | Yes        | `init --kind app --database`                | [database](references/database.md)                                     |
-| Large file upload and download          | No          | Yes         | Yes        | `--gateway gdrive`                          | [large files](references/gdrive.md)                                    |
+| Light personal data in one browser      | No          | Yes         | Yes        | `init --kind app`                           | [browser storage](references/browser-storage.md)                       |
+| Shared records for several people (D1)  | No          | Yes         | Yes        | `init --kind app --database`                | [database](references/database.md)                                     |
+| Large files, or files the owner asks for in Drive | No | Yes      | Yes        | `--gateway gdrive`                          | [large files](references/gdrive.md)                                    |
 | Google sign-in and `currentUser()`      | No          | No          | Yes        | `--gateway auth` with `--subdomain`         | [sign-in](references/sign-in.md)                                       |
 | Standard charts                         | Yes         | Yes         | Yes        | `--vendor chartjs`                          | [Chart.js](references/dependencies/chartjs.md)                         |
 | 3D scenes                               | Yes         | Yes         | Yes        | `--vendor three`                            | [Three.js](references/dependencies/three.md)                           |
@@ -84,11 +84,24 @@ flag shown.
 | Motion on the author's own elements     | Yes         | Yes         | Yes        | `--vendor animejs`                          | [Anime.js](references/dependencies/animejs.md)                         |
 | Other open-source packages              | No          | Yes         | Yes        | App only: `pnpm add --save-exact`           | [libraries and data](references/capabilities.md#reuse-packages)        |
 
-Not supported (decline): queues, scheduled jobs, email, object storage other than the
-`gdrive` gateway, and anything that needs secrets or third-party API keys.
+Not supported (decline): small file storage (bucket), queues, scheduled jobs, email,
+object storage other than the `gdrive` gateway, and anything that needs secrets or
+third-party API keys.
 
-The `gdrive` gateway stores large files, not app data; use the app's database for
-shared records. Gateways share one trust rule, described in [gateways](references/gateways.md).
+### Choosing storage
+
+- **Light, personal data** that one person keeps in one browser, such as preferences
+  or a personal checklist: [browser storage](references/browser-storage.md).
+- **Several people** whose records must be remembered between visits: a public app
+  with [sign-in](references/sign-in.md) and the [database](references/database.md).
+  Sign-in is what ties each record to a person. Without it, the app cannot tell
+  people apart.
+- **Large files**, or files the owner asks to keep in Drive: the `gdrive` gateway,
+  [large files](references/gdrive.md). Do not use it for small files by default.
+- **Small files**: bucket storage is not supported yet. Decline it, say so, and ask
+  the owner whether Drive is acceptable instead.
+
+Gateways share one trust rule, described in [gateways](references/gateways.md).
 
 ## Libraries and data
 

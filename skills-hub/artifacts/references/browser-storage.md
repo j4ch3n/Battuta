@@ -1,7 +1,9 @@
 # Browser storage
 
-Use browser storage to keep small values, such as a checklist or preferences, in the
-reader's own browser. Available to private and public apps (`init --kind app`).
+Use browser storage for light, personal data: one reader keeping small values, such as
+a personal checklist or preferences, in their own browser. Available to private and
+public apps (`init --kind app`). For data several people share, use the
+[database](database.md) with [sign-in](sign-in.md) instead.
 
 ## Pattern
 
