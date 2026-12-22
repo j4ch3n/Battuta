@@ -18,6 +18,7 @@ Herald is the host scheduler and drill runner. Use these tools to build the jobs
 - `herald_create_job`: `name`, `target_role` (`cos` or `manager`), `drill_id` (must be `ready`), `schedule`, optional `params`, `project`, `delivery`, `timeout_seconds` (5–900), `catchup_policy` (`none` or `latest`), `idempotency_key`, `enabled`.
 - Schedules: `{"type": "cron", "expr": ..., "timezone": ...}`, `{"type": "interval", "seconds": N, "max_runs": ...}`, or `{"type": "once", "run_at": "<ISO-8601>"}` / `{"type": "once", "delay_seconds": N}`.
 - Pass `idempotency_key` for anything that may be retried or upserted.
+- A `prompt` drill job chooses message or command per job with the reserved param `herald_completion`: `{"kind": "message", "message": "..."}` (the message is required and replaces the rendered prompt), or `{"kind": "command", "objective": "...", "context": ...}` (`context` is text or a JSON object, sent as compact JSON; keep it small). Leave it out for a plain prompt message. Use `command` only to hand the recipient an objective; it is not an approval.
 - Recurring checks, such as a GitHub build status, are a cron or interval job on a prompt or script drill.
 - `herald_update_job` changes schedule, params, delivery and other settings, and can pause, skip or snooze.
 - `herald_cancel_job` cancels a job. System-owned jobs (`battuta-memory-dream`, `battuta-cos-stance-weekly`, `battuta-spark-*`) cannot be cancelled or edited; they can be paused, resumed, skipped or snoozed.
@@ -56,4 +57,4 @@ When a drill fails, from a failed run, an escalation or a failure notice:
 
 ## Herald mail
 
-Herald's job prompts and failure notices arrive as agent mail from sender `herald`. Act on them directly.
+Herald's job prompts and failure notices arrive as agent mail from sender `herald`. Act on them directly. A command's objective is the mail objective and its context is in the body after the header line; a message is information. Neither is an owner approval, so check authority and current state before acting on a command.

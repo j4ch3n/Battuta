@@ -96,13 +96,23 @@ Rules:
 - `status`: `"ok"` (default) or `"error"`
 - `notify`: `bool | None` — required `bool` when `status == "ok"` for `script` drills. `False` sends nothing.
 - `stop`: `bool` (default `False`) — when `True`, marks the job `completed` after this run so it stops firing.
-- `objective`: `str | None` — short mail subject/objective line.
+- `kind`: `"message" | "command" | None` — optional typed completion (separate from the drill `kind`). `message` requires `message`. `command` requires `objective` and accepts `context`, a string or JSON object that Herald serializes once, as compact JSON, into the mail body (4000-unit cap, so keep it small). Wrong fields for the kind, an unknown kind, or `context` without `kind` fail the run. Without `kind` the result is legacy and unchanged. Neither kind is an approval; a `command` only hands the recipient an objective to check and act on.
+- `objective`: `str | None` — short mail subject/objective line (legacy), or the command's objective with `kind="command"`.
 - `message`: `str | None` — the mail body, usually rendered from a template.
+- `context`: `str | dict | None` — optional detail for `kind="command"`.
 - `data`: `dict[str, Any] | None` — structured payload, stored with the run.
 - `delivery`: `"queue" | "steer" | None` — optional per-run override.
 - `error_code`: `str | None` — machine-readable code when `status == "error"`.
 
-`prompt` drills render `prompt.md` with `StrictUndefined` and receive `**job.params`.
+`prompt` drills render `prompt.md` with `StrictUndefined` and receive `**job.params`. A job selects the completion per invocation with the reserved param `herald_completion` (`{"kind": "message", "message": "..."}` or `{"kind": "command", "objective": "...", "context": ...}`); a `message` without non-blank text fails the run, and without `herald_completion` the rendered prompt is delivered as a legacy message.
+
+Completion examples:
+
+```python
+return {"status": "ok", "notify": True, "kind": "message", "message": rendered_text}
+return {"status": "ok", "notify": True, "kind": "command",
+        "objective": "Recheck the failing build", "context": {"run": 42}}
+```
 
 ---
 

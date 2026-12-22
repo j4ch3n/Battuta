@@ -44,6 +44,48 @@ Each drill lives under `HERALD_DRILLS_DIR/<drill_id>/` with a `manifest.toml` de
 
 Script subprocesses receive `HeraldContext` (`ctx.job_id`, `ctx.run_id`, `ctx.drill_id`, `ctx.drill_dir`, `ctx.dry_run`, `ctx.state`, `ctx.decide`, `ctx.schedule`, `ctx.cancel_job`, `ctx.run_cmd`). On daemon startup, Herald inspects existing lockfiles, terminates expired process groups, adopts live subprocesses, and marks orphaned `running` rows `interrupted`.
 
+## Completion kinds: message and command
+
+A notification can be a plain `message` or a `command` that carries an objective for the recipient. The completion `kind` is separate from the drill `kind` (`prompt` or `script`), which is the execution type and stays in the header line of the mail body (`kind=prompt|script`).
+
+| Completion kind       | Required    | Optional  | Mail `objective`                                         | Mail `body` after the header line                                                      |
+| --------------------- | ----------- | --------- | -------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `message`             | `message`   |           | `Herald: <job> (<drill>)`                                | the message text (prompt drills: instead of the prompt)                                |
+| `command`             | `objective` | `context` | the command's `objective`                                | the rendered prompt (prompt drills only), then `context`                               |
+| missing, prompt drill |             |           | `Herald: <job> (<drill>)`                                | the rendered prompt as a plain message                                                 |
+| missing, script       |             |           | the script's `objective`, else `Herald: <job> (<drill>)` | `message`, else `data` as JSON, else `objective`, else `Drill requested notification.` |
+
+- **Scripts** specify completion fields in the `invoke()` return value.
+- **Prompt drills** (including `timed-nudge`) select the kind per job through the reserved job param `herald_completion`, an object with the same fields. A `message` completion requires its own non-blank `message`, which is delivered instead of the rendered prompt; a `command` completion keeps the rendered prompt in the body and uses its own `objective`. Without `herald_completion`, a prompt job sends its rendered prompt as a plain message.
+- **`context`** is text or a JSON object. A string is delivered as-is; an object is serialized as compact JSON with `ensure_ascii=False`. The header line, rendered prompt, and context share the 4000 UTF-16 unit body cap, so keep context small. Text beyond the cap is tail-truncated.
+- **Source checks** run where the completion is produced: an unknown `kind`, a missing or blank required field, a field from the other variant, or `context` without `kind` fails the run (`invalid_invoke_result` for scripts, `invalid_completion` for `herald_completion`) and triggers a failure alert. Results with `notify=false` and `status="error"` are not checked beyond field types. Text that merely looks like a completion (for example JSON in `message` or `data`) is never interpreted.
+- **Agent Mail** content is `{project, objective, body}` with limits of 200, 2000, and 4000 UTF-16 units respectively and tail truncation. It has no native kind field; Herald mail has no reply obligation and uses `owner_update: none`. A `command` is a request from whoever created the job or drill, not an owner approval, and executes nothing. Recipients must check authority and approvals before acting.
+
+Script example (`message` and `command`):
+
+```python
+return {"status": "ok", "notify": True, "kind": "message", "message": "PR 12 checks passed."}
+return {
+    "status": "ok",
+    "notify": True,
+    "kind": "command",
+    "objective": "Re-run the release check for PR 12",
+    "context": {"pr": 12, "failed": ["lint"]},
+}
+```
+
+Shared prompt drill (`herald_create_job` params; the same `timed-nudge` serves both):
+
+```json
+{"event": "Board sync", "message": "Bring the deck"}
+{"event": "Board sync", "message": "Bring the deck",
+ "herald_completion": {"kind": "message", "message": "Board sync moved to 3pm"}}
+{"event": "Board sync", "message": "Bring the deck",
+ "herald_completion": {"kind": "command", "objective": "Confirm the deck is ready", "context": {"owner": "ops"}}}
+```
+
+Drill errors and failed deliveries are recorded on the run and sent through a throttled failure alert.
+
 Built-in drills shipped in `herald-drills.zip` (`herald-service/drills/`):
 
 - `nightly-memory-dream` (`prompt`)

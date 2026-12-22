@@ -21,6 +21,9 @@ from battuta_herald.drills import DrillInfo, DrillRegistry
 from battuta_herald.runner import SubprocessOutcome, SubprocessRunner
 from battuta_herald.schedule_math import compute_next_run_utc
 from battuta_herald.schemas import (
+    PROMPT_COMPLETION_PARAM,
+    CompletionContext,
+    CompletionKind,
     DecisionResult,
     DeliveryMode,
     IntervalSchedule,
@@ -31,6 +34,7 @@ from battuta_herald.schemas import (
     RunRecord,
     RunStatus,
     TargetRole,
+    parse_completion,
 )
 from battuta_herald.store import HeraldStore
 
@@ -66,6 +70,35 @@ def _format_header(job: JobRecord, run_id: str, kind: DrillKind | str) -> str:
         f"[Herald job={job.name} id={job.id} run={run_id} "
         f"drill={job.drill_id} kind={kind}]"
     )
+
+
+def _compact_json(value: dict[str, Any]) -> str:
+    """Typed-context text. Compact (no indent whitespace) to spend the least of the mail body
+    cap (`MAX_BODY_LENGTH` UTF-16 units); `ensure_ascii=False` matches the legacy `data` text, so
+    non-ASCII stays literal instead of expanding to `\\uXXXX` escapes."""
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+def _completion_mail(
+    *,
+    kind: CompletionKind,
+    default_objective: str,
+    message: str | None = None,
+    objective: str | None = None,
+    context: CompletionContext | None = None,
+    lead: str | None = None,
+) -> tuple[str, str]:
+    """Map one checked completion to the existing mail `(objective, body content)`.
+
+    `message` keeps the default objective label and delivers the message text. `command`
+    delivers its own objective; the body is the optional `lead` (a rendered prompt) followed by
+    `context`, with structured context serialized once as compact JSON.
+    """
+    if kind == "message":
+        return default_objective, message or ""
+    context_text = _compact_json(context) if isinstance(context, dict) else context
+    parts = [part for part in (lead, context_text) if part and part.strip()]
+    return objective or default_objective, "\n".join(parts)
 
 
 def _format_script_content(result: InvokeResult) -> str:
@@ -723,7 +756,17 @@ class HeraldEngine:
             except HeraldError as exc:
                 return ("error", exc.code, exc.message)
             objective = f"Herald: {job.name} ({drill.drill_id})"
-            return (True, None, objective, rendered, rendered)
+            raw_completion = job.params.get(PROMPT_COMPLETION_PARAM)
+            if raw_completion is None:
+                return (True, None, objective, rendered, rendered)
+            try:
+                completion = parse_completion(raw_completion)
+            except ValueError as exc:
+                return ("error", "invalid_completion", f"{PROMPT_COMPLETION_PARAM}: {exc}")
+            typed_objective, content = _completion_mail(
+                **completion.model_dump(), default_objective=objective, lead=rendered
+            )
+            return (True, None, typed_objective, content, content)
 
         if kind == "script":
             if not isinstance(invoke_result.notify, bool):
@@ -732,6 +775,16 @@ class HeraldEngine:
                     "invalid_drill_contract",
                     f"Script drill {drill.drill_id!r} must return boolean 'notify' on status='ok'",
                 )
+            if invoke_result.kind is not None and invoke_result.notify:
+                typed_objective, content = _completion_mail(
+                    kind=invoke_result.kind,
+                    message=invoke_result.message,
+                    objective=invoke_result.objective,
+                    context=invoke_result.context,
+                    default_objective=f"Herald: {job.name} ({drill.drill_id})",
+                )
+                run_message = invoke_result.message if invoke_result.kind == "message" else content
+                return (True, None, typed_objective, content, run_message or None)
             objective = invoke_result.objective or f"Herald: {job.name} ({drill.drill_id})"
             content = _format_script_content(invoke_result) if invoke_result.notify else ""
             return (invoke_result.notify, None, objective, content, invoke_result.message)
