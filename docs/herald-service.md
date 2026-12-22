@@ -48,18 +48,18 @@ Script subprocesses receive `HeraldContext` (`ctx.job_id`, `ctx.run_id`, `ctx.dr
 
 A notification can be a plain `message` or a `command` that carries an objective for the recipient. The completion `kind` is separate from the drill `kind` (`prompt` or `script`), which is the execution type and stays in the header line of the mail body (`kind=prompt|script`).
 
-| Completion kind      | Required    | Optional  | Mail `objective`                                         | Mail `body` after the header line                                                      |
-| -------------------- | ----------- | --------- | -------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `message`            | `message`   |           | `Herald: <job> (<drill>)`                                | the message text (prompt drills: instead of the prompt)                                |
-| `command`            | `objective` | `context` | the command's `objective`                                | the rendered prompt (prompt drills only), then `context`                               |
-| absent, prompt drill |             |           | `Herald: <job> (<drill>)`                                | the rendered prompt as a plain message                                                 |
-| absent, script       |             |           | the script's `objective`, else `Herald: <job> (<drill>)` | `message`, else `data` as JSON, else `objective`, else `Drill requested notification.` |
+| Completion kind       | Required    | Optional  | Mail `objective`                                         | Mail `body` after the header line                                                      |
+| --------------------- | ----------- | --------- | -------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `message`             | `message`   |           | `Herald: <job> (<drill>)`                                | the message text (prompt drills: instead of the prompt)                                |
+| `command`             | `objective` | `context` | the command's `objective`                                | the rendered prompt (prompt drills only), then `context`                               |
+| missing, prompt drill |             |           | `Herald: <job> (<drill>)`                                | the rendered prompt as a plain message                                                 |
+| missing, script       |             |           | the script's `objective`, else `Herald: <job> (<drill>)` | `message`, else `data` as JSON, else `objective`, else `Drill requested notification.` |
 
-- **Scripts** complete through the `invoke()` return value: add `kind` (and `context` for `command`) to the existing `InvokeResult` fields.
-- **Prompt drills** (including the shared `timed-nudge`) select the kind per job through the reserved job param `herald_completion`, an object with the same fields. A `message` completion requires its own non-blank `message`, which is delivered instead of the rendered prompt; a `command` completion keeps the rendered prompt in the body and uses its own `objective`. Without `herald_completion`, a prompt job sends its rendered prompt as a plain message. No schema, storage or drill change is needed; it is an ordinary job param.
-- **`context`** is text or a JSON object. A string is delivered as-is. An object is serialized once, as compact JSON: `json.dumps(context, ensure_ascii=False, separators=(",", ":"))`. Compact text spends the least of the 4000 UTF-16 unit body cap, which the header line and any rendered prompt share: indented JSON would fill it with whitespace, and `ensure_ascii=True` would turn each emoji into a 12-character escape. `ensure_ascii=False` matches the existing `data` text; that path, which uses `indent=2`, is unchanged. The JSON request to Agent Mail then escapes the body string normally. Text beyond the cap is truncated by the existing tail rule, so keep context small.
-- **Source checks** run once where the completion is produced: an unknown `kind`, a missing or blank required field (a `message` completion without a non-blank `message` fails for prompt drills as well as scripts, with no fallback to the rendered prompt, `data` or `objective`), a field from the other variant, or `context` without `kind` fails the run (`invalid_invoke_result` for scripts, `invalid_completion` for `herald_completion`) and is surfaced by the normal failure alert. Results with `notify=false` and `status="error"` are not checked beyond the field types, so silent success and drill errors behave as before. Text that merely looks like a completion (for example JSON in `message` or `data`) is never interpreted.
-- **Unchanged:** Agent Mail content stays `{project, objective, body}` with the existing limits (project 200, objective 2000, body 4000 UTF-16 units, tail truncation). There is no native kind field, no new handshake, and Herald mail still has no reply obligation and `owner_update: none`. A `command` is a request from whoever created the job or drill; it is not an owner approval and executes nothing, so recipients still check authority and approvals before acting.
+- **Scripts** specify completion fields in the `invoke()` return value.
+- **Prompt drills** (including `timed-nudge`) select the kind per job through the reserved job param `herald_completion`, an object with the same fields. A `message` completion requires its own non-blank `message`, which is delivered instead of the rendered prompt; a `command` completion keeps the rendered prompt in the body and uses its own `objective`. Without `herald_completion`, a prompt job sends its rendered prompt as a plain message.
+- **`context`** is text or a JSON object. A string is delivered as-is; an object is serialized as compact JSON with `ensure_ascii=False`. The header line, rendered prompt, and context share the 4000 UTF-16 unit body cap, so keep context small. Text beyond the cap is tail-truncated.
+- **Source checks** run where the completion is produced: an unknown `kind`, a missing or blank required field, a field from the other variant, or `context` without `kind` fails the run (`invalid_invoke_result` for scripts, `invalid_completion` for `herald_completion`) and triggers a failure alert. Results with `notify=false` and `status="error"` are not checked beyond field types. Text that merely looks like a completion (for example JSON in `message` or `data`) is never interpreted.
+- **Agent Mail** content is `{project, objective, body}` with limits of 200, 2000, and 4000 UTF-16 units respectively and tail truncation. It has no native kind field; Herald mail has no reply obligation and uses `owner_update: none`. A `command` is a request from whoever created the job or drill, not an owner approval, and executes nothing. Recipients must check authority and approvals before acting.
 
 Script example (`message` and `command`):
 
@@ -84,7 +84,7 @@ Shared prompt drill (`herald_create_job` params; the same `timed-nudge` serves b
  "herald_completion": {"kind": "command", "objective": "Confirm the deck is ready", "context": {"owner": "ops"}}}
 ```
 
-Failures stay visible: drill errors and failed deliveries are recorded on the run and sent through the existing throttled failure alert. Completion kinds do not change how failure alerts are delivered.
+Drill errors and failed deliveries are recorded on the run and sent through a throttled failure alert.
 
 Built-in drills shipped in `herald-drills.zip` (`herald-service/drills/`):
 
