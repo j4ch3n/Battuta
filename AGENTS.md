@@ -2,7 +2,7 @@
 
 ## Objective
 
-Build a collaborative AI team that takes software projects from product conversations through technical planning, implementation, and verified review. The Project Manager and Tech Lead are active; engineer and review bots are work in progress.
+Build a collaborative AI team that takes software projects from product conversations through technical planning, implementation, and verified review. The Chief of Staff (CoS) and Manager bots are active; coder, researcher, ML and influencer workers run assignments, and review bots are work in progress.
 
 ## Stack
 
