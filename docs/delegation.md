@@ -71,7 +71,12 @@ entry is an existing absolute directory. The run's own folder is left out of thi
 an `addDirs` entry or a fixed folder resolves to it (`preapprovedDirs` in
 `assignment-worker/delegation-cwd.ts`).
 
-Package modes, templates, run records, and transcripts otherwise behave unchanged.
+For worker tool calls, run templates come only from the package and the worker's private `.pi/delegate/templates/`.
+Every run folder counts as untrusted for the package, so templates in the folder's own `.pi/`
+never load: they could raise a run's permission tier or run a host command. This does not
+affect access to the folder or which requests need approval.
+
+Package modes, run records, and transcripts otherwise behave unchanged.
 `{{cwd}}` in templates is the selected folder. A person typing `/delegate` still
 runs in the worker's own directory. Worker tool calls fail before launch if the
 session has no bound assignment or its project or folder cannot be validated;
@@ -79,7 +84,10 @@ there is no fallback directory.
 
 Documented inference from the SDK type comments, not runtime-tested: Claude Code loads the
 run folder's `CLAUDE.md`, `.claude/` settings, hooks, and agents. Project configuration runs
-with the worker's privileges.
+with the worker's privileges, so choose only a `cwd` whose Claude configuration you accept.
+Claude Code keeps its own workspace trust, separate from the package's; see
+[Permissions](#permissions). To edit another folder while working in the project, name it in
+`addDirs` and keep `cwd` on the project.
 
 The run folder is the explicit `cwd` when one is given, resolved to its real path. Otherwise
 it is the project's code folder.
@@ -144,9 +152,10 @@ Runs use the `edit` tier for implementing and research, and `readonly` for plann
 - Directories a model passes in `addDirs` are pre-approved for the run, wherever they are. Each must be
   an absolute path to an existing folder, or the call is refused before launch. Nobody is asked to confirm them.
 
-Project-level Claude settings are ignored for an untrusted workspace, so to pre-approve
-commands the host operator must add them to the user-level Claude Code settings or trust
-the worker workspace deliberately. `danger` is never used by workers.
+Do not rely on a folder's `.claude/` settings to pre-approve commands: Claude Code can ignore
+their allow rules until the workspace is trusted in Claude Code itself. The host operator
+adds such commands to the user-level Claude Code settings instead, or trusts the workspace
+deliberately. `danger` is never used by workers.
 
 ## Separate manual functional check
 

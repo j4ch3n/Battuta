@@ -159,9 +159,12 @@ function inProject(
       const extra = await resolveAddDirs(addDirs);
       const dirs = await preapprovedDirs({ codeFolder, workFolder, cwd, extra });
       // No UI for the package: its confirmations (outside addDirs, danger) refuse at once instead of waiting.
+      // The session's trust covers the worker's own profile, not the run folder: a folder's own run templates
+      // could raise a run's permission tier or run a host command, so they never load.
       const projectCtx = Object.create(ctx, {
         cwd: { value: cwd },
         hasUI: { value: false },
+        isProjectTrusted: { value: () => false },
       }) as typeof ctx;
       const execute =
         (params: object): Execute =>
