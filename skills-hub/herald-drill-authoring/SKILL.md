@@ -36,8 +36,8 @@ A `script` drill that needs a judgement calls `ctx.decide`, which answers one ye
 - **Read-only properties:** `ctx.job_id`, `ctx.run_id`, `ctx.drill_id`, `ctx.drill_dir` (`Path`), `ctx.dry_run` (`bool`).
 - **`await ctx.run_cmd(cmd: list[str], *, timeout=None, env=None, cwd=None)`**
   - Runs a host CLI asynchronously and returns `CmdResult(returncode: int, stdout: str, stderr: str)`.
-  - Request plain JSON fields. Do not pass flags that wrap text in safety markers, such as `gog --wrap-untrusted`: the markers fill the `clean(...)` length cap and hide the real title. Clean the raw text and treat it as untrusted instead.
-  - Check the CLI's default result limit and page through all results when the drill needs a complete list.
+  - Ask for plain JSON and every page, then `clean(...)` each field. For example: `["gog", "--readonly", "--no-input", "--account", account, "calendar", "events", "--today", "--all-pages", "--max", "250", "--json"]`.
+  - Leave out `--wrap-untrusted` in drills; its markers end up inside the titles you show.
 - **`ctx.state`** (per-job persistent JSON key-value store):
   - `await ctx.state.get(key: str, default=None)`
   - `await ctx.state.set(key: str, value: Any)` — **always guard cursor/state writes with `if not ctx.dry_run:`**.
