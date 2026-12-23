@@ -65,16 +65,24 @@ commands. Paths are resolved to real paths; missing entries are skipped.
 | `~/.cache`, `~/.local/share`, `~/.npm`             | Linux tool caches and stores (`uv`, `pip`, Playwright, `pnpm`, `npm`).     |
 | `/private/tmp`, `/var/folders`, `~/Library/Caches` | The macOS equivalents, for development hosts.                              |
 
+`addDirs` entries are also pre-approved for the run, as folders within the commission the
+supervising worker holds. The code does not check commission scope; it checks only that each
+entry is an existing absolute directory. The run's own folder is left out of this list, even when
+an `addDirs` entry or a fixed folder resolves to it (`preapprovedDirs` in
+`assignment-worker/delegation-cwd.ts`).
+
 Package modes, templates, run records, and transcripts otherwise behave unchanged.
 `{{cwd}}` in templates is the selected folder. A person typing `/delegate` still
 runs in the worker's own directory. Worker tool calls fail before launch if the
 session has no bound assignment or its project or folder cannot be validated;
 there is no fallback directory.
 
-Claude Code loads the folder's `CLAUDE.md`, `.claude/` settings, hooks, and agents.
-It falls back to `AGENTS.md` only when neither the folder nor an ancestor has a
-`CLAUDE.md`. Project configuration runs with the worker's privileges: register
-only trusted projects.
+Documented inference from the SDK type comments, not runtime-tested: Claude Code loads the
+run folder's `CLAUDE.md`, `.claude/` settings, hooks, and agents. Project configuration runs
+with the worker's privileges.
+
+The run folder is the explicit `cwd` when one is given, resolved to its real path. Otherwise
+it is the project's code folder.
 
 Claude Code also reads ancestor `CLAUDE.md` files. Keep them out of
 `~/.battuta/projects`, `~/.battuta`, and the home directory, where they would

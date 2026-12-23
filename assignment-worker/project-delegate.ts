@@ -69,8 +69,9 @@ const withoutTableParams = (params: object) =>
 type DelegateTable = () => { settings: DelegateSettings; workerType: WorkerType } | undefined;
 
 /**
- * A run tool that starts in the background in the assignment's code folder, a worktree, or its work folder, on the
- * harness and model the settings table gives the worker type and mode.
+ * A run tool that starts in the background in the run folder: the explicit `cwd` when given (for example a worktree
+ * or the assignment's work folder), otherwise the assignment's code folder. It runs on the harness and model the
+ * settings table gives the worker type and mode.
  */
 function inProject(
   tool: Tool,
@@ -296,9 +297,10 @@ function controlTools(runs: () => DelegateRuns | undefined): Tool[] {
 }
 
 /**
- * Registers pi-harness-delegate's tools with the run tools executing in the assignment project instead of
- * the worker's own cwd. The package is installed without loading its own extension (see the manifest's
- * `pi_library`), so this is the only `delegate`. A bot without the package gets no delegation.
+ * Registers pi-harness-delegate's tools with the run tools executing in the run folder (the explicit `cwd`,
+ * otherwise the assignment project's code folder) instead of the worker's own cwd. The package is installed
+ * without loading its own extension (see the manifest's `pi_library`), so this is the only `delegate`. A bot
+ * without the package gets no delegation.
  */
 export async function registerProjectDelegate(
   pi: ExtensionAPI,
