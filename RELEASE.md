@@ -341,7 +341,7 @@ existing private files.
 
 Before activation, the owner must prepare provider authentication and each bot's
 private model catalog using the model-proxy entry in the setup index. For main,
-selected workers use DirectSDK; CoS and Manager use OpenAI models.
+CoS, Manager and selected workers all use DirectSDK.
 The influencer bundle needs only its worker provider. Use provider-only
 preparation sessions, never a second process beside an active bot, and exit
 without sending a message. Authentication/catalog preparation is not an
