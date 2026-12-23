@@ -71,8 +71,8 @@ export async function resolveCodeFolder(projectsRoot: string, project: string): 
 }
 
 /**
- * Ensures `codeFolder` is itself a git repository root with an initial commit so worktree
- * validation and `battuta-project worktree create` work on local-only projects.
+ * Ensures `codeFolder` is itself a git repository root with an initial commit so
+ * `battuta-project worktree create` works on local-only projects.
  */
 async function ensureGitRepo(codeFolder: string, project: string, git: GitRunner): Promise<void> {
   if (await lstatOrNull(join(codeFolder, ".git"))) return;

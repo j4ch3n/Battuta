@@ -101,7 +101,7 @@ test.each([
       join(fixture.atlasWorktree, "nested")
     ),
   ],
-  ["another project's worktree", async () => fixture.bravoWorktree],
+  ["another project's worktree", () => fixture.bravoWorktree],
   [
     "another assignment's work folder",
     async () => (
