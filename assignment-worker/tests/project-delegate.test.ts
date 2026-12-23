@@ -265,11 +265,12 @@ test("an existing folder outside the project is accepted as cwd and reaches the 
 });
 
 test.each([
-  ["a relative path", "relative/folder"],
-  ["a folder that does not exist", join(fixture.home, "missing")],
-  ["a file", join(fixture.home, "note.txt")],
-])("a cwd that is %s is refused and the package is never run", async (_label, cwd) => {
+  ["a relative path", () => "relative/folder"],
+  ["a folder that does not exist", () => join(fixture.home, "missing")],
+  ["a file", () => join(fixture.home, "note.txt")],
+])("a cwd that is %s is refused and the package is never run", async (_label, makeCwd) => {
   await fs.writeFile(join(fixture.home, "note.txt"), "x");
+  const cwd = makeCwd();
   const { tools } = await install();
   hold();
   await expect(run(tools.get("delegate"), { task: "x", cwd }, session("atlas"))).rejects.toThrow(
