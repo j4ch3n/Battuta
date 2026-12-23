@@ -69,8 +69,9 @@ const withoutTableParams = (params: object) =>
 type DelegateTable = () => { settings: DelegateSettings; workerType: WorkerType } | undefined;
 
 /**
- * A run tool that starts in the background in the assignment's code folder, a worktree, or its work folder, on the
- * harness and model the settings table gives the worker type and mode.
+ * A run tool that starts in the background in the run folder: the explicit `cwd` when given (for example a worktree
+ * or the assignment's work folder), otherwise the assignment's code folder. It runs on the harness and model the
+ * settings table gives the worker type and mode.
  */
 function inProject(
   tool: Tool,
@@ -97,7 +98,7 @@ function inProject(
         }),
         cwd: Type.String({
           description:
-            "Absolute path to run in: the commissioned worktree or this assignment's work folder. Omit for the project code folder.",
+            "Absolute path of an existing folder to run in, such as a worktree or this assignment's work folder. Omit for the project code folder.",
         }),
         addDirs: Type.Optional(
           Type.Array(Type.String(), {
@@ -158,9 +159,12 @@ function inProject(
       const extra = await resolveAddDirs(addDirs);
       const dirs = await preapprovedDirs({ codeFolder, workFolder, cwd, extra });
       // No UI for the package: its confirmations (outside addDirs, danger) refuse at once instead of waiting.
+      // The session's trust covers the worker's own profile, not the run folder: a folder's own run templates
+      // could raise a run's permission tier or run a host command, so they never load.
       const projectCtx = Object.create(ctx, {
         cwd: { value: cwd },
         hasUI: { value: false },
+        isProjectTrusted: { value: () => false },
       }) as typeof ctx;
       const execute =
         (params: object): Execute =>
@@ -296,9 +300,10 @@ function controlTools(runs: () => DelegateRuns | undefined): Tool[] {
 }
 
 /**
- * Registers pi-harness-delegate's tools with the run tools executing in the assignment project instead of
- * the worker's own cwd. The package is installed without loading its own extension (see the manifest's
- * `pi_library`), so this is the only `delegate`. A bot without the package gets no delegation.
+ * Registers pi-harness-delegate's tools with the run tools executing in the run folder (the explicit `cwd`,
+ * otherwise the assignment project's code folder) instead of the worker's own cwd. The package is installed
+ * without loading its own extension (see the manifest's `pi_library`), so this is the only `delegate`. A bot
+ * without the package gets no delegation.
  */
 export async function registerProjectDelegate(
   pi: ExtensionAPI,

@@ -89,7 +89,10 @@ not model actions.
    when the assignment names them; without the `delegate` tool, do the work
    directly.
    - Set `cwd` to the commissioned worktree or this assignment's work folder, or
-     omit it for the project code folder.
+     to any other folder the commission explicitly approves. Omit `cwd` for the
+     project code folder.
+   - To edit an approved folder outside `cwd`, name it in `addDirs`. Change `cwd`
+     only when the whole job lives in that folder.
    - `delegate` starts the run in the background and returns at once. Only one
      run can be active at a time.
    - While it runs, keep handling mail and follow-ups. Check progress with

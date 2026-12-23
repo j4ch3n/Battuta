@@ -71,8 +71,8 @@ export async function resolveCodeFolder(projectsRoot: string, project: string): 
 }
 
 /**
- * Ensures `codeFolder` is itself a git repository root with an initial commit so worktree
- * validation and `battuta-project worktree create` work on local-only projects.
+ * Ensures `codeFolder` is itself a git repository root with an initial commit so
+ * `battuta-project worktree create` works on local-only projects.
  */
 async function ensureGitRepo(codeFolder: string, project: string, git: GitRunner): Promise<void> {
   if (await lstatOrNull(join(codeFolder, ".git"))) return;
@@ -92,39 +92,22 @@ async function ensureGitRepo(codeFolder: string, project: string, git: GitRunner
 }
 
 /**
- * Validates a `cwd` supplied for `project`: an absolute path that resolves to the assignment's work folder, or to
- * a checkout listed by `git worktree list` in the project's code folder (which includes the code folder itself).
+ * Validates an explicit `cwd` from the trusted delegate call: an absolute path to an existing directory, resolved
+ * through symlinks to its real path. Any such folder is accepted. A relative path, a missing path or a file is refused.
  */
-async function validateCwd(
-  cwd: string,
-  project: string,
-  codeFolder: string,
-  workFolder: string,
-  git: GitRunner,
-): Promise<string> {
+async function validateCwd(cwd: string, project: string): Promise<string> {
   if (!isAbsolute(cwd)) refuse(`cwd "${cwd}" must be an absolute path`);
   const real = await fs
     .realpath(cwd)
     .catch(() => refuse(`cwd "${cwd}" for project "${project}" does not exist`));
-  if (real === (await fs.realpath(workFolder).catch(() => undefined))) return real;
-  const listing = await git(["worktree", "list", "--porcelain"], codeFolder).catch(() =>
-    refuse(`git worktree list failed for project "${project}" code folder`),
-  );
-  const listed = listing
-    .split("\n")
-    .filter((line) => line.startsWith("worktree "))
-    .map((line) => line.slice("worktree ".length));
-  if (!listed.includes(real))
-    refuse(
-      `cwd "${cwd}" is not the code folder, a worktree, or the assignment work folder of project "${project}"`,
-    );
+  if (!(await fs.stat(real)).isDirectory()) refuse(`cwd "${cwd}" is not a directory`);
   return real;
 }
 
 /**
- * The working directory for a worker-started delegate run: the supplied `cwd` when it is the assignment's work
- * folder or a worktree of the project, otherwise the project's code folder. Throws before anything starts; never
- * falls back. The code and work folders are returned for the run's pre-approved directories.
+ * The working directory for a worker-started delegate run: the supplied `cwd` when given (any existing absolute
+ * directory, as its real path), otherwise the project's code folder. Throws before anything starts; never falls
+ * back. The code and work folders are returned for the run's pre-approved directories.
  */
 export async function resolveDelegationCwd(input: {
   project: string;
@@ -140,10 +123,7 @@ export async function resolveDelegationCwd(input: {
   const codeFolder = await resolveCodeFolder(input.projectsRoot, input.project);
   await ensureGitRepo(codeFolder, input.project, git);
   const workFolder = join(input.projectsRoot, input.project, "work", input.assignmentId);
-  const cwd =
-    input.cwd === undefined
-      ? codeFolder
-      : await validateCwd(input.cwd, input.project, codeFolder, workFolder, git);
+  const cwd = input.cwd === undefined ? codeFolder : await validateCwd(input.cwd, input.project);
   return { cwd, codeFolder, workFolder };
 }
 

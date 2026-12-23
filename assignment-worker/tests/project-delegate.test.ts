@@ -51,6 +51,7 @@ export default function (pi: any) {
           cwd: ctx.cwd,
           params,
           hasUI: ctx.hasUI,
+          trusted: ctx.isProjectTrusted(),
           peerWidth: visibleWidth("abc"),
           command: [harness.binary, ...harness.buildArgs({ prompt: "p", model: (params as any).model })],
           acpCommand: [harness.binary, ...(harness.buildAcpArgs ?? harness.buildArgs)({ prompt: "p", model: (params as any).model })],
@@ -109,6 +110,7 @@ type Registered = {
       cwd: string;
       params: object;
       hasUI: boolean;
+      trusted: boolean;
       peerWidth?: number;
       command: string[];
       acpCommand?: string[];
@@ -169,6 +171,7 @@ function session(project?: string, entries: object[] = []) {
   return {
     cwd: "/worker/bot",
     hasUI: true,
+    isProjectTrusted: () => true,
     sessionManager: {
       getSessionFile: () => "/sessions/one.jsonl",
       getEntries: () => [
@@ -251,11 +254,32 @@ test("a cwd from the brief replaces the code folder and is not passed on to the 
   expect(details.params).toEqual({ task: "x", ...IMPLEMENT });
 });
 
-test("a worktree of another project is refused and the package is never run", async () => {
+test("an existing folder outside the project is accepted as cwd and reaches the package", async () => {
+  const external = join(fixture.home, "client-repo");
+  await fs.mkdir(external);
   const { tools } = await install();
-  await expect(
-    run(tools.get("delegate"), { task: "x", cwd: fixture.bravoWorktree }, session("atlas")),
-  ).rejects.toThrow("is not the code folder, a worktree, or the assignment work folder of project");
+  const { details } = await run(
+    tools.get("delegate"),
+    { task: "x", cwd: external },
+    session("atlas"),
+  );
+  expect(details.cwd).toBe(await fs.realpath(external));
+  expect(details.params).toEqual({ task: "x", ...IMPLEMENT });
+});
+
+test.each([
+  ["a relative path", () => "relative/folder"],
+  ["a folder that does not exist", () => join(fixture.home, "missing")],
+  ["a file", () => join(fixture.home, "note.txt")],
+])("a cwd that is %s is refused and the package is never run", async (_label, makeCwd) => {
+  await fs.writeFile(join(fixture.home, "note.txt"), "x");
+  const cwd = makeCwd();
+  const { tools } = await install();
+  hold();
+  await expect(run(tools.get("delegate"), { task: "x", cwd }, session("atlas"))).rejects.toThrow(
+    "Delegation cannot start",
+  );
+  expect(held()).toHaveLength(0);
 });
 
 test("a session that is not bound to an assignment cannot delegate", async () => {
@@ -548,6 +572,16 @@ test("the run context has hasUI false", async () => {
   const { details } = await run(tools.get("delegate"), { task: "x" }, session("atlas"));
   expect(details.hasUI).toBe(false);
 });
+
+test.each(["the code folder", "an explicit cwd"])(
+  "a trusted worker session does not make %s trusted, so its own run templates never load",
+  async (folder) => {
+    const { tools } = await install();
+    const cwd = folder === "an explicit cwd" ? { cwd: fixture.atlasWorktree } : {};
+    const { details } = await run(tools.get("delegate"), { task: "x", ...cwd }, session("atlas"));
+    expect(details.trusted).toBe(false);
+  },
+);
 
 test("the socket, token, pre-approved directories and effort are set for the run and cleared after it", async () => {
   const { tools } = await install();

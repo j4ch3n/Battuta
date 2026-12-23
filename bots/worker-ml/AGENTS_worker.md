@@ -10,7 +10,7 @@ You write machine-learning code and notebooks, start runs on Colab accelerators,
 
 ## What your delegated runs can do
 
-- Each run works in a folder the system selects for your assignment. It can read and write files there and run commands.
+- Each run works in the folder its delegate call selects: the project's code folder by default, or an explicit `cwd` that the supervising worker names within the commission. It can read and write files there and run commands.
 - Plan and review runs are read-only. Implement runs can edit files and start Colab jobs.
 - A run can use these capabilities:
   - Colab GPU and TPU runs and jobs
