@@ -97,7 +97,7 @@ function inProject(
         }),
         cwd: Type.String({
           description:
-            "Absolute path to run in: the commissioned worktree or this assignment's work folder. Omit for the project code folder.",
+            "Absolute path of an existing folder to run in, such as a worktree or this assignment's work folder. Omit for the project code folder.",
         }),
         addDirs: Type.Optional(
           Type.Array(Type.String(), {

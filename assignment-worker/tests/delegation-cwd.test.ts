@@ -42,12 +42,6 @@ test("the code folder of each project is resolved from that project only", async
   expect(await resolve("bravo")).toBe(join(fixture.projectsRoot, "bravo", "code"));
 });
 
-test("a worktree of another project's repository is rejected", async () => {
-  await expect(resolve("atlas", fixture.bravoWorktree)).rejects.toThrow(
-    `cwd "${fixture.bravoWorktree}" is not the code folder, a worktree, or the assignment work folder of project "atlas"`,
-  );
-});
-
 test("the error names the project and says no default directory is used", async () => {
   const error = await resolve("nosuch").catch((caught: unknown) => caught);
   expect(error).toBeInstanceOf(Error);
@@ -107,41 +101,23 @@ test.each([
       join(fixture.atlasWorktree, "nested")
     ),
   ],
-])("%s is not accepted as cwd", async (_label, make) => {
+  ["another project's worktree", async () => fixture.bravoWorktree],
+  [
+    "another assignment's work folder",
+    async () => (
+      await fs.mkdir(join(fixture.projectsRoot, "atlas", "work", "89abcdef"), { recursive: true }),
+      join(fixture.projectsRoot, "atlas", "work", "89abcdef")
+    ),
+  ],
+])("%s is accepted as an explicit cwd", async (_label, make) => {
   const path = await make();
-  await expect(resolve("atlas", path)).rejects.toThrow(
-    `cwd "${path}" is not the code folder, a worktree, or the assignment work folder of project "atlas"`,
-  );
+  expect(await resolve("atlas", path)).toBe(path);
 });
 
 test("a code folder without .git is initialized on demand with an initial commit", async () => {
   await fs.rm(join(fixture.bravoCode, ".git"), { recursive: true, force: true });
   expect(await resolve("bravo", fixture.bravoCode)).toBe(fixture.bravoCode);
   await expect(fs.stat(join(fixture.bravoCode, ".git"))).resolves.toBeDefined();
-  await expect(resolve("bravo", fixture.bravoWorktree)).rejects.toThrow(
-    `cwd "${fixture.bravoWorktree}" is not the code folder, a worktree, or the assignment work folder of project "bravo"`,
-  );
-});
-
-test("git worktree list failure is reported clearly", async () => {
-  await expect(
-    resolveDelegationCwd({
-      project: "bravo",
-      assignmentId: ASSIGNMENT,
-      cwd: fixture.bravoWorktree,
-      projectsRoot: fixture.projectsRoot,
-      git: () => Promise.reject(new Error("git boom")),
-    }),
-  ).rejects.toThrow('git worktree list failed for project "bravo"');
-});
-
-test("the git checks ignore GIT_* variables that redirect them to another repository", async () => {
-  const bravoGit = join(fixture.bravoCode, ".git");
-  vi.stubEnv("GIT_DIR", bravoGit);
-  vi.stubEnv("GIT_COMMON_DIR", bravoGit);
-  vi.stubEnv("GIT_WORK_TREE", fixture.bravoCode);
-  vi.stubEnv("GIT_INDEX_FILE", join(bravoGit, "index"));
-  expect(await resolve("atlas", fixture.atlasWorktree)).toBe(fixture.atlasWorktree);
 });
 
 test("sanitizedGitEnv removes every GIT_ variable and keeps the rest", () => {
@@ -154,19 +130,19 @@ test("the bound assignment's work folder is accepted as cwd", async () => {
   expect(await resolve("atlas", fixture.atlasWork)).toBe(fixture.atlasWork);
 });
 
-test("another assignment's work folder is refused", async () => {
-  const other = join(fixture.projectsRoot, "atlas", "work", "89abcdef");
-  await fs.mkdir(other, { recursive: true });
-  await expect(resolve("atlas", other)).rejects.toThrow(
-    "is not the code folder, a worktree, or the assignment work folder",
-  );
+test("a symlink to an existing folder is resolved, and the real path is the cwd", async () => {
+  const target = join(fixture.home, "client-repo");
+  await fs.mkdir(target);
+  const link = join(fixture.home, "client-link");
+  await fs.symlink(target, link);
+  expect(await resolve("atlas", link)).toBe(await fs.realpath(target));
 });
 
-test("a symlink to another project's code folder is refused", async () => {
-  const link = join(fixture.home, "link-to-bravo");
-  await fs.symlink(fixture.bravoCode, link);
-  await expect(resolve("atlas", link)).rejects.toThrow(
-    "is not the code folder, a worktree, or the assignment work folder",
+test("a file is refused as cwd, since the run must start in a folder", async () => {
+  const file = join(fixture.home, "note.txt");
+  await fs.writeFile(file, "x");
+  await expect(resolve("atlas", file)).rejects.toThrow(
+    `Delegation cannot start: cwd "${file}" is not a directory`,
   );
 });
 

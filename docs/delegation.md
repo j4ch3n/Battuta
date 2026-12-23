@@ -45,16 +45,12 @@ across delegated runs on the host, and configuration preserves existing files.
 
 The manifest lists `pi-harness-delegate` under `[packages] pi_library`, so Pi
 installs it without loading its extension. The worker extension loads the package
-and binds `delegate` to the assignment's project. Its optional absolute `cwd`
-must select one of:
-
-- the project's registered code folder, `~/.battuta/projects/<project>/code`, which must be a real
-  directory next to a `project.yaml` (the default when `cwd` is omitted);
-- a worktree that `git worktree list` shows for that code folder;
-- the bound assignment's work folder, `~/.battuta/projects/<project>/work/<assignment_id>`.
-
-Other folders are refused before launch. A resumed `sessionId` must belong to the
-bound assignment and keeps its original working directory.
+and binds `delegate` to the assignment's project. Its optional `cwd` may be any
+absolute path to an existing directory that the supervisor sends; it is resolved to
+its real path. When `cwd` is omitted, the run uses the project's registered code folder,
+`~/.battuta/projects/<project>/code`, which must be a real directory next to a `project.yaml`.
+Relative paths, missing paths and files are refused before launch. A resumed `sessionId`
+must belong to the bound assignment and keeps its original working directory.
 
 The following directories are also pre-approved for edits and path-checked
 commands. Paths are resolved to real paths; missing entries are skipped.

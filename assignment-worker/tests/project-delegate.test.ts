@@ -251,11 +251,31 @@ test("a cwd from the brief replaces the code folder and is not passed on to the 
   expect(details.params).toEqual({ task: "x", ...IMPLEMENT });
 });
 
-test("a worktree of another project is refused and the package is never run", async () => {
+test("an existing folder outside the project is accepted as cwd and reaches the package", async () => {
+  const external = join(fixture.home, "client-repo");
+  await fs.mkdir(external);
   const { tools } = await install();
-  await expect(
-    run(tools.get("delegate"), { task: "x", cwd: fixture.bravoWorktree }, session("atlas")),
-  ).rejects.toThrow("is not the code folder, a worktree, or the assignment work folder of project");
+  const { details } = await run(
+    tools.get("delegate"),
+    { task: "x", cwd: external },
+    session("atlas"),
+  );
+  expect(details.cwd).toBe(await fs.realpath(external));
+  expect(details.params).toEqual({ task: "x", ...IMPLEMENT });
+});
+
+test.each([
+  ["a relative path", "relative/folder"],
+  ["a folder that does not exist", join(fixture.home, "missing")],
+  ["a file", join(fixture.home, "note.txt")],
+])("a cwd that is %s is refused and the package is never run", async (_label, cwd) => {
+  await fs.writeFile(join(fixture.home, "note.txt"), "x");
+  const { tools } = await install();
+  hold();
+  await expect(run(tools.get("delegate"), { task: "x", cwd }, session("atlas"))).rejects.toThrow(
+    "Delegation cannot start",
+  );
+  expect(held()).toHaveLength(0);
 });
 
 test("a session that is not bound to an assignment cannot delegate", async () => {
