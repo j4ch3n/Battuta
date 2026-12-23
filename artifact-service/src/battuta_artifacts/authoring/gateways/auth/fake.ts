@@ -10,7 +10,8 @@ const user = {
   image: null,
 };
 
-export default class FakeAuthGateway extends WorkerEntrypoint<unknown, { appId: string }> {
+// Named like the production entrypoint: gateways.json sets export_name, and the binding must match it.
+export class AuthGateway extends WorkerEntrypoint<unknown, { appId: string }> {
   fetch(request: Request): Response {
     // Sign-in answers with the same JSON shape as Better Auth; the app's SignIn component follows `url`.
     if (new URL(request.url).pathname === "/api/auth/sign-in/social" && request.method === "POST") {
@@ -35,3 +36,5 @@ export default class FakeAuthGateway extends WorkerEntrypoint<unknown, { appId: 
       .map((id) => ({ id, name: user.name, image: null, enabled: true }));
   }
 }
+
+export default AuthGateway;

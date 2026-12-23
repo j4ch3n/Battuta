@@ -36,6 +36,7 @@ APP_LIFETIME_SECONDS = 1800
 COMPATIBILITY_DATE = "2025-09-02"
 AUXILIARY_PATH = Path(".battuta") / "auxiliary.json"
 GATEWAY_DIR = Path(".battuta") / "gateways"
+VITE_LOG_PATH = Path(".battuta") / "preview" / "vite.log"  # vite's stdout and stderr, kept for startup failures
 POLL_MS = 1000
 RELOAD_SCRIPT = f"""<script>(function () {{
   var first = null;
@@ -104,9 +105,13 @@ def app_env(config: Path, auxiliary: Path, base: str) -> dict[str, str]:
 
 def start_app(folder: Path, port: int, env: dict[str, str]) -> subprocess.Popen:
     command = ["pnpm", "exec", "vite", "dev", "--host", "127.0.0.1", "--port", str(port), "--strictPort"]
+    log = folder / VITE_LOG_PATH
+    log.parent.mkdir(parents=True, exist_ok=True)
     # Own process group: pnpm, vite and its workers are stopped together, never left running after the preview.
-    return subprocess.Popen(command, cwd=folder, env=env, start_new_session=True,
-                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    # Output goes to a log file, so a failed start (such as a gateway binding error) can be read after the fact.
+    with log.open("wb") as output:
+        return subprocess.Popen(command, cwd=folder, env=env, start_new_session=True,
+                                stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT)
 
 
 def _signal_group(process, signum) -> None:
@@ -242,7 +247,8 @@ def launch(project: str, artifact: str, port: int = 0, idle_seconds: int = IDLE_
         vite_port = free_port()
         child = _spawn(["--project", project, "--artifact", artifact, "--vite-port", str(vite_port)])
         url = f"http://127.0.0.1:{vite_port}{base_path(item['slug'], bool(item['is_public']))}"
-        return {"url": url, "pid": child.pid}
+        log = Path(item["source_root"]) / VITE_LOG_PATH
+        return {"url": url, "pid": child.pid, "log": str(log)}
     sock = socket.create_server(("127.0.0.1", port))
     fd = sock.fileno()
     try:

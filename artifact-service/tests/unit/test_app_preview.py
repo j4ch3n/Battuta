@@ -194,6 +194,33 @@ def test_start_app_runs_vite_on_loopback_in_its_own_group(monkeypatch, tmp_path)
     assert spawned["start_new_session"] is True
 
 
+def test_start_app_keeps_vite_output_in_a_log_the_preview_reports(monkeypatch, tmp_path):
+    seen = {}
+
+    def popen(command, **kwargs):
+        seen.update(kwargs)
+        seen["log_during_start"] = kwargs["stdout"].name
+        return SimpleNamespace(pid=1)
+
+    monkeypatch.setattr("battuta_artifacts.preview.subprocess.Popen", popen)
+
+    start_app(tmp_path, 9123, {"CI": "true"})
+
+    assert seen["stderr"] == subprocess.STDOUT
+    assert seen["log_during_start"] == str(tmp_path / ".battuta" / "preview" / "vite.log")
+    assert (tmp_path / ".battuta" / "preview" / "vite.log").exists()
+
+
+def test_launch_app_reports_the_vite_log_path(private, monkeypatch):
+    monkeypatch.setattr("battuta_artifacts.preview.subprocess.Popen",
+                        lambda args, **kwargs: SimpleNamespace(pid=1))
+
+    info = launch(PROJECT, NAME)
+
+    assert info["log"] == str(Path(private.store.project_artifact(PROJECT, NAME)["source_root"])
+                              / ".battuta" / "preview" / "vite.log")
+
+
 def test_supervise_stops_the_group_when_the_lifetime_passes(clock, group_signals):
     process = FakeVite(clock)
 
