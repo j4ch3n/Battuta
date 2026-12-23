@@ -1,7 +1,7 @@
 # Model proxy setup
 
 Pi bots use the `pi-claude-directsdk@1.0.2` model-provider plugin for `claude-directsdk`
-models, by default for Workers, including Influencer.
+models, by default for CoS, Manager and Workers, including Influencer.
 
 Normal bot setup installs the plugins declared in `[packages] pi`. Each bot's
 `[defaults] model` selects its own Pi model as `provider/model-id`; launchers pass

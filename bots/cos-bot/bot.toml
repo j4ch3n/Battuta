@@ -7,8 +7,8 @@ mcp = ["linear", "memory", "assignments", "assignment-files", "studio", "luma", 
 pi_coding_agent_dir = "cos-bot/.pi"
 
 [defaults]
-model = "openai/gpt-6.1-terra"
-thinking = "medium"
+model = "claude-directsdk/opus"
+thinking = "low"
 
 [packages]
 pi = [

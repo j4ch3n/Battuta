@@ -116,8 +116,8 @@ Current initial defaults:
 
 | Role    | Model                               | Thinking |
 | ------- | ----------------------------------- | -------- |
-| CoS     | `openai/gpt-6.1-terra`              | medium   |
-| Manager | `openai/gpt-6.1-sol`                | medium   |
+| CoS     | `claude-directsdk/opus`             | low      |
+| Manager | `claude-directsdk/haiku`            | medium   |
 | Worker  | `claude-directsdk/claude-haiku-5-5` | medium   |
 
 The `claude-directsdk` provider comes from the pinned `pi-claude-directsdk` plugin.
