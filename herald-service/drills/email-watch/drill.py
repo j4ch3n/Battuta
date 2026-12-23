@@ -166,7 +166,6 @@ async def invoke(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
             "--max",
             str(max_results),
             "--json",
-            "--wrap-untrusted",
         ]
         try:
             search_res = await ctx.run_cmd(cmd)
