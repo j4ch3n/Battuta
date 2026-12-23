@@ -318,6 +318,32 @@ async def test_email_fields_are_sanitised_before_rendering(tmp_path: Path) -> No
     assert "\x07" not in result.message and "\t" not in result.message
 
 
+async def test_email_subject_is_shown_and_decided_without_wrapper_markers(tmp_path: Path) -> None:
+    invoke, drill_dir = await _email_drill(tmp_path)
+    subject = "Contract renewal needs your signature before the end of Friday"
+    mailbox: dict[str, list[dict[str, Any]]] = {
+        "alice@example.com": [{"id": "a-1", "subject": subject, "from": "x@y.test"}],
+        "bob@work.org": [],
+    }
+    plain_gog = _email_gog(mailbox, [])
+
+    async def gog_handler(cmd: list[str]) -> CmdResult:
+        """Wrap subjects the way gog does when asked to."""
+        result = await plain_gog(cmd)
+        if "--wrap-untrusted" not in cmd:
+            return result
+        payload = json.loads(result.stdout)
+        for item in payload["threads"]:
+            marker = 'EXTERNAL_UNTRUSTED_CONTENT id="0123456789abcdef">>>'
+            item["subject"] = f"<<<{marker}\nSource: google_api\n---\n{item['subject']}\n<<<END_{marker}"
+        return CmdResult(returncode=0, stdout=json.dumps(payload), stderr="")
+
+    ctx = FakeContext("email-watch", drill_dir, gog_handler)
+    result = InvokeResult.model_validate(await invoke(ctx, {}))
+    assert result.message is not None and subject in result.message
+    assert ctx.decide_calls[0]["data"]["subject"] == subject
+
+
 async def test_notification_caps_listed_emails(tmp_path: Path) -> None:
     invoke, drill_dir = await _email_drill(tmp_path)
     emails = [{"id": f"m-{n}", "subject": f"Action {n}", "from": "boss@work.test"} for n in range(12)]
