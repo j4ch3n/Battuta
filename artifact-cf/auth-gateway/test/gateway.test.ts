@@ -17,6 +17,7 @@ import {
 	userRow,
 } from './helpers';
 import { registerApp } from '../src/registry';
+import { createAppAuth } from '../src/auth';
 
 afterEach(() => {
 	vi.unstubAllGlobals();
@@ -174,6 +175,15 @@ describe('new users with default_user_active = 1', () => {
 		const { appResponse } = await completeSignIn(appA, ALICE);
 		expect(await appGateway(appA).getSession({ cookie: cookieHeader(appResponse) })).not.toBeNull();
 		expect(await appGateway(appB).getSession({ cookie: cookieHeader(appResponse) })).toBeNull();
+	});
+});
+
+describe('account linking policy', () => {
+	it('sets the linking policy explicitly rather than inheriting the library default', async () => {
+		const appId = freshAppId('linking');
+		const row = { default_user_active: 1, enabled: 1 } as Parameters<typeof createAppAuth>[3];
+		const auth = await createAppAuth(env, { waitUntil: () => {} }, appProps(appId), row);
+		expect(auth.options.account?.accountLinking).toMatchObject({ enabled: true, allowDifferentEmails: false });
 	});
 });
 

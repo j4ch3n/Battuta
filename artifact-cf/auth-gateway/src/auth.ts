@@ -38,7 +38,18 @@ export async function createAppAuth(env: Env, ctx: WaitUntil, app: AppProps, row
 			ipAddress: { ipAddressHeaders: ['cf-connecting-ip'] },
 			backgroundTasks: { handler: ctx.waitUntil.bind(ctx) },
 		},
-		account: { ...tables.account, storeStateStrategy: 'database' },
+		// Linking a Google account to an existing user only proves the same mailbox, never a different one.
+		account: {
+			...tables.account,
+			storeStateStrategy: 'database',
+			accountLinking: {
+				enabled: true,
+				disableImplicitLinking: false,
+				requireLocalEmailVerified: true,
+				allowDifferentEmails: false,
+				updateUserInfoOnLink: false,
+			},
+		},
 		socialProviders: {
 			// select_account lets a signed-out user pick another Google account.
 			google: { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET, prompt: 'select_account' },
