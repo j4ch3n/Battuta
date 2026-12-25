@@ -6,6 +6,8 @@ export function SignIn() {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const [email, setEmail] = useState("");
+  // The address the current code was sent to. The code step works from this, not from the editable field.
+  const [sentTo, setSentTo] = useState("");
   const [otp, setOtp] = useState("");
   const [codeSent, setCodeSent] = useState(false);
   const [emailBusy, setEmailBusy] = useState(false);
@@ -22,8 +24,8 @@ export function SignIn() {
     if (codeSent) codeInput.current?.focus();
   }, [codeSent]);
 
-  async function sendCode(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  // The address to send to is passed in, so a new code always goes to the address the code step shows.
+  async function sendCode(email: string) {
     setEmailBusy(true);
     setEmailFailed(false);
     try {
@@ -36,6 +38,7 @@ export function SignIn() {
         setEmailFailed(true);
         return;
       }
+      setSentTo(email);
       setCodeSent(true);
     } catch {
       setEmailFailed(true);
@@ -44,8 +47,24 @@ export function SignIn() {
     }
   }
 
+  // Changing the address or asking for another code makes a typed code stale, so both clear it and its error.
+  function changeAddress() {
+    setCodeSent(false);
+    setOtp("");
+    setCodeFailed(false);
+    setEmailFailed(false);
+  }
+
+  function requestNewCode() {
+    setOtp("");
+    setCodeFailed(false);
+    void sendCode(sentTo);
+  }
+
   async function verifyCode(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    // The code belongs to the address it was sent to, not to whatever the editable field now holds.
+    const email = sentTo;
     setCodeBusy(true);
     setCodeFailed(false);
     try {
@@ -110,37 +129,18 @@ export function SignIn() {
         or
         <span className="h-px flex-1 bg-rule" />
       </div>
-      <form onSubmit={sendCode} className="flex flex-col items-stretch gap-3">
-        <input
-          type="email"
-          aria-label="Email"
-          autoComplete="email"
-          placeholder="you@example.com"
-          required
-          value={email}
-          onChange={(event) => setEmail(event.target.value)}
-          className="rounded-full border border-rule bg-white px-5 py-3 text-center"
-        />
-        <button
-          type="submit"
-          disabled={emailBusy}
-          className="rounded-full border border-rule bg-white px-5 py-3 font-semibold shadow-sm transition duration-150 ease-out hover:-translate-y-px hover:shadow-md active:scale-[0.98] disabled:opacity-60"
-        >
-          {emailBusy ? "Sending…" : codeSent ? "Send a new code" : "Email me a code"}
-        </button>
-        {emailFailed ? (
-          <p role="alert" className="text-center text-sm text-[var(--chili)]">
-            The code could not be sent. Try again.
-          </p>
-        ) : null}
-      </form>
       {waiting ? (
         <p role="status" className="text-center text-sm">
           You're signed up. The app owner will let you in soon; try again later.
         </p>
       ) : codeSent ? (
         <form onSubmit={verifyCode} className="flex flex-col items-stretch gap-3">
-          <p className="text-center text-sm">Enter the 6-digit code we sent to your email.</p>
+          <p className="text-center text-sm">
+            Code sent to <span className="break-all font-semibold">{sentTo}</span>.{" "}
+            <button type="button" onClick={changeAddress} className="underline">
+              Change
+            </button>
+          </p>
           <input
             ref={codeInput}
             type="text"
@@ -166,8 +166,46 @@ export function SignIn() {
               That code didn't work. Check it and try again, or send a new code.
             </p>
           ) : null}
+          <button
+            type="button"
+            onClick={requestNewCode}
+            disabled={emailBusy}
+            className="text-center text-sm text-[var(--grey)] underline disabled:opacity-60"
+          >
+            {emailBusy ? "Sending…" : "Send a new code"}
+          </button>
+          {emailFailed ? (
+            <p role="alert" className="text-center text-sm text-[var(--chili)]">
+              We couldn't send a code. Wait a minute and try again.
+            </p>
+          ) : null}
         </form>
-      ) : null}
+      ) : (
+        <form onSubmit={(event) => { event.preventDefault(); void sendCode(email); }} className="flex flex-col items-stretch gap-3">
+          <input
+            type="email"
+            aria-label="Email"
+            autoComplete="email"
+            placeholder="you@example.com"
+            required
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            className="rounded-full border border-rule bg-white px-5 py-3 text-center"
+          />
+          <button
+            type="submit"
+            disabled={emailBusy}
+            className="rounded-full border border-rule bg-white px-5 py-3 font-semibold shadow-sm transition duration-150 ease-out hover:-translate-y-px hover:shadow-md active:scale-[0.98] disabled:opacity-60"
+          >
+            {emailBusy ? "Sending…" : "Email me a code"}
+          </button>
+          {emailFailed ? (
+            <p role="alert" className="text-center text-sm text-[var(--chili)]">
+              We couldn't send a code. Wait a minute and try again.
+            </p>
+          ) : null}
+        </form>
+      )}
     </div>
   );
 }
