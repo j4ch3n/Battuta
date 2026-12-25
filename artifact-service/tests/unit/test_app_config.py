@@ -96,14 +96,16 @@ def test_auth_binding_carries_entrypoint_and_role_props_with_the_public_origin()
 
     assert config["env"] == {"AUTH": {
         "type": "worker", "worker": "auth-gateway", "exportName": "AuthGateway",
-        "props": {"role": "app", "appId": SLUG, "origin": f"https://{PUBLIC_HOST}", "providers": ["google"]},
+        "props": {"role": "app", "appId": SLUG, "origin": f"https://{PUBLIC_HOST}",
+                  "providers": ["google", "email-code"]},
     }}
 
 
 def test_auth_preview_binding_omits_the_origin():
     config = render_app_config(slug=SLUG, worker_name=WORKER, bindings=gateway_bindings(["auth"]), mode="preview")
 
-    assert config["env"]["AUTH"]["props"] == {"role": "app", "appId": f"{SLUG}-dev", "providers": ["google"]}
+    assert config["env"]["AUTH"]["props"] == {"role": "app", "appId": f"{SLUG}-dev",
+                                              "providers": ["google", "email-code"]}
 
 
 def test_auth_binding_refuses_a_private_host():
