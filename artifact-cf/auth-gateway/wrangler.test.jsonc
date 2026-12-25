@@ -23,5 +23,11 @@
 		"OAUTH_PROXY_SECRET": "test-proxy-secret-0123456789abcdef",
 		"GOOGLE_CLIENT_ID": "test-client-id.apps.googleusercontent.com",
 		"GOOGLE_CLIENT_SECRET": "test-client-secret",
+		"RESEND_API_KEY": "test-resend-key",
+		"AUTH_EMAIL_FROM": "auth@example.com",
+		// Small per-address and per-IP caps let the integration tests reach them; the day cap is left open.
+		"EMAIL_CODE_MAX_PER_ADDRESS_PER_HOUR": "2",
+		"EMAIL_CODE_MAX_PER_IP_PER_HOUR": "3",
+		"EMAIL_CODE_MAX_PER_DAY": "1000",
 	},
 }

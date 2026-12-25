@@ -11,11 +11,13 @@ import {
 	cookieHeader,
 	freshAppId,
 	originFor,
+	prepareApp,
 	sessionCount,
 	setSwitch,
 	userRow,
 } from './helpers';
 import { registerApp } from '../src/registry';
+import { createAppAuth } from '../src/auth';
 
 afterEach(() => {
 	vi.unstubAllGlobals();
@@ -26,12 +28,6 @@ async function rejectionOf(promise: Promise<unknown>): Promise<unknown> {
 		() => undefined,
 		(error: unknown) => error,
 	);
-}
-
-async function prepareApp(appId: string, defaultUserActive: 0 | 1) {
-	await appGateway(appId).getSession({});
-	await env.AUTH_DB.prepare('UPDATE _platform_apps SET default_user_active = ?1 WHERE app_id = ?2').bind(defaultUserActive, appId).run();
-	advanceClock(16_000);
 }
 
 const ALICE = { sub: 'google-alice', email: 'alice@example.com', name: 'Alice' };
@@ -147,6 +143,17 @@ describe('new users with default_user_active = 1', () => {
 		expect(session?.user.email).toBe(ALICE.email);
 	});
 
+	it('refuses a brand-new Google user whose email Google has not verified, with no enabled user and no session', async () => {
+		const appId = freshAppId('unverified');
+		await prepareApp(appId, 1);
+		const email = 'unverified@example.com';
+		const { appResponse } = await completeSignIn(appId, { ...ALICE, email, email_verified: false });
+
+		expect(appResponse.headers.get('location')).toContain('error=account_not_linked');
+		expect(await userRow(appId, email)).toBeNull();
+		expect(await sessionCount(appId)).toBe(0);
+	});
+
 	it('uses host-only ba- cookies with no Domain attribute', async () => {
 		const appId = freshAppId('ck');
 		await prepareApp(appId, 1);
@@ -169,6 +176,30 @@ describe('new users with default_user_active = 1', () => {
 		const { appResponse } = await completeSignIn(appA, ALICE);
 		expect(await appGateway(appA).getSession({ cookie: cookieHeader(appResponse) })).not.toBeNull();
 		expect(await appGateway(appB).getSession({ cookie: cookieHeader(appResponse) })).toBeNull();
+	});
+});
+
+describe('account linking policy', () => {
+	it('sets the linking policy explicitly rather than inheriting the library default', async () => {
+		const appId = freshAppId('linking');
+		const row = { default_user_active: 1, enabled: 1 } as Parameters<typeof createAppAuth>[3];
+		const auth = await createAppAuth(env, { waitUntil: () => {} }, appProps(appId), row);
+		expect(auth.options.account?.accountLinking).toMatchObject({ enabled: true, allowDifferentEmails: false });
+	});
+});
+
+describe('existing users whose Google email is unverified', () => {
+	it('refuses the Google sign-in of a user whose Google link is already in place, and starts no new session', async () => {
+		const appId = freshAppId('unverified-linked');
+		await prepareApp(appId, 1);
+		const email = 'linked-unverified@example.com';
+		await completeSignIn(appId, { ...ALICE, email, email_verified: true });
+		expect(await sessionCount(appId)).toBe(1);
+
+		const { appResponse } = await completeSignIn(appId, { ...ALICE, email, email_verified: false });
+		expect(appResponse.headers.get('location')).toContain('error=account_not_linked');
+		expect(await sessionCount(appId)).toBe(1);
+		expect((await userRow(appId, email))?.enabled).toBe(1);
 	});
 });
 

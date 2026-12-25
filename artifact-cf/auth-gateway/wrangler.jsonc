@@ -19,6 +19,11 @@
 	"vars": {
 		"PUBLIC_DOMAIN": "${PUBLIC_DOMAIN}",
 		"AUTH_CALLBACK_ORIGIN": "https://auth.${PUBLIC_DOMAIN}",
+		"AUTH_EMAIL_FROM": "sign-in@example.invalid",
+		// Email-code send caps: per address and per client IP per hour, and across all addresses per UTC day.
+		"EMAIL_CODE_MAX_PER_ADDRESS_PER_HOUR": "5",
+		"EMAIL_CODE_MAX_PER_IP_PER_HOUR": "20",
+		"EMAIL_CODE_MAX_PER_DAY": "80",
 	},
 	"secrets": {
 		"required": ["AUTH_MASTER_SECRET", "OAUTH_PROXY_SECRET", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"],

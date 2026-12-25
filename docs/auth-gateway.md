@@ -1,6 +1,7 @@
 # Auth gateway
 
-Google sign-in for public artifact apps, with a separate user pool for each app.
+Sign-in for public artifact apps, with a separate user pool for each app. Sign-in
+offers Google and, when the gateway has a Resend key, an email code.
 Private apps never use this gateway: Cloudflare Access already authenticates them.
 Sign-in users are stored in a shared D1 database (`AUTH_DB`) that belongs to the
 gateway, not to the app. An app's own domain data lives in its app database.
@@ -12,6 +13,8 @@ gateway, not to the app. An app's own domain data lives in its app database.
 | `auth-gateway`  | `artifact-cf/auth-gateway`  | No route and no `workers.dev`; RPC only | Yes           |
 | `auth-callback` | `artifact-cf/auth-callback` | `auth.<public domain>`, two paths       | No            |
 | `AUTH_DB`       | D1 database `auth-db`       | Bound only to `auth-gateway`            | —             |
+
+`AUTH_DB` also holds `_email_sends`, the ledger that the email-code send caps count.
 
 `auth-callback` receives Google's callback and forwards it unmodified to
 `auth-gateway`. It also renders the `/pending` page. Every other path on
@@ -32,8 +35,9 @@ sign-in.
   who can deploy a Worker on the account can impersonate any app; this matches
   gdrive-gateway.
 - `auth-gateway` still validates props: it rejects a missing or malformed `appId`,
-  an origin that is not `https://<label>.<public domain>`, and any provider other
-  than `google`.
+  an origin that is not `https://<label>.<public domain>`, and a provider list that
+  has an unknown or repeated provider or lacks `google`. The only allowed lists are
+  `["google"]` and `["google", "email-code"]`.
 - The `battuta-artifact` token can reach `AUTH_DB` because D1 permissions are
   account-wide. Nothing in the design depends on keeping it out; `battuta-artifact`
   never issues SQL against `AUTH_DB`.
@@ -86,6 +90,44 @@ sign-in.
 
 Public apps use `auth.<public domain>` for sign-in. Users who are not yet enabled are
 redirected to `auth.<public domain>/pending`.
+
+## Email-code sign-in
+
+Email-code is a second sign-in option beside Google. Every app that uses sign-in is
+deployed with `email-code` in its providers, so the option is on for each of them
+whenever the gateway has a Resend key.
+
+- **Key:** `RESEND_API_KEY` is an optional secret on `auth-gateway`, supplied by the
+  owner. It is not in the Worker's `secrets.required` list, so the release workflow
+  does not set it. For local development, put it in `.dev.vars`
+  (see `.dev.vars.example`).
+- **Sender:** `AUTH_EMAIL_FROM` is the `from` address of the code email. It is a plain
+  variable in the gateway's `wrangler.jsonc`. The checked-in value is a placeholder.
+- **Without the key:** the code option is not installed. The send route answers `404`
+  and sends nothing, and Google sign-in works unchanged.
+- **Code:** six digits, valid for 10 minutes, stored hashed, usable once, and refused
+  after five wrong guesses. The send route answers only sign-in codes. Password-reset,
+  email-verification, change-email and verify-email routes answer `404` and send
+  nothing.
+- **Caps:** each send that goes out is recorded in `_email_sends`, and the caps count
+  those rows. A send over a cap is not sent or recorded.
+  - 5 sends per address per hour, `EMAIL_CODE_MAX_PER_ADDRESS_PER_HOUR`.
+  - 20 sends per client IP per hour, across addresses, `EMAIL_CODE_MAX_PER_IP_PER_HOUR`.
+  - 80 sends per UTC day across all addresses, IPs and apps, `EMAIL_CODE_MAX_PER_DAY`.
+  - Sends to one address are at least 60 seconds apart. This gap is fixed in code and
+    is not a setting.
+  - Each cap is a setting in the gateway's `wrangler.jsonc`. An invalid value makes
+    code sends fail; Google sign-in is not affected.
+- **One user per email:** a Google login and a code sign-in for the same address use
+  one user. A verified Google login links to that user.
+- **Exception:** a Google login for an address that Google reports as unverified is
+  refused with `account_not_linked` when the address already has a user. No Google link
+  is made to that user, and the reader lands on `/pending` with a neutral message.
+- **Revoked link:** when a code sign-in proves the address, a Google link made earlier
+  while the address was unverified is removed.
+- **Neutral responses:** the send answers the same way for a known and an unknown
+  address. The refused-link message is "This Google sign-in couldn't be completed."
+  and names no fix. Neither response says whether an account exists.
 
 ## Activating users
 

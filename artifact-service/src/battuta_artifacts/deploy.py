@@ -89,7 +89,7 @@ ASSETS_DIR = Path("v1/workers/default/assets")
 def _binding_entry(binding: Binding, *, app_id: str, origin: str | None) -> dict:
     if binding.props == "auth":
         # Sign-in needs the app's own origin; preview has none, and its fake ignores props.
-        props = {"role": "app", "appId": app_id, "providers": ["google"]}
+        props = {"role": "app", "appId": app_id, "providers": ["google", "email-code"]}
         if origin is not None:
             props["origin"] = origin
     else:

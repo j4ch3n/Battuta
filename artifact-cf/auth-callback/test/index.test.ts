@@ -45,6 +45,20 @@ describe('pending page', () => {
 		expect(waiting).not.toBe(failed);
 	});
 
+	it('shows the same failure message for every cause, including account_not_linked, unknown codes and no code', async () => {
+		const generic = await pendingBody('error=state_mismatch&app=notes');
+		for (const query of ['error=account_not_linked&app=notes', 'error=made_up_code&app=notes', 'app=notes']) {
+			expect(await pendingBody(query)).toBe(generic);
+		}
+	});
+
+	it('keeps the account_pending waiting page distinct from the failure message', async () => {
+		const waiting = await pendingBody('error=account_pending&app=notes');
+		const failed = await pendingBody('error=account_not_linked&app=notes');
+		expect(waiting).toContain("You're signed up");
+		expect(failed).not.toContain("You're signed up");
+	});
+
 	it.each([undefined, '', 'account_pending_extra', 'ACCOUNT_PENDING'])('uses the generic message for error=%j', async (error) => {
 		const generic = await pendingBody('error=state_mismatch&app=notes');
 		const body = await pendingBody(error === undefined ? 'app=notes' : `error=${encodeURIComponent(error)}&app=notes`);
