@@ -19,6 +19,7 @@
 	"vars": {
 		"PUBLIC_DOMAIN": "${PUBLIC_DOMAIN}",
 		"AUTH_CALLBACK_ORIGIN": "https://auth.${PUBLIC_DOMAIN}",
+		"AUTH_EMAIL_FROM": "sign-in@example.invalid",
 		// Email-code send caps: per address and per client IP per hour, and across all addresses per UTC day.
 		"EMAIL_CODE_MAX_PER_ADDRESS_PER_HOUR": "5",
 		"EMAIL_CODE_MAX_PER_IP_PER_HOUR": "20",
