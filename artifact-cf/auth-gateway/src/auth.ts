@@ -1,6 +1,8 @@
 import { betterAuth } from 'better-auth';
-import { createAuthMiddleware } from 'better-auth/api';
-import { oAuthProxy } from 'better-auth/plugins';
+import { APIError, createAuthMiddleware } from 'better-auth/api';
+import { emailOTP, oAuthProxy } from 'better-auth/plugins';
+import { emailCodeEnabled, sendEmailCode } from './email';
+import { emailCodeLimits, reserveEmailSend } from './limits';
 import { deriveAppSecret, deriveCallbackSecret } from './secrets';
 import { appTables } from './tables';
 import { tablePrefix } from './props';
@@ -10,6 +12,12 @@ import type { AppRow } from './registry';
 type WaitUntil = { waitUntil(promise: Promise<unknown>): void };
 
 const PROXY_MAX_AGE_SECONDS = 30;
+const EMAIL_OTP_MARKER = 'email-otp';
+const EMAIL_SEND_PATH = '/email-otp/send-verification-otp';
+const EMAIL_SIGN_IN_PATH = '/sign-in/email-otp';
+const EMAIL_CODE_LENGTH = 6;
+const EMAIL_CODE_TTL_SECONDS = 600;
+const EMAIL_CODE_ALLOWED_ATTEMPTS = 5;
 
 // Built per request, so the after hook's per-request newSession state never leaks between requests.
 export async function createAppAuth(env: Env, ctx: WaitUntil, app: AppProps, row: AppRow) {
@@ -43,6 +51,7 @@ export async function createAppAuth(env: Env, ctx: WaitUntil, app: AppProps, row
 			},
 		},
 		onAPIError: { errorURL: pendingURL },
+		// The code sign-in plugin is optional: without a Resend key the app still signs in with Google.
 		plugins: [
 			oAuthProxy({
 				productionURL: env.AUTH_CALLBACK_ORIGIN,
@@ -50,9 +59,40 @@ export async function createAppAuth(env: Env, ctx: WaitUntil, app: AppProps, row
 				secret: env.OAUTH_PROXY_SECRET,
 				maxAge: PROXY_MAX_AGE_SECONDS,
 			}),
+			...(emailCodeEnabled(env)
+				? [
+						emailOTP({
+							otpLength: EMAIL_CODE_LENGTH,
+							expiresIn: EMAIL_CODE_TTL_SECONDS,
+							allowedAttempts: EMAIL_CODE_ALLOWED_ATTEMPTS,
+							storeOTP: 'hashed',
+							sendVerificationOTP: async ({ email, otp }) => sendEmailCode(env, { to: email, code: otp }),
+						}),
+					]
+				: []),
 		],
-		// A session-hook throw would roll back the new user, so the check runs after the response is built.
+		// Runs before the send is issued and before any code is stored, so a refused send leaves the
+		// address's pending code untouched and gets the same response a sent one does.
 		hooks: {
+			before: createAuthMiddleware(async (ctx) => {
+				if (!ctx.path.includes(EMAIL_OTP_MARKER) || ctx.path === EMAIL_SIGN_IN_PATH) return;
+				if (ctx.path !== EMAIL_SEND_PATH) throw new APIError('NOT_FOUND');
+				const body = ctx.body as { email?: unknown; type?: unknown } | undefined;
+				if (body?.type !== 'sign-in') throw new APIError('NOT_FOUND');
+				// A non-string email has no address to count, so the plugin rejects it before any send.
+				if (typeof body.email !== 'string') return;
+				const allowed = await reserveEmailSend(
+					env.AUTH_DB,
+					{
+						address: body.email.trim().toLowerCase(),
+						clientIp: ctx.request?.headers.get('cf-connecting-ip') ?? 'unknown',
+						now: Date.now(),
+					},
+					emailCodeLimits(env),
+				);
+				if (!allowed) return ctx.json({ success: true });
+			}),
+			// A session-hook throw would roll back the new user, so the check runs after the response is built.
 			after: createAuthMiddleware(async (ctx) => {
 				const created = ctx.context.newSession;
 				if (created && created.user.enabled !== true) {

@@ -11,6 +11,7 @@ import {
 	cookieHeader,
 	freshAppId,
 	originFor,
+	prepareApp,
 	sessionCount,
 	setSwitch,
 	userRow,
@@ -26,12 +27,6 @@ async function rejectionOf(promise: Promise<unknown>): Promise<unknown> {
 		() => undefined,
 		(error: unknown) => error,
 	);
-}
-
-async function prepareApp(appId: string, defaultUserActive: 0 | 1) {
-	await appGateway(appId).getSession({});
-	await env.AUTH_DB.prepare('UPDATE _platform_apps SET default_user_active = ?1 WHERE app_id = ?2').bind(defaultUserActive, appId).run();
-	advanceClock(16_000);
 }
 
 const ALICE = { sub: 'google-alice', email: 'alice@example.com', name: 'Alice' };

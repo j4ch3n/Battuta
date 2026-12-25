@@ -62,13 +62,22 @@ export async function signIdToken(claims: Record<string, unknown>): Promise<stri
 	return `${header}.${payload}.${b64url(signature)}`;
 }
 
-export type GoogleUser = { sub: string; email: string; name?: string; picture?: string };
+export type GoogleUser = { sub: string; email: string; email_verified?: boolean; name?: string; picture?: string };
 
-// Stubs Google's token and certificate endpoints. Any other URL goes to the real fetch, which tests must not reach.
+// Every email the gateway sends through Resend, captured instead of delivered.
+export type SentEmail = { from: string; to: string[]; subject: string; text: string };
+export const sentEmails: SentEmail[] = [];
+
+// Stubs Google's token and certificate endpoints and captures Resend sends. Any other URL goes to the real fetch,
+// which tests must not reach.
 export function stubGoogle(user: GoogleUser) {
 	const realFetch = globalThis.fetch;
 	const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
 		const url = new URL(input instanceof Request ? input.url : input.toString());
+		if (url.hostname === 'api.resend.com' && url.pathname === '/emails') {
+			sentEmails.push(JSON.parse(String(init?.body)) as SentEmail);
+			return Response.json({ id: `email-${sentEmails.length}` });
+		}
 		if (url.hostname === 'oauth2.googleapis.com' && url.pathname === '/token') {
 			const idToken = await signIdToken({ email_verified: true, name: 'Test User', picture: null, ...user });
 			return Response.json({ access_token: 'google-access', token_type: 'Bearer', expires_in: 3600, id_token: idToken });
@@ -99,6 +108,12 @@ export function cookieHeader(response: Response): string {
 		.getSetCookie()
 		.map((cookie) => cookie.split(';')[0])
 		.join('; ');
+}
+
+// Row switches are set by SQL, then the cache is moved past its window.
+export async function prepareApp(appId: string, defaultUserActive: 0 | 1) {
+	await appGateway(appId).getSession({});
+	await setSwitch(appId, 'default_user_active', defaultUserActive);
 }
 
 export async function startSignIn(appId: string, extra: Record<string, unknown> = {}) {
