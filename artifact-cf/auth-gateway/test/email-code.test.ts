@@ -371,5 +371,26 @@ describe('code format and the route-level daily cap', () => {
 			expect(sentEmails).toHaveLength(DAILY_CAP);
 			expect(sentEmails.some((sent) => sent.to.includes('day-over@example.com'))).toBe(false);
 		});
+
+		// The cap is reserved before the send is issued, so a send Resend refuses still uses a slot.
+		it('counts a send that Resend refused toward the daily cap', async () => {
+			const appId = freshAppId('failed-send');
+			await prepareApp(appId, 1);
+			advanceClock(DAY_MS);
+			vi.mocked(globalThis.fetch).mockResolvedValueOnce(new Response('unavailable', { status: 500 }));
+
+			await sendCode(appId, 'failed@example.com', nextIp());
+			expect(sentEmails.some((sent) => sent.to.includes('failed@example.com'))).toBe(false);
+
+			for (let i = 0; i < DAILY_CAP - 1; i += 1) {
+				expect((await sendCode(appId, `after-failure-${i}@example.com`, nextIp())).status).toBe(200);
+			}
+			expect(sentEmails).toHaveLength(DAILY_CAP - 1);
+
+			const refused = await sendCode(appId, 'after-failure-over@example.com', nextIp());
+			expect(refused.status).toBe(200);
+			expect(await refused.json()).toEqual({ success: true });
+			expect(sentEmails).toHaveLength(DAILY_CAP - 1);
+		});
 	});
 });
