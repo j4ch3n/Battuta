@@ -6,7 +6,7 @@ export type AppProps = {
 	role: 'app';
 	appId: string;
 	origin: string;
-	providers: ['google'];
+	providers: ['google'] | ['google', 'email-code'];
 };
 
 export type CallbackProps = { role: 'oauth-callback' };
@@ -22,8 +22,15 @@ export function parseProps(props: unknown, publicDomain: string): GatewayProps {
 	const { appId, origin, providers } = value;
 	if (typeof appId !== 'string' || appId.length > MAX_APP_ID_LENGTH || !SLUG.test(appId)) throw new Error('Invalid app id');
 	if (typeof origin !== 'string' || !isAppOrigin(origin, publicDomain)) throw new Error('Invalid app origin');
-	if (!Array.isArray(providers) || providers.length !== 1 || providers[0] !== 'google') throw new Error('Unsupported providers');
-	return { role: 'app', appId, origin, providers: ['google'] };
+	return { role: 'app', appId, origin, providers: parseProviders(providers) };
+}
+
+// Google is required; email-code is optional. Anything else, or a repeated provider, is rejected.
+function parseProviders(providers: unknown): AppProps['providers'] {
+	if (!Array.isArray(providers) || providers.length < 1 || providers.length > 2) throw new Error('Unsupported providers');
+	if (!providers.every((provider) => provider === 'google' || provider === 'email-code')) throw new Error('Unsupported providers');
+	if (new Set(providers).size !== providers.length || !providers.includes('google')) throw new Error('Unsupported providers');
+	return providers.length === 2 ? ['google', 'email-code'] : ['google'];
 }
 
 function isAppOrigin(origin: string, publicDomain: string): boolean {

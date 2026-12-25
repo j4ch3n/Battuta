@@ -17,6 +17,14 @@ describe('parseProps', () => {
 	});
 
 	it.each([
+		[['google'], ['google']],
+		[['google', 'email-code'], ['google', 'email-code']],
+		[['email-code', 'google'], ['google', 'email-code']],
+	])('accepts providers %j and normalises them to %j', (providers, expected) => {
+		expect(parseProps({ ...validApp, providers }, DOMAIN)).toMatchObject({ providers: expected });
+	});
+
+	it.each([
 		['missing props', undefined],
 		['null props', null],
 		['a string', 'app'],
@@ -35,6 +43,9 @@ describe('parseProps', () => {
 		['providers with another provider', { ...validApp, providers: ['github'] }],
 		['empty providers', { ...validApp, providers: [] }],
 		['duplicate google providers', { ...validApp, providers: ['google', 'google'] }],
+		['email-code without google', { ...validApp, providers: ['email-code'] }],
+		['duplicate email-code providers', { ...validApp, providers: ['google', 'email-code', 'email-code'] }],
+		['an unknown provider beside google', { ...validApp, providers: ['google', 'github'] }],
 	])('rejects %s', (_label, props) => {
 		expect(() => parseProps(props, DOMAIN)).toThrow();
 	});
