@@ -319,3 +319,50 @@ describe('revoking Google links made before the address was proven', () => {
 		expect(accountsAfter?.n).toBe(0);
 	});
 });
+
+describe('code format and the route-level daily cap', () => {
+	it('emails a code of exactly six digits', async () => {
+		const appId = freshAppId('six-digits');
+		const email = 'six@example.com';
+		await prepareApp(appId, 1);
+
+		expect((await sendCode(appId, email, nextIp())).status).toBe(200);
+		expect(emailedCode(email)).toMatch(/^\d{6}$/);
+	});
+
+	describe('global daily cap', () => {
+		const DAY_MS = 86_400_000;
+		const DAILY_CAP = 4;
+		// The test config sets the day cap to 1000, so the cap is lowered here for this block only.
+		const capEnv = env as { EMAIL_CODE_MAX_PER_DAY?: string };
+		let savedCap: string | undefined;
+
+		beforeEach(() => {
+			savedCap = capEnv.EMAIL_CODE_MAX_PER_DAY;
+			capEnv.EMAIL_CODE_MAX_PER_DAY = String(DAILY_CAP);
+		});
+
+		afterEach(() => {
+			capEnv.EMAIL_CODE_MAX_PER_DAY = savedCap;
+		});
+
+		it('refuses the send through the route after the global daily cap across addresses', async () => {
+			const appId = freshAppId('day-cap');
+			await prepareApp(appId, 1);
+			// Earlier tests in this file already counted sends on today's UTC day. Moving the clock a full day
+			// forward starts a window that holds none of them.
+			advanceClock(DAY_MS);
+
+			for (let i = 0; i < DAILY_CAP; i += 1) {
+				expect((await sendCode(appId, `day-${i}@example.com`, nextIp())).status).toBe(200);
+			}
+			expect(sentEmails).toHaveLength(DAILY_CAP);
+
+			const refused = await sendCode(appId, 'day-over@example.com', nextIp());
+			expect(refused.status).toBe(200);
+			expect(await refused.json()).toEqual({ success: true });
+			expect(sentEmails).toHaveLength(DAILY_CAP);
+			expect(sentEmails.some((sent) => sent.to.includes('day-over@example.com'))).toBe(false);
+		});
+	});
+});
