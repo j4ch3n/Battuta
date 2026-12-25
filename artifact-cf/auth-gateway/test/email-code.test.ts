@@ -99,6 +99,23 @@ describe('code guessing and expiry', () => {
 		expect((await verifyCode(appId, email, code)).status).not.toBe(200);
 	});
 
+	it('answers a wrong code the same way, in status and body, for a known and an unknown address', async () => {
+		const appId = freshAppId('wrong-same');
+		const known = 'wrong-known@example.com';
+		const unknown = 'wrong-unknown@example.com';
+		await prepareApp(appId, 1);
+		await sendCode(appId, known, nextIp());
+		await verifyCode(appId, known, emailedCode(known));
+		advanceClock(61_000);
+		await sendCode(appId, unknown, nextIp());
+
+		const knownWrong = await verifyCode(appId, known, wrongCode(emailedCode(known)));
+		const unknownWrong = await verifyCode(appId, unknown, wrongCode(emailedCode(unknown)));
+		expect(knownWrong.status).not.toBe(200);
+		expect(unknownWrong.status).toBe(knownWrong.status);
+		expect(await unknownWrong.text()).toBe(await knownWrong.text());
+	});
+
 	it('still accepts the right code after four wrong guesses', async () => {
 		const appId = freshAppId('four-wrong');
 		const email = 'four@example.com';
