@@ -6,6 +6,8 @@ export type AppProps = {
 	role: 'app';
 	appId: string;
 	origin: string;
+	// Unused for behaviour: there is no per-app provider setting. Email-code is offered only when a Resend key is set
+	// (emailCodeEnabled), and Google is always offered. The list is validated and stored in the registry only.
 	providers: ['google'] | ['google', 'email-code'];
 };
 
