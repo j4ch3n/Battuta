@@ -7,6 +7,7 @@ import {
 	completeSignIn,
 	cookieHeader,
 	freshAppId,
+	originFor,
 	prepareApp,
 	sentEmails,
 	sessionCount,
@@ -254,6 +255,34 @@ describe('Google linking to a code user', () => {
 			expect(linked?.n).toBe(0);
 			expect(appResponse.headers.get('location')).toContain('error=account_not_linked');
 		}
+	});
+});
+
+// Without a Resend key the code plugin is not installed, so Google sign-in must not depend on it.
+describe('without a Resend key', () => {
+	const resendEnv = env as { RESEND_API_KEY?: string };
+	let savedKey: string | undefined;
+
+	beforeEach(() => {
+		savedKey = resendEnv.RESEND_API_KEY;
+		delete resendEnv.RESEND_API_KEY;
+	});
+
+	afterEach(() => {
+		resendEnv.RESEND_API_KEY = savedKey;
+	});
+
+	it('keeps Google sign-in working and answers the code send route with 404', async () => {
+		const appId = freshAppId('no-resend');
+		const email = 'google-only@example.com';
+		await prepareApp(appId, 1);
+
+		const { appResponse } = await completeSignIn(appId, { sub: 'google-only', email, name: 'Google Only' });
+		expect(appResponse.headers.get('location')).toBe(`${originFor(appId)}/`);
+		expect((await userRow(appId, email))?.enabled).toBe(1);
+
+		expect((await sendCode(appId, email, nextIp())).status).toBe(404);
+		expect(sentEmails.filter((sent) => sent.to.includes(email))).toHaveLength(0);
 	});
 });
 
