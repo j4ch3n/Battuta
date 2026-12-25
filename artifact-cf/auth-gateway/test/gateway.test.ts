@@ -147,9 +147,10 @@ describe('new users with default_user_active = 1', () => {
 		const appId = freshAppId('unverified');
 		await prepareApp(appId, 1);
 		const email = 'unverified@example.com';
-		await completeSignIn(appId, { ...ALICE, email, email_verified: false });
+		const { appResponse } = await completeSignIn(appId, { ...ALICE, email, email_verified: false });
 
-		expect((await userRow(appId, email))?.enabled ?? 0).toBe(0);
+		expect(appResponse.headers.get('location')).toContain('error=account_not_linked');
+		expect(await userRow(appId, email)).toBeNull();
 		expect(await sessionCount(appId)).toBe(0);
 	});
 
