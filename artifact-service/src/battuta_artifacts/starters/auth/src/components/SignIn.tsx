@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 
 // Google sign-in and email-code sign-in, both through the app's auth route. The gateway sends the code mail;
 // this component only calls the routes. Its text does not depend on the address.
@@ -15,6 +15,12 @@ export function SignIn() {
   // The gateway holds a new user until the owner approves; it redirects to the pending page, which the browser
   // cannot read from fetch, so the component shows the same waiting message instead.
   const [waiting, setWaiting] = useState(false);
+  const codeInput = useRef<HTMLInputElement>(null);
+
+  // Once a code is sent, the keyboard should be ready for it without another tap.
+  useEffect(() => {
+    if (codeSent) codeInput.current?.focus();
+  }, [codeSent]);
 
   async function sendCode(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -136,6 +142,7 @@ export function SignIn() {
         <form onSubmit={verifyCode} className="flex flex-col items-stretch gap-3">
           <p className="text-center text-sm">Enter the 6-digit code we sent to your email.</p>
           <input
+            ref={codeInput}
             type="text"
             inputMode="numeric"
             autoComplete="one-time-code"
