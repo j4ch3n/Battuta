@@ -142,6 +142,16 @@ describe('new users with default_user_active = 1', () => {
 		expect(session?.user.email).toBe(ALICE.email);
 	});
 
+	it('refuses a brand-new Google user whose email Google has not verified, with no enabled user and no session', async () => {
+		const appId = freshAppId('unverified');
+		await prepareApp(appId, 1);
+		const email = 'unverified@example.com';
+		await completeSignIn(appId, { ...ALICE, email, email_verified: false });
+
+		expect((await userRow(appId, email))?.enabled ?? 0).toBe(0);
+		expect(await sessionCount(appId)).toBe(0);
+	});
+
 	it('uses host-only ba- cookies with no Domain attribute', async () => {
 		const appId = freshAppId('ck');
 		await prepareApp(appId, 1);
