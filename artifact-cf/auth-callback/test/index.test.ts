@@ -45,6 +45,15 @@ describe('pending page', () => {
 		expect(waiting).not.toBe(failed);
 	});
 
+	it('shows a neutral message for account_not_linked that differs from the waiting and generic messages', async () => {
+		// A refused link must not confirm an account exists (waiting) or tell the user to retry (generic).
+		const linked = await pendingBody('error=account_not_linked&app=notes');
+		const waiting = await pendingBody('error=account_pending&app=notes');
+		const generic = await pendingBody('error=state_mismatch&app=notes');
+		expect(linked).not.toBe(waiting);
+		expect(linked).not.toBe(generic);
+	});
+
 	it.each([undefined, '', 'account_pending_extra', 'ACCOUNT_PENDING'])('uses the generic message for error=%j', async (error) => {
 		const generic = await pendingBody('error=state_mismatch&app=notes');
 		const body = await pendingBody(error === undefined ? 'app=notes' : `error=${encodeURIComponent(error)}&app=notes`);
