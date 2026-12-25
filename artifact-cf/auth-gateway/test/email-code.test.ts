@@ -324,6 +324,9 @@ describe('revoking Google links made before the address was proven', () => {
 		expect(after?.id).toBe(before?.id);
 		expect(after?.emailVerified).toBe(1);
 		expect(accountsAfter?.n).toBe(0);
+		// revokeUnprovenAccountAccess also deletes the sessions the unproven address already holds.
+		expect(await appGateway(appId).getSession({ cookie: googleCookie })).toBeNull();
+		expect(await sessionCount(appId)).toBe(1);
 	});
 });
 
