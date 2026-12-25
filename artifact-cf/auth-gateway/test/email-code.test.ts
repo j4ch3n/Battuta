@@ -64,7 +64,7 @@ afterEach(() => {
 describe.each([
 	[1, 'signs a new code user in with the emailed code'],
 	[0, 'holds a new code user pending and creates no session'],
-])('new code users with default_user_active = %i', (defaultUserActive, label) => {
+] as const)('new code users with default_user_active = %i', (defaultUserActive, label) => {
 	it(`${label}`, async () => {
 		const appId = freshAppId(`code-${defaultUserActive}`);
 		const email = `new-${defaultUserActive}@example.com`;

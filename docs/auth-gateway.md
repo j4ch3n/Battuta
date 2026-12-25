@@ -1,7 +1,7 @@
 # Auth gateway
 
 Sign-in for public artifact apps, with a separate user pool for each app. Sign-in
-offers Google and, when the gateway has a Resend key, an email code.
+offers Google and an email code.
 Private apps never use this gateway: Cloudflare Access already authenticates them.
 Sign-in users are stored in a shared D1 database (`AUTH_DB`) that belongs to the
 gateway, not to the app. An app's own domain data lives in its app database.
@@ -63,19 +63,25 @@ sign-in.
    ```
 
    The Worker configs hold no deployment values. The deploy script fills them from
-   two environment values, neither of them secret:
+   three environment values, none of them secret:
    - `AUTH_DB_ID`: the new database ID.
    - `BATTUTA_PUBLIC_ARTIFACT_BASE_URL`: the public apps' origin, the same value
      `battuta-artifact` uses. Its host becomes `PUBLIC_DOMAIN`, and the callback
      host is `auth.<public domain>`.
+   - `AUTH_EMAIL_FROM`: the sender address for sign-in codes, on a domain you control
+     and have verified with the email provider.
 
-   For a release, add both as variables of the `auth-production` environment. For a
+   For a release, add all three as variables of the `auth-production` environment. The
+   workflow reads them as `vars.*` in that environment's job, so a repository variable
+   of the same name also resolves, with the environment value taking precedence. For a
    deploy by hand from the host, put them in `.env.prod`.
 
 2. Create the GitHub environment `auth-production`. Restrict it to `main`, require a
    reviewer, and add these secrets before the first release:
    `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `AUTH_MASTER_SECRET`,
-   `OAUTH_PROXY_SECRET`, `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`.
+   `OAUTH_PROXY_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `RESEND_API_KEY`.
+   The workflow reads `secrets.*` in the same environment job, so a repository secret of
+   the same name also resolves, with the environment value taking precedence.
    `AUTH_MASTER_SECRET` and `OAUTH_PROXY_SECRET` must be different values.
    The Cloudflare token needs Account → Workers Scripts → Edit, Account → D1 → Edit
    (migrations on `auth-db`), and Zone → Workers Routes → Edit on the public domain's
@@ -94,17 +100,16 @@ redirected to `auth.<public domain>/pending`.
 ## Email-code sign-in
 
 Email-code is a second sign-in option beside Google. Every app that uses sign-in is
-deployed with `email-code` in its providers, so the option is on for each of them
-whenever the gateway has a Resend key.
+deployed with `email-code` in its providers, so the option is on for each of them.
 
-- **Key:** `RESEND_API_KEY` is an optional secret on `auth-gateway`, supplied by the
-  owner. It is not in the Worker's `secrets.required` list, so the release workflow
-  does not set it. For local development, put it in `.dev.vars`
-  (see `.dev.vars.example`).
-- **Sender:** `AUTH_EMAIL_FROM` is the `from` address of the code email. It is a plain
-  variable in the gateway's `wrangler.jsonc`. The checked-in value is a placeholder.
-- **Without the key:** the code option is not installed. The send route answers `404`
-  and sends nothing, and Google sign-in works unchanged.
+- **Required settings:** `RESEND_API_KEY` (a secret) and `AUTH_EMAIL_FROM` (the `from`
+  address of the code email, a variable) are both required for every gateway. The
+  deploy fails if either is unset or empty. For local development, put them in
+  `.dev.vars` (see `.dev.vars.example`).
+- **Misconfigured gateway:** a gateway with `RESEND_API_KEY` or `AUTH_EMAIL_FROM`
+  missing or empty is misconfigured as a whole. It refuses every app request, so
+  Google sign-in fails there too. The error names the missing setting only and never includes
+  a value.
 - **Code:** six digits, valid for 10 minutes, stored hashed, usable once, and refused
   after five wrong guesses. The send route answers only sign-in codes. Password-reset,
   email-verification, change-email and verify-email routes answer `404` and send
@@ -126,8 +131,10 @@ whenever the gateway has a Resend key.
 - **Revoked link:** when a code sign-in proves the address, a Google link made earlier
   while the address was unverified is removed.
 - **Neutral responses:** the send answers the same way for a known and an unknown
-  address. The refused-link message is "This Google sign-in couldn't be completed."
-  and names no fix. Neither response says whether an account exists.
+  address. A refused Google sign-in shows the general failure page: title "Sign-in
+  didn't complete", body "We couldn't sign you in. Go back to the app and try again, or
+  use another sign-in option if there is one." It names no fix. Neither response says
+  whether an account exists.
 
 ## Activating users
 

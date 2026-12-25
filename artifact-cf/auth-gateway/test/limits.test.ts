@@ -88,7 +88,7 @@ describe('emailCodeLimits', () => {
 				EMAIL_CODE_MAX_PER_ADDRESS_PER_HOUR: '2',
 				EMAIL_CODE_MAX_PER_IP_PER_HOUR: '7',
 				EMAIL_CODE_MAX_PER_DAY: '9',
-			} as Env),
+			} as unknown as Env),
 		).toEqual({ perAddressPerHour: 2, perIpPerHour: 7, perDay: 9 });
 	});
 
