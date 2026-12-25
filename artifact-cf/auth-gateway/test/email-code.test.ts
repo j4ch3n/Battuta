@@ -7,7 +7,6 @@ import {
 	completeSignIn,
 	cookieHeader,
 	freshAppId,
-	originFor,
 	prepareApp,
 	sentEmails,
 	sessionCount,
@@ -291,31 +290,49 @@ describe('Google linking to a code user', () => {
 	});
 });
 
-// Without a Resend key the code plugin is not installed, so Google sign-in must not depend on it.
-describe('without a Resend key', () => {
-	const resendEnv = env as { RESEND_API_KEY?: string };
-	let savedKey: string | undefined;
+// Sending mail needs both settings, so a gateway missing either one refuses to serve at all instead of
+// silently running without email sign-in.
+const UNSET_STATES = [
+	['missing', undefined],
+	['empty', ''],
+] as const;
+const GATEWAY_CALLS = {
+	'an app route': (appId: string) => appRequest(appId, '/api/auth/get-session'),
+	'the session call': (appId: string) => appGateway(appId).getSession({}),
+} as const;
+
+describe.each(['RESEND_API_KEY', 'AUTH_EMAIL_FROM'] as const)('gateway with %s unset', (setting) => {
+	const settings = env as unknown as Record<string, string | undefined>;
+	let saved: string | undefined;
 
 	beforeEach(() => {
-		savedKey = resendEnv.RESEND_API_KEY;
-		delete resendEnv.RESEND_API_KEY;
+		saved = settings[setting];
 	});
 
 	afterEach(() => {
-		resendEnv.RESEND_API_KEY = savedKey;
+		settings[setting] = saved;
 	});
 
-	it('keeps Google sign-in working and answers the code send route with 404', async () => {
-		const appId = freshAppId('no-resend');
-		const email = 'google-only@example.com';
-		await prepareApp(appId, 1);
+	const cases = Object.entries(GATEWAY_CALLS).flatMap(([route, call]) =>
+		UNSET_STATES.map(([state, value]) => [route, state, value, call] as const),
+	);
 
-		const { appResponse } = await completeSignIn(appId, { sub: 'google-only', email, name: 'Google Only' });
-		expect(appResponse.headers.get('location')).toBe(`${originFor(appId)}/`);
-		expect((await userRow(appId, email))?.enabled).toBe(1);
+	it.each(cases)('refuses %s (%s) with an error that names the setting and no secret', async (_route, _state, value, call) => {
+		const appId = freshAppId(`unset-${setting.toLowerCase().replaceAll('_', '-')}`);
+		if (value === undefined) delete settings[setting];
+		else settings[setting] = value;
 
-		expect((await sendCode(appId, email, nextIp())).status).toBe(404);
-		expect(sentEmails.filter((sent) => sent.to.includes(email))).toHaveLength(0);
+		const error = await call(appId).then(
+			() => null,
+			(caught: unknown) => caught,
+		);
+		expect(error).toBeInstanceOf(Error);
+		const message = (error as Error).message;
+		expect(message).toContain(setting);
+		for (const secret of [env.AUTH_MASTER_SECRET, env.OAUTH_PROXY_SECRET, env.GOOGLE_CLIENT_SECRET]) {
+			expect(message).not.toContain(secret);
+		}
+		expect(sentEmails).toHaveLength(0);
 	});
 });
 

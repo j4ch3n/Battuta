@@ -1,6 +1,8 @@
 """deploy-worker.sh runs the optional hook, syncs required secrets, then deploys, using a stubbed pnpm."""
 
+import json
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -9,6 +11,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[4]
 SCRIPT = ROOT / "scripts/cloudflare/deploy-worker.sh"
+AUTH_GATEWAY_CONFIG = ROOT / "artifact-cf/auth-gateway/wrangler.jsonc"
 SECRETS = {"WORKER_ALPHA": "alpha-value-123", "WORKER_BETA": "beta-value-456"}
 
 WRANGLER_JSONC = """{
@@ -44,6 +47,20 @@ MARKED_JSONC = """{
   "secrets": { "required": ["WORKER_ALPHA"] },
 }
 """
+
+
+EMAIL_SENDER_JSONC = """{
+  "name": "worker-under-test",
+  "vars": { "AUTH_EMAIL_FROM": "${AUTH_EMAIL_FROM}" },
+  "secrets": { "required": ["RESEND_API_KEY", "WORKER_ALPHA"] },
+}
+"""
+
+EMAIL_SENDER_VALUES = {
+    "RESEND_API_KEY": "re-value-789",
+    "WORKER_ALPHA": "alpha-value-123",
+    "AUTH_EMAIL_FROM": "sign-in@example.com",
+}
 
 
 @pytest.fixture
@@ -144,3 +161,39 @@ def test_a_missing_marker_value_fails_before_any_call(workspace, missing):
     assert not (package / "wrangler.deploy.jsonc").exists()
     assert "alpha-value-123" not in result.stdout + result.stderr
 
+
+
+def load_jsonc(path):
+    text = path.read_text()
+    return json.loads(
+        re.sub(r'("(?:\\.|[^"\\])*")|//[^\n]*|/\*[\s\S]*?\*/|,(?=\s*[}\]])', lambda m: m.group(1) or "", text)
+    )
+
+
+@pytest.mark.parametrize("setting", ["RESEND_API_KEY", "AUTH_EMAIL_FROM"])
+@pytest.mark.parametrize("value", [None, ""], ids=["unset", "empty"])
+def test_unset_email_sender_setting_fails_before_any_call_and_names_it(workspace, setting, value):
+    package, bin_dir, log = workspace
+    (package / "wrangler.jsonc").write_text(EMAIL_SENDER_JSONC)
+    env = {**EMAIL_SENDER_VALUES}
+    if value is None:
+        del env[setting]
+    else:
+        env[setting] = value
+
+    result = run_deploy(package, bin_dir, log, env)
+
+    assert result.returncode != 0
+    assert setting in result.stderr
+    assert not log.exists()
+    assert not (package / "wrangler.deploy.jsonc").exists()
+    for secret in ("re-value-789", "alpha-value-123"):
+        assert secret not in result.stdout + result.stderr
+
+
+def test_auth_gateway_config_requires_the_resend_key_secret():
+    assert "RESEND_API_KEY" in load_jsonc(AUTH_GATEWAY_CONFIG)["secrets"]["required"]
+
+
+def test_auth_gateway_config_takes_the_email_sender_from_the_environment():
+    assert load_jsonc(AUTH_GATEWAY_CONFIG)["vars"]["AUTH_EMAIL_FROM"] == "${AUTH_EMAIL_FROM}"

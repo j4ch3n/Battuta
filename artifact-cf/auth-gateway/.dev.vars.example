@@ -2,4 +2,6 @@ AUTH_MASTER_SECRET=
 OAUTH_PROXY_SECRET=
 GOOGLE_CLIENT_ID=
 GOOGLE_CLIENT_SECRET=
-# RESEND_API_KEY=
+RESEND_API_KEY=
+# Verified sender address for sign-in codes, for example: sign-in@<your-verified-domain>
+AUTH_EMAIL_FROM=
