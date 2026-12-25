@@ -177,6 +177,21 @@ describe('new users with default_user_active = 1', () => {
 	});
 });
 
+describe('existing users whose Google email is unverified', () => {
+	it('refuses the Google sign-in of a user whose Google link is already in place, and starts no new session', async () => {
+		const appId = freshAppId('unverified-linked');
+		await prepareApp(appId, 1);
+		const email = 'linked-unverified@example.com';
+		await completeSignIn(appId, { ...ALICE, email, email_verified: true });
+		expect(await sessionCount(appId)).toBe(1);
+
+		const { appResponse } = await completeSignIn(appId, { ...ALICE, email, email_verified: false });
+		expect(appResponse.headers.get('location')).toContain('error=account_not_linked');
+		expect(await sessionCount(appId)).toBe(1);
+		expect((await userRow(appId, email))?.enabled).toBe(1);
+	});
+});
+
 describe('getUsersByIds', () => {
 	it('deduplicates ids and returns no email', async () => {
 		const appId = freshAppId('users');

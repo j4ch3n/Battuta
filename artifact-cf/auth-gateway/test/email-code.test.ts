@@ -295,7 +295,12 @@ describe('revoking Google links made before the address was proven', () => {
 		await prepareApp(appId, 1);
 		const prefix = `app_${appId.replaceAll('-', '_')}`;
 
-		await completeSignIn(appId, { ...ALICE, email, email_verified: false });
+		// Google's unverified email is refused for a new user, so the link is made by a verified sign-in. The address is
+		// then marked unproven in the database, the state an older unverified row is left in.
+		const { appResponse: googleSession } = await completeSignIn(appId, { ...ALICE, email, email_verified: true });
+		const googleCookie = cookieHeader(googleSession);
+		await env.AUTH_DB.prepare(`UPDATE ${prefix}_user SET emailVerified = 0 WHERE email = ?1`).bind(email).run();
+		expect(await appGateway(appId).getSession({ cookie: googleCookie })).not.toBeNull();
 		const before = await env.AUTH_DB.prepare(`SELECT id, emailVerified FROM ${prefix}_user WHERE email = ?1`)
 			.bind(email)
 			.first<{ id: string; emailVerified: number }>();

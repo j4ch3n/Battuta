@@ -18,6 +18,8 @@ const EMAIL_SIGN_IN_PATH = '/sign-in/email-otp';
 const EMAIL_CODE_LENGTH = 6;
 const EMAIL_CODE_TTL_SECONDS = 600;
 const EMAIL_CODE_ALLOWED_ATTEMPTS = 5;
+// A Google sign-in whose email Google has not verified is refused with the pending page's neutral refusal message.
+const UNVERIFIED_GOOGLE_ERROR = 'account_not_linked';
 
 // Built per request, so the after hook's per-request newSession state never leaks between requests.
 export async function createAppAuth(env: Env, ctx: WaitUntil, app: AppProps, row: AppRow) {
@@ -41,12 +43,23 @@ export async function createAppAuth(env: Env, ctx: WaitUntil, app: AppProps, row
 			// select_account lets a signed-out user pick another Google account.
 			google: { clientId: env.GOOGLE_CLIENT_ID, clientSecret: env.GOOGLE_CLIENT_SECRET, prompt: 'select_account' },
 		},
+		// better-auth checks Google's email_verified only when it links to an existing unlinked user. These two hooks
+		// cover a new user (before the row exists) and a user whose Google link already exists or is being added.
+		// Code-created users are always verified, so only OAuth creation can reach the refusal.
+		user: {
+			...tables.user,
+			validateUserInfo: async ({ user, source }) => {
+				if (source.method === 'oauth' && user.emailVerified !== true) return { error: UNVERIFIED_GOOGLE_ERROR };
+				return undefined;
+			},
+		},
 		databaseHooks: {
 			user: {
 				create: {
-					before: async (user) => ({
-						data: { ...user, enabled: row.default_user_active === 1 },
-					}),
+					before: async (user) => {
+						if (user.emailVerified !== true) throw new APIError('FORBIDDEN', { code: UNVERIFIED_GOOGLE_ERROR, message: 'Google email is not verified' });
+						return { data: { ...user, enabled: row.default_user_active === 1 } };
+					},
 				},
 			},
 		},
