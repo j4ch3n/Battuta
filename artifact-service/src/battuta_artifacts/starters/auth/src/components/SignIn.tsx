@@ -1,9 +1,70 @@
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 
-// Starts Google sign-in through the app's auth route; the gateway answers with the provider URL to visit.
+// Google sign-in and email-code sign-in, both through the app's auth route. The gateway sends the code mail;
+// this component only calls the routes. Its text does not depend on the address.
 export function SignIn() {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [email, setEmail] = useState("");
+  const [otp, setOtp] = useState("");
+  const [codeSent, setCodeSent] = useState(false);
+  const [emailBusy, setEmailBusy] = useState(false);
+  const [emailFailed, setEmailFailed] = useState(false);
+  const [codeBusy, setCodeBusy] = useState(false);
+  const [codeFailed, setCodeFailed] = useState(false);
+  // The gateway holds a new user until the owner approves; it redirects to the pending page, which the browser
+  // cannot read from fetch, so the component shows the same waiting message instead.
+  const [waiting, setWaiting] = useState(false);
+
+  async function sendCode(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setEmailBusy(true);
+    setEmailFailed(false);
+    try {
+      const response = await fetch("/api/auth/email-otp/send-verification-otp", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email, type: "sign-in" }),
+      });
+      if (!response.ok) {
+        setEmailFailed(true);
+        return;
+      }
+      setCodeSent(true);
+    } catch {
+      setEmailFailed(true);
+    } finally {
+      setEmailBusy(false);
+    }
+  }
+
+  async function verifyCode(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setCodeBusy(true);
+    setCodeFailed(false);
+    try {
+      const response = await fetch("/api/auth/sign-in/email-otp", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email, otp }),
+        redirect: "manual",
+      });
+      if (response.type === "opaqueredirect") {
+        setWaiting(true);
+        return;
+      }
+      if (!response.ok) {
+        setCodeFailed(true);
+        return;
+      }
+      const data = (await response.json().catch(() => null)) as { url?: string } | null;
+      window.location.href = data?.url ?? "/";
+    } catch {
+      setCodeFailed(true);
+    } finally {
+      setCodeBusy(false);
+    }
+  }
 
   async function signIn() {
     setBusy(true);
@@ -37,6 +98,68 @@ export function SignIn() {
         <p role="alert" className="text-center text-sm text-[var(--chili)]">
           Sign-in could not start. Try again.
         </p>
+      ) : null}
+      <div aria-hidden="true" className="flex items-center gap-3 text-sm opacity-60">
+        <span className="h-px flex-1 bg-rule" />
+        or
+        <span className="h-px flex-1 bg-rule" />
+      </div>
+      <form onSubmit={sendCode} className="flex flex-col items-stretch gap-3">
+        <input
+          type="email"
+          aria-label="Email"
+          autoComplete="email"
+          placeholder="you@example.com"
+          required
+          value={email}
+          onChange={(event) => setEmail(event.target.value)}
+          className="rounded-full border border-rule bg-white px-5 py-3 text-center"
+        />
+        <button
+          type="submit"
+          disabled={emailBusy}
+          className="rounded-full border border-rule bg-white px-5 py-3 font-semibold shadow-sm transition duration-150 ease-out hover:-translate-y-px hover:shadow-md active:scale-[0.98] disabled:opacity-60"
+        >
+          {emailBusy ? "Sending…" : codeSent ? "Send a new code" : "Email me a code"}
+        </button>
+        {emailFailed ? (
+          <p role="alert" className="text-center text-sm text-[var(--chili)]">
+            The code could not be sent. Try again.
+          </p>
+        ) : null}
+      </form>
+      {waiting ? (
+        <p role="status" className="text-center text-sm">
+          You're signed up. The app owner will let you in soon; try again later.
+        </p>
+      ) : codeSent ? (
+        <form onSubmit={verifyCode} className="flex flex-col items-stretch gap-3">
+          <p className="text-center text-sm">Enter the 6-digit code we sent to your email.</p>
+          <input
+            type="text"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            aria-label="6-digit code"
+            pattern="[0-9]{6}"
+            maxLength={6}
+            required
+            value={otp}
+            onChange={(event) => setOtp(event.target.value.replace(/\D/g, ""))}
+            className="rounded-full border border-rule bg-white px-5 py-3 text-center tracking-[0.3em]"
+          />
+          <button
+            type="submit"
+            disabled={codeBusy}
+            className="rounded-full bg-ink px-5 py-3 font-semibold text-paint shadow-sm transition duration-150 ease-out hover:-translate-y-px hover:shadow-md active:scale-[0.98] disabled:opacity-60"
+          >
+            {codeBusy ? "Signing in…" : "Sign in"}
+          </button>
+          {codeFailed ? (
+            <p role="alert" className="text-center text-sm text-[var(--chili)]">
+              That code didn't work. Check it and try again, or send a new code.
+            </p>
+          ) : null}
+        </form>
       ) : null}
     </div>
   );
