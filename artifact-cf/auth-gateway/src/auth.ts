@@ -68,7 +68,8 @@ export async function createAppAuth(env: Env, ctx: WaitUntil, app: AppProps, row
 			user: {
 				create: {
 					before: async (user) => {
-						if (user.emailVerified !== true) throw new APIError('FORBIDDEN', { code: UNVERIFIED_GOOGLE_ERROR, message: 'Google email is not verified' });
+						if (user.emailVerified !== true)
+							throw new APIError('FORBIDDEN', { code: UNVERIFIED_GOOGLE_ERROR, message: 'Google email is not verified' });
 						return { data: { ...user, enabled: row.default_user_active === 1 } };
 					},
 				},

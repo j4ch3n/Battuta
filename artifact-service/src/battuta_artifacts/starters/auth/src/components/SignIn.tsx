@@ -181,7 +181,13 @@ export function SignIn() {
           ) : null}
         </form>
       ) : (
-        <form onSubmit={(event) => { event.preventDefault(); void sendCode(email); }} className="flex flex-col items-stretch gap-3">
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            void sendCode(email);
+          }}
+          className="flex flex-col items-stretch gap-3"
+        >
           <input
             type="email"
             aria-label="Email"
