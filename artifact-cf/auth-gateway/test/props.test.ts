@@ -18,8 +18,14 @@ describe('parseProps', () => {
 
 	it.each([
 		[['google'], ['google']],
-		[['google', 'email-code'], ['google', 'email-code']],
-		[['email-code', 'google'], ['google', 'email-code']],
+		[
+			['google', 'email-code'],
+			['google', 'email-code'],
+		],
+		[
+			['email-code', 'google'],
+			['google', 'email-code'],
+		],
 	])('accepts providers %j and normalises them to %j', (providers, expected) => {
 		expect(parseProps({ ...validApp, providers }, DOMAIN)).toMatchObject({ providers: expected });
 	});

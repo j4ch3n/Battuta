@@ -299,7 +299,9 @@ describe('revoking Google links made before the address was proven', () => {
 		const before = await env.AUTH_DB.prepare(`SELECT id, emailVerified FROM ${prefix}_user WHERE email = ?1`)
 			.bind(email)
 			.first<{ id: string; emailVerified: number }>();
-		const linkedBefore = await env.AUTH_DB.prepare(`SELECT count(*) AS n FROM ${prefix}_account WHERE userId = ?1 AND providerId = 'google'`)
+		const linkedBefore = await env.AUTH_DB.prepare(
+			`SELECT count(*) AS n FROM ${prefix}_account WHERE userId = ?1 AND providerId = 'google'`,
+		)
 			.bind(before?.id)
 			.first<{ n: number }>();
 		expect(before?.emailVerified).toBe(0);
