@@ -150,7 +150,7 @@ export function SignIn() {
           <button
             type="submit"
             disabled={codeBusy}
-            className="rounded-full bg-ink px-5 py-3 font-semibold text-paint shadow-sm transition duration-150 ease-out hover:-translate-y-px hover:shadow-md active:scale-[0.98] disabled:opacity-60"
+            className="rounded-full bg-paint px-5 py-3 font-semibold text-ink shadow-sm transition duration-150 ease-out hover:-translate-y-px hover:shadow-md active:scale-[0.98] disabled:opacity-60"
           >
             {codeBusy ? "Signing in…" : "Sign in"}
           </button>
