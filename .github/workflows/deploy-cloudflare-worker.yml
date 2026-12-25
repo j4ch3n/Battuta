@@ -127,6 +127,8 @@ jobs:
           OAUTH_PROXY_SECRET: ${{ secrets.OAUTH_PROXY_SECRET }}
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          AUTH_EMAIL_FROM: ${{ vars.AUTH_EMAIL_FROM }}
         run: |
           set -euo pipefail
           for package in $PACKAGES; do

@@ -1,7 +1,7 @@
 import { betterAuth } from 'better-auth';
 import { APIError, createAuthMiddleware } from 'better-auth/api';
 import { emailOTP, oAuthProxy } from 'better-auth/plugins';
-import { emailCodeEnabled, sendEmailCode } from './email';
+import { assertEmailSettings, sendEmailCode } from './email';
 import { emailCodeLimits, reserveEmailSend } from './limits';
 import { deriveAppSecret, deriveCallbackSecret } from './secrets';
 import { appTables } from './tables';
@@ -23,6 +23,7 @@ const UNVERIFIED_GOOGLE_ERROR = 'account_not_linked';
 
 // Built per request, so the after hook's per-request newSession state never leaks between requests.
 export async function createAppAuth(env: Env, ctx: WaitUntil, app: AppProps, row: AppRow) {
+	assertEmailSettings(env);
 	const prefix = tablePrefix(app.appId);
 	const tables = appTables(env, prefix);
 	const pendingURL = `${env.AUTH_CALLBACK_ORIGIN}/pending`;
@@ -76,7 +77,6 @@ export async function createAppAuth(env: Env, ctx: WaitUntil, app: AppProps, row
 			},
 		},
 		onAPIError: { errorURL: pendingURL },
-		// The code sign-in plugin is optional: without a Resend key the app still signs in with Google.
 		plugins: [
 			oAuthProxy({
 				productionURL: env.AUTH_CALLBACK_ORIGIN,
@@ -84,17 +84,13 @@ export async function createAppAuth(env: Env, ctx: WaitUntil, app: AppProps, row
 				secret: env.OAUTH_PROXY_SECRET,
 				maxAge: PROXY_MAX_AGE_SECONDS,
 			}),
-			...(emailCodeEnabled(env)
-				? [
-						emailOTP({
-							otpLength: EMAIL_CODE_LENGTH,
-							expiresIn: EMAIL_CODE_TTL_SECONDS,
-							allowedAttempts: EMAIL_CODE_ALLOWED_ATTEMPTS,
-							storeOTP: 'hashed',
-							sendVerificationOTP: async ({ email, otp }) => sendEmailCode(env, { to: email, code: otp }),
-						}),
-					]
-				: []),
+			emailOTP({
+				otpLength: EMAIL_CODE_LENGTH,
+				expiresIn: EMAIL_CODE_TTL_SECONDS,
+				allowedAttempts: EMAIL_CODE_ALLOWED_ATTEMPTS,
+				storeOTP: 'hashed',
+				sendVerificationOTP: async ({ email, otp }) => sendEmailCode(env, { to: email, code: otp }),
+			}),
 		],
 		// Runs before the send is issued and before any code is stored, so a refused send leaves the
 		// address's pending code untouched and gets the same response a sent one does.
