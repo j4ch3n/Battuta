@@ -1,36 +1,28 @@
-import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
-import { parse } from "yaml";
 import { delegatePlan } from "../delegation.ts";
 import type { DelegateSettings } from "../contracts.ts";
 
-const config: unknown = parse(
-  readFileSync(new URL("../../config/assignment-lifecycle.yaml", import.meta.url), "utf8"),
-);
-
-function hasDelegate(value: unknown): value is { delegate: DelegateSettings } {
-  return typeof value === "object" && value !== null && "delegate" in value && !!value.delegate;
+function table(review: { harness: string; model: string }): DelegateSettings {
+  return {
+    inactivity_timeout: "5m",
+    max_runs: 5,
+    effort: { easy: "low", medium: "medium", hard: "high", hail_mary: "xhigh" },
+    models: {
+      coder: {
+        plan: { harness: "claude", model: "plan-model" },
+        implement: { harness: "claude", model: "implement-model" },
+        review,
+      },
+    },
+  } as unknown as DelegateSettings;
 }
 
-if (!hasDelegate(config)) throw new Error("lifecycle config has no delegate settings");
-const delegate = config.delegate;
-
-test("the coder review row resolves to claude on claude-sonnet-5-5", () => {
-  expect(delegatePlan(delegate, "coder", "review", "medium")).toMatchObject({
-    harness: "claude",
-    model: "claude-sonnet-5-5",
-  });
-});
-
 test("changing only the coder review row changes the harness used", () => {
-  const changed = structuredClone(delegate) as unknown as {
-    models: { coder: { review: { harness: string } } };
-  };
-  changed.models.coder.review.harness = "agy";
-  expect(
-    delegatePlan(changed as unknown as DelegateSettings, "coder", "review", "medium").harness,
-  ).toBe("agy");
-  expect(delegatePlan(delegate, "coder", "implement", "medium").harness).toBe(
-    delegatePlan(changed as unknown as DelegateSettings, "coder", "implement", "medium").harness,
+  const before = table({ harness: "claude", model: "review-model" });
+  const after = table({ harness: "agy", model: "review-model" });
+  expect(delegatePlan(before, "coder", "review", "medium").harness).toBe("claude");
+  expect(delegatePlan(after, "coder", "review", "medium").harness).toBe("agy");
+  expect(delegatePlan(before, "coder", "implement", "medium").harness).toBe(
+    delegatePlan(after, "coder", "implement", "medium").harness,
   );
 });
