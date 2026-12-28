@@ -99,6 +99,11 @@ export async function rpc(
   }
   // Default identity for tests whose subject is the existing execution lifecycle.
   args = [...args];
+  // Lifecycle tests claim with shared default identities across projects. The one-job rule would refuse
+  // those repeat claims, so open the assignment first. Only explicit five-argument calls exercise the rule.
+  if (name === "assignment_claim" && (args.length === 2 || args.length === 4)) {
+    await sql`update public.assignments set claim_open = true where id = ${String(args[1])}`;
+  }
   // Plan-shaped create calls ([project, goal, todos, constraints?, dependencies?]) are coder work.
   if (name === "assignment_create") args.splice(3, 0, "coder");
   if (name === "assignment_claim" && args.length === 2) {

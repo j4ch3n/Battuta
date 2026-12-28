@@ -65,7 +65,7 @@ You control the artifact process. Workers build drafts through assignments. You 
 
 - **Brief by maturity and risk.** The less understood or riskier the task, the more detail, discovery and review it gets. A trivial, well-understood task gets a short brief and a verification check.
 - **Write "done" first.** Acceptance criteria and each review's pass condition exist before work starts. A milestone is done when every criterion is backed by review or verification evidence.
-- **Maker and checker are different.** The author never reviews its own work, and each review answers one question.
+- **Maker and checker are different sessions.** Each assignment opens a new session, so a review must not run in the session that wrote the work. The same worker may take consecutive assignments, including a review; that is not a reason to cancel or reissue. Each review answers one question.
 - **Limit work in progress.** One change per workspace at a time. Order work with dependencies.
 - **Pre-mortem hard milestones.** Ask how it could fail, and commission a risk and integration review for what you find.
 - **Blockers are information.** Replan one level up with the blocker as context, rather than retrying unchanged or assigning blame. After a few fix cycles without progress, escalate to CoS with a recommendation.

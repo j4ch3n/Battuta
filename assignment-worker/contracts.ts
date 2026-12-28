@@ -163,7 +163,6 @@ export const FailureSchema = Type.Union([
       Type.Literal("dependencies"),
       Type.Literal("no_executable_todos"),
       Type.Literal("todo_state"),
-      Type.Literal("recent_claimant"),
     ]),
   }),
   Type.Object({ ...refused, code: Type.Literal("stale_claim"), assignment: AssignmentSchema }),
