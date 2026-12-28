@@ -48,7 +48,7 @@ class DrillManifest(BaseModel):
 
 
 class DecisionResult(BaseModel):
-    """Closed-set answer from the Gemini Decision API for one notify question."""
+    """Closed-set answer from the Decision API for one notify question."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 

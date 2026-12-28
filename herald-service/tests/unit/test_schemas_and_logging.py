@@ -33,7 +33,7 @@ def test_settings_defaults_and_env_overrides(tmp_path: Path) -> None:
     assert defaults.locks_dir == root / "locks"
     assert defaults.host == "127.0.0.1"
     assert defaults.port == 8905
-    assert defaults.gemini_api_key is None
+    assert defaults.llm_proxy_key is None
     assert defaults.supabase_url is None
     assert defaults.supabase_secret_key is None
     assert defaults.failure_cooldown_seconds == 21600
@@ -47,7 +47,7 @@ def test_settings_defaults_and_env_overrides(tmp_path: Path) -> None:
             "HERALD_LOCKS_DIR": str(tmp_path / "locks"),
             "HERALD_HOST": "localhost",
             "HERALD_PORT": "8999",
-            "GEMINI_API_KEY": "secret-gemini-key",
+            "LITELLM_MASTER_KEY": "secret-proxy-key",
             "SPARK_LOCAL_TOKEN": "spark-test-secret",
             "HERALD_OWNER_TIMEZONE": "America/New_York",
             "SUPABASE_URL": "https://example.supabase.co",
@@ -62,13 +62,13 @@ def test_settings_defaults_and_env_overrides(tmp_path: Path) -> None:
     assert overridden.locks_dir == tmp_path / "locks"
     assert overridden.host == "localhost"
     assert overridden.port == 8999
-    assert overridden.gemini_api_key == "secret-gemini-key"
+    assert overridden.llm_proxy_key == "secret-proxy-key"
     assert overridden.supabase_url == "https://example.supabase.co"
     assert overridden.supabase_secret_key == "secret-supabase-key"
     assert overridden.failure_cooldown_seconds == 3600
     assert overridden.max_timeout_seconds == 600
     assert overridden.uv_bin == "/opt/bin/uv"
-    assert "secret-gemini-key" not in repr(overridden)
+    assert "secret-proxy-key" not in repr(overridden)
     assert "secret-supabase-key" not in repr(overridden)
     assert overridden.spark_local_token == "spark-test-secret"
     assert overridden.owner_timezone == "America/New_York"

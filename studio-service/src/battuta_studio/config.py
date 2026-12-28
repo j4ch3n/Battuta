@@ -13,6 +13,8 @@ class ImageModel(StrEnum):
 
 
 DEFAULT_IMAGE_MODEL = ImageModel.NANO_BANANA.value
+# The host LiteLLM proxy's Gemini pass-through; the proxy holds the upstream key.
+GEMINI_PROXY_URL = "http://127.0.0.1:8908/gemini"
 IMAGE_MODELS = tuple(model.value for model in ImageModel)
 
 
@@ -28,16 +30,16 @@ class StudioError(Exception):
 class StudioConfig(BaseSettings):
     model_config = SettingsConfigDict(populate_by_name=True, frozen=True)
 
-    gemini_api_key: SecretStr | None = Field(default=None, validation_alias="GEMINI_API_KEY", repr=False)
+    proxy_key: SecretStr | None = Field(default=None, validation_alias="LITELLM_MASTER_KEY", repr=False)
     image_model: ImageModel = Field(default=ImageModel.NANO_BANANA, validation_alias="BATTUTA_STUDIO_IMAGE_MODEL_OVERRIDE")
 
-    @field_validator("gemini_api_key", mode="before")
+    @field_validator("proxy_key", mode="before")
     @classmethod
     def validate_key(cls, value):
         if isinstance(value, str):
             value = value.strip() or None
             if value is not None and any(char.isspace() or not char.isprintable() for char in value):
-                raise ValueError("GEMINI_API_KEY is malformed")
+                raise ValueError("LITELLM_MASTER_KEY is malformed")
         return value
 
     @field_validator("image_model", mode="before")
@@ -49,10 +51,10 @@ class StudioConfig(BaseSettings):
 
 
 def from_env(env: Mapping[str, str]) -> StudioConfig:
-    """Read GEMINI_API_KEY and BATTUTA_STUDIO_IMAGE_MODEL_OVERRIDE; other Google names are never read."""
+    """Read LITELLM_MASTER_KEY and BATTUTA_STUDIO_IMAGE_MODEL_OVERRIDE; Google key names are never read."""
     try:
-        return StudioConfig(gemini_api_key=env.get("GEMINI_API_KEY"), image_model=env.get("BATTUTA_STUDIO_IMAGE_MODEL_OVERRIDE") or DEFAULT_IMAGE_MODEL)
+        return StudioConfig(proxy_key=env.get("LITELLM_MASTER_KEY"), image_model=env.get("BATTUTA_STUDIO_IMAGE_MODEL_OVERRIDE") or DEFAULT_IMAGE_MODEL)
     except ValidationError as exc:
-        if any("GEMINI_API_KEY" in error["loc"] for error in exc.errors()):
-            raise StudioError("invalid_config", "GEMINI_API_KEY is malformed") from None
+        if any("LITELLM_MASTER_KEY" in error["loc"] for error in exc.errors()):
+            raise StudioError("invalid_config", "LITELLM_MASTER_KEY is malformed") from None
         raise StudioError("invalid_config", f"BATTUTA_STUDIO_IMAGE_MODEL_OVERRIDE must be one of: {', '.join(IMAGE_MODELS)}") from None

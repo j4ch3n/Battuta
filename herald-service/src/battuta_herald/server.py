@@ -386,8 +386,8 @@ def build_app(settings: Settings) -> Starlette:
         ProcessLockManager(settings.locks_dir), settings.drills_dir,
         spark_local_token=settings.spark_local_token, owner_timezone=settings.owner_timezone,
     )
-    decision = DecisionClient(settings.gemini_api_key)
-    assessment = AssessmentClient(settings.gemini_api_key, settings.assessment_model)
+    decision = DecisionClient(settings.llm_proxy_key)
+    assessment = AssessmentClient(settings.llm_proxy_key, settings.assessment_model)
     mail = AgentMailClient(settings.supabase_url, settings.supabase_secret_key)
     engine = HeraldEngine(settings, store, drills, runner, decision, mail, assessment=assessment)
     return create_app(engine)

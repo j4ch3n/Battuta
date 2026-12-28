@@ -1,4 +1,4 @@
-"""Text and schema-constrained generation from a configured Gemini model for Herald drills."""
+"""Text and schema-constrained generation for Herald drills, sent through the local LiteLLM proxy."""
 
 from __future__ import annotations
 
@@ -8,9 +8,9 @@ from typing import Any
 
 import httpx
 
-from battuta_herald.config import HeraldError
+from battuta_herald.config import LLM_PROXY_URL, HeraldError
 
-GENERATE_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
+GENERATE_URL = f"{LLM_PROXY_URL}/v1beta/interactions"
 GENERATE_API_REVISION = "2026-05-20"
 DEFAULT_GENERATE_TIMEOUT_SECONDS = 30.0
 GENERATE_ATTEMPTS = 3
@@ -51,7 +51,7 @@ class AssessmentClient:
     async def assess(self, prompt: str, *, schema: dict[str, Any] | None = None, data: Any = None) -> str:
         """Return the model's final text for `prompt` and `data`; with `schema`, JSON matching it."""
         if not self._api_key or not self._api_key.strip():
-            raise HeraldError("decision_unavailable", "GEMINI_API_KEY is not configured")
+            raise HeraldError("decision_unavailable", "LITELLM_MASTER_KEY is not configured")
         if self._model is None:
             raise HeraldError("assessment_unavailable", "HERALD_ASSESSMENT_MODEL is not configured")
         if not isinstance(prompt, str) or not prompt.strip():
@@ -61,7 +61,7 @@ class AssessmentClient:
 
         body = self._body(prompt.strip(), schema, data)
         headers = {
-            "x-goog-api-key": self._api_key,
+            "Authorization": f"Bearer {self._api_key}",
             "Content-Type": "application/json",
             "Api-Revision": GENERATE_API_REVISION,
         }

@@ -12,7 +12,7 @@ import uuid
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
-from ..config import IMAGE_MODELS, ImageModel, StudioConfig, StudioError, from_env
+from ..config import GEMINI_PROXY_URL, IMAGE_MODELS, ImageModel, StudioConfig, StudioError, from_env
 
 ASPECT_RATIOS = ("1:1", "3:4", "4:3", "9:16", "16:9")
 IMAGE_SIZES = ("1K", "2K")
@@ -166,12 +166,14 @@ class ImageService:
 
     @property
     def configured(self) -> bool:
-        return self.config is not None and self.config.gemini_api_key is not None
+        return self.config is not None and self.config.proxy_key is not None
 
     def default_client(self):
         from google import genai  # lazy: a missing or broken SDK must not affect speech
 
-        return genai.Client(api_key=self.config.gemini_api_key.get_secret_value(), http_options=genai.types.HttpOptions(timeout=TIMEOUT_MS))
+        # A custom base_url drops the SDK's default v1beta, so name it.
+        options = genai.types.HttpOptions(base_url=GEMINI_PROXY_URL, api_version="v1beta", timeout=TIMEOUT_MS)
+        return genai.Client(api_key=self.config.proxy_key.get_secret_value(), http_options=options)
 
     def generate_one(self, request: dict) -> tuple[tuple[bytes, str], str]:
         try:
