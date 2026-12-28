@@ -111,16 +111,52 @@ def database_name(slug: str) -> str:
     return f"battuta-app-{slug}"
 
 
+def storage_bucket_name(artifact_id: str) -> str:
+    """The app's R2 bucket, named from the artifact's unique registry id (never the slug, which can be reused).
+
+    Always 48 characters, inside R2's 3 to 63. Each app is bound to its own bucket only, as FILES. The shape of
+    the binding entry is not yet checked against a live `cf` build. Opt-in: apps without `has_storage` get none.
+    """
+    return f"battuta-app-{artifact_id}"
+
+
+OBJECT_PAGE = 1000  # Objects listed per request when emptying a bucket.
+FILES_BINDING = "FILES"  # The Worker's name for the app's bucket; the storage starter reads env.FILES.
+# A private app with storage gets this variable, a TextBinding ({"type": "text", "value": str} in @cloudflare/config
+# 1.3.0), so the storage starter's default file rule can tell it from a public app. A public app gets none.
+VISIBILITY_VAR = "BATTUTA_APP_VISIBILITY"
+PRIVATE_VISIBILITY = "private"
+
+
+def storage_binding(bucket_name: str | None) -> dict:
+    """The app's R2 binding: nameless and local in preview (no cloud call), the account's bucket by name for a deploy."""
+    return {"type": "r2"} if bucket_name is None else {"type": "r2", "name": bucket_name}
+
+
 def render_app_config(*, slug: str, worker_name: str, bindings: list[Binding], mode: str,
                       private_host: str | None = None, public_host: str | None = None,
-                      has_database: bool = False, database_id: str | None = None) -> dict:
+                      has_database: bool = False, database_id: str | None = None,
+                      has_storage: bool = False, storage_bucket: str | None = None, private: bool = False) -> dict:
     """Camel-case Cloudflare fragment that vite.config.ts merges over the author's worker config.
 
     A deploy build is rendered before publish, when the database ID is not known yet; the deploy then writes
     the binding into the built config (see deploy_app_version). Only a deploy with an ID renders it here.
+    The bucket name is known up front, so a deploy with `storage_bucket` renders the FILES binding here. Preview
+    renders a nameless local FILES binding for an app with storage and never takes a bucket name. A `private` app
+    with storage also gets the visibility marker; a public app, or one without storage, gets none.
     """
     origin = None
     database = {}
+    files = {}
+    if storage_bucket is not None and mode != "deploy":
+        raise ValueError("storage bucket is bound by a deploy config only")
+    has_storage = has_storage or storage_bucket is not None
+    if mode == "deploy" and has_storage and storage_bucket is None:
+        raise ValueError("deploy config needs the storage bucket name")
+    if has_storage:
+        files = {FILES_BINDING: storage_binding(storage_bucket)}
+        if private:
+            files[VISIBILITY_VAR] = {"type": "text", "value": PRIVATE_VISIBILITY}
     if mode == "preview":
         if private_host is not None or public_host is not None:
             raise ValueError("preview config takes no hosts")
@@ -138,7 +174,12 @@ def render_app_config(*, slug: str, worker_name: str, bindings: list[Binding], m
             if any(b.props == "auth" for b in bindings):
                 raise ValueError("auth gateway needs a public app")
             # No zone: Cloudflare resolves the zone from the host (phase 0 confirms this).
-            routing = {"triggers": [{"type": "fetch", "pattern": f"{private_host}/artifacts/a/{slug}/_serverFn/*"}]}
+            base = f"{private_host}/artifacts/a/{slug}"
+            patterns = [f"{base}/_serverFn/*"]
+            if has_storage:
+                # The file API: the exact list route and everything under it. Not `files*`, which would catch /files2.
+                patterns += [f"{base}/files", f"{base}/files/*"]
+            routing = {"triggers": [{"type": "fetch", "pattern": p} for p in patterns]}
         else:
             routing = {"domains": [public_host]}
             origin = f"https://{public_host}"
@@ -152,7 +193,8 @@ def render_app_config(*, slug: str, worker_name: str, bindings: list[Binding], m
         "name": worker_name,
         "workersDev": False,
         "previewUrls": False,
-        "env": {**{b.binding: _binding_entry(b, app_id=app_id, origin=origin) for b in bindings}, **database},
+        "env": {**{b.binding: _binding_entry(b, app_id=app_id, origin=origin) for b in bindings}, **database,
+                **files},
         **routing,
     }
 
@@ -276,8 +318,10 @@ def app_build(item: dict, source_root: Path) -> Iterator[AppBuild]:
     else:
         host = {"private_host": urlsplit(private_base_url()).hostname or ""}
     bindings = gateway_bindings(item["gateways"])
+    storage_bucket = storage_bucket_name(item["id"]) if item["has_storage"] else None
     expected = render_app_config(slug=item["slug"], worker_name=item["worker_name"], bindings=bindings,
-                                 mode="deploy", has_database=item["has_database"], **host)
+                                 mode="deploy", has_database=item["has_database"], has_storage=item["has_storage"],
+                                 storage_bucket=storage_bucket, private=not item["is_public"], **host)
     paths = app_source_paths(source_root)
     with tempfile.TemporaryDirectory(prefix="battuta-build-") as tmp:
         root = Path(tmp)
@@ -336,6 +380,57 @@ def delete_app_database(client, credentials: CloudflareCredentials, database_id:
     except (CloudflareError, OSError) as exc:
         raise CloudCleanupFailed(
             f"App cleanup failed ({type(exc).__name__}): {_redact(str(exc), credentials)}") from None
+
+
+def ensure_app_bucket(client, credentials: CloudflareCredentials, bucket_name: str) -> None:
+    """The app's R2 bucket: left alone if it exists, else created (default location, no jurisdiction).
+
+    `cf deploy` runs with --provision=false and never creates it, so a storage app must not deploy before this.
+    """
+    try:
+        try:
+            client.r2.buckets.get(bucket_name, account_id=credentials.account_id)
+        except NotFoundError:
+            client.r2.buckets.create(account_id=credentials.account_id, name=bucket_name)
+    except (CloudflareError, OSError) as exc:
+        raise DeployFailed(
+            f"App file bucket could not be ensured ({type(exc).__name__}): {_redact(str(exc), credentials)}") from None
+
+
+def delete_app_bucket(client, credentials: CloudflareCredentials, bucket_name: str) -> None:
+    """Delete every object in the app's bucket (a page at a time), then the bucket; one already gone is not an error.
+
+    Only the explicit delete-data choice calls this. A failure at either step raises CloudCleanupFailed that says
+    the deletion is partial, so the caller keeps the registration and the bucket.
+    """
+    account = credentials.account_id
+    try:
+        while True:
+            page = client.r2.buckets.objects.list(bucket_name, account_id=account, per_page=OBJECT_PAGE)
+            objects = list(page.result)
+            if not objects:
+                break
+            if any(not obj.key for obj in objects):
+                raise OSError("bucket listing returned an object without a key")
+            for obj in objects:
+                try:
+                    client.r2.buckets.objects.delete(obj.key, account_id=account, bucket_name=bucket_name)
+                except NotFoundError:
+                    pass
+    except NotFoundError:
+        return  # The bucket itself is gone.
+    except (CloudflareError, OSError) as exc:
+        raise CloudCleanupFailed(
+            f"Partial deletion: the file bucket {bucket_name} could not be emptied ({type(exc).__name__}): "
+            f"{_redact(str(exc), credentials)}") from None
+    try:
+        client.r2.buckets.delete(bucket_name, account_id=account)
+    except NotFoundError:
+        pass
+    except (CloudflareError, OSError) as exc:
+        raise CloudCleanupFailed(
+            f"Partial deletion: the file bucket {bucket_name} was emptied but could not be removed "
+            f"({type(exc).__name__}): {_redact(str(exc), credentials)}") from None
 
 
 def deploy_app_version(item: dict, number: int, version_directory: Path, *, credentials: CloudflareCredentials,

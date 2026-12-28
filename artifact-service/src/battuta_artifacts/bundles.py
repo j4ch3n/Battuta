@@ -157,7 +157,7 @@ def _overlay_files(name: str) -> dict[str, bytes]:
 
 
 def _app_files(project: str, vendors: tuple[Vendor, ...], gateways: tuple[str, ...],
-               database: bool = False) -> dict[str, bytes]:
+               database: bool = False, storage: bool = False) -> dict[str, bytes]:
     """The app starter with the project colour, shared theme and fonts, gateway types and vendor styles."""
     contents = {}
     for dirpath, dirnames, filenames in os.walk(APP_STARTER):
@@ -177,6 +177,8 @@ def _app_files(project: str, vendors: tuple[Vendor, ...], gateways: tuple[str, .
         contents.update(_overlay_files(gateway))
     if database:
         contents.update(_overlay_files("database"))
+    if storage:
+        contents.update(_overlay_files("storage"))
     for vendor in vendors:
         contents[f"src/vendor/{vendor.name}.css"] = _resource(AUTHORING, vendor.style)
         for license_path in vendor.licenses:
@@ -204,7 +206,7 @@ def _install_app(directory: Path, vendors: tuple[Vendor, ...]) -> None:
 
 def initialize(store, *, project: str, name: str, slug: str, title: str, description: str, vendors: tuple[str, ...],
                starter: Path | None = None, kind: str = "static", gateways: tuple[str, ...] = (),
-               subdomain: str | None = None, database: bool = False) -> dict:
+               subdomain: str | None = None, database: bool = False, storage: bool = False) -> dict:
     metadata = Metadata(slug=slug, title=title, description=description)
     Metadata(slug=name, title=title, description=description)
     worker_name = app_worker_name(slug) if kind == "app" else None
@@ -213,12 +215,14 @@ def initialize(store, *, project: str, name: str, slug: str, title: str, descrip
     check_visibility(gateways, public=subdomain is not None)
     if database and kind != "app":
         raise ArtifactError("--database requires an app.")
+    if storage and kind != "app":
+        raise ArtifactError("--storage requires an app.")
     store.check_schema()
     owner = ProjectRegistry().load(project)
     resolved = select_vendors(vendors)
     if kind == "app":
         # App sources keep their dotfiles (.npmrc), which the served-file validator rejects, so they are not BundleFiles.
-        contents = _app_files(project, resolved, gateways, database)
+        contents = _app_files(project, resolved, gateways, database, storage)
         entry_path, paths = "package.json", sorted(contents)
         files = [{"path": path, "purpose": "App source file.", "serve": False} for path in paths]
     else:
@@ -283,7 +287,8 @@ def initialize(store, *, project: str, name: str, slug: str, title: str, descrip
                 item = store.register(**metadata.model_dump(), **mapping, status="draft", template=None,
                                        project=project, name=name, kind=kind, gateways=list(gateways),
                                        worker_name=worker_name, subdomain=subdomain,
-                                       is_public=subdomain is not None, has_database=database)
+                                       is_public=subdomain is not None, has_database=database,
+                                       has_storage=storage)
             finally:
                 os.close(target_fd)
         except BaseException:
@@ -306,7 +311,7 @@ def initialize(store, *, project: str, name: str, slug: str, title: str, descrip
                                      f"publish --project {project} --artifact {name}"}
     if kind == "app":
         result.update(kind=kind, gateways=list(gateways), worker_name=worker_name, subdomain=subdomain,
-                      has_database=database)
+                      has_database=database, has_storage=storage)
     return result
 
 

@@ -224,3 +224,45 @@ def test_database_option_is_refused_for_static_pages_and_writes_nothing(bundle, 
     assert not bundle.directory.exists()
     assert bundle.store.list() == []
     install.assert_not_called()
+
+
+def test_storage_is_off_by_default_and_opt_in(bundle, install):
+    result = bundle.init(*APP_OPTIONS, "--storage")
+
+    assert result.exit_code == 0, result.output
+    assert bundle.store.get("sizing")["has_storage"] is True
+
+
+def test_apps_without_the_storage_option_have_no_storage(bundle, install):
+    result = bundle.init(*APP_OPTIONS)
+
+    assert result.exit_code == 0, result.output
+    assert bundle.store.get("sizing")["has_storage"] is False
+
+
+def test_storage_option_is_refused_for_static_pages_and_writes_nothing(bundle, install):
+    result = bundle.init("--vendor", "mermaid", "--storage")
+
+    assert result.exit_code == 2, result.output
+    assert "requires --kind app" in result.output
+    assert not bundle.directory.exists()
+    assert bundle.store.list() == []
+    install.assert_not_called()
+
+
+FILE_ROUTE_FILES = ("src/routes/files/$.ts", "src/server/files.ts", "src/storage.d.ts")
+
+
+def test_file_api_starter_files_are_copied_only_with_storage(bundle, install):
+    result = bundle.init(*APP_OPTIONS, "--storage")
+
+    assert result.exit_code == 0, result.output
+    for relative in FILE_ROUTE_FILES:
+        assert (bundle.directory / relative).read_bytes() == (SOURCE / "starters/storage" / relative).read_bytes()
+
+
+def test_apps_without_storage_have_no_file_api_files(bundle, install):
+    result = bundle.init(*APP_OPTIONS)
+
+    assert result.exit_code == 0, result.output
+    assert not any((bundle.directory / relative).exists() for relative in FILE_ROUTE_FILES)

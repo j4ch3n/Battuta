@@ -1,8 +1,8 @@
 # Apps
 
 Use an app when the page must respond to the user: client routes, server
-functions, data kept in the same browser or a database, sign-in, or large file
-upload. Otherwise use the default `static`
+functions, data kept in the same browser or a database, files the app keeps,
+sign-in, or files kept in Drive. Otherwise use the default `static`
 kind. An app is private by default. It is served only behind the private host's
 Cloudflare Access login. `--subdomain` makes it public; see [commands](commands.md).
 
@@ -27,6 +27,7 @@ not rename or move them.
 | `src/gateways/<name>.d.ts`               | battuta (init) | Types for a bound gateway, such as `gdrive` or `auth`.                                             |
 | `migrations/`                            | author         | Database migrations, with `--database`. Applied in name order.                                     |
 | `src/server/db.ts`, `src/database.d.ts`  | battuta (init) | `db()` returns the app's database, with `--database`.                                              |
+| `src/routes/files/$.ts`, `src/server/files.ts`, `src/storage.d.ts` | battuta (init) | The file API and the `FILES` binding type, with `--storage`. |
 | `.battuta/`                              | battuta        | Generated config, rewritten for each preview and build. Do not edit.                               |
 | `_build/`                                | reserved       | Must not exist in source. Build refuses it.                                                        |
 | `node_modules/`, `dist/`, `.cloudflare/` | tooling        | Installed or generated. Never stored in versions.                                                  |
@@ -41,7 +42,8 @@ flags in [the artifacts skill](../SKILL.md#capabilities).
 - [Routes and server functions](server-functions.md)
 - [Browser storage](browser-storage.md)
 - [Database (D1)](database.md)
-- [Large files (gdrive)](gdrive.md)
+- [File storage (R2)](file-storage.md)
+- [Drive files (gdrive)](gdrive.md)
 - [Google sign-in (auth)](sign-in.md)
 - [Data and asset files](static-files.md)
 
@@ -83,7 +85,10 @@ battuta-artifact preview --project procurement --artifact notes --json
 Preview runs the app in `vite dev` on a free local port and returns a `url` and a
 `pid`. Gateways are in-memory fakes, so preview needs no credentials and never
 touches real Drive files. It stops after 30 minutes; stop it sooner with
-`kill <pid>`. Preview is a working check, not a publication. Check the
+`kill <pid>`. With `--storage`, preview keeps files in a local store and sends nothing
+to Cloudflare for them; it sets `CLOUDFLARE_CF_FETCH_ENABLED=false` for the vite
+process (an undocumented switch that relies on the pinned miniflare version), and
+`Request.cf` values in preview are placeholders. Preview is a working check, not a publication. Check the
 app as [verification](verification.md) describes.
 
 ## Build
@@ -141,12 +146,21 @@ An app's database is kept by default, and the output lists it under
 well; that removes the app's data permanently. A later app with the same slug and
 `--database` reuses a kept database.
 
+An app with `--storage` keeps its file bucket the same way, listed under
+`buckets_kept` next to `databases_kept`; the registry record is gone afterwards, so
+note the bucket name. Withdrawing and rolling back keep the files. `--delete-data`
+removes the Worker, then empties and removes the bucket; a failure keeps the
+registration and reports a partial deletion, so run it again. See
+[file storage](file-storage.md).
+
 ## Recovery
 
 - `DEPLOY_FAILED`: read the message. The cause is usually a Cloudflare error or a
   missing credential. Report the blocker to the operator, then run `publish` again
   once it is fixed. Do not publish the front end by hand or edit Cloudflare.
 - `CLOUD_CLEANUP_FAILED`: the app is still registered and still served. Report the
-  blocker, then run the same `deregister` again once the cause is fixed.
+  blocker, then run the same `deregister` again once the cause is fixed. With
+  `--delete-data` the message may say a file bucket was partly deleted; deleted files
+  cannot be restored.
 - If `battuta-project remove` stops with a cleanup error, the project is kept.
   Clear the cause first; do not delete the project folder.

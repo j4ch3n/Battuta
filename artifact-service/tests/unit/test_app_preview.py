@@ -1,4 +1,5 @@
 import json
+import os
 import signal
 import socket
 import subprocess
@@ -12,8 +13,8 @@ from urllib.request import Request, urlopen
 
 import pytest
 
-from battuta_artifacts import preview
-from battuta_artifacts.deploy import base_path
+from battuta_artifacts import deploy, preview
+from battuta_artifacts.deploy import CloudflareCredentials, base_path
 from battuta_artifacts.gateways import load_gateways, resource_path
 from battuta_artifacts.preview import (
     app_env,
@@ -167,13 +168,29 @@ def test_app_env_strips_credentials_and_sets_preview_variables(monkeypatch, publ
     for name in CREDENTIAL_VARS:
         monkeypatch.setenv(name, "secret")
 
-    env = app_env(Path("/work/.battuta/cloudflare.json"), Path("/work/.battuta/auxiliary.json"), base)
+    env = app_env(Path("/work/.battuta/cloudflare.json"), Path("/work/.battuta/auxiliary.json"), base,
+                  Path("/fresh-home"))
 
     assert not set(CREDENTIAL_VARS) & set(env)
     assert env["BATTUTA_CLOUDFLARE_CONFIG"] == "/work/.battuta/cloudflare.json"
     assert env["BATTUTA_AUXILIARY_WORKERS"] == "/work/.battuta/auxiliary.json"
     assert env["BATTUTA_BASE_PATH"] == base
     assert env["CI"] == "true"
+
+
+def test_cf_fetch_switch_is_set_for_the_preview_vite_process_only(monkeypatch):
+    monkeypatch.setenv("CLOUDFLARE_CF_FETCH_ENABLED", "true")  # Stripped by the filter, then set again for vite.
+    credentials = CloudflareCredentials(account_id="account", api_token="token")
+
+    preview_env = app_env(Path("/work/c.json"), Path("/work/a.json"), "/", Path("/fresh-home"))
+    monkeypatch.delenv("CLOUDFLARE_CF_FETCH_ENABLED")
+    build_env = deploy._build_env()
+    publish_env = deploy._cloud_env(credentials)
+
+    assert preview_env["CLOUDFLARE_CF_FETCH_ENABLED"] == "false"
+    assert "CLOUDFLARE_CF_FETCH_ENABLED" not in build_env
+    assert "CLOUDFLARE_CF_FETCH_ENABLED" not in publish_env
+    assert "CLOUDFLARE_CF_FETCH_ENABLED" not in os.environ  # The host process is untouched.
 
 
 def test_start_app_runs_vite_on_loopback_in_its_own_group(monkeypatch, tmp_path):
@@ -253,6 +270,39 @@ def test_serve_app_starts_vite_with_the_app_base_path(private, monkeypatch, cloc
     assert started["port"] == 9123
     assert started["folder"] == Path(private.store.project_artifact(PROJECT, NAME)["source_root"])
     assert started["env"]["BATTUTA_BASE_PATH"] == base_path(NAME, public=False)
+
+
+def test_serve_app_starts_vite_with_a_fresh_config_directory_and_no_saved_login(
+        private, monkeypatch, tmp_path, clock, group_signals):
+    saved_token = "saved-login-token"
+    home = tmp_path / "saved-home"
+    for login in (home / ".wrangler" / "config" / "default.toml",
+                  home / ".config" / ".wrangler" / "config" / "default.toml"):
+        login.parent.mkdir(parents=True)
+        login.write_text(f'oauth_token = "{saved_token}"\n')
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(home / ".config"))
+    for name in ("CLOUDFLARE_API_TOKEN", "CLOUDFLARE_AUTH_PROFILE", "WRANGLER_API_TOKEN", "CF_API_TOKEN"):
+        monkeypatch.setenv(name, saved_token)
+    started = {}
+
+    def fake_start(folder, port, env):
+        fresh = Path(env["HOME"])
+        started.update(env=env, fresh=fresh, files=[p for p in fresh.rglob("*") if p.is_file()])
+        return FakeVite(clock, exit_at=0)
+
+    monkeypatch.setattr(preview, "start_app", fake_start)
+
+    serve_app(private.store, PROJECT, NAME, 9123, lifetime=1800)
+
+    env, fresh = started["env"], started["fresh"]
+    assert fresh != home and not fresh.is_relative_to(home)
+    assert Path(env["XDG_CONFIG_HOME"]).is_relative_to(fresh)
+    assert started["files"] == []  # The saved login files are not there to read.
+    assert saved_token not in env.values()
+    tooling = [name for name in env if name.startswith(("CLOUDFLARE_", "WRANGLER_", "CF_"))]
+    assert tooling == ["CLOUDFLARE_CF_FETCH_ENABLED"]  # Only the switch that turns the Request.cf fetch off.
+    assert not fresh.exists()  # Removed once the preview ends.
 
 
 @pytest.mark.parametrize("public, base", [(False, "/artifacts/a/sizing/"), (True, "/")])
@@ -339,3 +389,22 @@ def test_prepare_binds_the_local_database_only_for_apps_with_one(item, database)
     config, _ = prepare_app_preview(item)
 
     assert ("DB" in json.loads(config.read_text())["env"]) == database
+
+
+@pytest.mark.parametrize("storage", [False, True], ids=["no-storage", "storage"])
+def test_prepare_binds_a_nameless_local_bucket_only_for_apps_with_storage(item, storage, monkeypatch):
+    def no_network(*args, **kwargs):
+        raise AssertionError("preview made a cloud call")
+
+    monkeypatch.setattr(socket, "create_connection", no_network)
+    monkeypatch.setattr(socket.socket, "connect", no_network)
+    for name in CREDENTIAL_VARS:
+        monkeypatch.delenv(name, raising=False)
+    item = {**item, "gateways": [], "has_storage": storage}
+
+    config, _ = prepare_app_preview(item)
+
+    env = json.loads(config.read_text())["env"]
+    assert ("FILES" in env) == storage
+    if storage:
+        assert env["FILES"] == {"type": "r2"}

@@ -13,6 +13,7 @@ from battuta_artifacts.deploy import (
     render_app_config,
     size_warning,
     static_size,
+    storage_bucket_name,
     verify_output,
     write_app_config,
 )
@@ -240,3 +241,114 @@ def test_apps_without_a_database_have_no_database_binding():
 def test_database_id_is_refused_where_it_does_not_apply(kwargs):
     with pytest.raises(ValueError):
         render_app_config(slug=SLUG, worker_name=WORKER, bindings=BINDINGS, **kwargs)
+
+
+ARTIFACT_ID = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+
+
+def test_storage_bucket_is_named_from_the_registry_id_not_the_slug():
+    name = storage_bucket_name(ARTIFACT_ID)
+
+    assert name == f"battuta-app-{ARTIFACT_ID}"
+    assert len(name) == 48
+
+
+@pytest.mark.parametrize("hosts", [{"private_host": PRIVATE_HOST}, {"public_host": PUBLIC_HOST}], ids=["private", "public"])
+def test_deploy_binds_only_the_apps_own_bucket_as_files(hosts):
+    config = render_app_config(slug=SLUG, worker_name=WORKER, bindings=BINDINGS, mode="deploy",
+                               storage_bucket=storage_bucket_name(ARTIFACT_ID), **hosts)
+
+    buckets = [entry for entry in config["env"].values() if entry["type"] == "r2"]
+    assert config["env"]["FILES"] == buckets[0] == {"type": "r2", "name": f"battuta-app-{ARTIFACT_ID}"}
+    assert len(buckets) == 1
+
+
+def test_two_apps_bind_different_buckets_and_each_config_names_only_its_own():
+    other_id = "9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f"
+    configs = {
+        app_id: render_app_config(slug=SLUG, worker_name=WORKER, bindings=BINDINGS, mode="deploy",
+                                  private_host=PRIVATE_HOST, storage_bucket=storage_bucket_name(app_id))
+        for app_id in (ARTIFACT_ID, other_id)
+    }
+
+    assert configs[ARTIFACT_ID]["env"]["FILES"] != configs[other_id]["env"]["FILES"]
+    for app_id, other in ((ARTIFACT_ID, other_id), (other_id, ARTIFACT_ID)):
+        text = json.dumps(configs[app_id])
+        assert storage_bucket_name(app_id) in text and other not in text
+
+
+def test_apps_without_storage_render_exactly_as_before():
+    config = render_app_config(slug=SLUG, worker_name=WORKER, bindings=BINDINGS, mode="deploy",
+                               private_host=PRIVATE_HOST, has_database=True)
+
+    assert "FILES" not in config["env"]
+
+
+@pytest.mark.parametrize(
+    ("hosts", "storage", "patterns"),
+    [
+        ({"private_host": PRIVATE_HOST}, True, ["_serverFn/*", "files", "files/*"]),
+        ({"private_host": PRIVATE_HOST}, False, ["_serverFn/*"]),
+        ({"public_host": PUBLIC_HOST}, True, None),
+    ],
+    ids=["private-storage", "private-no-storage", "public-storage"],
+)
+def test_file_route_is_routed_only_for_private_apps_with_storage(hosts, storage, patterns):
+    config = render_app_config(slug=SLUG, worker_name=WORKER, bindings=BINDINGS, mode="deploy",
+                               storage_bucket=storage_bucket_name(ARTIFACT_ID) if storage else None, **hosts)
+
+    if patterns is None:
+        assert "triggers" not in config
+        assert config["domains"] == [PUBLIC_HOST]
+    else:
+        assert config["triggers"] == [{"type": "fetch", "pattern": f"{PRIVATE_HOST}/artifacts/a/{SLUG}/{p}"}
+                                      for p in patterns]
+
+
+def test_storage_bucket_is_refused_in_preview():
+    with pytest.raises(ValueError):
+        render_app_config(slug=SLUG, worker_name=WORKER, bindings=BINDINGS, mode="preview",
+                          storage_bucket=storage_bucket_name(ARTIFACT_ID))
+
+
+def test_preview_binds_a_nameless_local_bucket_for_apps_with_storage():
+    config = render_app_config(slug=SLUG, worker_name=WORKER, bindings=BINDINGS, mode="preview", has_storage=True)
+
+    assert config["env"]["FILES"] == {"type": "r2"}
+
+
+def test_deploy_with_storage_refuses_a_missing_bucket_name():
+    with pytest.raises(ValueError):
+        render_app_config(slug=SLUG, worker_name=WORKER, bindings=BINDINGS, mode="deploy",
+                          private_host=PRIVATE_HOST, has_storage=True)
+
+
+def test_private_app_with_storage_gets_the_visibility_marker():
+    config = render_app_config(slug=SLUG, worker_name=WORKER, bindings=BINDINGS, mode="deploy",
+                               private_host=PRIVATE_HOST, has_storage=True,
+                               storage_bucket=storage_bucket_name(ARTIFACT_ID), private=True)
+
+    assert config["env"]["BATTUTA_APP_VISIBILITY"] == {"type": "text", "value": "private"}
+
+
+def test_public_app_with_storage_gets_no_visibility_marker():
+    config = render_app_config(slug=SLUG, worker_name=WORKER, bindings=BINDINGS, mode="deploy",
+                               public_host=PUBLIC_HOST, has_storage=True,
+                               storage_bucket=storage_bucket_name(ARTIFACT_ID), private=False)
+
+    assert "BATTUTA_APP_VISIBILITY" not in config["env"]
+    assert "FILES" in config["env"]
+
+
+@pytest.mark.parametrize("mode, host", [("deploy", {"private_host": PRIVATE_HOST}), ("preview", {})])
+def test_private_app_without_storage_gets_no_visibility_marker(mode, host):
+    config = render_app_config(slug=SLUG, worker_name=WORKER, bindings=BINDINGS, mode=mode, private=True, **host)
+
+    assert "BATTUTA_APP_VISIBILITY" not in config["env"]
+
+
+def test_preview_of_a_private_app_with_storage_gets_the_visibility_marker():
+    config = render_app_config(slug=SLUG, worker_name=WORKER, bindings=BINDINGS, mode="preview", has_storage=True,
+                               private=True)
+
+    assert config["env"]["BATTUTA_APP_VISIBILITY"] == {"type": "text", "value": "private"}

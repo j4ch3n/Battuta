@@ -60,4 +60,5 @@ export const listNotes = createServerFn({ method: "GET" }).handler(async () => {
 - Keep a user's rows under their user ID once [sign-in](sign-in.md) is enabled.
 - Withdrawing an app keeps its database and reports it under `databases_kept`.
   `--delete-data` deletes the data permanently; use it only when the owner asks.
-  See [app](app.md#withdrawal).
+  An app with `--storage` also reports its file bucket under `buckets_kept`; see
+  [file storage](file-storage.md). See [app](app.md#withdrawal).

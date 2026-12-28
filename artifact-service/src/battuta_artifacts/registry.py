@@ -160,6 +160,7 @@ class Registry:
         item["files"] = dict(db.execute("SELECT public_path, media_type FROM artifact_files WHERE artifact_id=? ORDER BY public_path", (item["id"],)))
         item["gateways"] = json.loads(item["gateways"]) if item["gateways"] else []
         item["has_database"] = bool(item["has_database"])
+        item["has_storage"] = bool(item["has_storage"])
         versions = db.execute("SELECT * FROM artifact_versions WHERE artifact_id=? ORDER BY version", (item["id"],)).fetchall()
         published = [row for row in versions if row["status"] == "published"]
         item["latest_version"] = versions[-1]["version"] if versions else None
@@ -260,7 +261,8 @@ class Registry:
                  project=None, name=None, version_paths: dict[str, str] | None = None,
                  origin_sha256: str | None = None, source_files: dict[str, str] | None = None,
                  kind: str = "static", gateways: list[str] | None = None, worker_name: str | None = None,
-                 subdomain: str | None = None, is_public: bool = False, has_database: bool = False) -> dict:
+                 subdomain: str | None = None, is_public: bool = False, has_database: bool = False,
+                 has_storage: bool = False) -> dict:
         """Create an artifact with its working source and its first version (draft or published).
 
         A subdomain makes the artifact public on it; a public artifact without a subdomain is refused.
@@ -283,11 +285,11 @@ class Registry:
                 raise Conflict(f"Subdomain already taken: {subdomain}")
             db.execute("""INSERT INTO artifacts
                        (id, slug, title, description, source_root, entry_path, format, revision, created_at, updated_at,
-                        status, template, project, name, kind, gateways, worker_name, subdomain, is_public, has_database)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                        status, template, project, name, kind, gateways, worker_name, subdomain, is_public, has_database, has_storage)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                        (identifier, slug, title, description, source_root, entry_path, format, now, now, template, project,
                         name, kind, json.dumps(gateways) if gateways else None, worker_name, subdomain,
-                        int(subdomain is not None or is_public), int(has_database)))
+                        int(subdomain is not None or is_public), int(has_database), int(has_storage)))
             db.executemany("INSERT INTO artifact_files VALUES (?, ?, ?)", self._working_rows(identifier, files, entry_path, source_files, kind))
             self._append_version(db, identifier, link_root=allowed_link_root(project), source_root=source_root,
                                  entry_path=entry_path, format=format, files=files,

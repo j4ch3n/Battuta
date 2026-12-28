@@ -13,6 +13,7 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -31,6 +32,11 @@ STATE_PATH = "/__preview/state"
 APP = "app"
 # The detached preview serves local files only; it must not hold the public Worker's credentials.
 PUBLIC_CREDENTIALS = CLOUDFLARE_CREDENTIAL_VARS + (RUM_TOKEN_VAR,)
+# The vite process also gets no Cloudflare or wrangler settings and a fresh, empty config directory (see app_env).
+TOOLING_ENV_PREFIXES = ("CLOUDFLARE_", "WRANGLER_", "CF_")
+# Switch for miniflare's start-up fetch of https://workers.cloudflare.com/cf.json (the Request.cf object). It is
+# undocumented; read in miniflare 5.20261216.0, which the starter lockfile pins. Set for the vite process only.
+CF_FETCH_SWITCH = "CLOUDFLARE_CF_FETCH_ENABLED"
 IDLE_SECONDS = 1800
 APP_LIFETIME_SECONDS = 1800
 COMPATIBILITY_DATE = "2025-09-02"
@@ -79,7 +85,8 @@ def prepare_app_preview(item: dict) -> tuple[Path, Path]:
     gateways = [load_gateways()[name] for name in item["gateways"]]
     config = render_app_config(slug=item["slug"], worker_name=item["worker_name"],
                                bindings=gateway_bindings(item["gateways"]), mode="preview",
-                               has_database=item["has_database"])
+                               has_database=item["has_database"], has_storage=item["has_storage"],
+                               private=not item["is_public"])
     config_path = write_app_config(folder, config)
     shutil.rmtree(folder / GATEWAY_DIR, ignore_errors=True)  # Regenerated on every launch.
     auxiliary = []
@@ -96,10 +103,18 @@ def prepare_app_preview(item: dict) -> tuple[Path, Path]:
     return config_path, auxiliary_path
 
 
-def app_env(config: Path, auxiliary: Path, base: str) -> dict[str, str]:
-    env = {key: value for key, value in os.environ.items() if key not in PUBLIC_CREDENTIALS}
+def app_env(config: Path, auxiliary: Path, base: str, config_home: Path) -> dict[str, str]:
+    """Environment for vite: no Cloudflare credentials or settings, and config_home as its HOME and config directory.
+
+    The Cloudflare tooling reads a saved login from $XDG_CONFIG_HOME, or from a ~/.wrangler that already exists, so
+    both point at the fresh config_home: a login saved on this machine is never found. The local runtime is also told
+    not to fetch Request.cf from Cloudflare; that variable is set after the filter, which would strip it.
+    """
+    env = {key: value for key, value in os.environ.items()
+           if key not in PUBLIC_CREDENTIALS and not key.startswith(TOOLING_ENV_PREFIXES)}
     env.update(BATTUTA_CLOUDFLARE_CONFIG=str(config), BATTUTA_AUXILIARY_WORKERS=str(auxiliary),
-               BATTUTA_BASE_PATH=base, CI="true")
+               BATTUTA_BASE_PATH=base, CI="true", HOME=str(config_home), XDG_CONFIG_HOME=str(config_home / ".config"))
+    env[CF_FETCH_SWITCH] = "false"
     return env
 
 
@@ -228,8 +243,10 @@ def serve_app(store: Registry, project: str, artifact: str, port: int, lifetime:
     """Run the app's vite dev server on port until it exits or the lifetime passes."""
     item = store.project_artifact(project, artifact)
     config, auxiliary = prepare_app_preview(item)
-    env = app_env(config, auxiliary, base_path(item["slug"], bool(item["is_public"])))
-    supervise_app(start_app(Path(item["source_root"]), port, env), lifetime)
+    with tempfile.TemporaryDirectory(prefix="battuta-preview-home-") as home:  # Empty, and removed with the preview.
+        (Path(home) / ".config").mkdir()
+        env = app_env(config, auxiliary, base_path(item["slug"], bool(item["is_public"])), Path(home))
+        supervise_app(start_app(Path(item["source_root"]), port, env), lifetime)
 
 
 def _spawn(arguments: list[str], **stdio) -> subprocess.Popen:

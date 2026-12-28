@@ -1,10 +1,11 @@
-# Large files (Google Drive gateway)
+# Drive files (Google Drive gateway)
 
-Use the `gdrive` gateway to upload and download large files, such as images, models,
-PDFs or exports, or when the owner asks for files in Drive. Do not choose it for small
-files by default; small file storage (bucket) is not supported yet. It is not app
-data storage: keep light personal values in [the browser](browser-storage.md) and
-shared records in the [database](database.md).
+Use the `gdrive` gateway to upload and download files when the owner asks for them to
+be kept in Google Drive, such as exports or documents they want to open from Drive.
+File size alone does not choose it: files the app keeps for itself, 25 MB each
+recommended, go in [file storage](file-storage.md) (`--storage`). It is not app data
+storage: keep light personal values in [the browser](browser-storage.md) and shared
+records in the [database](database.md).
 
 ## Enable
 
