@@ -55,14 +55,6 @@ A task is larger if it is foundational, crosses components, or needs more than o
 
 Track it with `battuta-project checklist`. Required repo checks still apply, and passing is not approval to merge or release.
 
-Where the rest goes:
-
-- Command syntax, who runs each command, the change route, the self-declared role, and what code enforces versus instructions: the project-management skill (acceptance-criteria.md) for CoS and Manager. Workers do not have that skill, so put show, tick, judge and their rules in execute-assignment.
-- Stale-lock behaviour and all its limits, in full: one place under docs/. Skills give a one-line pointer plus the practical rule: retry after about 10 s; if a leftover guard is named, report it.
-- Trial counts and race-test history: PR description only.
-- CoS, Manager and worker prompts: keep only each role's own duty in a line or two, with a pointer to its skill. Do not repeat the shared rules. Remove the LINEAR_API_TOKEN observation from the worker prompt.
-- Fix pointers that now lead to the removed notes in AGENTS_shared.md. No rule may be lost, only moved.
-
 ## Delivery modes and merge authority
 
 - **Baseline:** each project's default branch, plus later owner-approved foundational changes.
