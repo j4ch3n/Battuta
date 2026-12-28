@@ -118,6 +118,21 @@ async def test_fis264_decision_failure_is_a_failed_run_without_ack(api, decision
     assert [path for path, _ in calls] == ["state"]
 
 
+class SyntheticCallbackError(RuntimeError):
+    def __init__(self):
+        super().__init__("synthetic upstream text sk-SYNTHETIC-0000 token=SYNTHETIC-ABCD")
+        self.status_code = 503
+        self.code = "synthetic_code"
+        self.message = str(self)
+
+
+async def test_decision_callback_error_reports_status_and_code_without_secrets(api):
+    result = InvokeResult.model_validate(await load("spark-triage").invoke(Context((SyntheticCallbackError(),)), {}))
+    assert (result.status, result.notify, result.error_code) == ("error", False, "spark_decision_failed")
+    assert "HTTP 503" in result.message and "synthetic_code" in result.message
+    assert "SYNTHETIC-0000" not in result.message and "SYNTHETIC-ABCD" not in result.message
+
+
 @pytest.mark.parametrize("failure", [409, 401, 500, "timeout"])
 @pytest.mark.parametrize("drill", ["spark-triage", "spark-explore"])
 async def test_trigger_failure_never_acknowledges(api, monkeypatch, failure, drill):

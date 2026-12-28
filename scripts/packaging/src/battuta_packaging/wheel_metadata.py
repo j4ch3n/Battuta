@@ -27,6 +27,7 @@ REPO_URL = "https://github.com/j4ch3n/Battuta"
 PINNED_GIT = re.compile(r"git\+https://[^@\s]+@[0-9a-f]{40}(#subdirectory=[\w./-]+)?")
 
 PROJECTS = {
+    "battuta-redact": "toolkit/redact",
     "battuta-project": "project-context-cli",
     "battuta-bot-setup": "scripts/bot_setup",
     "battuta-artifacts": "artifact-service",

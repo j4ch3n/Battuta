@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import urllib.error
 import urllib.request
 from typing import Any
@@ -19,6 +20,30 @@ def request(path: str, data: dict[str, Any] | None = None) -> Any:
 
 def failed(code: str, message: str) -> dict[str, Any]:
     return {"status": "error", "notify": False, "error_code": code, "message": message}
+
+
+SECRET_PATTERNS = (
+    (re.compile(r"Bearer\s+\S+", re.IGNORECASE), "[redacted]"),
+    (re.compile(r"(?i)\b(api[_-]?key|key|token|secret|password)(\s*[=:]\s*)\S+"), r"\1\2[redacted]"),
+    (re.compile(r"\bsk-[A-Za-z0-9_-]{6,}"), "[redacted]"),
+    (re.compile(r"\bAIza[0-9A-Za-z_-]{8,}"), "[redacted]"),
+    (re.compile(r"[A-Za-z0-9+/_-]{32,}={0,2}"), "[redacted]"),
+)
+
+
+def redact(text: str) -> str:
+    for pattern, replacement in SECRET_PATTERNS:
+        text = pattern.sub(replacement, text)
+    return " ".join(text.split())[:160]
+
+
+def decision_failure(error: Exception) -> str:
+    """Describe a failed decision callback by status, code and redacted message; duck-typed, no Herald import."""
+    name = type(error).__name__
+    status, code = getattr(error, "status_code", None), getattr(error, "code", None)
+    if status is None or code is None:
+        return f"Spark triage decision failed ({name})."
+    return f"Spark triage decision failed ({name}, HTTP {status}, code {code}): {redact(str(getattr(error, 'message', '')))}"
 
 
 def conversation(state: dict[str, Any]) -> dict[str, Any]:
@@ -65,7 +90,7 @@ async def invoke(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
                 data=data,
             )
         except Exception as error:
-            return failed("spark_decision_failed", f"Spark triage decision failed ({type(error).__name__}).")
+            return failed("spark_decision_failed", decision_failure(error))
         categories = [name for name, decision in (("curiosity_seed", seed), ("follow_up", follow_up)) if decision.notify]
         if categories:
             request("/trigger", {"mode": "triage", "observedCursor": cursor, "categories": categories})

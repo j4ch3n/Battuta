@@ -47,6 +47,7 @@ const node = [
   worker,
 ];
 const python = [
+  "toolkit",
   "memory-service",
   "studio-service",
   "artifact-service",

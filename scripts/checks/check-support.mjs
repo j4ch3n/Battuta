@@ -27,6 +27,7 @@ const groups = {
   "colab-service": ["colab-service"],
   "artifact-service": ["artifact-service"],
   "project-context-cli": ["project-context-cli"],
+  toolkit: ["toolkit/redact"],
 };
 const selected = process.argv.slice(2);
 if (selected.some((name) => !Object.hasOwn(groups, name)))

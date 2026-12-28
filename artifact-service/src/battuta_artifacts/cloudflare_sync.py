@@ -14,6 +14,8 @@ from typing import Any
 
 from cloudflare import Cloudflare, CloudflareError, NotFoundError
 
+from battuta_redact import Redactor
+
 from .config import public_domain
 from .public import RUM_TOKEN_VAR, build_assets
 from .registry import PublicSyncFailed, Registry
@@ -62,13 +64,10 @@ class _Run:
     """One sync attempt: names the failing step and redacts every secret seen so far."""
 
     def __init__(self, settings: Settings):
-        self.secrets = [settings.api_token, settings.rum_token]
+        self._redactor = Redactor([settings.api_token, settings.rum_token])
 
     def redact(self, text: str) -> str:
-        for secret in self.secrets:
-            if secret:
-                text = text.replace(secret, "***")
-        return text
+        return self._redactor.redact(text)
 
     def failure(self, step: str, exc: Exception) -> PublicSyncFailed:
         return _failed(f"{step} failed ({type(exc).__name__}): {self.redact(str(exc))}")
@@ -83,7 +82,7 @@ class _Run:
     def token(self, value: str | None) -> str:
         if not value:
             raise _failed("Cloudflare returned no asset upload token")
-        self.secrets.append(value)
+        self._redactor.add_secret(value)
         return value
 
 

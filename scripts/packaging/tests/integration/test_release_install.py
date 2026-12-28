@@ -30,6 +30,8 @@ COMMANDS = {
     "battuta-bot-setup": "battuta-bot-setup",
     "battuta-packaging": "battuta-packaging",
 }
+# Library wheels have no command; they are installed only inside the tools that depend on them.
+LIBRARIES = {"battuta-redact"}
 
 
 def wheel_metadata(wheel):
@@ -71,17 +73,21 @@ def test_verified_artifacts_install_without_source_or_constraints(tmp_path):
             assert hashlib.sha256((assets / name).read_bytes()).hexdigest() == digest
     # Dependency wheels are digest-pinned in tool metadata and installed through it.
     wheels = [(wheel, wheel_metadata(wheel)) for wheel in assets.glob("battuta_*.whl")]
-    assert {metadata["Name"] for _, metadata in wheels} == set(COMMANDS)
+    assert {metadata["Name"] for _, metadata in wheels} == set(COMMANDS) | LIBRARIES
     assert not list(assets.glob("*-constraints.txt"))
     installed = {}
     for wheel, metadata in wheels:
         name = metadata["Name"]
+        if name in LIBRARIES:
+            continue
         tool_env = tool_environment(env, tmp_path, name)
         run("uv", "tool", "install", "--managed-python", "--python", "3.12", "--no-build", str(wheel), env=tool_env)
         tools = Path(tool_env["UV_TOOL_BIN_DIR"])
         environment = Path(tool_env["UV_TOOL_DIR"]) / name
         run(str(tools / COMMANDS[name]), "--help", capture_output=True, env=tool_env)
         installed[name] = (tools, environment)
+    for consumer in ("battuta-herald", "battuta-artifacts"):
+        assert any(path.is_dir() for path in installed[consumer][1].rglob("battuta_redact")), consumer
     # Parse requirements with the installed packaging tool, not a checkout import.
     check = '''import json,sys
 from packaging.requirements import Requirement
@@ -94,6 +100,8 @@ for value in data['requires']:
  if not r.url: assert data['versions'][name] in r.specifier, name
 '''
     for _, metadata in wheels:
+        if metadata["Name"] in LIBRARIES:
+            continue
         python = installed[metadata["Name"]][1] / "bin/python"
         versions = run(str(python), "-c", "import importlib.metadata as m,json; print(json.dumps({d.metadata['Name'].lower().replace('_','-'):d.version for d in m.distributions()}))", capture_output=True).stdout
         payload = json.dumps({"requires": metadata.get_all("Requires-Dist", []), "versions": json.loads(versions)})

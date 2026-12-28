@@ -6,7 +6,7 @@ Build a collaborative AI team that takes software projects from product conversa
 
 ## Stack
 
-TypeScript on Node.js and Deno, the Pi coding-agent runtime, Telegram, Linear, and Supabase (PostgreSQL, Edge Functions, Realtime). Python supports configuration and project-context tooling. See [stack details](docs/tech-stack.md) for versions and tooling.
+TypeScript on Node.js and Deno, the Pi coding-agent runtime, Telegram, Linear, and Supabase (PostgreSQL, Edge Functions, Realtime). Python supports configuration and project-context tooling. Python secret redaction uses the shared `battuta-redact` toolkit (`toolkit/redact/`), which wraps the pinned `microsoft-security-utilities-secret-masker`; new Python code should use it rather than add redaction helpers. See [stack details](docs/tech-stack.md) for versions and tooling.
 
 ## Working conventions
 
