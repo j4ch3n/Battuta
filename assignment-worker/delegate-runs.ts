@@ -75,6 +75,7 @@ interface Run {
   cwd: string;
   dirs: string[];
   harness: HarnessName;
+  model?: string;
   effort: Effort;
   sessionId?: string;
   startedAt: number;
@@ -116,6 +117,8 @@ export interface DelegateRuns {
     cwd: string;
     dirs: string[];
     harness: HarnessName;
+    /** The model the run uses, named in its start message and status. */
+    model?: string;
     effort: Effort;
     execute: Execute;
     /** How to resume the run's session in a fresh process after a stall. */
@@ -335,13 +338,15 @@ export async function createDelegateRuns(
     throw new Error(`several runs are active (${all.map((run) => run.id).join(", ")}); pass runId`);
   }
 
+  const onModel = (run: Run) => (run.model ? `${run.harness} ${run.model}` : run.harness);
+
   function describe(run: Run): string {
     const minutes = Math.round((Date.now() - run.startedAt) / 60_000);
     const pending = [...run.pending.values()].map(
       (request) => `- ${describeRequest(run.id, request)}`,
     );
     return [
-      `Run ${run.id} in ${run.cwd}, running ${minutes} min, session ${run.sessionId ?? "not reported yet"}.`,
+      `Run ${run.id} on ${onModel(run)} in ${run.cwd}, running ${minutes} min, session ${run.sessionId ?? "not reported yet"}.`,
       run.inputClosed ? "Its input is closed: it is finishing and takes no more guidance." : "",
       pending.length ? `Pending requests:\n${pending.join("\n")}` : "No pending requests.",
       run.progress ? `Latest progress:\n${run.progress}` : "No progress reported yet.",
@@ -453,7 +458,7 @@ export async function createDelegateRuns(
       return runs.size > 0;
     },
 
-    async start({ assignmentId, cwd, dirs, harness, effort, execute, resume }) {
+    async start({ assignmentId, cwd, dirs, harness, model, effort, execute, resume }) {
       if (runs.size >= maxRuns)
         throw new Error(
           `Delegation cannot start: ${runs.size} runs are active (${[...runs.keys()].join(", ")}), the limit set by delegate.max_runs. Wait for one to finish or stop one.`,
@@ -465,6 +470,7 @@ export async function createDelegateRuns(
         cwd,
         dirs,
         harness,
+        model,
         effort,
         startedAt: Date.now(),
         controller: new AbortController(),
@@ -517,7 +523,7 @@ export async function createDelegateRuns(
       });
       const session = run.sessionId ? `session ${run.sessionId}` : "session id not reported yet";
       return text(
-        `Delegated run started as ${run.id} in ${cwd} (${session}). Questions and the result arrive as messages; use delegate_status, delegate_reply or delegate_stop with runId ${run.id} meanwhile, and end your turn to wait for them.`,
+        `Delegated run started as ${run.id} on ${onModel(run)} in ${cwd} (${session}). Questions and the result arrive as messages; use delegate_status, delegate_reply or delegate_stop with runId ${run.id} meanwhile, and end your turn to wait for them.`,
       );
     },
 
