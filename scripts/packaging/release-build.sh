@@ -19,7 +19,7 @@ pnpm install --frozen-lockfile
 uv run --project scripts/packaging --locked --python 3.12 battuta-packaging stage-bots \
   --source . --destination "$work/stage" --tag "$tag" --tool-version "$tool_version"
 archive="battuta-$tag-$platform-arm64.tar.gz"
-tar -C "$work/stage" -czf "/assets/$archive" bots RELEASE.md docs .agents memory-service
+tar -C "$work/stage" -czf "/assets/$archive" bots RELEASE.md docs .agents memory-service litellm-proxy
 cd /assets
 sha256sum "$archive" > "$archive.sha256"
 uv run --project "$work/source/scripts/packaging" --locked --python 3.12 battuta-packaging render-instructions \

@@ -14,8 +14,6 @@ from bot_setup.instances import deployment_workers, worker_environment
 
 from .runtime import check_node
 
-LITELLM_PORT = 8908
-LITELLM_CONFIG = Path(__file__).with_name("litellm.yaml")
 LITELLM_INSTALL_HINT = "Install litellm[proxy]==1.115.1 with uv tool before installing the main services"
 
 
@@ -41,8 +39,12 @@ def install_services(root: Path, *, env_file: Path, node: Path, replace: bool = 
             raise click.ClickException("Service paths must not contain spaces or systemd special characters")
     if deployment == "main" and not (tools / "notebooklm-mcp").is_file():
         raise click.ClickException("Install notebooklm-py[mcp,headless]==0.8.7 with uv tool before installing the main services")
+    # The proxy's upstream keys live only in their own file, never in the bots' environment.
+    litellm_env = Path.home() / ".battuta/.env.litellm"
     if deployment == "main" and not (tools / "litellm").is_file():
         raise click.ClickException(LITELLM_INSTALL_HINT)
+    if deployment == "main" and (litellm_env.is_symlink() or not litellm_env.is_file()):
+        raise click.ClickException(f"Create {litellm_env} from {root / 'litellm-proxy/.env.example'} before installing the main services")
     active = subprocess.run(["systemctl", "--user", "list-units", "battuta-worker@*.service", "--all", "--plain", "--no-legend"], capture_output=True, text=True)
     if active.returncode:
         raise click.ClickException("Cannot inspect existing worker services")
@@ -78,7 +80,7 @@ RestartSec=5
 [Install]
 WantedBy=default.target
 '''
-    components = ("litellm", "memory", "artifacts", "studio", "doc", "location", "herald", "colab") if deployment == "main" else ()
+    components = ("memory", "artifacts", "studio", "doc", "location", "herald", "colab") if deployment == "main" else ()
     for component in components:
         # Memory runs Claude Code, Herald runs uv/CLI drill subprocesses, and Colab runs the owner's Colab CLI
         # (its sign-in lives under HOME, and the CLI is installed in ~/.local/bin); they keep HOME writable.
@@ -117,6 +119,32 @@ RestartSec=5
 WantedBy=default.target
 '''
     if deployment == "main":
+        # Upstream proxy run directly from the pinned tool install: no database, admin UI or API docs, and only its own keys.
+        units["battuta-litellm.service"] = f'''[Unit]
+Description=Battuta LiteLLM model proxy
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+Environment="PATH={path_value}"
+Environment=HOME={Path.home()}
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=DISABLE_ADMIN_UI=True
+Environment=NO_DOCS=True
+Environment=NO_OPENAPI=True
+EnvironmentFile={litellm_env}
+UMask=0077
+ExecStart={tools / "litellm"} --config {root / "litellm-proxy/config.yaml"} --host 127.0.0.1 --port 8908
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+
+[Install]
+WantedBy=default.target
+'''
         # Upstream server run directly from the pinned tool install; no Battuta wrapper. It keeps the operator's HOME so cookie refresh can write its profile.
         units["battuta-notebooklm.service"] = f'''[Unit]
 Description=Battuta NotebookLM MCP server
@@ -156,6 +184,6 @@ WantedBy=default.target
                 temporary.unlink(missing_ok=True)
     selected = [*(f"battuta-{component}.service" for component in components)]
     if deployment == "main":
-        selected.extend(["battuta-cos.service", "battuta-manager.service", "battuta-notebooklm.service"])
+        selected.extend(["battuta-litellm.service", "battuta-cos.service", "battuta-manager.service", "battuta-notebooklm.service"])
     selected.extend(sorted(expected))
     click.echo("Installed units without activation. After owner approval:\nsystemctl --user daemon-reload\nsystemctl --user enable --now " + " ".join(selected))

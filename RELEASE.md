@@ -293,7 +293,7 @@ Changes require a restart, not live autoscaling.
 For `main` only, stop CoS and Herald before configuration. Configuration reconciles the
 system-owned Herald jobs (`battuta-memory-dream` and `battuta-cos-stance-weekly`). The
 dream runs in a Claude Code worker on the memory service host, so `claude` must be
-installed and signed in for the service user. Set `LITELLM_MASTER_KEY` and `GEMINI_API_KEY` in `.env.prod` if using Studio image generation or Herald drills that call the Decision API; both go through the LiteLLM proxy ([LiteLLM setup](docs/litellm-setup.md)).
+installed and signed in for the service user. Studio image generation and Herald drills that call the Decision API go through the LiteLLM proxy: create `~/.battuta/.env.litellm` with the upstream keys, and set the same `LITELLM_MASTER_KEY` in `.env.prod`. Never put upstream model keys in `.env.prod` ([LiteLLM setup](docs/litellm-setup.md)).
 Coder and researcher workers delegate to both `claude` and `agy`, so both must be on `PATH` and
 signed in for the service user (`agy acp --login` for Antigravity; see
 [harness setup](docs/harness-setup.md)).

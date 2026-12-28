@@ -1,7 +1,7 @@
 [project]
 name = "battuta-litellm"
 version = "0.0.0"
-description = "Pinned upstream LiteLLM proxy runtime for the host model API proxy"
+description = "Pinned upstream LiteLLM proxy runtime and alias configuration for the host model proxy"
 requires-python = ">=3.12"
 # Pinned exactly: the proxy config uses upstream route and alias behavior.
 dependencies = ["litellm[proxy]==1.115.1"]

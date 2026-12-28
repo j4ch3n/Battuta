@@ -15,6 +15,9 @@ from bot_setup.files import prepare_files
 from bot_setup.manifest import BASE_NAME, load_profile
 from bot_setup.extensions import profile_settings, source_extension_links
 
+# The proxy service reads these from the installed root; private keys stay in ~/.battuta/.env.litellm.
+LITELLM_FILES = ("litellm-proxy/config.yaml", "litellm-proxy/.env.example")
+
 
 
 def bot_profiles(root: Path) -> list[str]:
@@ -44,12 +47,13 @@ def extract_bundle(archive: Path, destination: Path) -> None:
             members = contents.getmembers()
             for member in members:
                 parts = PurePosixPath(member.name).parts
-                if (not parts or parts[0] not in {"bots", "docs", ".agents", "memory-service", "RELEASE.md"}
+                if (not parts or parts[0] not in {"bots", "docs", ".agents", "memory-service", "litellm-proxy", "RELEASE.md"}
                         or ".." in parts or member.name.startswith("/")
                         or not (member.isfile() or member.isdir())):
                     raise click.ClickException("Archive contains an unsafe or unexpected member")
             destination.mkdir(parents=True, exist_ok=True)
-            contents.extractall(destination, members=[member for member in members if PurePosixPath(member.name).parts[0] == "bots"], filter="data")
+            # The installed root keeps the bots and the proxy files its service reads.
+            contents.extractall(destination, members=[member for member in members if PurePosixPath(member.name).parts[0] in {"bots", "litellm-proxy"}], filter="data")
     except (OSError, tarfile.TarError) as error:
         raise click.ClickException("Cannot extract bot archive; stop and inspect the verified input") from error
     validate_bundle(destination)
@@ -101,12 +105,13 @@ def stage_bots(source: Path, destination: Path, *, tag: str, tool_version: str) 
                 raise click.ClickException(f"Skill resources must not be symlinks: {name}")
     for relative in ("docs", "RELEASE.md",
                      ".agents/skills/battuta-setup/references/development.md",
-                     ".agents/skills/battuta-verify/references/checks.md", "memory-service/README.md"):
+                     ".agents/skills/battuta-verify/references/checks.md", "memory-service/README.md",
+                     *LITELLM_FILES):
         path = source / relative
         if any(item.is_symlink() for item in [path, *path.rglob("*")]):
             raise click.ClickException(f"Documentation must not contain symlinks: {relative}")
     for relative in ("RELEASE.md", ".agents/skills/battuta-setup/references/development.md",
-                     ".agents/skills/battuta-verify/references/checks.md", "memory-service/README.md"):
+                     ".agents/skills/battuta-verify/references/checks.md", "memory-service/README.md", *LITELLM_FILES):
         target = destination / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source / relative, target)

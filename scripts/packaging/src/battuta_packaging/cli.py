@@ -6,11 +6,11 @@ import shutil
 
 import click
 
+from .services import install_services
 from .bundle import stage_bots, validate_bundle, extract_bundle
 from .runtime import install_runtime
 from .launch import run_bot
 from .notebooklm import check_login, check_port_free, find_executable
-from .services import LITELLM_CONFIG, LITELLM_INSTALL_HINT, LITELLM_PORT, install_services
 from bot_setup.env import read_env
 from .wheel_metadata import build_herald_drills, build_wheels
 from .instructions import BUNDLES, render_instructions
@@ -140,24 +140,19 @@ def notebooklm_check():
 
 
 @main.command("run-component")
-@click.option("--component", required=True, type=click.Choice(["memory", "artifacts", "studio", "doc", "location", "herald", "colab", "litellm"]))
+@click.option("--component", required=True, type=click.Choice(["memory", "artifacts", "studio", "doc", "location", "herald", "colab"]))
 @click.option("--env-file", required=True, type=click.Path(exists=True, dir_okay=False, path_type=Path))
 def component(component, env_file):
     """Run an installed application server with its private environment."""
     command = {"memory": "battuta-memory", "artifacts": "battuta-artifact", "studio": "battuta-studio", "doc": "battuta-doc",
-               "location": "battuta-location", "herald": "battuta-herald", "colab": "battuta-colab", "litellm": "litellm"}[component]
+               "location": "battuta-location", "herald": "battuta-herald", "colab": "battuta-colab"}[component]
     executable = shutil.which(command)
     if not executable:
-        raise click.ClickException(LITELLM_INSTALL_HINT if component == "litellm" else f"Install {command} from the matching release wheel first")
+        raise click.ClickException(f"Install {command} from the matching release wheel first")
     env = {**os.environ, **read_env(env_file)}
     env = {key: value for key, value in env.items() if "TELEGRAM" not in key}
-    argv = [executable] if component in ("studio", "doc", "location", "colab") else [executable, "serve"]
-    if component == "litellm":
-        # Proxy only: no database, admin UI, or API docs.
-        env |= {"DISABLE_ADMIN_UI": "True", "NO_DOCS": "True", "NO_OPENAPI": "True"}
-        argv = [executable, "--config", str(LITELLM_CONFIG), "--host", "127.0.0.1", "--port", str(LITELLM_PORT)]
     os.umask(0o077)
-    os.execve(executable, argv, env)
+    os.execve(executable, [executable] if component in ("studio", "doc", "location", "colab") else [executable, "serve"], env)
 
 
 if __name__ == "__main__":

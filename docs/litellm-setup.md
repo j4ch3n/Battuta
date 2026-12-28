@@ -11,15 +11,16 @@ login; see [model proxy setup](model-proxy-setup.md).
 ## Versions
 
 - Pinned upstream: `litellm[proxy]==1.115.1` (MIT). The source checkout pins it in
-  `scripts/litellm/pyproject.toml`; the host installs the same version.
-- Upgrade: change the pin in `scripts/litellm/pyproject.toml` and the install hint in
+  `litellm-proxy/pyproject.toml`; the host installs the same version.
+- Upgrade: change the pin in `litellm-proxy/pyproject.toml` and the install hint in
   `battuta-packaging`, run `uv lock`, check that the aliases below still route on the development
   machine, then update the host tool and restart the service after owner approval.
 
 ## Model aliases
 
-Callers send an alias as the model. The proxy configuration ships in the `battuta-packaging`
-wheel (`battuta_packaging/litellm.yaml`).
+Callers send an alias as the model. The aliases are defined in `litellm-proxy/config.yaml`. The
+release archive ships it with `litellm-proxy/.env.example`, and the service reads
+`<install root>/litellm-proxy/config.yaml`.
 
 | Alias             | Upstream model                       | Caller                   |
 | ----------------- | ------------------------------------ | ------------------------ |
@@ -45,15 +46,34 @@ uv tool install --managed-python --python 3.12 --no-build "litellm[proxy]==1.115
 
 ## Keys
 
-Set these in the private environment file the services load (`.env.prod`); see `.env.example`.
-Never print the values.
+The upstream keys live only in `~/.battuta/.env.litellm`, which only `battuta-litellm.service`
+loads. Bots and the other services never read it, and `.env.prod` must not contain these keys.
+Create it from the example (from the install root, or from `litellm-proxy/` in a checkout), then
+fill it in a private editor. Never print the values:
 
-- `LITELLM_MASTER_KEY`: the proxy's only client credential, which Studio and Herald send. Generate
-  it locally, for example `printf 'sk-%s\n' "$(openssl rand -hex 32)"`.
-- `GEMINI_API_KEY`: the upstream Gemini key, read only by the proxy.
-- `LITELLM_ANTHROPIC_API_KEY` (optional): the upstream key for the Claude aliases. Do not use the
-  name `ANTHROPIC_API_KEY`. Claude DirectSDK bots refuse to start when it is set, and Claude Code
-  switches to API billing.
+```sh
+install -m 0600 litellm-proxy/.env.example ~/.battuta/.env.litellm
+```
+
+- `LITELLM_MASTER_KEY`: the proxy's only client credential. Generate it locally, for example
+  `printf 'sk-%s\n' "$(openssl rand -hex 32)"`. Put the same value in `LITELLM_MASTER_KEY` in
+  `.env.prod`, which Studio and Herald send.
+- `GEMINI_API_KEY`: the upstream Gemini key.
+- `ANTHROPIC_API_KEY` (optional): the upstream key for the Claude aliases. Keep it out of
+  `.env.prod`: Claude DirectSDK bots refuse to start when it is set, and Claude Code switches to
+  API billing.
+
+`install-services` stops if `~/.battuta/.env.litellm` is missing.
+
+## Source checkout
+
+In a checkout, `litellm-proxy/.env` (ignored by git) can hold the keys for development; copy it to
+`~/.battuta/.env.litellm`, the default location. Run the proxy with only that file loaded:
+
+```sh
+DISABLE_ADMIN_UI=True NO_DOCS=True NO_OPENAPI=True uv run --project litellm-proxy --locked \
+  --env-file ~/.battuta/.env.litellm litellm --config litellm-proxy/config.yaml --host 127.0.0.1 --port 8908
+```
 
 ## Checks before activation
 
@@ -62,7 +82,9 @@ must succeed:
 
 ```sh
 units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
-grep -q 'run-component --component litellm' "$units/battuta-litellm.service"
+grep -q '^EnvironmentFile=.*/.battuta/.env.litellm$' "$units/battuta-litellm.service"
+test -f "$install_path/litellm-proxy/config.yaml"
+test "$(stat -c %a ~/.battuta/.env.litellm)" = 600
 command -v litellm
 ! (exec 3<>/dev/tcp/127.0.0.1/8908) 2>/dev/null
 ```
