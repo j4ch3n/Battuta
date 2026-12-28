@@ -14,7 +14,7 @@ permissions:
 
 concurrency:
   group: ${{ inputs.dry-run && format('supabase-dry-run-{0}', github.ref) || 'supabase-production' }}
-  cancel-in-progress: ${{ inputs.dry-run }}
+  cancel-in-progress: ${{ inputs.dry-run == true }}
 
 jobs:
   deploy:
