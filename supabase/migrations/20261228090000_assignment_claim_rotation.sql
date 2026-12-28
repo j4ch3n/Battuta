@@ -1,24 +1,17 @@
--- FIS-293: the worker with the most recent claim of a worker type is refused the next claim of that type
--- until the assignment is open. The lifecycle scan opens a waiting assignment about a minute after its last
+-- FIS-293: a worker is refused the next claim of a worker type when it made the most recent claim of that type
+-- and the assignment is closed. The lifecycle scan opens a waiting assignment about a minute after its last
 -- change; that row update is a change event workers already wake on, so the refused worker retries and is
--- allowed. Other workers of the type claim at once. The look-back is one job only.
+-- allowed. Other workers of the type claim at once. The look-back is one job only, derived from assignments.
 --
--- Known limit, not repaired here: a worker whose realtime connection is dead does not receive the open
--- event, so it stays refused until its next wake. This does not change the stranding argument, which holds
--- only while the scan runs and workers are subscribed.
+-- Known limits, not repaired here:
+-- - Reactivation clears assignments.claimed_by and claimed_at, so a reactivated assignment no longer counts as
+--   a claim. The previous claimant is then the latest remaining claim, which can be a different worker.
+-- - Cleanup deletes old closed assignments, so a type whose recent claims were deleted has no previous claimant
+--   and nothing is refused. Both cases give an occasional missed refusal, not a stranded worker.
+-- - A dead realtime connection does not receive the open event, so that worker stays refused until its next wake.
 
 -- claim_open true means open to every worker of the type. New and reactivated assignments start closed.
 alter table public.assignments add column claim_open boolean not null default false;
-
--- One row per worker type: the most recent successful claimant. It survives reactivation, which clears
--- assignments.claimed_by.
-create table public.assignment_last_claims (
-  worker_type text primary key check (worker_type ~ '\S'),
-  claimed_by text check (claimed_by is null or claimed_by ~ '\S'),
-  claimed_at timestamptz
-);
-alter table public.assignment_last_claims enable row level security;
-revoke all on public.assignment_last_claims from public, anon, authenticated, service_role;
 
 -- The flag stays out of the API view.
 create or replace function public.assignment_view(p_row public.assignments)
@@ -57,31 +50,31 @@ end $$;
 create or replace function public.assignment_claim(p_project text,p_assignment_id text,p_claimed_by text,p_worker_type text,
   p_conversation_id uuid)
 returns jsonb language plpgsql security definer set search_path='' as $$
-declare v_row public.assignments; v_result jsonb; v_lease interval; v_last public.assignment_last_claims;
+declare v_row public.assignments; v_result jsonb; v_lease interval; v_previous text;
 begin
   if not public.assignment_valid_target(p_project,p_assignment_id)
     or not public.assignment_nonblank(p_claimed_by) or not public.assignment_nonblank(p_worker_type)
     or p_conversation_id is null then return public.assignment_error('invalid_input'); end if;
   v_lease := public.assignment_lease_duration();
   if v_lease is null then return public.assignment_error('not_configured'); end if;
-  -- Lock order: the type's last-claim row first, then the assignment row. Only this function takes the type row.
-  insert into public.assignment_last_claims(worker_type) values(p_worker_type) on conflict(worker_type) do nothing;
-  select * into v_last from public.assignment_last_claims where worker_type=p_worker_type for update;
   select * into v_row from public.assignments where project=p_project and id=p_assignment_id for update;
   if not found then return public.assignment_error('not_found'); end if;
   if v_row.worker_type<>p_worker_type then return jsonb_build_object(
     'ok',false,'code','worker_type_mismatch',
     'message','This assignment is for a different worker type. Nothing was claimed.',
     'assignment',public.assignment_view(v_row)); end if;
-  if not v_row.claim_open and v_last.claimed_by=p_claimed_by then
+  -- The most recent claim of this type on any other assignment. Reactivation clears claims, so this is a
+  -- best-effort look-back: see the known limits above.
+  select a.claimed_by into v_previous from public.assignments a
+    where a.worker_type=p_worker_type and a.id<>p_assignment_id and a.claimed_at is not null and a.claimed_by is not null
+    order by a.claimed_at desc limit 1;
+  if not v_row.claim_open and v_previous=p_claimed_by then
     return public.assignment_error('not_claimable',jsonb_build_object('assignment',public.assignment_view(v_row),'reason','claimed'));
   end if;
   v_result:=public.assignment_claim_ready(p_project,p_assignment_id);
   if not (v_result->>'ok')::boolean then return v_result; end if;
   update public.assignments set claimed_by=p_claimed_by,claim_conversation_id=p_conversation_id,
     lease_expired_at=now()+v_lease,claim_open=false where id=p_assignment_id returning * into v_row;
-  update public.assignment_last_claims set claimed_by=p_claimed_by,claimed_at=clock_timestamp()
-    where worker_type=p_worker_type;
   return public.assignment_detail(v_row);
 end $$;
 
