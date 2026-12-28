@@ -95,13 +95,21 @@ async function setup() {
     const env: NodeJS.ProcessEnv = { ...process.env, HOME: f.root };
     delete env.LINEAR_API_TOKEN;
     const started = Date.now();
-    return new Promise<{ code: number | null; out: string; ms: number }>((done) => {
+    return new Promise<{ code: number | null; out: string; ms: number }>((done, fail) => {
       const child = spawn(
         cli,
         ["checklist", name, "--project", "atlas", "--spec", "api-design", ...args],
         {
           env,
         },
+      );
+      // A spawn that cannot start (a missing Python environment, say) fails the test now, not at its timeout.
+      child.on("error", (error) =>
+        fail(
+          new Error(
+            `Cannot start battuta-project: ${error.message}. Create the environment first: uv sync --locked --project project-context-cli`,
+          ),
+        ),
       );
       let out = "";
       child.stdout.on("data", (data) => (out += data));

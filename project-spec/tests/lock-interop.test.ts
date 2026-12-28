@@ -44,6 +44,17 @@ const note = (key: string, value: unknown) => {
   console.log(`MEASURED ${key} = ${JSON.stringify(value)}`);
 };
 
+/** A spawn that cannot start (a missing Python environment, say) fails the test now, not at its timeout. */
+const startFailure = (command: string, error: Error) =>
+  new Error(
+    `Cannot start ${command}: ${error.message}. Create the environment first: uv sync --locked --project project-context-cli`,
+  );
+const exited = (child: ChildProcess, command: string) =>
+  new Promise<void>((done, fail) => {
+    child.on("error", (error) => fail(startFailure(command, error)));
+    child.on("close", () => done());
+  });
+
 const live: ChildProcess[] = [];
 const cleanups: Array<() => Promise<void>> = [];
 
@@ -77,8 +88,9 @@ function py(s: Setup, ...args: string[]) {
   const env: NodeJS.ProcessEnv = { ...process.env, HOME: s.f.root };
   delete env.LINEAR_API_TOKEN;
   const started = Date.now();
-  return new Promise<{ code: number | null; out: string; ms: number }>((done) => {
+  return new Promise<{ code: number | null; out: string; ms: number }>((done, fail) => {
     const child = spawn(join(cli, "battuta-project"), args, { env });
+    child.on("error", (error) => fail(startFailure("battuta-project", error)));
     live.push(child);
     let out = "";
     child.stdout.on("data", (data) => (out += data));
@@ -133,6 +145,7 @@ async function holder(side: "py" | "ts", specs: string, seconds?: number) {
       const match = /READY (\d+)/.exec(out);
       if (match) done(Number(match[1]));
     });
+    child.on("error", (error) => fail(startFailure(`${side} holder`, error)));
     child.on("close", () => fail(new Error(`${side} holder exited before READY: ${err}`)));
   });
   const closed = new Promise<string>((done) => child.on("close", () => done(out)));
@@ -404,7 +417,7 @@ async function runWaiter(
       ? spawn(join(cli, "python"), ["-I", pyClient, ...args, String(opts.waitSeconds ?? 20)])
       : spawn(process.execPath, [tsClient, ...args], { cwd: join(here, "..") });
   live.push(child);
-  await new Promise((done) => child.on("close", done));
+  await exited(child, `${side} waiter`);
   return existsSync(log) ? readFileSync(log, "utf8") : "";
 }
 
@@ -423,7 +436,7 @@ async function race(root: string, specs: string, sides: [Side, Side], trial: num
         ? spawn(join(cli, "python"), ["-I", pyClient, ...args, "20"])
         : spawn(process.execPath, [tsClient, ...args], { cwd: join(here, "..") });
     live.push(child);
-    return new Promise((done) => child.on("close", done));
+    return exited(child, `${side} waiter`);
   });
   await Promise.all(children);
   const lines = readFileSync(log, "utf8").trim().split("\n");

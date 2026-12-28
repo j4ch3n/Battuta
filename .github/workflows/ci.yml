@@ -66,6 +66,20 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-node-checks
+      # project-spec tests drive the real battuta-project CLI from project-context-cli/.venv.
+      - uses: actions/setup-python@v7
+        if: matrix.component == 'project-spec'
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@v10.2.0
+        if: matrix.component == 'project-spec'
+        with:
+          version: "0.11.19"
+          enable-cache: true
+          cache-dependency-glob: project-context-cli/uv.lock
+      - name: Create the locked project-context-cli environment
+        if: matrix.component == 'project-spec'
+        run: uv sync --locked --project project-context-cli
       - run: node scripts/checks/check-node.mjs "$COMPONENT"
         env:
           COMPONENT: ${{ matrix.component }}
