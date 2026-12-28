@@ -15,7 +15,7 @@ def test_empty_env_leaves_image_unconfigured_with_default_model():
     assert isinstance(config.image_model, ImageModel)
 
 
-@pytest.mark.parametrize("model", ["gemini-nano-banana-2.1", "gemini-3-pro-image", "gemini-3.1-flash-lite-image"])
+@pytest.mark.parametrize("model", ["image-nano-banana", "image-pro", "image-flash-lite"])
 def test_model_override_accepts_allowlisted_models(model):
     assert from_env({"LITELLM_MASTER_KEY": KEY, "BATTUTA_STUDIO_IMAGE_MODEL_OVERRIDE": model}).image_model == model
 
@@ -60,7 +60,7 @@ def test_key_never_appears_in_repr_or_error_text():
 
 def test_explicit_env_mapping_ignores_ambient_values(monkeypatch):
     monkeypatch.setenv("LITELLM_MASTER_KEY", KEY)
-    monkeypatch.setenv("BATTUTA_STUDIO_IMAGE_MODEL_OVERRIDE", "gemini-3.1-flash-lite-image")
+    monkeypatch.setenv("BATTUTA_STUDIO_IMAGE_MODEL_OVERRIDE", "image-flash-lite")
     assert from_env({}).proxy_key is None
     assert from_env({}).image_model == DEFAULT_IMAGE_MODEL
     assert StudioConfig().proxy_key is not None

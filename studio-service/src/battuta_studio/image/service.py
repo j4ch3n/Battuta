@@ -52,7 +52,7 @@ class ImageRequest(BaseModel):
     @model_validator(mode="after")
     def validate_model_size(self):
         if self.model == ImageModel.FLASH_LITE and self.image_size != "1K":
-            raise ValueError("gemini-3.1-flash-lite-image only supports 1K images")
+            raise ValueError("image-flash-lite only supports 1K images")
         return self
 
 

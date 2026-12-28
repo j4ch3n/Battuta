@@ -22,21 +22,21 @@ Callers send an alias as the model. The aliases are defined in `litellm-proxy/co
 release archive ships it with `litellm-proxy/.env.example`, and the service reads
 `<install root>/litellm-proxy/config.yaml`.
 
-| Alias             | Upstream model                       | Caller                   |
-| ----------------- | ------------------------------------ | ------------------------ |
-| `decision`        | `gemini/gemini-decision-2`           | Herald `ctx.decide`      |
-| `hydrogen`        | `gemini/gemini-4-hydrogen`           | Herald `ctx.assess`      |
-| `neon`            | `gemini/gemini-4-neon`               | none yet                 |
-| `image-cheap`     | `gemini/gemini-3.1-flash-lite-image` | `/v1/images/generations` |
-| `image`           | `gemini/gemini-nano-banana-2.1`      | `/v1/images/generations` |
-| `image-expensive` | `gemini/gemini-3-pro-image`          | `/v1/images/generations` |
-| `haiku`           | `anthropic/claude-haiku-5-5`         | none yet                 |
-| `sonnet`          | `anthropic/claude-sonnet-5-6`        | none yet                 |
-| `opus`            | `anthropic/claude-opus-5-6`          | none yet                 |
-| `fable`           | `anthropic/claude-fable-5-2`         | none yet                 |
+| Alias               | Upstream model                       | Caller                  |
+| ------------------- | ------------------------------------ | ----------------------- |
+| `decision`          | `gemini/gemini-decision-2`           | Herald `ctx.decide`     |
+| `hydrogen`          | `gemini/gemini-4-hydrogen`           | Herald `ctx.assess`     |
+| `neon`              | `gemini/gemini-4-neon`               | none yet                |
+| `image-flash-lite`  | `gemini/gemini-3.1-flash-lite-image` | Studio `generate_image` |
+| `image-nano-banana` | `gemini/gemini-nano-banana-2.1`      | Studio `generate_image` |
+| `image-pro`         | `gemini/gemini-3-pro-image`          | Studio `generate_image` |
+| `haiku`             | `anthropic/claude-haiku-5-5`         | none yet                |
+| `sonnet`            | `anthropic/claude-sonnet-5-6`        | none yet                |
+| `opus`              | `anthropic/claude-opus-5-6`          | none yet                |
+| `fable`             | `anthropic/claude-fable-5-2`         | none yet                |
 
-Studio keeps its Gemini request shape: the `google-genai` SDK calls the proxy's Gemini
-pass-through (`/gemini`) with the upstream image model names that Studio allows.
+Studio keeps its Gemini request shape: the `google-genai` SDK calls the proxy's Gemini-native
+`/v1beta/models/<alias>:generateContent` route, which maps the image alias to its upstream model.
 
 ## Host: install
 

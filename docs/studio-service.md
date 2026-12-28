@@ -85,7 +85,7 @@ ready.
 ## Image generation
 
 `generate_image` calls Google Gemini through the host LiteLLM proxy's Gemini
-pass-through (`127.0.0.1:8908/gemini`) and saves each result as a local file, so it
+native route (`127.0.0.1:8908`) and saves each result as a local file, so it
 needs the `LITELLM_MASTER_KEY` secret in the service environment. The proxy holds the
 Gemini key; see [LiteLLM setup](litellm-setup.md). Without the key, speech works and
 `generate_image` returns `not_configured`; `/health` stays 200. Image generation sends
@@ -103,8 +103,8 @@ Input (no other fields are accepted):
 | `model`        | one of the service's allowed image models | `BATTUTA_STUDIO_IMAGE_MODEL_OVERRIDE` or the built-in default |
 
 `BATTUTA_STUDIO_IMAGE_MODEL_OVERRIDE` is optional; without it the model is
-`gemini-nano-banana-2.1`. The allowed models are `gemini-nano-banana-2.1`,
-`gemini-3-pro-image`, and `gemini-3.1-flash-lite-image`. An unlisted setting
+`image-nano-banana`. The allowed models are the proxy aliases `image-nano-banana`,
+`image-pro`, and `image-flash-lite`; see [LiteLLM setup](litellm-setup.md) for their upstream models. An unlisted setting
 stops the service at startup with `invalid_config`; selecting `2K` with the
 lite model is `invalid_request`.
 Check the provider for model availability and price before relying on them.

@@ -23,7 +23,7 @@ const result = await studio.generate_image({
 
 - Defaults are `image_size` `1K`, `aspect_ratio` `1:1` and `count` `1`. Ask the
   requester before using `2K` or a `count` above 1, because they cost more.
-- `gemini-3.1-flash-lite-image` supports `1K` only; do not request `2K` with it.
+- `image-flash-lite` supports `1K` only; do not request `2K` with it.
 - Leave `model` unset unless told otherwise. Model availability and pricing are not
   confirmed here; do not quote either.
 - Write a specific prompt: subject, style, composition, and any text that must

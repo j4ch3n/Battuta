@@ -7,14 +7,15 @@ from pydantic import Field, SecretStr, ValidationError, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class ImageModel(StrEnum):
-    NANO_BANANA = "gemini-nano-banana-2.1"
-    PRO = "gemini-3-pro-image"
-    FLASH_LITE = "gemini-3.1-flash-lite-image"
+    # LiteLLM proxy aliases, not upstream model IDs.
+    NANO_BANANA = "image-nano-banana"
+    PRO = "image-pro"
+    FLASH_LITE = "image-flash-lite"
 
 
 DEFAULT_IMAGE_MODEL = ImageModel.NANO_BANANA.value
-# The host LiteLLM proxy's Gemini pass-through; the proxy holds the upstream key.
-GEMINI_PROXY_URL = "http://127.0.0.1:8908/gemini"
+# The host LiteLLM proxy's Gemini-native route; it maps these aliases to upstream models and holds the key.
+GEMINI_PROXY_URL = "http://127.0.0.1:8908"
 IMAGE_MODELS = tuple(model.value for model in ImageModel)
 
 

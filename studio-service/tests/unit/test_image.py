@@ -151,9 +151,9 @@ def test_extension_and_metadata_follow_the_returned_mime_type(tmp_path, data, mi
 
 def test_defaults_and_model_override(tmp_path):
     service, models = make(tmp_path, response(image_part()))
-    generate(service, model="gemini-3.1-flash-lite-image")
+    generate(service, model="image-flash-lite")
     call = models.calls[0]
-    assert call["model"] == "gemini-3.1-flash-lite-image" and call["contents"] == ["a lighthouse"]
+    assert call["model"] == "image-flash-lite" and call["contents"] == ["a lighthouse"]
     assert (call["config"].image_config.aspect_ratio, call["config"].image_config.image_size) == ("1:1", "1K")
 
 
@@ -175,14 +175,14 @@ def test_image_request_model_drives_tool_schema():
 
 def test_configured_default_model_applies_when_request_omits_model(tmp_path):
     service, models = make(tmp_path, response(image_part()))
-    service.config = StudioConfig(proxy_key=KEY, image_model="gemini-3-pro-image")
+    service.config = StudioConfig(proxy_key=KEY, image_model="image-pro")
     generate(service)
-    assert models.calls[0]["model"] == "gemini-3-pro-image"
+    assert models.calls[0]["model"] == "image-pro"
 
 
 @pytest.mark.parametrize("configured,overrides", [
-    ("gemini-3.1-flash-lite-image", {}),
-    ("gemini-nano-banana-2.1", {"model": "gemini-3.1-flash-lite-image"}),
+    ("image-flash-lite", {}),
+    ("image-nano-banana", {"model": "image-flash-lite"}),
 ])
 def test_lite_model_rejects_2k_before_call(tmp_path, configured, overrides):
     service, models = make(tmp_path, response(image_part()))
@@ -195,8 +195,8 @@ def test_lite_model_rejects_2k_before_call(tmp_path, configured, overrides):
 
 def test_pro_model_allows_2k(tmp_path):
     service, models = make(tmp_path, response(image_part()))
-    service.generate({"prompt": "a lighthouse", "model": "gemini-3-pro-image", "image_size": "2K"})
-    assert models.calls[0]["model"] == "gemini-3-pro-image"
+    service.generate({"prompt": "a lighthouse", "model": "image-pro", "image_size": "2K"})
+    assert models.calls[0]["model"] == "image-pro"
     assert models.calls[0]["config"].image_config.image_size == "2K"
 
 
