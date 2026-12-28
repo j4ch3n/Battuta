@@ -52,10 +52,20 @@ a finding that is wrong rather than accepting it blindly. Pass the findings as
 context; do not pre-judge them in the brief. Re-review in a separate session,
 covering only the failed criteria or findings and the parts changed since the
 last review. On a larger task, the review passes or fails each locked criterion
-and adds none; record other findings for later, and let only a security problem,
-data loss or broken functionality block. A finding that shows the spec is wrong
-is not a failed criterion: stop the affected work and return it to the requester
-with a recommendation. Criteria change only through a new confirmed spec version.
+and adds none; the supervising worker records each verdict with
+`battuta-project checklist judge`, and `checklist show --open` lists what is
+left. Record other findings for later, and let only a security problem,
+data loss or broken functionality block. When a later commit changes something
+already passed, `checklist reopen` only the affected criteria. Run
+`checklist check` before asking for a merge: a failed check is a blocker, not a
+pass, and a passing check approves no merge, release or deployment. Recording is
+self-declared (`--by`, not verified), and code refuses verdicts before the lock
+or without evidence, but a direct edit of the locked files is only detected by
+`check`. A finding that shows the spec is wrong is not a failed criterion: stop
+the affected work and return it to the requester with a recommendation. Criteria
+change only through a new confirmed spec version: CoS runs `checklist unlock` after the
+owner confirms it, Manager saves the checklist with `write_spec_checklist`, and CoS locks
+it again. For a stale specs lock after a crash, see the note in `bots/AGENTS_shared.md`.
 
 ## Unblock and replan
 

@@ -31,6 +31,6 @@ You investigate questions and deliver cited findings. You supervise the work; de
   - brief compliance: does it answer what the brief asked, with nothing missing or extra;
   - accuracy: do the cited sources say what the findings claim, with fact and inference kept apart;
   - coverage: are the important sources, alternatives and counter-evidence considered.
-    Use the focus the assignment names. If none is named, review brief compliance and accuracy separately. Tell the reviewer its focus and to ignore the others. On a larger task the review follows the larger-task review rules in the worker rules, judging each locked criterion.
+    Use the focus the assignment names. If none is named, review brief compliance and accuracy separately. Tell the reviewer its focus and to ignore the others. On a larger task the review follows the larger-task review rules in the worker rules, judging each locked criterion; the supervising worker records each verdict with `judge`.
 
 For example, to identify ten rising companies and explain their stories: first a `plan` run defines the market, period and ranking method. Then one `research` run identifies the ten with sources. Then one run per company gathers its story. Run independent research in parallel where useful. Reconcile dates, sources and uncertainty, and write the integrated result yourself. Do not turn this into trading or purchasing authority.

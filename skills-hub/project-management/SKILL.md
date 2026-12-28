@@ -78,11 +78,13 @@ type on its ticket through the `ticket-management` skill.
   larger if it is foundational, crosses components, or needs more than one
   implementation assignment; everything else skips this process, whatever its
   type. Before implementation, a larger task needs a confirmed spec version and a
-  checklist locked by CoS confirming its SHA-256, as the team's staged delivery
-  contract describes. Use [acceptance criteria](references/acceptance-criteria.md)
-  for the checklist. The lock is detected by comparing the spec version and
-  checklist SHA-256 an assignment names with the current ones; no code blocks an
-  overwrite.
+  checklist locked by CoS with `battuta-project checklist lock`, as the team's
+  staged delivery contract describes. Use
+  [acceptance criteria](references/acceptance-criteria.md) for the checklist and
+  its commands (`show`, `lock`, `tick`, `judge`, `check`, `reopen`, `unlock`).
+  Code refuses ticks and verdicts before the lock and overwrites of the locked
+  checklist; starting without a lock and the choice of roles stay with
+  instructions, and the recorded role is self-declared.
 - **Set the appetite before the estimate.** Decide how much time the outcome is
   worth, then shape scope to fit. When the budget runs out, stop and decide:
   narrow the scope, extend deliberately, or drop it. Do not let work drift on.

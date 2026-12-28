@@ -33,6 +33,20 @@ def check_registry_root(root: Path) -> None:
             raise click.ClickException(f"Expected a registry directory: {directory}")
 
 
+def _fsync_directory(directory: Path) -> None:
+    """Persist a rename where the platform allows it; a refusal is not a failed write."""
+    try:
+        fd = os.open(directory, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
+
+
 def atomic_write(path: Path, text: str) -> None:
     """Replace one owned file without exposing a partially written document."""
     with file_errors():
@@ -45,6 +59,7 @@ def atomic_write(path: Path, text: str) -> None:
                 os.fsync(output.fileno())
             regular_file(path)
             os.replace(temporary, path)
+            _fsync_directory(path.parent)
         finally:
             if os.path.exists(temporary):
                 os.unlink(temporary)

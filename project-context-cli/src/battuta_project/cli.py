@@ -2,9 +2,12 @@
 
 import click
 import json
+from pathlib import Path
 import shlex
 
 from . import memory, obsidian as vault, worktrees
+from . import checklist_items, checklist_review, checklist_unlock
+from .checklist_state import spec_folder
 from .explain import explain_project
 from .linear import LinearClient, require_linear_token
 from .models import LinearConfig, LinearResult, ObsidianResult, ProjectContext, ProjectList
@@ -12,10 +15,14 @@ from .presentation import render
 from .registry import ProjectRegistry
 
 
+TOKEN_EXEMPT_GROUPS = ("checklist",)
+
+
 class _TokenGroup(click.Group):
     def make_context(self, info_name, args, parent=None, **extra):
         # Check before parsing: Click's eager help option bypasses callbacks.
-        token = require_linear_token()
+        # The checklist group (including its help) never talks to Linear, so it runs without the token.
+        token = None if args[:1] and args[0] in TOKEN_EXEMPT_GROUPS else require_linear_token()
         context = super().make_context(info_name, args, parent=parent, **extra)
         context.obj = token
         return context
@@ -261,3 +268,118 @@ def obsidian_notes(project_name: str, missing: bool, as_json: bool):
         click.echo("\t".join([entry.path, entry.type or "-", entry.updated or "-", summary]))
     if not entries:
         click.echo(f"No {'unsummarised notes' if missing else 'files'} in {folder}")
+
+
+def _checklist_options(*, json_output: bool = False):
+    def decorate(command):
+        if json_output:
+            command = click.option("--json", "as_json", is_flag=True, help="Return the result as JSON.")(command)
+        command = click.option("--spec", required=True, callback=_trimmed, metavar="<spec>",
+                               help="Spec folder name under the project's specs folder.")(command)
+        return click.option("--project", required=True, callback=_trimmed, metavar="<project>",
+                            help="Project name.")(command)
+    return decorate
+
+
+_by_option = click.option("--by", required=True, callback=_trimmed, metavar="<role>",
+                          help="Your role (for example cos); self-declared and recorded, not verified.")
+
+
+def _spec_folder(project: str, spec: str) -> Path:
+    return spec_folder(ProjectRegistry().load(project).root / "specs", spec)
+
+
+@main.group()
+def checklist():
+    """Lock, tick, and judge a spec's checklist; runs without LINEAR_API_TOKEN."""
+
+
+@checklist.command("show")
+@_checklist_options(json_output=True)
+@click.option("--open", "open_only", is_flag=True, help="Only the todos not done and the criteria not passed.")
+def checklist_show(project: str, spec: str, as_json: bool, open_only: bool):
+    """Show the goal, the lock, and each todo's and criterion's state and what is left (read only)."""
+    report = checklist_items.show_report(_spec_folder(project, spec), open_only=open_only)
+    click.echo(json.dumps(report, ensure_ascii=False) if as_json else checklist_items.render_report(report))
+
+
+@checklist.command("lock")
+@_checklist_options()
+@click.option("--spec-version", required=True, callback=_trimmed, metavar="<version>",
+              help="Spec version being locked, for example v2.")
+@click.option("--spec-sha256", required=True, callback=_trimmed, metavar="<sha256>",
+              help="SHA-256 of the spec file, computed from the file on disk.")
+@click.option("--checklist-sha256", required=True, callback=_trimmed, metavar="<sha256>",
+              help="SHA-256 of the checklist file, computed from the file on disk.")
+@_by_option
+def checklist_lock(project: str, spec: str, spec_version: str, spec_sha256: str, checklist_sha256: str, by: str):
+    """Record the spec and checklist fingerprints so neither can change unnoticed.
+
+    After an unlock, lock the version it named or a newer one; unchanged items keep their progress."""
+    record = checklist_unlock.lock_spec(_spec_folder(project, spec), spec_version=spec_version,
+                                        spec_sha256=spec_sha256, checklist_sha256=checklist_sha256, by=by)
+    click.echo(f"Locked {spec} at spec version {record['spec_version']} by {record['locked_by']} at {record['locked_at']}")
+
+
+@checklist.command("tick")
+@_checklist_options()
+@click.option("--todo", required=True, callback=_trimmed, metavar="<id>", help="Todo id from the checklist, for example T1.")
+@_by_option
+def checklist_tick(project: str, spec: str, todo: str, by: str):
+    """Mark a todo of a locked checklist done; only progress.json changes."""
+    entry = checklist_items.tick(_spec_folder(project, spec), todo, by=by)
+    click.echo(f"Ticked {todo} by {entry['by']} at {entry['at']}")
+
+
+@checklist.command("judge")
+@_checklist_options()
+@click.option("--criterion", required=True, callback=_trimmed, metavar="<id>",
+              help="Criterion id from the checklist, for example C1.")
+@click.option("--verdict", required=True, type=click.Choice(checklist_items.VERDICTS), help="pass or fail.")
+@click.option("--evidence", required=True, callback=_trimmed, metavar="<text>",
+              help="What was checked and found; required for pass and fail.")
+@click.option("--commit", required=True, callback=_trimmed, metavar="<sha>",
+              help="Full 40-hex commit id reviewed; it must exist in the project's Git repository.")
+@_by_option
+def checklist_judge(project: str, spec: str, criterion: str, verdict: str, evidence: str, commit: str, by: str):
+    """Record a pass or fail verdict for a criterion of a locked checklist; only progress.json changes."""
+    loaded = ProjectRegistry().load(project)
+    entry = checklist_items.judge(spec_folder(loaded.root / "specs", spec), loaded.code, criterion,
+                                  verdict=verdict, evidence=evidence, commit=commit, by=by)
+    click.echo(f"Judged {criterion} {verdict} by {entry['by']} at {entry['at']}")
+
+
+@checklist.command("check")
+@_checklist_options(json_output=True)
+def checklist_check(project: str, spec: str, as_json: bool):
+    """Report success only when the lock, both fingerprints, every criterion and every todo hold (read only)."""
+    loaded = ProjectRegistry().load(project)
+    report = checklist_review.check_report(spec_folder(loaded.root / "specs", spec), loaded.code)
+    click.echo(json.dumps(report, ensure_ascii=False) if as_json else checklist_review.render_check(report))
+    if not report["ok"]:
+        raise click.exceptions.Exit(1)
+
+
+@checklist.command("reopen")
+@_checklist_options()
+@click.option("--criterion", "criteria", required=True, multiple=True, callback=lambda c, p, v: [_trimmed(c, p, x) for x in v],
+              metavar="<id>", help="Criterion id to reopen, for example C1; repeat for several.")
+@click.option("--reason", callback=_trimmed, metavar="<text>", help="Why, for example the commit that changed it.")
+@_by_option
+def checklist_reopen(project: str, spec: str, criteria: list[str], reason: str | None, by: str):
+    """Reopen only the named criteria that a later commit changed; the earlier verdicts are kept in history."""
+    entries = checklist_review.reopen(_spec_folder(project, spec), criteria, by=by, reason=reason)
+    first = next(iter(entries.values()))
+    click.echo(f"Reopened {', '.join(entries)} by {first['by']} at {first['at']}; judge them again to close them")
+
+
+@checklist.command("unlock")
+@_checklist_options()
+@click.option("--spec-version", required=True, callback=_trimmed, metavar="<version>",
+              help="The new spec version (v<number>) the checklist will be locked at next; it must differ from the locked one.")
+@_by_option
+def checklist_unlock_command(project: str, spec: str, spec_version: str, by: str):
+    """Unlock a locked checklist for a new spec version (change route only); the old state is kept in history/."""
+    record = checklist_unlock.unlock(_spec_folder(project, spec), spec_version=spec_version, by=by)
+    click.echo(f"Unlocked {spec} for spec version {record['target_version']} by {record['unlocked_by']} at "
+               f"{record['unlocked_at']}; earlier lock, progress and checklist kept in {record['archived_to']}")

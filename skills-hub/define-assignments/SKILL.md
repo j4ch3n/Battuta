@@ -89,17 +89,21 @@ failing test that shows the reported behaviour, a confirmed root cause, then the
 fix that makes the test pass. If the bug will not reproduce, the worker reports
 what it tried and found instead of guessing a fix.
 
-On a larger task (one with a confirmed spec and a locked checklist), every
-implement and review assignment names the same spec version and checklist
-SHA-256, and a mismatch stops the work. The review's pass condition is the
-checklist: pass or fail with evidence for each criterion, and no new criteria.
-Record other findings for later; only a security problem, data loss or broken
-functionality may block. The review runs in a separate session from the work, and
-required repository checks still apply.
+On a larger task (one with a confirmed spec and a checklist locked by CoS with
+`battuta-project checklist lock`), every implement and review assignment names
+the same project, spec folder and spec version, and no lock stops the work.
+Do not publish an implement assignment until `checklist show` reports the lock.
+The review's pass condition is the checklist: `checklist judge` records pass or
+fail with evidence and the reviewed commit for each criterion, and adds no new
+criteria. Record other findings for later; only a security problem, data loss or
+broken functionality may block. The review runs in a separate session from the
+work, and required repository checks still apply. Before asking for a merge,
+run `checklist check`; a failed check is a blocker, not a pass.
 
 A failed review becomes a new implement assignment, one difficulty level up with
 the findings as context, then a re-review in a new session that covers only the
-failed criteria or findings and the parts changed since the last review. Do not reopen the
+failed criteria or findings and the parts changed since the last review. On a
+larger task, `checklist reopen` only the passed criteria a later commit changed. Do not reopen the
 old assignment. Its brief carries the verify-before-implementing
 instruction described in the `coordinate-workers` skill. After a few cycles
 without progress, return it to the requester with a recommendation.
