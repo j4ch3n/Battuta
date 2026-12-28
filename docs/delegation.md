@@ -160,5 +160,5 @@ deliberately. `danger` is never used by workers.
 ## Separate manual functional check
 
 With normal worker authentication and a test-only assignment, confirm that the worker runs
-an implement delegation, then a separate fresh review delegation with specific objectives,
+an implement delegation, then a separate review delegation in a new session with specific objectives,
 and reports from their summaries. Do not use production assignments for this check.
