@@ -1,7 +1,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
-select plan(92);
+select plan(93);
 select ok((select relrowsecurity from pg_class where oid = 'public.assignments'::regclass), 'assignments RLS enabled');
 select ok((select relrowsecurity from pg_class where oid = 'public.todos'::regclass), 'todos RLS enabled');
 select ok(not has_table_privilege('anon','public.assignments','SELECT'), 'no anonymous reads');
@@ -65,6 +65,7 @@ from unnest(array[
  'public.assignment_fill(jsonb,public.assignments)',
  'public.assignment_expire_leases()',
  'public.assignment_request_progress()',
- 'public.assignment_lifecycle_scan()']) signature;
+ 'public.assignment_lifecycle_scan()',
+ 'public.assignment_open_waiting()']) signature;
 select * from finish();
 rollback;

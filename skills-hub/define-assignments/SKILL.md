@@ -64,7 +64,7 @@ worker runs it through its own tools and does not execute it directly. Write the
 objective and acceptance so a separate reviewer can pass or fail each one.
 
 A review assignment names exactly one focus and its pass condition. Other focuses
-are separate assignments, and the author never reviews its own work.
+are separate assignments. Independence means a separate session: each assignment opens a new session, and the same worker may take consecutive assignments, including a review. That is not a reason to cancel or reissue.
 
 | Focus | Question | Reviewer needs |
 | --- | --- | --- |
