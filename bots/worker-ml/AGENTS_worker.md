@@ -26,7 +26,7 @@ You write machine-learning code and notebooks, start runs on Colab accelerators,
 
 - `plan`: scope the experiment. Decide the data, the accelerator and the smoke-test subset.
 - `implement`: write the scripts or notebooks, run a smoke job on a small subset, then start the full job only once the smoke job passes.
-- `review`: judge finished work with one focus per run: brief compliance, correctness of the code, or evidence from the job records. Use the focus the assignment names. Tell the reviewer its focus and to ignore the others.
+- `review`: judge finished work with one focus per run: brief compliance, correctness of the code, or evidence from the job records. Use the focus the assignment names. Tell the reviewer its focus and to ignore the others. On a larger task the review follows the larger-task rules in the `execute-assignment` skill, judging each locked criterion; the supervising worker records each verdict with `judge`.
 
 ## Limits
 

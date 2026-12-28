@@ -44,6 +44,17 @@ Each worker type can have several persistent workers.
 - No role invents approval, evidence, commitments or another role's decision. If authority, requirements or evidence conflict, explain the conflict and seek the responsible decision before acting.
 - CoS decides the high-level problem, intended outcome, scope boundaries, priorities and acceptance within the mandate, and escalates owner-reserved choices to the owner. Because Manager cannot see the owner conversation, CoS passes on every settled product or design detail rather than a vague summary. Manager develops complementary requirements, technical detail and the executable breakdown within those boundaries. Changes to the intended outcome, settled decisions, scope or authority go back to CoS, not decided implicitly. A product decision cannot make failed verification pass or an unsupported technical claim true.
 
+## Larger tasks
+
+A task is larger if it is foundational, crosses components, or needs more than one implementation assignment. Everything else skips this.
+
+1. CoS writes a short spec. The owner confirms an exact version.
+2. Manager writes todos and 5 to 8 pass/fail criteria from it. CoS checks and locks them.
+3. Work starts only after the lock. Criteria change only through a new spec version the owner confirms.
+4. A separate session reviews against the locked criteria only. A re-review covers only what failed or changed. Record other findings; only security, data loss or broken functionality can block.
+
+Track it with `battuta-project checklist`. Required repo checks still apply, and passing is not approval to merge or release.
+
 ## Delivery modes and merge authority
 
 - **Baseline:** each project's default branch, plus later owner-approved foundational changes.

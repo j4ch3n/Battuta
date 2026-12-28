@@ -64,7 +64,7 @@ type on its ticket through the `ticket-management` skill.
 | Type | Signals | Before building | Tickets | Finish line |
 | --- | --- | --- | --- | --- |
 | **Epic** | A new capability, open product questions, several independently useful outcomes, or more than one milestone | Problem framing, then an approved PRD version, then a technical plan and tasks | A Linear project or parent issue with sub-issues sliced by outcome, each acceptable on its own | Every sub-issue accepted, then product acceptance against the PRD's success measures |
-| **Feature** | One bounded outcome, one to a few PRs, no new product decisions | A ticket with acceptance criteria and a short plan: approach, affected areas, risks and how it will be verified. No PRD. | One ticket | Merged, reviewed, and acceptance met |
+| **Feature** | One bounded outcome, one to a few PRs, no new product decisions | A ticket with acceptance criteria and a short plan: approach, affected areas, risks and how it will be verified. No PRD; a small feature skips the spec and checklist process. | One ticket | Merged, reviewed, and acceptance met |
 | **Bug** | Behaviour that worked before, or that contradicts a stated requirement | Reproduce first. Capture observed versus expected behaviour and severity; confirm the root cause before proposing a fix. | One ticket, related to its cause when known | A failing test that reproduces the bug passes after a root-cause fix, and stays as a regression check |
 | **Chore** | Dependencies, refactoring, tooling or documentation with no change in behaviour | The ticket alone | One ticket | Checks pass and behaviour is unchanged |
 | **Spike** | An unknown that blocks a decision | The question, the decision it serves, and a time budget | One ticket | The question is answered or the budget is spent; findings go back to the decision, and spike code is never merged |
@@ -74,6 +74,17 @@ type on its ticket through the `ticket-management` skill.
   measured before anyone designs it. A feature inside agreed scope does not; a
   plan that names its trade-offs is enough. A document that reads like an
   implementation manual is a sign the work did not need it.
+- **Larger tasks need a confirmed spec and a locked checklist.** A task is
+  larger if it is foundational, crosses components, or needs more than one
+  implementation assignment; everything else skips this process, whatever its
+  type. Before implementation, a larger task needs a confirmed spec version and a
+  checklist locked by CoS with `battuta-project checklist lock`, as the team's
+  staged delivery contract describes. Use
+  [acceptance criteria](references/acceptance-criteria.md) for the checklist and
+  its commands (`show`, `lock`, `tick`, `judge`, `check`, `reopen`, `unlock`).
+  Code refuses ticks and verdicts before the lock and overwrites of the locked
+  checklist; starting without a lock and the choice of roles stay with
+  instructions, and the recorded role is self-declared.
 - **Set the appetite before the estimate.** Decide how much time the outcome is
   worth, then shape scope to fit. When the budget runs out, stop and decide:
   narrow the scope, extend deliberately, or drop it. Do not let work drift on.
@@ -100,7 +111,9 @@ type on its ticket through the `ticket-management` skill.
 ## Document responsibilities
 
 Select only the requested responsibility; read its prompt and template when
-provided. These are document methodologies, not automatic lifecycle gates.
+provided. These are document methodologies, not automatic lifecycle gates,
+except that a larger task needs a confirmed spec version and a locked checklist
+before implementation (see [Choose the delivery path](#choose-the-delivery-path)).
 
 | Entry | Purpose and result |
 | --- | --- |
@@ -108,7 +121,7 @@ provided. These are document methodologies, not automatic lifecycle gates.
 | [Clarify](references/clarify/prompt.md) | Resolve ambiguity in a complete new requirements version |
 | [Plan](references/plan/prompt.md) | Technical design, including needed research, data models, contracts and quickstarts |
 | [Tasks](references/tasks/prompt.md) | Concrete ordered work traceable to the design |
-| [Checklist](references/checklist/prompt.md) | Canonical requirements-quality checklist |
+| [Checklist](references/checklist/prompt.md) | Canonical requirements-quality checklist; for delivery acceptance criteria use [acceptance criteria](references/acceptance-criteria.md) |
 | [Analyze](references/analyze/prompt.md) | Read-only consistency and coverage findings across documents |
 | [Constitution](references/constitution/prompt.md) | Adopted project-wide principles in the canonical versioned `Constitution` |
 
@@ -117,7 +130,9 @@ Apply these methods within the existing mandate.
 This skill provides project lifecycle and document integration, not competing
 specialist workflows. Documents are saved as complete immutable versions and a
 terminal go/no-go carries its rationale; the canonical checklist and review are
-replaced whole through their tools. Use the [metadata contract](references/spec-metadata.md) for returned details; do not patch managed files or JSON directly. Refinement creates a new
+replaced whole through their tools until the spec is finalized. For a larger task,
+once the checklist is locked, criteria change only through a new confirmed spec
+version. Use the [metadata contract](references/spec-metadata.md) for returned details; do not patch managed files or JSON directly. Refinement creates a new
 version while open. No saved document or product decision authorizes execution.
 
 ## Workspace binding

@@ -157,8 +157,16 @@ their allow rules until the workspace is trusted in Claude Code itself. The host
 adds such commands to the user-level Claude Code settings instead, or trusts the workspace
 deliberately. `danger` is never used by workers.
 
+## Staged-delivery checklist
+
+On a larger task, the supervising worker runs `battuta-project checklist tick` and `judge` from the delegated runs' summaries and evidence. The delegated-run check did not confirm that a delegated run can write the project's real specs folder, so the worker does not rely on a run to record progress. The commands record the worker's self-declared `--by` role and a UTC time; the role is not verified because all bots share one host account.
+
+The `checklist` commands, including their help, run without `LINEAR_API_TOKEN`. A delegated run was observed to have the token set in its environment; that is under CoS review, and nothing here changes the host token.
+
+If a specs write is refused after a crash, retry after about 10 seconds; if a leftover guard directory is named, stop and report it, and do not delete it yourself. The full stale-lock behaviour and limits are in [stale specs lock](checklist-stale-lock.md).
+
 ## Separate manual functional check
 
 With normal worker authentication and a test-only assignment, confirm that the worker runs
-an implement delegation, then a separate fresh review delegation with specific objectives,
+an implement delegation, then a separate review delegation in a new session with specific objectives,
 and reports from their summaries. Do not use production assignments for this check.

@@ -61,7 +61,7 @@ Use `describe_spec` with `name: "Constitution"` for history and checklist/review
 
 ## Manager: canonical checklist and review
 
-`write_spec_checklist(project, name, summary, content)` fully replaces the single `checklist.md` shared across the named spec's versions. Use stable criteria identifiers; this is the sole review-criteria source. Do not create alternate checklist files or amend individual items using edit tools.
+`write_spec_checklist(project, name, summary, content)` fully replaces the single `checklist.md` shared across the named spec's versions. Use stable criteria identifiers; this is the sole review-criteria source. The tool replaces the checklist at any time until the spec is finalized, except that it refuses to overwrite `checklist.md` once the staged-delivery lock exists (`lock.json` in the spec folder): for a larger task, criteria then change only through a new confirmed spec version (see [acceptance criteria](acceptance-criteria.md)). Do not edit the locked spec or checklist files by hand; `battuta-project checklist check` detects that but nothing prevents it. Do not create alternate checklist files or amend individual items using edit tools.
 
 `write_spec_review(project, name, summary, content, spec_version, checklist_sha256)` fully replaces the single `review.md`. A canonical checklist must exist. Before reviewing, call `describe_spec` with `include_content: true` and assess its `contents.spec`/`contents.checklist` paired with the returned version and `fingerprints.checklist`. Supply those assessed references rather than guessing current inputs when the review ends. A historical version or previous checklist fingerprint can be recorded honestly; describe_spec reports stale coverage.
 

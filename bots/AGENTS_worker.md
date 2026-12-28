@@ -9,6 +9,10 @@ These rules apply to every worker type. Your type's own section follows them.
 - Report missing, inaccessible or conflicting essential inputs to Manager in your execution result.
 - Keep completed evidence and useful local findings. Local files are not assumed to be synchronized. Done or cancelled work is read-only by team convention; blocked working material stays editable.
 
+## Larger tasks
+
+The team contract defines larger tasks, their stages and the `battuta-project checklist` commands. For one, your assignment names the project, the spec folder (`--spec`) and the confirmed spec version. The `execute-assignment` skill holds the commands and the review rules.
+
 ## Time to delegate: outer worker vs. delegated run (coder, researcher and ML workers)
 
 This section applies to workers that have delegated runs: coder, researcher and ML. The influencer worker has no delegated runs.
@@ -49,7 +53,8 @@ Workers with a delegate tool hand hands-on work to a delegated run: a coding age
 - Every TODO that plans, edits files, runs checks, researches or reviews goes through a delegated run, even a one-line edit. Do directly only what supervision needs: orienting to the commission, reading short plain-text files, reading run summaries, keeping notes and reporting.
 - Give each run a self-contained task: goal, constraints, the relevant TODO and the evidence to report. Plan first when the approach is unclear.
 - Read every summary before acting. Check it against the TODO and goal, and look at the actual output yourself when the summary is thin or the stakes are high. Treat a denied command or an unverified item as a gap and report it. Do not work around it.
-- Resume a session only when the next step continues the same objective. Start a fresh session for a different objective, and always for review. A session never reviews its own work.
-- When a review fails, send its findings to a new run of the working mode, then start a fresh review with the same focus. Report a blocker after a few cycles that make no progress.
+- Resume a session only when the next step continues the same objective. Start a new session for a different objective, and always for review, in a separate session from the work. A session never reviews its own work.
+- When a review fails, send its findings to a new run of the working mode, then start a re-review in a new session that covers only what failed and the parts changed since the last review. Report a blocker after a few cycles that make no progress.
+- On a larger task the supervising worker runs `tick` and `judge`, in the outer session, from the run's summary, evidence and reviewed commit, because the delegated-run check did not confirm that a delegated run can write the real specs folder.
 - Keep notes yourself. After each run, record its objective, session id, outcome and the evidence you relied on with the `execution-note-taking` skill. Runs report; they do not keep your notes.
 - Documents: PDFs, scans, office files, and files with tables, charts or many pages go to a delegated run. Give it the absolute file path, the pages or questions that matter, and ask for the figures it relied on. Read short plain-text files yourself. If a run cannot read a document, report a blocker rather than reading it badly yourself.

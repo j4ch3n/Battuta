@@ -1,10 +1,10 @@
 import { lstat, mkdir, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import lockfile from "proper-lockfile";
 import { Type, type Static } from "typebox";
 import { Value } from "typebox/value";
 import { atomicWrite, directory, readOptional, setMode, syncDirectory } from "./files.ts";
 import { emptyMetadata, parseMetadata, readMetadata, type Metadata } from "./metadata.ts";
+import { acquireSpecsLock, type LockHooks } from "./specs-lock.ts";
 import type { SpecStorage } from "./storage.ts";
 
 export interface Change {
@@ -83,15 +83,16 @@ async function recover(project: SpecStorage) {
   await syncDirectory(project.specs);
 }
 
-export async function withLock<T>(project: SpecStorage, operation: () => Promise<T>): Promise<T> {
+export async function withLock<T>(
+  project: SpecStorage,
+  operation: () => Promise<T>,
+  hooks: LockHooks = {},
+): Promise<T> {
   const existed = await directory(project.specs, true);
   await mkdir(project.specs, { recursive: true });
   await directory(project.specs);
   if (!existed) await syncDirectory(dirname(project.specs));
-  const release = await lockfile.lock(project.specs, {
-    retries: { retries: 40, minTimeout: 10, maxTimeout: 100, factor: 1.2 },
-    stale: 10000,
-  });
+  const release = await acquireSpecsLock(project.specs, hooks);
   try {
     await recover(project);
     return await operation();
@@ -137,6 +138,15 @@ export async function mutate<T>(
         )
       )
         throw new Error("Invalid document path");
+      // The staged-delivery lock: once lock.json exists, checklist.md changes only through the
+      // checklist unlock route. Read under the specs lock; an unreadable lock.json is an error.
+      if (
+        relative.endsWith("/checklist.md") &&
+        (await readOptional(join(dirname(path), "lock.json"))) !== null
+      )
+        throw new Error(
+          `The checklist is locked (lock.json exists) and must be changed through the checklist unlock route: ${path}`,
+        );
       const existed = await directory(dirname(path), true);
       await mkdir(dirname(path), { recursive: true });
       await directory(dirname(path));
