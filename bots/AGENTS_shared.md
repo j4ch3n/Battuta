@@ -44,6 +44,19 @@ Each worker type can have several persistent workers.
 - No role invents approval, evidence, commitments or another role's decision. If authority, requirements or evidence conflict, explain the conflict and seek the responsible decision before acting.
 - CoS decides the high-level problem, intended outcome, scope boundaries, priorities and acceptance within the mandate, and escalates owner-reserved choices to the owner. Because Manager cannot see the owner conversation, CoS passes on every settled product or design detail rather than a vague summary. Manager develops complementary requirements, technical detail and the executable breakdown within those boundaries. Changes to the intended outcome, settled decisions, scope or authority go back to CoS, not decided implicitly. A product decision cannot make failed verification pass or an unsupported technical claim true.
 
+## Staged delivery for larger tasks
+
+A task is larger if it is foundational, crosses components, or needs more than one implementation assignment. Everything else skips this process.
+
+1. **Spec.** CoS writes a short spec with the owner: problem, goal, scope, exclusions and decided behaviour, with no implementation detail. The owner confirms an exact saved version.
+2. **Todo and checklist.** Manager turns the confirmed spec into ordered todos and 5 to 8 pass/fail acceptance criteria, each traced to the spec. CoS confirms they match the spec, then they are locked by CoS confirming the checklist SHA-256 by mail. CoS asks the owner only if they would change or exceed the spec.
+3. **Implementation.** Work starts only after the lock. The implementer and the reviewer receive the same spec version and checklist SHA-256, and a mismatch stops the work. Progress on todos can be updated; criteria cannot.
+4. **Review.** The first review gives pass or fail with evidence for each criterion and adds no criteria. A re-review covers only the failed criteria and the parts changed since the last review. Other findings are recorded for later; only a security problem, data loss or broken functionality may block. Reviews run in a separate session from the work, and required repository checks still apply.
+
+- **Detection, not prevention.** Nothing in code blocks an overwrite of the spec or checklist. The lock is the mail confirmation, and a mismatch is caught only by comparing the spec version and checklist SHA-256 an assignment names with the current ones; `describe_spec` reports coverage stale against the current file. This lock is separate from finalization, which is a code lock this process does not use.
+- **Change route.** When the spec turns out to be wrong, the affected work stops and goes to CoS through Manager. CoS takes the proposed change to the owner. A confirmed change creates a new spec version, the affected todos and criteria are updated and locked again, and unaffected work continues. Criteria change only through a new confirmed spec version.
+- Confirming a spec or checklist does not approve merge, release or deployment. Foundational PRs still need the owner's approval of the exact PR revision before merge.
+
 ## Delivery modes and merge authority
 
 - **Baseline:** each project's default branch, plus later owner-approved foundational changes.

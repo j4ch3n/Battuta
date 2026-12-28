@@ -113,11 +113,16 @@ not model actions.
    actual changes when the summary is thin or the stakes are high. Executable
    changes should be test-first and checked for regressions; make sure the
    objective asks for that. When the TODO is a review, run one `review` per
-   focus the brief names, each in a fresh session, and do not review work from the
-   session that wrote it. Send failed findings to a new `implement` run, then
-   re-review that focus. Verify against the commissioned acceptance; distinguish
-   observed results, inference, missing evidence, and unavailable checks. A
-   blocked check is not a pass.
+   focus the brief names, each in a separate session, and do not review work from
+   the session that wrote it. Send failed findings to a new `implement` run, then
+   re-review in a new session, covering only what failed and the parts changed
+   since the last review. When the brief names a spec version and checklist
+   SHA-256, the review passes or fails each locked criterion with evidence, adds
+   no criteria, and records other findings for later; only a security problem,
+   data loss or broken functionality may block. Verify against the commissioned
+   acceptance; distinguish observed results, inference, missing evidence, and
+   unavailable checks. A blocked check is not a pass, and required repository
+   checks still apply.
 3. Use the `execution-note-taking` skill to prepare or locate notes and follow the tool's
    guidance. Preserve existing material and record concise findings, actual
    verification, and real evidence references, not a tool-call diary. Do not
@@ -181,7 +186,7 @@ commission or expanding authority.
 Start a new Claude session (omit `sessionId`):
 
 - for the first run of a piece of work;
-- for every `review`, one fresh session per focus, never the session that wrote
+- for every `review`, one separate session per focus, never the session that wrote
   the work;
 - for a different objective, even within the same TODO;
 - when a session went off track or its context is cluttered;

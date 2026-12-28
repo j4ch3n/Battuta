@@ -89,8 +89,17 @@ failing test that shows the reported behaviour, a confirmed root cause, then the
 fix that makes the test pass. If the bug will not reproduce, the worker reports
 what it tried and found instead of guessing a fix.
 
+On a larger task (one with a confirmed spec and a locked checklist), every
+implement and review assignment names the same spec version and checklist
+SHA-256, and a mismatch stops the work. The review's pass condition is the
+checklist: pass or fail with evidence for each criterion, and no new criteria.
+Record other findings for later; only a security problem, data loss or broken
+functionality may block. The review runs in a separate session from the work, and
+required repository checks still apply.
+
 A failed review becomes a new implement assignment, one difficulty level up with
-the findings as context, then a fresh review of the same focus. Do not reopen the
+the findings as context, then a re-review in a new session that covers only the
+failed criteria or findings and the parts changed since the last review. Do not reopen the
 old assignment. Its brief carries the verify-before-implementing
 instruction described in the `coordinate-workers` skill. After a few cycles
 without progress, return it to the requester with a recommendation.
