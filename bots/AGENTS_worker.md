@@ -11,15 +11,7 @@ These rules apply to every worker type. Your type's own section follows them.
 
 ## Larger tasks
 
-The team contract defines larger tasks, their stages and the `battuta-project checklist` commands. For one, your assignment names the project, the spec folder (`--spec`) and the confirmed spec version.
-
-- Before you start, run `battuta-project checklist show --project <project> --spec <spec>` (add `--open` for only what is left). No lock, or a lock for a different spec version than the assignment names, stops the work: report it to Manager as blocked. Do not compare fingerprints by hand; Manager runs `check`.
-- Mark a finished todo with `tick --todo <id>`. Never edit, add or reword criteria, and never edit the locked spec or checklist files by hand: `check` detects that but nothing prevents it.
-- Pass your own role as `--by`. It is self-declared and recorded with a UTC time, not verified, because all bots share one host account.
-- When the spec seems wrong, stop the affected work, report the evidence to Manager and continue only unaffected work. Do not decide the change yourself or run `unlock`; Manager takes it to CoS.
-- A review on a larger task uses `judge --criterion <id> --verdict pass|fail --evidence <text> --commit <sha>` for every criterion, with the full commit id reviewed, and adds no criteria. Both pass and fail need evidence and an existing commit. Other findings are recorded for later; only a security problem, data loss or broken functionality may fail it. A re-review covers only the failed criteria and the parts changed since the last review. Required repository checks still apply; a failed, stalled or unrun required check is not a pass. Passing `check` or confirming a spec approves no merge, release or deployment.
-- **Stale specs lock.** After a crash, see the stale-lock note in `bots/AGENTS_shared.md`.
-- The checklist commands run without `LINEAR_API_TOKEN`. A delegated run was observed to have it set in its environment; CoS is reviewing that. Leave the host token as it is.
+The team contract defines larger tasks, their stages and the `battuta-project checklist` commands. For one, your assignment names the project, the spec folder (`--spec`) and the confirmed spec version. The `execute-assignment` skill holds the commands and the review rules.
 
 ## Time to delegate: outer worker vs. delegated run (coder, researcher and ML workers)
 

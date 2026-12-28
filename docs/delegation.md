@@ -163,7 +163,7 @@ On a larger task, the supervising worker runs `battuta-project checklist tick` a
 
 The `checklist` commands, including their help, run without `LINEAR_API_TOKEN`. A delegated run was observed to have the token set in its environment; that is under CoS review, and nothing here changes the host token.
 
-For a stale specs lock after a crash, see the note in `bots/AGENTS_shared.md`.
+If a specs write is refused after a crash, retry after about 10 seconds; if a leftover guard directory is named, stop and report it, and do not delete it yourself. The full stale-lock behaviour and limits are in [stale specs lock](checklist-stale-lock.md).
 
 ## Separate manual functional check
 

@@ -65,7 +65,7 @@ or without evidence, but a direct edit of the locked files is only detected by
 the affected work and return it to the requester with a recommendation. Criteria
 change only through a new confirmed spec version: CoS runs `checklist unlock` after the
 owner confirms it, Manager saves the checklist with `write_spec_checklist`, and CoS locks
-it again. For a stale specs lock after a crash, see the note in `bots/AGENTS_shared.md`.
+it again. If a specs write is refused after a crash, retry after about 10 seconds; if a leftover guard directory is named, stop and report it, and do not delete it yourself.
 
 ## Unblock and replan
 

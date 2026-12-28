@@ -44,23 +44,24 @@ Each worker type can have several persistent workers.
 - No role invents approval, evidence, commitments or another role's decision. If authority, requirements or evidence conflict, explain the conflict and seek the responsible decision before acting.
 - CoS decides the high-level problem, intended outcome, scope boundaries, priorities and acceptance within the mandate, and escalates owner-reserved choices to the owner. Because Manager cannot see the owner conversation, CoS passes on every settled product or design detail rather than a vague summary. Manager develops complementary requirements, technical detail and the executable breakdown within those boundaries. Changes to the intended outcome, settled decisions, scope or authority go back to CoS, not decided implicitly. A product decision cannot make failed verification pass or an unsupported technical claim true.
 
-## Staged delivery for larger tasks
+## Larger tasks
 
-A task is larger if it is foundational, crosses components, or needs more than one implementation assignment. Everything else skips this process.
+A task is larger if it is foundational, crosses components, or needs more than one implementation assignment. Everything else skips this.
 
-Progress and the lock live in the project CLI: `battuta-project checklist show | lock | tick | judge | check | reopen | unlock`, each with `--project` and `--spec`; `show` and `check` accept `--json`. Use the commands, not hand comparison of fingerprints or a mail confirmation alone.
+1. CoS writes a short spec. The owner confirms an exact version.
+2. Manager writes todos and 5 to 8 pass/fail criteria from it. CoS checks and locks them.
+3. Work starts only after the lock. Criteria change only through a new spec version the owner confirms.
+4. A separate session reviews against the locked criteria only. A re-review covers only what failed or changed. Record other findings; only security, data loss or broken functionality can block.
 
-1. **Spec.** CoS writes a short spec with the owner: problem, goal, scope, exclusions and decided behaviour, with no implementation detail. The owner confirms an exact saved version.
-2. **Todo and checklist.** Manager turns the confirmed spec into ordered todos and 5 to 8 pass/fail acceptance criteria, each traced to the spec. CoS confirms they match the spec, then CoS alone locks them with `lock`, which stores the spec version and the fingerprints of the spec and checklist. CoS asks the owner only if they would change or exceed the spec.
-3. **Implementation.** Work starts only after the lock. The implementer and the reviewer use the same spec version and checklist, read with `show`. The implementer marks a todo done with `tick`; criteria cannot change.
-4. **Review.** The first review uses `judge` to give pass or fail with evidence and the reviewed commit for every criterion, and adds no criteria. A re-review covers only the failed criteria and the parts changed since the last review; when a later commit changes something already passed, Manager uses `reopen` on only the affected criteria. Other findings are recorded for later; only a security problem, data loss or broken functionality may block. Reviews run in a separate session from the work, and required repository checks still apply. Manager runs `check` before asking for a merge; a failed check is a blocker, not a pass.
+Track it with `battuta-project checklist`. Required repo checks still apply, and passing is not approval to merge or release.
 
-- **Self-declared role.** Every change (`lock`, `tick`, `judge`, `reopen`, `unlock`) records the `--by` role and a UTC time. The role is not verified, because all bots share one host account; use your own role name.
-- **Stale specs lock.** If a process crashes while holding the specs lock, checklist and spec writes may be refused for up to about 10 seconds; retry after that. Takeover of a stale lock is guarded: waiters take the guard directory `<realpath(specs)>.lock.guard` (the same name in the Python and TypeScript writers), re-check staleness under it, and only then remove the lock. Limits, stated in full: (1) a holder paused for more than 10 seconds without refreshing can lose its lock; (2) a crash while holding the guard needs manual removal of the leftover guard directory, and waiters refuse, naming it, until it is removed; (3) a holder that releases between a takeover's stale re-check and its removal can let that removal take a fresh lock taken by a third waiter. Evidence, exact counts: before the guard, one ts+ts overlap was observed in a full project-spec run (trial index not logged, out of up to 12 trials). After the guard, case 6 at 50 trials per pair logged zero overlaps for py+py (count printed on the re-run), ts+ts and py+ts (150 trials in total), and the race test fails on the old code and passes on the current code on both sides (the Python old side is a reconstruction of the pre-guard file; the TypeScript old side is the pre-seam writer with only the test-only hook). The limits above are disclosed, not proven away.
-- **What code enforces.** No `tick` or `judge` before the lock. No overwrite of the checklist through the project-spec writer once the lock exists. `judge` requires evidence and an existing reviewed commit for both pass and fail. `check` fails on any open or failed criterion, a spec or checklist that no longer matches the lock, or an id that is no longer in the checklist. `reopen` touches only the criteria named. `unlock` keeps the earlier lock and progress in history.
-- **What instructions enforce.** Not starting implementation without a lock, deciding whether a task is larger, using the right role, reviewing in a separate session, the owner's confirmation before `unlock`, and not editing the locked files by hand: `check` detects such an edit but nothing prevents it. The lock is separate from finalization, which is a code lock this process does not use.
-- **Change route.** When the spec turns out to be wrong, the affected work stops and goes to CoS through Manager. The owner confirms a new spec version. CoS then runs `checklist unlock --spec <spec> --spec-version <new> --by cos`; Manager saves the updated checklist with `write_spec_checklist`; CoS checks it and runs `checklist lock` with the new version and fingerprints. Unaffected work may continue, but its ticks and verdicts wait until the re-lock.
-- Confirming a spec or a checklist, or a passing `check`, does not approve merge, release or deployment. Foundational PRs still need the owner's approval of the exact PR revision before merge.
+Where the rest goes:
+
+- Command syntax, who runs each command, the change route, the self-declared role, and what code enforces versus instructions: the project-management skill (acceptance-criteria.md) for CoS and Manager. Workers do not have that skill, so put show, tick, judge and their rules in execute-assignment.
+- Stale-lock behaviour and all its limits, in full: one place under docs/. Skills give a one-line pointer plus the practical rule: retry after about 10 s; if a leftover guard is named, report it.
+- Trial counts and race-test history: PR description only.
+- CoS, Manager and worker prompts: keep only each role's own duty in a line or two, with a pointer to its skill. Do not repeat the shared rules. Remove the LINEAR_API_TOKEN observation from the worker prompt.
+- Fix pointers that now lead to the removed notes in AGENTS_shared.md. No rule may be lost, only moved.
 
 ## Delivery modes and merge authority
 

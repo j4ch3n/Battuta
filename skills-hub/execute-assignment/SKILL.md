@@ -76,9 +76,46 @@ not model actions.
     registration/orientation when note-only work has sufficient supplied inputs. Skip repository and
    ticket steps when they are irrelevant to research, writing, or another
    non-repository deliverable; do not fabricate requirements to complete a ritual.
-   On a larger task, run `battuta-project checklist show --project <project>
-   --spec <spec>` before starting; no lock, or a lock for another spec version
-   than the assignment names, is a blocked result, not something to work around.
+   On a larger task, follow [Larger tasks](#larger-tasks) before starting.
+
+## Larger tasks
+
+The team contract defines larger tasks and their stages. For one, the assignment
+names the project, the spec folder (`--spec`) and the confirmed spec version.
+
+- Before you start, run `battuta-project checklist show --project <project>
+  --spec <spec>` (add `--open` for only what is left). No lock, or a lock for a
+  different spec version than the assignment names, is a blocked result, not
+  something to work around: report it to Manager. Do not compare fingerprints by
+  hand; Manager runs `check`.
+- The supervising worker records progress, because the delegated-run check did
+  not confirm that a delegated run can write the real specs folder. Mark a
+  finished todo with `checklist tick --todo <id>`. Never edit, add or reword
+  criteria, and never edit the locked spec or checklist files by hand: `check`
+  detects that but nothing prevents it.
+- Each command takes `--project`, `--spec` and your own role as `--by`. The role
+  is self-declared and recorded with a UTC time, not verified, because all bots
+  share one host account. The commands run without `LINEAR_API_TOKEN`; a
+  delegated run was observed to have it set, which CoS is reviewing, so leave
+  the host token as it is.
+- A review records `checklist judge --criterion <id> --verdict pass|fail
+  --evidence <text> --commit <sha>` for every criterion, with the full commit id
+  reviewed, and adds no criteria. Both verdicts need evidence and an existing
+  commit. Record other findings for later; only a security problem, data loss or
+  broken functionality may fail it. A re-review covers only the failed criteria
+  and the parts changed since the last review.
+- Code refuses `tick` and `judge` before the lock and a verdict without evidence
+  or an existing commit. Starting without a lock, reviewing in a separate session
+  and using the right role are held by instructions, not code.
+- When the spec seems wrong, stop the affected work, report the evidence to
+  Manager and continue only unaffected work. Do not decide the change yourself or
+  run `unlock`; Manager takes it to CoS.
+- Required repository checks still apply; a failed, stalled or unrun required
+  check is not a pass. Passing `check` or confirming a spec approves no merge,
+  release or deployment.
+- If a specs write is refused after a crash, retry after about 10 seconds; if the
+  refusal names a leftover guard directory, stop and report it, and do not delete
+  it yourself.
 
 ## Execute, verify, and report
 
@@ -119,20 +156,9 @@ not model actions.
    focus the brief names, each in a separate session, and do not review work from
    the session that wrote it. Send failed findings to a new `implement` run, then
    re-review in a new session, covering only what failed and the parts changed
-   since the last review. When the brief names a spec version and spec folder,
-   the review passes or fails each locked criterion with evidence, adds no
-   criteria, and records other findings for later; only a security problem, data
-   loss or broken functionality may block. The supervising worker records
-   progress, because the delegated-run check did not confirm that a delegated run
-   can write the real specs folder, with `battuta-project checklist tick --todo <id>` and `checklist
-   judge --criterion <id> --verdict pass|fail --evidence <text> --commit <sha>`
-   (full commit id; evidence and the commit are required for both verdicts),
-   each with `--project`, `--spec` and your role as `--by`. The role is
-   self-declared and not verified. The commands run without
-   `LINEAR_API_TOKEN`; a delegated run was observed to have it set, which CoS is
-   reviewing, so leave the host token as it is. Never edit the locked spec or
-   checklist files by hand. For a stale specs lock after a crash, see the note in
-   `bots/AGENTS_shared.md`. Verify against
+   since the last review. When the brief names a spec version and spec folder, the review passes or
+   fails each locked criterion and records progress as in
+   [Larger tasks](#larger-tasks). Verify against
    the commissioned acceptance; distinguish observed results, inference, missing
    evidence, and unavailable checks. A blocked check is not a pass, and required
    repository checks still apply.
