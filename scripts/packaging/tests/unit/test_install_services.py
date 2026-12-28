@@ -26,6 +26,7 @@ def deployment(tmp_path, monkeypatch):
     monkeypatch.setattr(services.subprocess, "run", lambda *a, **k: SimpleNamespace(returncode=0, stdout=""))
     (tmp_path / "tool-bin").mkdir()
     (tmp_path / "tool-bin/notebooklm-mcp").write_text("")
+    (tmp_path / "tool-bin/litellm").write_text("")
     return tmp_path / "release", env_file, Path("/tools/node"), tmp_path / "config/systemd/user"
 
 
@@ -63,15 +64,26 @@ def test_selected_units_are_private_and_never_activated(deployment, count, capsy
     assert ("battuta-worker@3.service" in capsys.readouterr().out) == (count == 3)
 
 
-def test_notebooklm_service_is_main_only_and_needs_the_pinned_tool(deployment, tmp_path):
+@pytest.mark.parametrize(("unit", "tool", "pin"), [("notebooklm", "notebooklm-mcp", "notebooklm-py"), ("litellm", "litellm", r"litellm\[proxy\]")])
+def test_upstream_tool_service_is_main_only_and_needs_the_pinned_tool(deployment, tmp_path, unit, tool, pin):
     root, env, node, units = deployment
     services.install_services(root, env_file=env, node=node, deployment="influencer")
-    assert not (units / "battuta-notebooklm.service").exists()
+    assert not (units / f"battuta-{unit}.service").exists()
     written = set(units.iterdir())
-    (tmp_path / "tool-bin/notebooklm-mcp").unlink()
-    with pytest.raises(click.ClickException, match="notebooklm-py"):
+    (tmp_path / "tool-bin" / tool).unlink()
+    with pytest.raises(click.ClickException, match=pin):
         services.install_services(root, env_file=env, node=node)
     assert set(units.iterdir()) == written
+
+
+def test_litellm_unit_is_sandboxed_and_starts_before_its_callers(deployment, capsys):
+    root, env, node, units = deployment
+    services.install_services(root, env_file=env, node=node)
+    litellm = (units / "battuta-litellm.service").read_text()
+    assert "run-component --component litellm" in litellm and "ProtectHome=read-only" in litellm and "UMask=0077" in litellm
+    for caller in ("studio", "herald"):
+        assert "After=network-online.target battuta-litellm.service" in (units / f"battuta-{caller}.service").read_text()
+    assert "battuta-litellm.service" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("symlink", [False, True], ids=["custom-file", "symlink"])

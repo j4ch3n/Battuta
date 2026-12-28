@@ -14,6 +14,10 @@ from bot_setup.instances import deployment_workers, worker_environment
 
 from .runtime import check_node
 
+LITELLM_PORT = 8908
+LITELLM_CONFIG = Path(__file__).with_name("litellm.yaml")
+LITELLM_INSTALL_HINT = "Install litellm[proxy]==1.115.1 with uv tool before installing the main services"
+
 
 def install_services(root: Path, *, env_file: Path, node: Path, replace: bool = False, deployment: str = "main") -> None:
     root, env_file, node = root.resolve(), env_file.resolve(), node.resolve()
@@ -37,6 +41,8 @@ def install_services(root: Path, *, env_file: Path, node: Path, replace: bool = 
             raise click.ClickException("Service paths must not contain spaces or systemd special characters")
     if deployment == "main" and not (tools / "notebooklm-mcp").is_file():
         raise click.ClickException("Install notebooklm-py[mcp,headless]==0.8.7 with uv tool before installing the main services")
+    if deployment == "main" and not (tools / "litellm").is_file():
+        raise click.ClickException(LITELLM_INSTALL_HINT)
     active = subprocess.run(["systemctl", "--user", "list-units", "battuta-worker@*.service", "--all", "--plain", "--no-legend"], capture_output=True, text=True)
     if active.returncode:
         raise click.ClickException("Cannot inspect existing worker services")
@@ -72,7 +78,7 @@ RestartSec=5
 [Install]
 WantedBy=default.target
 '''
-    components = ("memory", "artifacts", "studio", "doc", "location", "herald", "colab") if deployment == "main" else ()
+    components = ("litellm", "memory", "artifacts", "studio", "doc", "location", "herald", "colab") if deployment == "main" else ()
     for component in components:
         # Memory runs Claude Code, Herald runs uv/CLI drill subprocesses, and Colab runs the owner's Colab CLI
         # (its sign-in lives under HOME, and the CLI is installed in ~/.local/bin); they keep HOME writable.
@@ -90,10 +96,12 @@ WantedBy=default.target
             extra += f"ReadWritePaths={data}\n"
         if component == "doc":
             extra += f"Environment=HF_HOME={data}/hf\nEnvironment=XDG_CACHE_HOME={data}/cache\n"
+        # Studio and Herald send their model calls through the proxy.
+        after = "network-online.target battuta-litellm.service" if component in ("studio", "herald") else "network-online.target"
         units[f"battuta-{component}.service"] = f'''[Unit]
 Description=Battuta {component}
-After=network-online.target
-Wants=network-online.target
+After={after}
+Wants={after}
 
 [Service]
 Type=simple
