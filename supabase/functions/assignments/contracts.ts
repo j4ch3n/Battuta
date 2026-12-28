@@ -68,7 +68,14 @@ const failure = z.discriminatedUnion("code", [
   refused.extend({
     code: z.literal("not_claimable"),
     assignment,
-    reason: z.enum(["status", "claimed", "dependencies", "no_executable_todos", "todo_state", "recent_claimant"]),
+    reason: z.enum([
+      "status",
+      "claimed",
+      "dependencies",
+      "no_executable_todos",
+      "todo_state",
+      "recent_claimant",
+    ]),
   }),
   refused.extend({ code: z.literal("stale_claim"), assignment }),
   refused.extend({ code: z.literal("stale_update"), todo }),
