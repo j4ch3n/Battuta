@@ -61,7 +61,7 @@ Use `describe_spec` with `name: "Constitution"` for history and checklist/review
 
 ## Manager: canonical checklist and review
 
-`write_spec_checklist(project, name, summary, content)` fully replaces the single `checklist.md` shared across the named spec's versions. Use stable criteria identifiers; this is the sole review-criteria source. Do not create alternate checklist files or amend individual items using edit tools.
+`write_spec_checklist(project, name, summary, content)` fully replaces the single `checklist.md` shared across the named spec's versions. Use stable criteria identifiers; this is the sole review-criteria source. The tool replaces the checklist at any time until the spec is finalized and does not know about the staged-delivery lock: for a larger task, once CoS has confirmed the checklist SHA-256, criteria change only through a new confirmed spec version (see [acceptance criteria](acceptance-criteria.md)). Do not create alternate checklist files or amend individual items using edit tools.
 
 `write_spec_review(project, name, summary, content, spec_version, checklist_sha256)` fully replaces the single `review.md`. A canonical checklist must exist. Before reviewing, call `describe_spec` with `include_content: true` and assess its `contents.spec`/`contents.checklist` paired with the returned version and `fingerprints.checklist`. Supply those assessed references rather than guessing current inputs when the review ends. A historical version or previous checklist fingerprint can be recorded honestly; describe_spec reports stale coverage.
 

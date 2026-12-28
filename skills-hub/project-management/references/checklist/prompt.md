@@ -26,6 +26,8 @@ metadata:
 - ✅ "Are accessibility requirements defined for keyboard navigation?" (coverage)
 - ✅ "Does the spec define what happens when logo image fails to load?" (edge cases)
 
+**This prompt tests requirement wording only.** It is not the delivery acceptance check and does not decide whether finished work meets the spec; for that, use [acceptance criteria](../acceptance-criteria.md).
+
 **Metaphor**: If your spec is code written in English, the checklist is its unit test suite. You're testing whether the requirements are well-written, complete, unambiguous, and ready for implementation - NOT whether the implementation works.
 
 **Ownership and checkbox lifecycle**:
