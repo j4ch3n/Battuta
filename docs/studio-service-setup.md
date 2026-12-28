@@ -23,7 +23,8 @@ never downloads weights. The directory is persistent and must not be removed.
 
 ## Image generation key
 
-Image generation is optional. Set `GEMINI_API_KEY` in the private environment file
+Image generation is optional and runs through the host LiteLLM proxy; see
+[LiteLLM setup](litellm-setup.md). Set `LITELLM_MASTER_KEY` in the private environment file
 the services load (and optionally `BATTUTA_STUDIO_IMAGE_MODEL_OVERRIDE`); see `.env.example`
 for the names. Never print the value. Without it, speech works and
 `generate_image` reports `not_configured`. An invalid model override stops Studio
@@ -53,7 +54,7 @@ curl -fsS http://127.0.0.1:8902/health
 ```
 
 `/health` returns JSON with `"ready":true` and `"speech":true`. Its `"image"`
-field reads `configured` when `GEMINI_API_KEY` is set and `not_configured`
+field reads `configured` when `LITELLM_MASTER_KEY` is set and `not_configured`
 otherwise; `not_configured` is acceptable if image generation is not wanted. The
 health check makes no call to the image provider.
 

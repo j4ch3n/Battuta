@@ -121,8 +121,12 @@ for value in data['requires']:
     template = run(str(installed["battuta-bot-setup"][0] / "battuta-bot-setup"), "env-example", capture_output=True).stdout
     deployment = "influencer" if influencer else "main"
     services_env = tool_environment(env, tmp_path, "battuta-packaging")
-    # Install-services only checks that the pinned NotebookLM tool is present; stub it rather than installing the real package.
-    (Path(services_env["UV_TOOL_BIN_DIR"]) / "notebooklm-mcp").write_text("#!/bin/sh\nexit 0\n")
+    # Install-services only checks that the pinned upstream tools are present; stub them rather than installing the real packages.
+    for tool in ("notebooklm-mcp", "litellm"):
+        (Path(services_env["UV_TOOL_BIN_DIR"]) / tool).write_text("#!/bin/sh\nexit 0\n")
+    litellm_env = Path(env["HOME"]) / ".battuta/.env.litellm"
+    litellm_env.parent.mkdir(parents=True, exist_ok=True)
+    litellm_env.write_text("LITELLM_MASTER_KEY=fixture\n")
     units = Path(env["XDG_CONFIG_HOME"]) / "systemd/user"
     configure_env = env if influencer else {**env, "PATH": f"{installed['battuta-herald'][0]}{os.pathsep}{env['PATH']}"}
     def configure():

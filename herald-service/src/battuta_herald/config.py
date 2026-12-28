@@ -14,6 +14,8 @@ DEFAULT_FAILURE_COOLDOWN_SECONDS = 21600
 DEFAULT_MAX_TIMEOUT_SECONDS = 900
 DEFAULT_UV_BIN = "uv"
 DEFAULT_OWNER_TIMEZONE = "Europe/London"
+# The host LiteLLM proxy; it holds the upstream model keys.
+LLM_PROXY_URL = "http://127.0.0.1:8908"
 
 DRILL_ID_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 JOB_NAME_PATTERN = re.compile(r"^[a-z0-9][a-z0-9._-]{1,80}$")
@@ -63,8 +65,8 @@ class Settings:
     host: str = DEFAULT_HOST
     port: int = DEFAULT_PORT
     # repr=False keeps credentials out of logs and tracebacks.
-    gemini_api_key: str | None = field(default=None, repr=False)
-    # No code default: the model is chosen per deployment through HERALD_ASSESSMENT_MODEL.
+    llm_proxy_key: str | None = field(default=None, repr=False)
+    # No code default: the proxy model alias is chosen per deployment through HERALD_ASSESSMENT_MODEL.
     assessment_model: str | None = None
     spark_local_token: str | None = field(default=None, repr=False)
     owner_timezone: str | None = None
@@ -91,7 +93,7 @@ class Settings:
             locks_dir=Path(locks_raw).expanduser(),
             host=source.get("HERALD_HOST") or DEFAULT_HOST,
             port=_parse_int(source, "HERALD_PORT", DEFAULT_PORT, min_value=1, max_value=65535),
-            gemini_api_key=source.get("GEMINI_API_KEY") or None,
+            llm_proxy_key=source.get("LITELLM_MASTER_KEY") or None,
             assessment_model=source.get("HERALD_ASSESSMENT_MODEL") or None,
             spark_local_token=source.get("SPARK_LOCAL_TOKEN") or None,
             owner_timezone=owner_timezone,

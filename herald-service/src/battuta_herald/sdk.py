@@ -272,7 +272,7 @@ class HeraldContext:
         false_when: str,
         data: Any = None,
     ) -> DecisionResult:
-        """Ask Herald's Gemini Decision API one yes/no question about `data`."""
+        """Ask Herald's Decision API one yes/no question about `data`."""
         encoded_run = urllib.parse.quote(self._run_id, safe="")
         payload = {"question": question, "true_when": true_when, "false_when": false_when, "data": data}
         _, resp = await self._client.request("POST", f"/internal/runs/{encoded_run}/decide", payload)

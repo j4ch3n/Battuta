@@ -6,7 +6,7 @@ from typing import Any
 import httpx
 import pytest
 
-from battuta_herald.assessment import GENERATE_ATTEMPTS, AssessmentClient
+from battuta_herald.assessment import GENERATE_ATTEMPTS, GENERATE_URL, AssessmentClient
 from battuta_herald.config import HeraldError
 
 _SCHEMA = {"type": "object", "properties": {"n": {"type": "integer"}}, "required": ["n"]}
@@ -55,7 +55,8 @@ async def test_request_uses_configured_model_schema_and_revision_header() -> Non
     assert body["model"] == "test-model"
     assert body["response_format"] == {"type": "text", "mime_type": "application/json", "schema": _SCHEMA}
     assert "Pick a number" in body["input"] and '"title": "x"' in body["input"]
-    assert seen[0].headers["x-goog-api-key"] == "key-123"
+    assert seen[0].url == GENERATE_URL
+    assert seen[0].headers["Authorization"] == "Bearer key-123"
     assert seen[0].headers["Api-Revision"]
 
 

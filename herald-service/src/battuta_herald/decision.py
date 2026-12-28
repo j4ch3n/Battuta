@@ -1,4 +1,4 @@
-"""Gemini Decision API client for closed-set Herald triage decisions."""
+"""Decision client for closed-set Herald triage decisions, sent through the local LiteLLM proxy."""
 
 from __future__ import annotations
 
@@ -9,11 +9,12 @@ import httpx
 
 from battuta_redact import Redactor
 
-from battuta_herald.config import HeraldError
+from battuta_herald.config import LLM_PROXY_URL, HeraldError
 from battuta_herald.schemas import DecisionResult
 
-DECISION_URL = "https://generativelanguage.googleapis.com/v1beta/decisions"
-DECISION_MODEL = "gemini-decision-1"
+# LiteLLM's named-question route; the proxy translates it to the Decision API.
+DECISION_URL = f"{LLM_PROXY_URL}/v1/systemone"
+DECISION_MODEL = "decision"
 NOTIFY_THRESHOLD = 0.6
 DEFAULT_DECISION_TIMEOUT_SECONDS = 30.0
 DEFAULT_MAX_INPUT_BYTES = 65_536
@@ -32,7 +33,7 @@ def _truncate_utf8_bytes(text: str, max_bytes: int) -> str:
 
 
 class DecisionClient:
-    """Calls `gemini-decision-1` with one yes/no question and an optional urgency choice."""
+    """Asks the proxy's `decision` model one yes/no question."""
 
     def __init__(
         self,
@@ -69,12 +70,12 @@ class DecisionClient:
     def _build_body(self, question: str, true_when: str, false_when: str, data: Any) -> dict[str, Any]:
         return {
             "model": DECISION_MODEL,
-            "input": [{"type": "text", "text": self._build_input(data)}],
+            "state": self._build_input(data),
             "questions": {
                 "notify": {
                     "type": "noul",
                     "instructions": question,
-                    "criteria": {"true_description": true_when, "false_description": false_when},
+                    "criteria": {"true": true_when, "false": false_when},
                 }
             },
         }
@@ -87,7 +88,7 @@ class DecisionClient:
                 notify_probability=notify_probability,
             )
         except (KeyError, TypeError, ValueError) as exc:
-            raise HeraldError("decision_failed", f"Unexpected Gemini Decision response: {exc}") from exc
+            raise HeraldError("decision_failed", f"Unexpected Decision response: {exc}") from exc
 
     async def decide(
         self,
@@ -99,35 +100,35 @@ class DecisionClient:
     ) -> DecisionResult:
         """Answer `question` for `data` and return a `DecisionResult`."""
         if not self._api_key or not self._api_key.strip():
-            raise HeraldError("decision_unavailable", "GEMINI_API_KEY is not configured")
+            raise HeraldError("decision_unavailable", "LITELLM_MASTER_KEY is not configured")
         for label, text in (("question", question), ("true_when", true_when), ("false_when", false_when)):
             if not isinstance(text, str) or not text.strip():
                 raise HeraldError("decision_failed", f"Decision {label} must not be blank")
 
         body = self._build_body(question.strip(), true_when.strip(), false_when.strip(), data)
-        headers = {"x-goog-api-key": self._api_key, "Content-Type": "application/json"}
+        headers = {"Authorization": f"Bearer {self._api_key}", "Content-Type": "application/json"}
         try:
             async with httpx.AsyncClient(timeout=self._timeout_seconds, transport=self._transport) as client:
                 response = await client.post(DECISION_URL, headers=headers, json=body)
         except httpx.TimeoutException as exc:
             raise HeraldError(
                 "decision_failed",
-                f"Gemini Decision API timed out after {self._timeout_seconds:g}s",
+                f"Decision API timed out after {self._timeout_seconds:g}s",
             ) from exc
         except httpx.HTTPError as exc:
             detail = self._redactor.redact(str(exc) or type(exc).__name__)
-            raise HeraldError("decision_failed", f"Gemini Decision API failed: {detail}") from exc
+            raise HeraldError("decision_failed", f"Decision API failed: {detail}") from exc
 
         if response.status_code != 200:
             message = _error_message(response)
             code = "decision_unavailable" if response.status_code in _UNAVAILABLE_STATUSES else "decision_failed"
-            detail = self._redactor.redact(f"Gemini Decision API returned {response.status_code}: {message}")
+            detail = self._redactor.redact(f"Decision API returned {response.status_code}: {message}")
             raise HeraldError(code, detail)
 
         try:
             parsed_body = response.json()
         except ValueError as exc:
-            raise HeraldError("decision_failed", "Gemini Decision API returned non-JSON body") from exc
+            raise HeraldError("decision_failed", "Decision API returned non-JSON body") from exc
         return self._parse_answers(parsed_body)
 
 

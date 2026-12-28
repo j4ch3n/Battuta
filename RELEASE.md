@@ -16,13 +16,13 @@ human acceptance, not agent-run setup checks.
 Ask the owner which bundle to set up if not specified. Each bundle has its own
 platform archive and install instructions: main uses `oracle-ampere`, influencer uses
 `raspberry-pi`. Each bundle installs only its wheels: main needs all ten tool wheels, and
-influencer omits `battuta-artifacts`, `battuta-memory`, `battuta-studio`, `battuta-doc`, `battuta-location`, `battuta-herald`, `battuta-colab`, `battuta-redact`, `herald-drills.zip`, and the NotebookLM service. The bundle controls private
+influencer omits `battuta-artifacts`, `battuta-memory`, `battuta-studio`, `battuta-doc`, `battuta-location`, `battuta-herald`, `battuta-colab`, `battuta-redact`, `herald-drills.zip`, and the NotebookLM and LiteLLM services. The bundle controls private
 configuration and generated services, not the files included in the archive.
 
-| Bundle             | `deployment` | Configured bots                                         | Services to activate after approval                                                                         | Setup validation                                                                           |
-| ------------------ | ------------ | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| Main machine       | `main`       | CoS, Manager, selected coder, researcher and ML workers | memory, artifacts, studio, documents, location, herald, Colab machine tools, CoS, Manager, selected workers | Bundle validation, private configuration and named service status                          |
-| Influencer machine | `influencer` | Exactly one influencer worker                           | selected worker                                                                                             | Bundle validation, worker private configuration, ADB availability and named service status |
+| Bundle             | `deployment` | Configured bots                                         | Services to activate after approval                                                                                  | Setup validation                                                                           |
+| ------------------ | ------------ | ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Main machine       | `main`       | CoS, Manager, selected coder, researcher and ML workers | LiteLLM, memory, artifacts, studio, documents, location, herald, Colab machine tools, CoS, Manager, selected workers | Bundle validation, private configuration and named service status                          |
+| Influencer machine | `influencer` | Exactly one influencer worker                           | selected worker                                                                                                      | Bundle validation, worker private configuration, ADB availability and named service status |
 
 Set both `deployment` and `platform` in the trusted shell before continuing:
 `deployment=main platform=oracle-ampere` or
@@ -144,6 +144,7 @@ keep using that download directory and its verified assets:
   and `battuta-packaging`; main also needs `battuta-artifacts`, `battuta-memory`, `battuta-studio`, `battuta-doc`, `battuta-location`, `battuta-herald`, and `battuta-colab`.
   Main also downloads `battuta-redact`, a library wheel with no command; `battuta-herald` and `battuta-artifacts` install it automatically as a dependency, so do not install it as a tool.
 - Main also needs the pinned upstream NotebookLM tool, which is not a Battuta wheel; see [NotebookLM setup](docs/notebooklm-setup.md).
+- Main also needs the pinned upstream LiteLLM proxy tool, which is not a Battuta wheel; see [LiteLLM setup](docs/litellm-setup.md).
 - Main also needs the Google Colab CLI `0.8.1` (installed with `keyrings.cryptfile==1.3.9` as an extra), which is not a Battuta wheel, and the owner's Colab sign-in and keys; see [Colab machine tools setup](docs/colab-service-setup.md).
 - `herald-drills.zip` and `herald-drills.zip.sha256` (main bundle only).
 - `python-tools-version.txt` and `python-tools-SHA256SUMS`.
@@ -292,7 +293,7 @@ Changes require a restart, not live autoscaling.
 For `main` only, stop CoS and Herald before configuration. Configuration reconciles the
 system-owned Herald jobs (`battuta-memory-dream` and `battuta-cos-stance-weekly`). The
 dream runs in a Claude Code worker on the memory service host, so `claude` must be
-installed and signed in for the service user. Set `GEMINI_API_KEY` in `.env.prod` if using Herald drills that call the Decision API.
+installed and signed in for the service user. Studio image generation and Herald drills that call the Decision API go through the LiteLLM proxy: create `~/.battuta/.env.litellm` with the upstream keys, and set the same `LITELLM_MASTER_KEY` in `.env.prod`. Never put upstream model keys in `.env.prod` ([LiteLLM setup](docs/litellm-setup.md)).
 Coder and researcher workers delegate to both `claude` and `agy`, so both must be on `PATH` and
 signed in for the service user (`agy acp --login` for Antigravity; see
 [harness setup](docs/harness-setup.md)).
@@ -398,7 +399,7 @@ battuta-packaging install-services --root "$install_path" \
   --deployment "${deployment:?Choose main or influencer}"
 ```
 
-The main bundle writes CoS, Manager, memory, artifact, studio, document, location, herald, NotebookLM, Colab machine tools
+The main bundle writes CoS, Manager, LiteLLM, memory, artifact, studio, document, location, herald, NotebookLM, Colab machine tools
 (`battuta-colab.service`), and `battuta-worker@.service` definitions. The influencer bundle writes only the
 `battuta-worker@.service` definition. Confirm the printed activation
 list matches the table above before proceeding.
@@ -412,6 +413,8 @@ battuta-packaging notebooklm-check
 
 Setup of the login file and the post-activation health check are in
 [NotebookLM setup](docs/notebooklm-setup.md).
+Also run the LiteLLM pre-start checks in [LiteLLM setup](docs/litellm-setup.md); they fail if
+the pinned tool is missing or port 8908 is in use. Stop and report; do not repair.
 It prints the exact reload/activation commands for the configured count, but does
 not execute them. Conflicting units, symlinks, and excess running workers stop setup.
 `--replace` requires explicit approval and stopped affected services; review custom
@@ -435,7 +438,7 @@ curl -fsS http://127.0.0.1:8902/health
 ```
 
 Every command must succeed. `/health` must report `"ready":true`; its `image`
-field is `configured` only when `GEMINI_API_KEY` is set. Models are installed under
+field is `configured` only when `LITELLM_MASTER_KEY` is set. Models are installed under
 `~/.battuta/studio-service/models/`. Existing assets in a previous installation
 are left intact but are not automatically reused; allow time and disk space to
 download the models once for the new location.
@@ -548,6 +551,7 @@ the owner confirms it.
 | Document parsing MCP (main only)                                       | [Document service setup](docs/doc-service-setup.md)                             |
 | Location MCP and map exports (main only)                               | [Location service setup](docs/location-service-setup.md)                        |
 | NotebookLM MCP for CoS and researcher harness (main only)              | [NotebookLM setup](docs/notebooklm-setup.md)                                    |
+| LiteLLM model proxy for Studio images and Herald drills (main only)    | [LiteLLM setup](docs/litellm-setup.md)                                          |
 | Colab machine tools for CoS and ML worker runs (main only)             | [Colab machine tools setup](docs/colab-service-setup.md)                        |
 | Artifact service and CLI                                               | [Artifact setup](docs/artifact-service-setup.md)                                |
 | Shared Cloudflare gateways (Google Drive, auth)                        | [Cloudflare Worker release](docs/cloudflare-workers-release.md)                 |

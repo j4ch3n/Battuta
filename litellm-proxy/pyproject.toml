@@ -1,0 +1,11 @@
+[project]
+name = "battuta-litellm"
+version = "0.0.0"
+description = "Pinned upstream LiteLLM proxy runtime and alias configuration for the host model proxy"
+requires-python = ">=3.12"
+# Pinned exactly: the proxy config uses upstream route and alias behavior.
+dependencies = ["litellm[proxy]==1.115.1"]
+
+[tool.uv]
+# Virtual project: installs the upstream executables only; no Battuta wheel is built.
+package = false

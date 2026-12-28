@@ -1,6 +1,6 @@
-"""Opt-in live check of the real Gemini image path: one call, run manually only.
+"""Opt-in live check of the real image path through the running LiteLLM proxy: one call, run manually only.
 
-Runs only with BATTUTA_STUDIO_LIVE=1 and GEMINI_API_KEY set; never part of the default run or CI.
+Runs only with BATTUTA_STUDIO_LIVE=1 and LITELLM_MASTER_KEY set; never part of the default run or CI.
 """
 
 import logging
@@ -26,8 +26,8 @@ MAX_BYTES = 8 * 1024 * 1024
 pytestmark = [
     pytest.mark.live,
     pytest.mark.skipif(
-        os.environ.get("BATTUTA_STUDIO_LIVE") != "1" or not os.environ.get("GEMINI_API_KEY"),
-        reason="set BATTUTA_STUDIO_LIVE=1 and GEMINI_API_KEY to run the live Gemini check",
+        os.environ.get("BATTUTA_STUDIO_LIVE") != "1" or not os.environ.get("LITELLM_MASTER_KEY"),
+        reason="set BATTUTA_STUDIO_LIVE=1 and LITELLM_MASTER_KEY with the proxy running to run the live image check",
     ),
 ]
 
@@ -45,7 +45,7 @@ class RedactKey(logging.Filter):
 
 
 def test_generates_one_image(tmp_path, caplog):
-    key = os.environ["GEMINI_API_KEY"].strip()
+    key = os.environ["LITELLM_MASTER_KEY"].strip()
     redact = RedactKey(key)
     handlers = [caplog.handler, *logging.getLogger().handlers]
     for handler in handlers:

@@ -8,7 +8,7 @@ import httpx
 import pytest
 
 from battuta_herald.config import HeraldError
-from battuta_herald.decision import DecisionClient
+from battuta_herald.decision import DECISION_URL, DecisionClient
 from battuta_herald.mail import AgentMailClient, truncate_utf16
 from battuta_herald.schemas import DecisionResult
 
@@ -216,15 +216,17 @@ async def test_request_is_single_noul_question() -> None:
     client = DecisionClient("key-123", transport=_decision_transport(body=_noul_body(0.9), seen=seen))
     await _decide(client)
     body = json.loads(seen[0].content)
-    assert body["model"] == "gemini-decision-1"
+    assert seen[0].url == DECISION_URL
+    assert body["model"] == "decision"
+    assert body["state"] == '{"subject": "Invoice due"}'
     assert body["questions"] == {
         "notify": {
             "type": "noul",
             "instructions": "Does this need attention?",
-            "criteria": {"true_description": "a deadline", "false_description": "a newsletter"},
+            "criteria": {"true": "a deadline", "false": "a newsletter"},
         }
     }
-    assert seen[0].headers["x-goog-api-key"] == "key-123"
+    assert seen[0].headers["Authorization"] == "Bearer key-123"
 
 
 @pytest.mark.parametrize(("probability", "expected"), [(0.6, True), (0.59, False)])
@@ -275,7 +277,7 @@ async def test_oversized_data_is_truncated_within_limit() -> None:
         transport=_decision_transport(body=_noul_body(0.1), seen=seen),
     )
     await client.decide("q?", true_when="t", false_when="f", data={"text": "x" * 5000})
-    text = json.loads(seen[0].content)["input"][0]["text"]
+    text = json.loads(seen[0].content)["state"]
     assert len(text.encode("utf-8")) <= 200
     assert text.endswith("...[truncated]")
 

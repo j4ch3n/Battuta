@@ -27,7 +27,7 @@ def source(tmp_path, monkeypatch):
     (root / "RELEASE.md").write_text("[Setup](docs/setup.md)")
     (root / "docs").mkdir()
     (root / "docs/setup.md").write_text("setup")
-    for name in ("skills-hub/project-management/references/installation.md", "skills-hub/project-management/references/commands.md", "skills-hub/project-management/SKILL.md", ".agents/skills/battuta-setup/references/development.md", ".agents/skills/battuta-verify/references/checks.md", "memory-service/README.md"):
+    for name in ("litellm-proxy/config.yaml", "litellm-proxy/.env.example", "skills-hub/project-management/references/installation.md", "skills-hub/project-management/references/commands.md", "skills-hub/project-management/SKILL.md", ".agents/skills/battuta-setup/references/development.md", ".agents/skills/battuta-verify/references/checks.md", "memory-service/README.md"):
         path = root / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("guide")
@@ -100,6 +100,7 @@ def test_staged_archive_separates_documentation_and_bots(source, tmp_path):
     assert not (target / "skills-hub").exists()
     assert (target / ".agents/skills/battuta-setup/references/development.md").is_file()
     assert (target / "memory-service/README.md").is_file()
+    assert {path.name for path in (target / "litellm-proxy").iterdir()} == {"config.yaml", ".env.example"}
     assert (target / "bots/LICENSE").read_text() == "repository license"
     assert not list((target / "bots").rglob("skills-hub"))
     for profile in PROFILES:
@@ -211,7 +212,7 @@ def test_missing_worker_build_output_is_rejected(source, tmp_path, missing):
     assert missing in str(error.value.__cause__)
 
 
-def test_extracts_only_bots_from_archive_with_documentation(source, tmp_path):
+def test_extracts_only_bots_and_proxy_files_from_archive_with_documentation(source, tmp_path):
     staged = tmp_path / "staged"
     bundle.stage_bots(source, staged, tag="v1.2.3", tool_version="1.2.3+gabc1234")
     archive = tmp_path / "release.tar.gz"
@@ -221,7 +222,8 @@ def test_extracts_only_bots_from_archive_with_documentation(source, tmp_path):
     target = tmp_path / "install"
     bundle.extract_bundle(archive, target)
     assert (target / "bots/release.json").is_file()
-    assert {path.name for path in target.iterdir()} == {"bots"}
+    assert {path.name for path in target.iterdir()} == {"bots", "litellm-proxy"}
+    assert (target / "litellm-proxy/config.yaml").is_file()
     assert not list((target / "bots").rglob("skills-hub"))
 
 

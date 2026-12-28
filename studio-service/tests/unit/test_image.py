@@ -9,7 +9,7 @@ import pytest
 from google.genai import errors, types
 from pydantic import BaseModel
 
-from battuta_studio.config import DEFAULT_IMAGE_MODEL, StudioConfig, StudioError
+from battuta_studio.config import DEFAULT_IMAGE_MODEL, GEMINI_PROXY_URL, StudioConfig, StudioError
 from battuta_studio.image import service as image_service
 from battuta_studio.image.service import ImageService
 
@@ -42,7 +42,7 @@ class Models:
 def make(tmp_path, *outcomes, key=KEY):
     models = Models(*outcomes)
     client = type("Client", (), {"models": models})()
-    service = ImageService(StudioConfig(gemini_api_key=key), tmp_path / "studio-service/images", client_factory=lambda: client)
+    service = ImageService(StudioConfig(proxy_key=key), tmp_path / "studio-service/images", client_factory=lambda: client)
     return service, models
 
 
@@ -151,9 +151,9 @@ def test_extension_and_metadata_follow_the_returned_mime_type(tmp_path, data, mi
 
 def test_defaults_and_model_override(tmp_path):
     service, models = make(tmp_path, response(image_part()))
-    generate(service, model="gemini-3.1-flash-lite-image")
+    generate(service, model="image-flash-lite")
     call = models.calls[0]
-    assert call["model"] == "gemini-3.1-flash-lite-image" and call["contents"] == ["a lighthouse"]
+    assert call["model"] == "image-flash-lite" and call["contents"] == ["a lighthouse"]
     assert (call["config"].image_config.aspect_ratio, call["config"].image_config.image_size) == ("1:1", "1K")
 
 
@@ -175,18 +175,18 @@ def test_image_request_model_drives_tool_schema():
 
 def test_configured_default_model_applies_when_request_omits_model(tmp_path):
     service, models = make(tmp_path, response(image_part()))
-    service.config = StudioConfig(gemini_api_key=KEY, image_model="gemini-3-pro-image")
+    service.config = StudioConfig(proxy_key=KEY, image_model="image-pro")
     generate(service)
-    assert models.calls[0]["model"] == "gemini-3-pro-image"
+    assert models.calls[0]["model"] == "image-pro"
 
 
 @pytest.mark.parametrize("configured,overrides", [
-    ("gemini-3.1-flash-lite-image", {}),
-    ("gemini-nano-banana-2.1", {"model": "gemini-3.1-flash-lite-image"}),
+    ("image-flash-lite", {}),
+    ("image-nano-banana", {"model": "image-flash-lite"}),
 ])
 def test_lite_model_rejects_2k_before_call(tmp_path, configured, overrides):
     service, models = make(tmp_path, response(image_part()))
-    service.config = StudioConfig(gemini_api_key=KEY, image_model=configured)
+    service.config = StudioConfig(proxy_key=KEY, image_model=configured)
     with pytest.raises(StudioError) as caught:
         service.generate({"prompt": "a lighthouse", "image_size": "2K", **overrides})
     assert caught.value.code == "invalid_request"
@@ -195,8 +195,8 @@ def test_lite_model_rejects_2k_before_call(tmp_path, configured, overrides):
 
 def test_pro_model_allows_2k(tmp_path):
     service, models = make(tmp_path, response(image_part()))
-    service.generate({"prompt": "a lighthouse", "model": "gemini-3-pro-image", "image_size": "2K"})
-    assert models.calls[0]["model"] == "gemini-3-pro-image"
+    service.generate({"prompt": "a lighthouse", "model": "image-pro", "image_size": "2K"})
+    assert models.calls[0]["model"] == "image-pro"
     assert models.calls[0]["config"].image_config.image_size == "2K"
 
 
@@ -279,7 +279,7 @@ def test_missing_key_is_not_configured_without_calling_gemini(tmp_path):
 
 def test_invalid_config_fails_before_image_service_starts(tmp_path):
     with pytest.raises(StudioError) as caught:
-        ImageService.from_env({"GEMINI_API_KEY": KEY, "BATTUTA_STUDIO_IMAGE_MODEL_OVERRIDE": "nope"}, tmp_path)
+        ImageService.from_env({"LITELLM_MASTER_KEY": KEY, "BATTUTA_STUDIO_IMAGE_MODEL_OVERRIDE": "nope"}, tmp_path)
     assert caught.value.code == "invalid_config" and KEY not in caught.value.message
 
 
@@ -303,16 +303,17 @@ def test_default_client_gets_explicit_key_and_ignores_google_api_key(tmp_path, m
 
     monkeypatch.setenv("GOOGLE_API_KEY", "google-env-key")
     monkeypatch.setattr(genai, "Client", Client)
-    service = ImageService(StudioConfig(gemini_api_key=KEY), tmp_path / "studio-service/images")
+    service = ImageService(StudioConfig(proxy_key=KEY), tmp_path / "studio-service/images")
     generate(service)
     assert seen["api_key"] == KEY and seen["http_options"].timeout == image_service.TIMEOUT_MS
+    assert (seen["http_options"].base_url, seen["http_options"].api_version) == (GEMINI_PROXY_URL, "v1beta")
 
 
 def test_missing_sdk_surfaces_as_unavailable(tmp_path):
     def broken():
         raise ImportError("google-genai is broken")
 
-    service = ImageService(StudioConfig(gemini_api_key=KEY), tmp_path / "studio-service/images", client_factory=broken)
+    service = ImageService(StudioConfig(proxy_key=KEY), tmp_path / "studio-service/images", client_factory=broken)
     with pytest.raises(StudioError) as caught:
         generate(service)
     assert caught.value.code == "unavailable"
@@ -322,7 +323,7 @@ def test_broken_sdk_import_only_affects_image_generation(tmp_path, monkeypatch):
     import sys
 
     monkeypatch.setitem(sys.modules, "google.genai", None)
-    service = ImageService(StudioConfig(gemini_api_key=KEY), tmp_path / "studio-service/images")
+    service = ImageService(StudioConfig(proxy_key=KEY), tmp_path / "studio-service/images")
     with pytest.raises(StudioError) as caught:
         generate(service)
     assert caught.value.code == "unavailable"

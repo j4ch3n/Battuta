@@ -43,7 +43,7 @@ def test_health_reports_configured_image_without_calling_gemini(tmp_path):
     def forbidden():
         raise AssertionError("health must not create a Gemini client")
 
-    image = ImageService(StudioConfig(gemini_api_key="k"), tmp_path, client_factory=forbidden)
+    image = ImageService(StudioConfig(proxy_key="k"), tmp_path, client_factory=forbidden)
     with TestClient(create_mcp_app(lambda: Engine(), image)) as client:
         assert client.get("/health").json() == {"ready": True, "speech": True, "image": "configured"}
 
