@@ -8,6 +8,8 @@ from typing import Any, Literal
 
 import httpx
 
+from battuta_redact import Redactor
+
 from battuta_herald.config import HeraldError
 
 MAX_PROJECT_LENGTH = 200
@@ -34,12 +36,6 @@ def truncate_utf16(text: str, max_units: int = MAX_BODY_LENGTH) -> str:
         units += ch_units
         end_idx = idx + 1
     return text[:end_idx]
-
-
-def _redact_secret(message: str, secret: str | None) -> str:
-    if secret:
-        return message.replace(secret, "[REDACTED]")
-    return message
 
 
 def _require_non_blank_truncated(value: str, *, field_name: str, max_units: int) -> str:
@@ -69,6 +65,7 @@ class AgentMailClient:
             raise HeraldError("invalid_config", "mail timeout_seconds must be positive")
         self._supabase_url = (supabase_url or "").strip().rstrip("/")
         self._secret_key = secret_key or ""
+        self._redactor = Redactor([self._secret_key], token="[REDACTED]")
         self._sender_role = sender_role
         self._http_client = http_client
         self._timeout_seconds = float(timeout_seconds)
@@ -142,7 +139,7 @@ class AgentMailClient:
                 async with httpx.AsyncClient(timeout=self._timeout_seconds) as client:
                     response = await client.post(url, json=payload, headers=headers)
         except httpx.HTTPError as exc:
-            detail = _redact_secret(str(exc) or type(exc).__name__, self._secret_key)
+            detail = self._redactor.redact(str(exc) or type(exc).__name__)
             raise HeraldError("mail_failed", f"Agent mail request failed: {detail}") from exc
 
         if response.status_code >= 400:
@@ -154,7 +151,7 @@ class AgentMailClient:
             except ValueError:
                 if response.text:
                     detail = f"HTTP {response.status_code}: {response.text[:300]}"
-            raise HeraldError("mail_failed", _redact_secret(detail, self._secret_key))
+            raise HeraldError("mail_failed", self._redactor.redact(detail))
 
         try:
             data = response.json()
@@ -166,6 +163,6 @@ class AgentMailClient:
         if data.get("error"):
             raise HeraldError(
                 "mail_failed",
-                _redact_secret(f"Agent mail error: {data['error']}", self._secret_key),
+                self._redactor.redact(f"Agent mail error: {data['error']}"),
             )
         return data

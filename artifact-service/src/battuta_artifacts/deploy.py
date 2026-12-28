@@ -14,6 +14,8 @@ from urllib.parse import urlsplit
 
 from cloudflare import CloudflareError, NotFoundError
 
+from battuta_redact import Redactor
+
 from . import runner
 from .config import private_base_url, public_domain
 from .gateways import load_gateways
@@ -61,7 +63,7 @@ def cloudflare_credentials_from_env() -> CloudflareCredentials:
 
 
 def _redact(text: str, credentials: CloudflareCredentials) -> str:
-    return text.replace(credentials.api_token, "***") if credentials.api_token else text
+    return Redactor([credentials.api_token]).redact(text)
 
 
 def _cloud_env(credentials: CloudflareCredentials) -> dict[str, str]:

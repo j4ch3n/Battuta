@@ -5,6 +5,7 @@ description = "Allowlisted local artifact catalog and HTTP service"
 requires-python = ">=3.12"
 dependencies = [
     "battuta-project>=0.1,<2",
+    "battuta-redact>=0.1,<2",
     "aiosqlite>=0.21,<1",
     "alembic>=1.16,<2",
     "click>=8.1,<9",
@@ -23,6 +24,7 @@ dev = ["httpx2", "pytest>=8,<10", "pytest-bdd>=9,<10"]
 
 [tool.uv.sources]
 battuta-project = { path = "../project-context-cli" }
+battuta-redact = { path = "../toolkit/redact" }
 
 [project.scripts]
 battuta-artifact = "battuta_artifacts.cli:main"

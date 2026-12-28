@@ -7,6 +7,8 @@ from typing import Any
 
 import httpx
 
+from battuta_redact import Redactor
+
 from battuta_herald.config import HeraldError
 from battuta_herald.schemas import DecisionResult
 
@@ -29,12 +31,6 @@ def _truncate_utf8_bytes(text: str, max_bytes: int) -> str:
     return encoded[:max_bytes].decode("utf-8", errors="ignore")
 
 
-def _redact_secret(message: str, secret: str | None) -> str:
-    if secret:
-        return message.replace(secret, "[REDACTED]")
-    return message
-
-
 class DecisionClient:
     """Calls `gemini-decision-1` with one yes/no question and an optional urgency choice."""
 
@@ -51,6 +47,7 @@ class DecisionClient:
         if max_input_bytes <= 0:
             raise HeraldError("invalid_config", "decision max_input_bytes must be positive")
         self._api_key = api_key
+        self._redactor = Redactor([api_key], token="[REDACTED]")
         self._timeout_seconds = float(timeout_seconds)
         self._max_input_bytes = int(max_input_bytes)
         self._transport = transport
@@ -118,13 +115,13 @@ class DecisionClient:
                 f"Gemini Decision API timed out after {self._timeout_seconds:g}s",
             ) from exc
         except httpx.HTTPError as exc:
-            detail = _redact_secret(str(exc) or type(exc).__name__, self._api_key)
+            detail = self._redactor.redact(str(exc) or type(exc).__name__)
             raise HeraldError("decision_failed", f"Gemini Decision API failed: {detail}") from exc
 
         if response.status_code != 200:
             message = _error_message(response)
             code = "decision_unavailable" if response.status_code in _UNAVAILABLE_STATUSES else "decision_failed"
-            detail = _redact_secret(f"Gemini Decision API returned {response.status_code}: {message}", self._api_key)
+            detail = self._redactor.redact(f"Gemini Decision API returned {response.status_code}: {message}")
             raise HeraldError(code, detail)
 
         try:
