@@ -230,7 +230,10 @@ def verify_output(output_dir: Path, expected: dict) -> None:
     if (built.get("domains") or None) != (expected.get("domains") or None):
         raise ArtifactError("built worker domains differ from the expected domains")
     built_env = built.get("env") or {}
-    for name, binding in expected.get("env", {}).items():
+    expected_env = expected.get("env", {})
+    if VISIBILITY_VAR in built_env and VISIBILITY_VAR not in expected_env:
+        raise ArtifactError(f"built worker sets {VISIBILITY_VAR}, which is reserved for private apps with storage")
+    for name, binding in expected_env.items():
         if built_env.get(name) != binding:
             raise ArtifactError(f"built worker binding {name} is missing or differs from the expected gateway")
 

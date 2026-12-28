@@ -173,6 +173,44 @@ def test_verify_output_allows_extra_author_binding(tmp_path):
     verify_output(tmp_path, expected)
 
 
+@pytest.mark.parametrize("value", ["private", "public", ""])
+def test_verify_output_refuses_visibility_binding_on_public_app(tmp_path, value):
+    expected = EXPECTED["public"]()
+    built = copy.deepcopy(expected)
+    built["env"]["BATTUTA_APP_VISIBILITY"] = value
+    _write_output(tmp_path, built)
+
+    with pytest.raises(ArtifactError, match="BATTUTA_APP_VISIBILITY"):
+        verify_output(tmp_path, expected)
+
+
+def _private_storage_expected() -> dict:
+    return render_app_config(slug=SLUG, worker_name=WORKER, bindings=BINDINGS, mode="deploy",
+                             private_host=PRIVATE_HOST, storage_bucket="bucket", private=True)
+
+
+def test_verify_output_accepts_private_visibility_marker(tmp_path):
+    expected = _private_storage_expected()
+    _write_output(tmp_path, copy.deepcopy(expected))
+
+    verify_output(tmp_path, expected)
+
+
+@pytest.mark.parametrize("marker", [{"type": "text", "value": "public"}, {"type": "text", "value": ""}, None],
+                         ids=["other-value", "empty-value", "missing"])
+def test_verify_output_refuses_wrong_visibility_marker_on_private_app(tmp_path, marker):
+    expected = _private_storage_expected()
+    built = copy.deepcopy(expected)
+    if marker is None:
+        built["env"].pop("BATTUTA_APP_VISIBILITY")
+    else:
+        built["env"]["BATTUTA_APP_VISIBILITY"] = marker
+    _write_output(tmp_path, built)
+
+    with pytest.raises(ArtifactError, match="BATTUTA_APP_VISIBILITY"):
+        verify_output(tmp_path, expected)
+
+
 def test_verify_output_requires_worker_config(tmp_path):
     with pytest.raises(ArtifactError):
         verify_output(tmp_path, EXPECTED["private"]())
