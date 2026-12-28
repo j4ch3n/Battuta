@@ -667,3 +667,83 @@ Deno.test("earlier notes list each finished note-taking ancestor once, nearest f
     });
   }),
 );
+
+// FIS-293: the claimant of a worker type's previous claim is refused the next claim of that type
+// while another worker of that type is fresh, idle and eligible. Each test uses its own worker type
+// so presence rows from other tests cannot act as peers.
+async function rotationAssignments(
+  sql: postgres.Sql,
+  project: string,
+  type: string,
+  count: number,
+): Promise<string[]> {
+  const ids: string[] = [];
+  for (let n = 1; n <= count; n++) {
+    const a = (await rpc(sql, "assignment_create", [project, `Rotation ${n}`, ["Work"], "", []]))
+      .assignment;
+    await sql`update public.assignments set worker_type=${type} where id=${a.id}`;
+    ids.push(a.id);
+  }
+  return ids;
+}
+
+Deno.test("claim rotation refuses the previous claimant while a fresh idle peer exists", () =>
+  withDatabaseTest(async (sql, project) => {
+    const type = `coder-${crypto.randomUUID()}`;
+    const [first, second, third] = await rotationAssignments(sql, project, type, 3);
+    const claim = (worker: string, id: string) =>
+      rpc(sql, "assignment_claim", [project, id, worker, type, crypto.randomUUID()]);
+
+    assert.equal((await claim("worker-a", first)).ok, true);
+    // worker-b attempts a claim it cannot win; the attempt makes it a fresh idle peer.
+    assert.equal((await claim("worker-b", first)).reason, "claimed");
+    // worker-a made the previous claim, so it is refused while worker-b is eligible.
+    const refused = await claim("worker-a", second);
+    assert.equal(refused.ok, false);
+    assert.equal(refused.code, "not_claimable");
+    assert.equal(refused.reason, "recent_claimant");
+    assert.equal(refused.assignment.status, "active");
+    assert.equal(refused.assignment.claimed_by, null);
+    // A different worker claims the next job.
+    const other = await claim("worker-b", second);
+    assert.equal(other.ok, true);
+    assert.equal(other.assignment.claimed_by, "worker-b");
+    // worker-a is eligible again after one intervening claim.
+    const again = await claim("worker-a", third);
+    assert.equal(again.ok, true);
+    assert.equal(again.assignment.claimed_by, "worker-a");
+  }),
+);
+
+Deno.test("claim rotation never strands a single-worker type", () =>
+  withDatabaseTest(async (sql, project) => {
+    const type = `ml-${crypto.randomUUID()}`;
+    const [first, second, third] = await rotationAssignments(sql, project, type, 3);
+    const claim = (worker: string, id: string) =>
+      rpc(sql, "assignment_claim", [project, id, worker, type, crypto.randomUUID()]);
+
+    // With no peer at all, the same worker keeps claiming back-to-back jobs.
+    assert.equal((await claim("worker-solo", first)).ok, true);
+    assert.equal((await claim("worker-solo", second)).ok, true);
+    // A peer that was last seen long ago is not eligible, so the solo worker is not refused.
+    await sql`insert into public.assignment_worker_presence(worker_id,worker_type,seen_at)
+      values(${"worker-stale-" + type}, ${type}, now() - interval '1 day')`;
+    assert.equal((await claim("worker-solo", third)).ok, true);
+  }),
+);
+
+Deno.test("claim rotation ignores a fresh peer that already holds a claim", () =>
+  withDatabaseTest(async (sql, project) => {
+    const type = `coder-${crypto.randomUUID()}`;
+    const [first, second, third] = await rotationAssignments(sql, project, type, 3);
+    const claim = (worker: string, id: string) =>
+      rpc(sql, "assignment_claim", [project, id, worker, type, crypto.randomUUID()]);
+
+    // worker-peer takes the first job, so it is fresh and holds an in-process claim.
+    assert.equal((await claim("worker-peer", first)).ok, true);
+    // worker-solo then becomes the previous claimant.
+    assert.equal((await claim("worker-solo", second)).ok, true);
+    // worker-peer is fresh, but it holds a claim, so it is not an eligible idle peer.
+    assert.equal((await claim("worker-solo", third)).ok, true);
+  }),
+);
