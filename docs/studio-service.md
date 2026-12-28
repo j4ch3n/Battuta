@@ -84,11 +84,13 @@ ready.
 
 ## Image generation
 
-`generate_image` calls Google Gemini and saves each result as a local file, so it
-needs the `GEMINI_API_KEY` secret in the service environment. Without the key,
-speech works and `generate_image` returns `not_configured`; `/health` stays 200.
-Image generation sends the prompt to Google; the key and the raw request never
-appear in results or logs. Only `GEMINI_API_KEY` is read, never `GOOGLE_API_KEY`.
+`generate_image` calls Google Gemini through the host LiteLLM proxy's Gemini
+pass-through (`127.0.0.1:8908/gemini`) and saves each result as a local file, so it
+needs the `LITELLM_MASTER_KEY` secret in the service environment. The proxy holds the
+Gemini key; see [LiteLLM setup](litellm-setup.md). Without the key, speech works and
+`generate_image` returns `not_configured`; `/health` stays 200. Image generation sends
+the prompt to Google; the key and the raw request never appear in results or logs.
+Studio reads no Google key names, such as `GEMINI_API_KEY` or `GOOGLE_API_KEY`.
 
 Input (no other fields are accepted):
 

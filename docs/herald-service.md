@@ -27,8 +27,8 @@ Default paths live under `~/.battuta/` with `0700`/`0600` private permissions (`
 
 Additional environment variables:
 
-- `GEMINI_API_KEY`: required for Decision API calls from drills (`decision_unavailable` when absent). Herald always uses `gemini-decision-1` through `POST /v1beta/decisions`.
-- `HERALD_ASSESSMENT_MODEL`: the Gemini model that `ctx.assess` calls (`assessment_unavailable` when absent). Generation uses `POST /v1beta/interactions` with the `Api-Revision` header; a schema adds a JSON `response_format`. Requests are retried up to three attempts on timeouts, transport errors, 429 and 5xx.
+- `LITELLM_MASTER_KEY`: required for model calls from drills (`decision_unavailable` when absent). Herald sends them to the host LiteLLM proxy on `127.0.0.1:8908`, which holds the upstream keys; see [LiteLLM setup](litellm-setup.md). Decisions always use the proxy's `decision` alias through `POST /v1/systemone`.
+- `HERALD_ASSESSMENT_MODEL`: the proxy model alias that `ctx.assess` calls, such as `hydrogen` (`assessment_unavailable` when absent). Generation uses the proxy's `POST /v1beta/interactions` with the `Api-Revision` header; a schema adds a JSON `response_format`. Requests are retried up to three attempts on timeouts, transport errors, 429 and 5xx.
 - `SUPABASE_URL`, `SUPABASE_SECRET_KEY`: required for delivering notifications via `agent-mail`.
 - `HERALD_FAILURE_COOLDOWN_SECONDS` (default `21600`), `HERALD_MAX_TIMEOUT_SECONDS` (default `900`), `HERALD_UV_BIN` (default `uv`).
 
