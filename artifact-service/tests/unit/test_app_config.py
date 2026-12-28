@@ -211,6 +211,46 @@ def test_verify_output_refuses_wrong_visibility_marker_on_private_app(tmp_path, 
         verify_output(tmp_path, expected)
 
 
+def test_verify_output_accepts_own_files_binding(tmp_path):
+    expected = _private_storage_expected()
+    assert expected["env"]["FILES"] == {"type": "r2", "name": "bucket"}
+    _write_output(tmp_path, copy.deepcopy(expected))
+
+    verify_output(tmp_path, expected)
+
+
+def test_verify_output_refuses_other_apps_r2_bucket(tmp_path):
+    expected = _private_storage_expected()
+    built = copy.deepcopy(expected)
+    built["env"]["OTHER_FILES"] = {"type": "r2", "name": storage_bucket_name("someone-else")}
+    _write_output(tmp_path, built)
+
+    with pytest.raises(ArtifactError, match="OTHER_FILES"):
+        verify_output(tmp_path, expected)
+
+
+def test_verify_output_refuses_second_r2_binding(tmp_path):
+    expected = _private_storage_expected()
+    built = copy.deepcopy(expected)
+    built["env"]["FILES2"] = {"type": "r2", "name": expected["env"]["FILES"]["name"]}
+    _write_output(tmp_path, built)
+
+    with pytest.raises(ArtifactError, match="FILES2"):
+        verify_output(tmp_path, expected)
+
+
+def test_verify_output_refuses_r2_on_app_without_storage(tmp_path):
+    expected = EXPECTED["public"]()
+    built = copy.deepcopy(expected)
+    built["env"]["FILES"] = {"type": "r2", "name": "x"}
+    _write_output(tmp_path, built)
+
+    with pytest.raises(ArtifactError, match="FILES"):
+        verify_output(tmp_path, expected)
+
+
+
+
 def test_verify_output_requires_worker_config(tmp_path):
     with pytest.raises(ArtifactError):
         verify_output(tmp_path, EXPECTED["private"]())

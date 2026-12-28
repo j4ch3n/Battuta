@@ -233,6 +233,11 @@ def verify_output(output_dir: Path, expected: dict) -> None:
     expected_env = expected.get("env", {})
     if VISIBILITY_VAR in built_env and VISIBILITY_VAR not in expected_env:
         raise ArtifactError(f"built worker sets {VISIBILITY_VAR}, which is reserved for private apps with storage")
+    for name, binding in built_env.items():
+        # By type, not name: the only R2 binding allowed is the app's own FILES bucket (none without storage).
+        if isinstance(binding, dict) and binding.get("type") == "r2" and not (
+                name == FILES_BINDING and binding == expected_env.get(FILES_BINDING)):
+            raise ArtifactError(f"built worker binding {name} is an R2 binding that is not the app's own file bucket")
     for name, binding in expected_env.items():
         if built_env.get(name) != binding:
             raise ArtifactError(f"built worker binding {name} is missing or differs from the expected gateway")
