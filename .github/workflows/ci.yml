@@ -148,10 +148,6 @@ jobs:
       - name: Install workspace dependencies
         if: matrix.group == 'scripts'
         run: pnpm install --frozen-lockfile
-      - name: Install starter dependencies
-        if: matrix.group == 'artifact-service'
-        working-directory: artifact-service/src/battuta_artifacts/starters/app
-        run: pnpm install --frozen-lockfile
       - run: node scripts/checks/check-support.mjs "$GROUP"
         env:
           GROUP: ${{ matrix.group }}
