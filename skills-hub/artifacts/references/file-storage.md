@@ -38,7 +38,7 @@ Call the file API from the browser at the app's base path, for example
   without it the reply is `411`, because uploads are streamed, never buffered. Reply
   `201` with `saved`, `key` and `size`.
 - `GET files/<key>`: read one file; `404` when it does not exist.
-- `GET files`: list files, with `limit` (default 100, at most 1000), `prefix` and
+- `GET files/`: list files, with `limit` (default 100, at most 1000), `prefix` and
   `cursor`. The reply has `truncated` and, when more follow, `cursor`.
 - `DELETE files/<key>`: remove one file.
 

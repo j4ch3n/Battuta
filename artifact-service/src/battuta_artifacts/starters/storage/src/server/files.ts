@@ -1,6 +1,6 @@
 import type { FileAccess, FileAction } from "./access";
 
-// The app file API on /files/<key>: PUT streams a file to R2, GET reads it, GET /files lists, DELETE removes it.
+// The app file API on /files/<key>: PUT streams a file to R2, GET reads it, GET /files/ lists (a query string is allowed), DELETE removes it.
 // No size check stops an upload; a file over the soft limit only gets a notice in the reply.
 
 export const SOFT_LIMIT_BYTES = 25 * 1024 * 1024;

@@ -177,7 +177,8 @@ def render_app_config(*, slug: str, worker_name: str, bindings: list[Binding], m
             base = f"{private_host}/artifacts/a/{slug}"
             patterns = [f"{base}/_serverFn/*"]
             if has_storage:
-                # The file API: the exact list route and everything under it. Not `files*`, which would catch /files2.
+                # The file API: the list is at files/ (a query string goes after it) and everything under files/.
+                # The bare files stays routed too, because files/* may not match it. Not `files*`, which would catch /files2.
                 patterns += [f"{base}/files", f"{base}/files/*"]
             routing = {"triggers": [{"type": "fetch", "pattern": p} for p in patterns]}
         else:
