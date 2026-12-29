@@ -10,7 +10,7 @@ import type {
 import { Type } from "typebox";
 import { currentBinding, type DelegateSettings, type WorkerType } from "./contracts.ts";
 import { agyHarness, type Harness } from "./agy-harness.ts";
-import { delegatePlan, rowsFor } from "./delegation.ts";
+import { delegatePlan, rowsFor, WORKER_HARNESSES } from "./delegation.ts";
 import type { RunTracker } from "./types.ts";
 import { preapprovedDirs, resolveAddDirs, resolveDelegationCwd } from "./delegation-cwd.ts";
 import {
@@ -64,9 +64,6 @@ function boundAssignment(ctx: Pick<ExtensionContext, "sessionManager">) {
   return binding;
 }
 
-/** The only harnesses a worker may list; the table never names another. */
-const WORKER_HARNESSES = ["claude", "agy"];
-
 /** The package's per-harness alias commands for harnesses a worker may not use; `/delegate` and `/claude` stay. */
 const DROPPED_COMMANDS = new Set(["codex", "opencode", "amp", "omp", "devin"]);
 
@@ -83,16 +80,101 @@ function namedHarnesses(args: string): string[] {
   return [...flagged, ...(spec ? [spec] : [])].flatMap((value) => value.toLowerCase().split(","));
 }
 
-/** Refuses a typed `/delegate` that names a harness a worker may not use, before the package sees it. */
-function guardCommand(options: Parameters<ExtensionAPI["registerCommand"]>[1]) {
+/** The mode a typed `/delegate` or `/claude` run takes when none is typed; the coder type's table must have it. */
+const TYPED_DEFAULT_MODE = "implement";
+
+/** The package's own read-only subcommands and rerun; any other typed `/delegate` or `/claude` is a run. */
+const SUBCOMMANDS = new Set([
+  "list",
+  "history",
+  "logs",
+  "rerun",
+  "status",
+  "health",
+  "doctor",
+  "check",
+]);
+
+/** A typed flag that chooses the harness or model, which only the mode's table row may do. */
+const CHOICE_FLAG = /^(?:--(?:harness|model)(?:=|$)|(?:harness|model)=)/i;
+
+/** A fan-out: `--fanout` on a rerun, or `--resume=` of a fan-out id. */
+const FAN_OUT = /(?:^|\s)--fanout\b|--resume=["']?fan_/i;
+
+type TypedCheck = { args: string } | { refusal: string };
+
+/**
+ * Decides what a typed `/delegate` or `/claude` may do: a run takes a mode from the worker's table ("implement"
+ * when none is typed) and gets its harness and model from that row; no harness or model choice, other mode,
+ * fan-out, or harness the worker may not use passes.
+ */
+function checkTyped(
+  command: string,
+  args: string,
+  ctx: ExtensionCommandContext,
+  loaded: ReturnType<DelegateTable>,
+): TypedCheck {
+  const words = args.trim().split(/\s+/).filter(Boolean);
+  if (words.some((word) => CHOICE_FLAG.test(word.replace(/^["'`]+/, ""))))
+    return {
+      refusal:
+        "Workers cannot pass --harness or --model: the mode's row in the lifecycle table sets the harness and model. Pass at most --mode=<mode>.",
+    };
+  if (FAN_OUT.test(args))
+    return { refusal: "Workers do not run a fan-out: start one run per mode." };
+  const named = namedHarnesses(args).find((name) => REFUSED_HARNESSES.has(name));
+  if (named)
+    return {
+      refusal: `Workers delegate only to ${WORKER_HARNESSES.join(" or ")}; "${named}" is not available.`,
+    };
+  if (!words.length || SUBCOMMANDS.has(words[0].toLowerCase())) return { args };
+  if (!loaded) return { refusal: "Delegation cannot start: lifecycle settings are not loaded." };
+  const rows = rowsFor(loaded.settings, loaded.workerType) ?? {};
+  const modes = Object.keys(rows).join(", ");
+  const given = args
+    .match(/(?:^|\s)--mode=("[^"]*"|'[^']*'|\S+)/i)?.[1]
+    ?.replace(/^["']|["']$/g, "");
+  const mode = given ?? TYPED_DEFAULT_MODE;
+  if (!Object.hasOwn(rows, mode))
+    return {
+      refusal:
+        given !== undefined
+          ? `Mode "${mode}" is not in this worker's lifecycle table; use one of: ${modes}.`
+          : `A typed run with no --mode uses the "${TYPED_DEFAULT_MODE}" mode, which this worker's lifecycle table does not have; pass --mode=<mode> from: ${modes}.`,
+    };
+  const plan = delegatePlan(
+    loaded.settings,
+    loaded.workerType,
+    mode,
+    boundAssignment(ctx).difficulty,
+  );
+  if (command === "claude" && plan.harness !== "claude")
+    return {
+      refusal: `/claude runs only claude, but mode "${mode}" runs on ${plan.harness}; use /delegate.`,
+    };
+  const harness = command === "claude" ? "" : `--harness=${plan.harness} `;
+  const pinned = given ? "" : `--mode=${mode} `;
+  return { args: `${harness}--model=${plan.model} ${pinned}${args}` };
+}
+
+/** Checks a typed `/delegate` or `/claude` before the package sees it, and gives a run its table harness and model. */
+function guardCommand(
+  command: string,
+  options: Parameters<ExtensionAPI["registerCommand"]>[1],
+  table: DelegateTable,
+) {
   return {
     ...options,
     handler: async (args: string, ctx: ExtensionCommandContext) => {
-      const refused = namedHarnesses(args).find((name) => REFUSED_HARNESSES.has(name));
-      if (!refused) return options.handler(args, ctx);
-      const message = `Workers delegate only to ${WORKER_HARNESSES.join(" or ")}; "${refused}" is not available.`;
-      if (ctx.hasUI) ctx.ui.notify(message, "warning");
-      else process.stderr.write(`${message}\n`);
+      let checked: TypedCheck;
+      try {
+        checked = checkTyped(command, args, ctx, table());
+      } catch (error) {
+        checked = { refusal: error instanceof Error ? error.message : String(error) };
+      }
+      if (!("refusal" in checked)) return options.handler(checked.args, ctx);
+      if (ctx.hasUI) ctx.ui.notify(checked.refusal, "warning");
+      else process.stderr.write(`${checked.refusal}\n`);
     },
   };
 }
@@ -319,7 +401,10 @@ function modesTool(tool: Tool, table: DelegateTable): Tool {
       return {
         content: [{ type: "text", text }],
         details: {
-          ...reports[0],
+          // The package's own default harness is not the worker's: the table picks it per mode.
+          ...Object.fromEntries(
+            Object.entries(reports[0]).filter(([key]) => key !== "defaultHarness"),
+          ),
           modes,
           harnesses: reports.flatMap((report) => report.harnesses ?? []),
         },
@@ -355,9 +440,13 @@ export function routeThroughLauncher(
     });
     const proxy = paths.proxies[name];
     const real = proxy ? [process.execPath, proxy] : [original.binary];
-    const wrap =
-      (build: BuildArgs): BuildArgs =>
-      (opts) => [paths.launcher, ...real, ...build.call(harness, opts)];
+    // A harness a worker may not use can never get an argv, so nothing can start it through any route.
+    const wrap = (build: BuildArgs): BuildArgs =>
+      WORKER_HARNESSES.includes(name)
+        ? (opts) => [paths.launcher, ...real, ...build.call(harness, opts)]
+        : () => {
+            throw new Error(`Delegation cannot start: ${name} is not available to workers`);
+          };
     harness.binary = process.execPath;
     harness.buildArgs = wrap(original.buildArgs);
     if (original.buildAcpArgs) harness.buildAcpArgs = wrap(original.buildAcpArgs);
@@ -511,15 +600,23 @@ export async function registerProjectDelegate(
     );
     return;
   }
-  if (
-    typeof harnesses.devin?.parseLine === "function" &&
-    typeof harnesses.devin?.extractResult === "function"
-  )
+  // The registry is one module object for the process, shared by every load: a later load finds agy already built
+  // and devin already removed, so the preparation runs once.
+  if (!harnesses.agy) {
+    if (
+      typeof harnesses.devin?.parseLine !== "function" ||
+      typeof harnesses.devin?.extractResult !== "function"
+    ) {
+      log(
+        `pi-harness-delegate at ${entry} has no devin harness to read ACP with, so agy cannot be built: delegate and delegate_modes are NOT registered, so no delegated run can start.`,
+      );
+      return;
+    }
     harnesses.agy = agyHarness(harnesses.devin as Harness) as unknown as LaunchableHarness;
-  else
-    log(
-      `pi-harness-delegate at ${entry} has no devin harness to read ACP with: the agy harness is NOT registered, so no delegated run can start on Antigravity.`,
-    );
+  }
+  // Workers run only claude and agy: drop every other harness (and the omp alias) from the registry the package reads.
+  for (const name of Object.keys(harnesses))
+    if (!WORKER_HARNESSES.includes(name)) delete harnesses[name];
   routeThroughLauncher(harnesses, {
     launcher: launcherPath ?? (await beside("harness-launcher")),
     proxies: {
@@ -568,7 +665,12 @@ export async function registerProjectDelegate(
         if (property === "registerCommand")
           return (name: string, options: Parameters<ExtensionAPI["registerCommand"]>[1]) => {
             if (DROPPED_COMMANDS.has(name)) return;
-            target.registerCommand(name, name === "delegate" ? guardCommand(options) : options);
+            target.registerCommand(
+              name,
+              name === "delegate" || name === "claude"
+                ? guardCommand(name, options, delegate)
+                : options,
+            );
           };
         const value: unknown = Reflect.get(target, property);
         return typeof value === "function" ? (value as () => unknown).bind(target) : value;

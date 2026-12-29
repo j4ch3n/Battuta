@@ -368,9 +368,9 @@ describe("the /delegate command", () => {
     const notify = vi.fn();
     const { commandHandlers } = await install();
     await commandHandlers.get("delegate")!(args, {
+      ...session("atlas"),
       hasUI: true,
       ui: { notify },
-      cwd: "/worker/bot",
     });
     return { reached: seen.packageCommandArgs, notify };
   };
@@ -387,22 +387,36 @@ describe("the /delegate command", () => {
     "list codex",
     "history --harness=devin",
     "--budget=1 codex fix it",
+    "--harness=agy --mode=implement fix it",
+    "--model=other --mode=implement fix it",
+    "--mode=security-audit fix it",
   ])("refuses %j before the package sees it", async (args) => {
     const { reached, notify } = await typed(args);
     expect(reached).toEqual([]);
     expect(notify).toHaveBeenCalledWith(expect.any(String), "warning");
   });
 
+  test.each(["list claude", "history", ""])(
+    "passes the subcommand %j to the package unchanged",
+    async (args) => {
+      const { reached, notify } = await typed(args);
+      expect(reached).toEqual([args]);
+      expect(notify).not.toHaveBeenCalled();
+    },
+  );
+
   test.each([
-    "fix the codex parser",
-    "claude implement fix it",
-    "--harness=agy fix it",
-    "list claude",
-    "history",
-    "",
-  ])("passes %j to the package unchanged", async (args) => {
+    ["--mode=implement fix the codex parser", "--harness=claude --model=model-a"],
+    ["--mode=review fix it", "--harness=agy --model=model-b"],
+  ])("gives %j its table row's harness and model", async (args, row) => {
     const { reached, notify } = await typed(args);
-    expect(reached).toEqual([args]);
+    expect(reached).toEqual([`${row} ${args}`]);
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  test("takes the table's mode, harness and model for a run that names no mode", async () => {
+    const { reached, notify } = await typed("fix it");
+    expect(reached).toEqual(["--harness=claude --model=model-a --mode=implement fix it"]);
     expect(notify).not.toHaveBeenCalled();
   });
 });
@@ -601,17 +615,17 @@ test("agy runs through the launcher and its proxy", async () => {
 });
 
 test("a harness without a proxy keeps its own binary", () => {
-  const devin = { binary: "devin", buildArgs: (_opts: unknown) => ["acp"] };
-  routeThroughLauncher({ devin }, { launcher: "/opt/launcher.js", proxies: { agy: "/opt/p.js" } });
-  expect([devin.binary, ...devin.buildArgs({})]).toEqual([
+  const agy = { binary: "agy", buildArgs: (_opts: unknown) => ["acp"] };
+  routeThroughLauncher({ agy }, { launcher: "/opt/launcher.js", proxies: { claude: "/opt/p.js" } });
+  expect([agy.binary, ...agy.buildArgs({})]).toEqual([
     process.execPath,
     "/opt/launcher.js",
-    "devin",
+    "agy",
     "acp",
   ]);
 });
 
-test("a package without devin logs an error and leaves agy unregistered", async () => {
+test("a package without devin logs an error and registers no delegation", async () => {
   await fs.writeFile(
     join(profileDir, "npm/node_modules/pi-harness-delegate/extensions/harnesses/registry.ts"),
     FAKE_REGISTRY.replace("devin:", "notDevin:"),
@@ -619,11 +633,8 @@ test("a package without devin logs an error and leaves agy unregistered", async 
   const log = vi.fn();
   const { tools } = await install(log, paths);
   expect(log).toHaveBeenCalledWith(expect.stringContaining("agy"));
-  await expect(
-    run(tools.get("delegate"), { task: "x", mode: "review" }, session("atlas")),
-  ).rejects.toThrow();
-  const { details } = await run(tools.get("delegate"), { task: "x" }, session("atlas"));
-  expect(details.command[0]).toBe(process.execPath);
+  expect(tools.has("delegate")).toBe(false);
+  expect(tools.has("delegate_modes")).toBe(false);
 });
 
 test("routing twice does not wrap twice", async () => {

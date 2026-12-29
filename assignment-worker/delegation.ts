@@ -6,7 +6,8 @@ export interface DelegatePlan {
   effort: Effort;
 }
 
-const WORKER_HARNESSES: readonly string[] = ["claude", "agy"];
+/** The only harnesses a worker may run; the lifecycle table never names another. */
+export const WORKER_HARNESSES: readonly string[] = ["claude", "agy"];
 
 type Row = { harness: HarnessName; model: string };
 
