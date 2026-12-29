@@ -704,6 +704,54 @@ test("a hold does not exempt the next open TODO from the no-report block", async
   expect(h.state.assignment.blocker).toBe("no_report_blocker 2\n\nno_report_blocker body");
 });
 
+test("a held TODO with no Manager mail since the hold is neither reminded nor blocked", async () => {
+  const h = harness(2);
+  await h.begin();
+  await holdFirstTodo(h);
+  await h.coordinator.agentIdle();
+  await h.coordinator.agentIdle();
+  expect(h.sessions.remind).not.toHaveBeenCalled();
+  expect(h.assignments.block).not.toHaveBeenCalled();
+});
+
+test("Manager mail to a held worker earns one reminder, then no block on later idles", async () => {
+  const h = harness(2);
+  await h.begin();
+  await holdFirstTodo(h);
+  await h.coordinator.managerMailArrived();
+  await h.coordinator.agentIdle();
+  expect(h.sessions.remind).toHaveBeenCalledTimes(1);
+  await h.coordinator.agentIdle();
+  await h.coordinator.agentIdle();
+  expect(h.sessions.remind).toHaveBeenCalledTimes(1);
+  expect(h.assignments.block).not.toHaveBeenCalled();
+  expect(h.state.assignment.status).toBe("in_process");
+});
+
+test("a new held report clears the reminder owed for earlier Manager mail", async () => {
+  const h = harness(2);
+  await h.begin();
+  await holdFirstTodo(h);
+  await h.coordinator.managerMailArrived();
+  await holdFirstTodo(h);
+  await h.coordinator.agentIdle();
+  expect(h.sessions.remind).not.toHaveBeenCalled();
+  expect(h.assignments.block).not.toHaveBeenCalled();
+});
+
+test("each later Manager mail earns one more reminder to a held worker", async () => {
+  const h = harness(2);
+  await h.begin();
+  await holdFirstTodo(h);
+  await h.coordinator.managerMailArrived();
+  await h.coordinator.agentIdle();
+  await h.coordinator.managerMailArrived();
+  await h.coordinator.agentIdle();
+  await h.coordinator.agentIdle();
+  expect(h.sessions.remind).toHaveBeenCalledTimes(2);
+  expect(h.assignments.block).not.toHaveBeenCalled();
+});
+
 /** What a stopped worker process leaves behind: a claimed assignment with its first TODO started. */
 function leftByStoppedWorker(
   h: ReturnType<typeof harness>,

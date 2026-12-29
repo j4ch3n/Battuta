@@ -41,6 +41,8 @@ export function createCoordinator(options: CoordinatorOptions): Coordinator {
     stopped = false;
   let binding: Binding | undefined, current: TodoRow | undefined, workspace: Workspace | undefined;
   let reminded = false;
+  // Idle reminders owed to a held TODO: one per Manager mail that arrived since the hold.
+  let managerAllowance = 0;
   let todoCount = 0;
   // True until this process has either looked for a held TODO left behind or restored a binding.
   let startup = true;
@@ -231,6 +233,7 @@ export function createCoordinator(options: CoordinatorOptions): Coordinator {
     current = todo;
     todoCount = detail.todos.filter((row) => row.status !== "cancelled").length;
     reminded = false;
+    managerAllowance = 0;
     phase = "executing";
     sessions.runTodo({ ...binding }, structuredClone(todo), detail, ready);
   }
@@ -281,6 +284,7 @@ export function createCoordinator(options: CoordinatorOptions): Coordinator {
     if (report.outcome === "held") {
       current = stored.todo;
       phase = "executing";
+      managerAllowance = 0;
     } else if (report.outcome === "blocked") await deliver(await assignments.get(binding));
     else await advance();
   }
@@ -448,13 +452,25 @@ export function createCoordinator(options: CoordinatorOptions): Coordinator {
         return true;
       });
     },
+    managerMailArrived() {
+      return serial(() => {
+        if (stopped || !binding || !current) return Promise.resolve();
+        managerAllowance++;
+        return Promise.resolve();
+      });
+    },
     agentIdle() {
       return serial(async () => {
         if (stopped || phase !== "executing" || !binding || !current) return;
         if (runs?.isRunActive() || sessions.hasPendingMessages() || asks?.waiting) return;
-        // A held TODO is waiting for the Manager on purpose, not missing a report.
-        if (current.held_for) return;
         const values = { position: String(current.position), assignment_id: binding.assignment_id };
+        // A held TODO is waiting for the Manager on purpose: never blocked, reminded once per Manager mail.
+        if (current.held_for) {
+          if (managerAllowance === 0) return;
+          managerAllowance--;
+          sessions.remind(messageText(fill(settings.messages.idle_reminder, values)));
+          return;
+        }
         if (!reminded) {
           reminded = true;
           sessions.remind(messageText(fill(settings.messages.idle_reminder, values)));
