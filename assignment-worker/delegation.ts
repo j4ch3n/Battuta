@@ -6,10 +6,13 @@ export interface DelegatePlan {
   effort: Effort;
 }
 
+/** The only harnesses a worker may run; the lifecycle table never names another. */
+export const WORKER_HARNESSES: readonly string[] = ["claude", "agy"];
+
 type Row = { harness: HarnessName; model: string };
 
 /** The worker type's rows of delegate.models, by mode; undefined when the type does not delegate. */
-function rowsFor(settings: DelegateSettings, workerType: WorkerType) {
+export function rowsFor(settings: DelegateSettings, workerType: WorkerType) {
   return (settings.models as Partial<Record<WorkerType, Record<string, Row>>>)[workerType];
 }
 
@@ -26,6 +29,10 @@ export function delegatePlan(
   if (!row)
     throw new Error(
       `Delegation cannot start: ${workerType} workers have no "${mode}" mode in delegate.models; use one of: ${Object.keys(rows).join(", ")}.`,
+    );
+  if (!WORKER_HARNESSES.includes(row.harness))
+    throw new Error(
+      `Delegation cannot start: the "${mode}" row names harness "${row.harness}"; workers run only ${WORKER_HARNESSES.join(" or ")}.`,
     );
   return {
     harness: row.harness,

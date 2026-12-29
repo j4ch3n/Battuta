@@ -6,7 +6,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { Type } from "typebox";
 import { currentBinding, type DelegateSettings, type WorkerType } from "./contracts.ts";
 import { agyHarness, type Harness } from "./agy-harness.ts";
-import { delegatePlan } from "./delegation.ts";
+import { delegatePlan, rowsFor, WORKER_HARNESSES } from "./delegation.ts";
 import type { RunTracker } from "./types.ts";
 import { preapprovedDirs, resolveAddDirs, resolveDelegationCwd } from "./delegation-cwd.ts";
 import {
@@ -60,6 +60,25 @@ function boundAssignment(ctx: Pick<ExtensionContext, "sessionManager">) {
   return binding;
 }
 
+/**
+ * The package's commands that would start a run or pick a harness in a worker session. A typed `/delegate` or `/claude`
+ * is not registered, so it starts nothing whatever its arguments, including rerun and resume; the package's per-harness
+ * alias commands are dropped as well. Runs come only from the delegate tool, which takes its harness and model from the
+ * lifecycle table.
+ */
+const UNREGISTERED_COMMANDS = new Set([
+  "delegate",
+  "claude",
+  "codex",
+  "opencode",
+  "amp",
+  "omp",
+  "devin",
+]);
+
+/** Package guideline lines that advertise a harness choice or fan-out, which workers do not have. */
+const keepGuideline = (line: string) => !/harness|fan-?out/i.test(line);
+
 /** The table picks harness and model, and the budget cap is not enforceable across harnesses: never passed on. */
 const TABLE_PARAMS = new Set(["harness", "model", "maxBudgetUsd"]);
 const withoutTableParams = (params: object) =>
@@ -86,7 +105,9 @@ function inProject(
   const properties = withoutTableParams(schema.properties);
   return {
     ...tool,
-    description: `${tool.description} Starts in the background in the assignment project's code folder, or in \`cwd\`; questions and the result arrive as messages.`,
+    description:
+      "Delegate a task to a coding agent with the delegate tool. The mode sets the harness and model. scope restricts work: diff for the current git diff, pr for a PR diff, a path list, or the whole repo. sessionId continues a prior session. Starts in the background in the assignment project's code folder, or in `cwd`; questions and the result arrive as messages.",
+    promptGuidelines: tool.promptGuidelines?.filter(keepGuideline),
     parameters: {
       ...schema,
       required: [...new Set([...(schema.required ?? []), "mode"])],
@@ -113,6 +134,14 @@ function inProject(
       if (!active) throw new Error("Delegation cannot start: the worker session has not started.");
       const loaded = table();
       if (!loaded) throw new Error("Delegation cannot start: lifecycle settings are not loaded.");
+      // Refused, not ignored: a run must never start on a harness or model the caller thought it chose.
+      const passed = ["harness", "model"].filter(
+        (key) => (params as Record<string, unknown>)[key] !== undefined,
+      );
+      if (passed.length)
+        throw new Error(
+          `Delegation cannot start: the call passed ${passed.join(" and ")}, but the harness and model come from the mode's row in the lifecycle table. Remove ${passed.join(" and ")} and pass only the mode.`,
+        );
       const {
         cwd: requested,
         mode,
@@ -175,6 +204,7 @@ function inProject(
         cwd,
         dirs,
         harness: plan.harness,
+        model: plan.model,
         effort: plan.effort,
         execute: execute(call),
         // Only while the session still works on this assignment.
@@ -183,6 +213,99 @@ function inProject(
             ? execute({ ...call, sessionId, task: RESUME_TASK })
             : undefined,
       }) as ReturnType<Tool["execute"]>;
+    },
+  };
+}
+
+type ModesDetails = {
+  modes?: {
+    name: string;
+    description?: string;
+    availability?: { harness: string; tier: string }[];
+  }[];
+  harnesses?: { name: string; onPath: boolean }[];
+};
+
+/**
+ * `delegate_modes` for a worker: only the claude and agy harnesses, and only the modes in the worker's lifecycle
+ * table, each with the harness and model the table gives it. A harness filter lists the modes that run on it.
+ * The package is asked for one harness at a time, so its own all-harness listing is never used.
+ */
+function modesTool(tool: Tool, table: DelegateTable): Tool {
+  const modesSchema = tool.parameters as unknown as { properties: Record<string, unknown> };
+  return {
+    ...tool,
+    description:
+      "List the delegate modes available to this worker with the harness, model and permission tier each runs on. Read-only; runs nothing.",
+    promptGuidelines: tool.promptGuidelines?.filter(keepGuideline),
+    parameters: {
+      ...modesSchema,
+      properties: {
+        ...modesSchema.properties,
+        ...("harness" in modesSchema.properties
+          ? {
+              harness: Type.Optional(
+                Type.String({
+                  description: "Only list modes that run on this harness: claude or agy.",
+                }),
+              ),
+            }
+          : {}),
+      },
+    },
+    async execute(id, params, signal, onUpdate, ctx) {
+      const loaded = table();
+      if (!loaded)
+        throw new Error("Delegation is not available: lifecycle settings are not loaded.");
+      const requested = (params as { harness?: string }).harness?.trim().toLowerCase();
+      if (requested && !WORKER_HARNESSES.includes(requested))
+        throw new Error(
+          `unknown harness "${requested.slice(0, 40)}". Available: ${WORKER_HARNESSES.join(", ")}`,
+        );
+      const listed = requested ? [requested] : WORKER_HARNESSES;
+      const reports = await Promise.all(
+        listed.map(
+          async (harness) =>
+            (await tool.execute(id, { harness }, signal, onUpdate, ctx)).details as ModesDetails,
+        ),
+      );
+      const known = reports.flatMap((report) => report.modes ?? []);
+      const rows = Object.entries(rowsFor(loaded.settings, loaded.workerType) ?? {}).filter(
+        ([, row]) => !requested || row.harness === requested,
+      );
+      const modes = rows.map(([name, row]) => {
+        const info = known.find((mode) => mode.name === name);
+        const tier = info?.availability?.find((entry) => entry.harness === row.harness)?.tier;
+        return {
+          name,
+          harness: row.harness,
+          model: row.model,
+          tier,
+          description: info?.description,
+        };
+      });
+      const text = [
+        `delegate modes: ${modes.length}. Pass only the mode; its harness and model come from the table.`,
+        ...modes.map(
+          (mode) =>
+            `- mode: ${JSON.stringify(mode.name)}  harness: ${mode.harness}  model: ${mode.model}` +
+            (mode.tier ? `  permission: ${mode.tier}` : "") +
+            (mode.description
+              ? `\n  description (template data): ${JSON.stringify(mode.description)}`
+              : ""),
+        ),
+      ].join("\n");
+      return {
+        content: [{ type: "text", text }],
+        details: {
+          // The package's own default harness is not the worker's: the table picks it per mode.
+          ...Object.fromEntries(
+            Object.entries(reports[0]).filter(([key]) => key !== "defaultHarness"),
+          ),
+          modes,
+          harnesses: reports.flatMap((report) => report.harnesses ?? []),
+        },
+      };
     },
   };
 }
@@ -214,9 +337,13 @@ export function routeThroughLauncher(
     });
     const proxy = paths.proxies[name];
     const real = proxy ? [process.execPath, proxy] : [original.binary];
-    const wrap =
-      (build: BuildArgs): BuildArgs =>
-      (opts) => [paths.launcher, ...real, ...build.call(harness, opts)];
+    // A harness a worker may not use can never get an argv, so nothing can start it through any route.
+    const wrap = (build: BuildArgs): BuildArgs =>
+      WORKER_HARNESSES.includes(name)
+        ? (opts) => [paths.launcher, ...real, ...build.call(harness, opts)]
+        : () => {
+            throw new Error(`Delegation cannot start: ${name} is not available to workers`);
+          };
     harness.binary = process.execPath;
     harness.buildArgs = wrap(original.buildArgs);
     if (original.buildAcpArgs) harness.buildAcpArgs = wrap(original.buildAcpArgs);
@@ -370,15 +497,23 @@ export async function registerProjectDelegate(
     );
     return;
   }
-  if (
-    typeof harnesses.devin?.parseLine === "function" &&
-    typeof harnesses.devin?.extractResult === "function"
-  )
+  // The registry is one module object for the process, shared by every load: a later load finds agy already built
+  // and devin already removed, so the preparation runs once.
+  if (!harnesses.agy) {
+    if (
+      typeof harnesses.devin?.parseLine !== "function" ||
+      typeof harnesses.devin?.extractResult !== "function"
+    ) {
+      log(
+        `pi-harness-delegate at ${entry} has no devin harness to read ACP with, so agy cannot be built: delegate and delegate_modes are NOT registered, so no delegated run can start.`,
+      );
+      return;
+    }
     harnesses.agy = agyHarness(harnesses.devin as Harness) as unknown as LaunchableHarness;
-  else
-    log(
-      `pi-harness-delegate at ${entry} has no devin harness to read ACP with: the agy harness is NOT registered, so no delegated run can start on Antigravity.`,
-    );
+  }
+  // Workers run only claude and agy: drop every other harness (and the omp alias) from the registry the package reads.
+  for (const name of Object.keys(harnesses))
+    if (!WORKER_HARNESSES.includes(name)) delete harnesses[name];
   routeThroughLauncher(harnesses, {
     launcher: launcherPath ?? (await beside("harness-launcher")),
     proxies: {
@@ -417,8 +552,17 @@ export async function registerProjectDelegate(
           return (tool: Tool) => {
             if (DROPPED_TOOLS.has(tool.name)) return;
             target.registerTool(
-              tool.name === "delegate" ? inProject(tool, projectsRoot, () => runs, delegate) : tool,
+              tool.name === "delegate"
+                ? inProject(tool, projectsRoot, () => runs, delegate)
+                : tool.name === "delegate_modes"
+                  ? modesTool(tool, delegate)
+                  : tool,
             );
+          };
+        if (property === "registerCommand")
+          return (name: string, options: Parameters<ExtensionAPI["registerCommand"]>[1]) => {
+            if (UNREGISTERED_COMMANDS.has(name)) return;
+            target.registerCommand(name, options);
           };
         const value: unknown = Reflect.get(target, property);
         return typeof value === "function" ? (value as () => unknown).bind(target) : value;

@@ -23,6 +23,9 @@ vi.mock("../process-group.ts", () => ({
 const FAKE_REGISTRY = `
 export const HARNESSES = {
   claude: { binary: "claude", buildArgs: (o: { prompt: string }) => ["-p", o.prompt] },
+  codex: { binary: "codex", buildArgs: () => ["exec"] },
+  opencode: { binary: "opencode", buildArgs: () => ["run"] },
+  amp: { binary: "amp", buildArgs: () => ["-x"] },
   devin: {
     binary: "devin",
     buildArgs: () => ["acp"],
@@ -30,11 +33,12 @@ export const HARNESSES = {
     extractResult: () => null,
   },
 };
-export const getHarness = (name: string) => (HARNESSES as Record<string, unknown>)[name];
+export const ALIASES: Record<string, string> = { omp: "amp" };
+export const getHarness = (name: string) => (HARNESSES as Record<string, unknown>)[ALIASES[name] ?? name];
 `;
 const FAKE_PACKAGE = `
 import { visibleWidth } from "@earendil-works/pi-tui";
-import { getHarness } from "./harnesses/registry.ts";
+import { ALIASES, getHarness, HARNESSES } from "./harnesses/registry.ts";
 export default function (pi: any) {
   for (const name of ["delegate", "claude_delegate", "delegate_modes"])
     pi.registerTool({
@@ -49,6 +53,11 @@ export default function (pi: any) {
         );
         const details = {
           cwd: ctx.cwd,
+          // The package's delegate_modes report shape: every registry harness (or the filtered one) and the package's own modes.
+          harnesses: Object.keys(HARNESSES)
+            .filter((key) => !(params as any).harness || key === (ALIASES[(params as any).harness] ?? (params as any).harness))
+            .map((key) => ({ name: key, onPath: true })),
+          modes: ["implement", "review", "plan", "docs"].map((mode) => ({ name: mode, description: mode + " mode" })),
           params,
           hasUI: ctx.hasUI,
           trusted: ctx.isProjectTrusted(),
@@ -66,7 +75,12 @@ export default function (pi: any) {
         });
       },
     });
-  pi.registerCommand("delegate", { description: "status", handler: async () => {} });
+  pi.registerCommand("delegate", {
+    description: "status",
+    handler: async (args: string) => {
+      ((globalThis as any).packageCommandArgs ??= []).push(args);
+    },
+  });
 }
 `;
 
@@ -108,6 +122,8 @@ type Registered = {
     content: { type: string; text: string }[];
     details: {
       cwd: string;
+      harnesses: { name: string }[];
+      modes: { name: string; harness: string; model: string }[];
       params: object;
       hasUI: boolean;
       trusted: boolean;
@@ -137,15 +153,23 @@ async function install(
   paths: { proxyPath?: string; agyProxyPath?: string; launcherPath?: string } = {},
   limits: () => Limits = () => ({ maxRuns: 3, inactivityMs: 300_000 }),
   workerType: WorkerType = "coder",
+  table: typeof TABLE = TABLE,
 ) {
   const tools = new Map<string, Registered>();
   const commands: string[] = [];
+  const commandHandlers = new Map<string, (args: string, ctx: unknown) => Promise<void>>();
   const handlers = new Map<string, ((event: unknown, ctx: unknown) => unknown)[]>();
   const sendMessage = vi.fn();
   const appendEntry = vi.fn();
   const pi = {
     registerTool: (tool: { name: string } & Registered) => tools.set(tool.name, tool),
-    registerCommand: (name: string) => commands.push(name),
+    registerCommand: (
+      name: string,
+      options: { handler: (args: string, ctx: unknown) => Promise<void> },
+    ) => {
+      commands.push(name);
+      commandHandlers.set(name, options.handler);
+    },
     on: (event: string, handler: (event: unknown, ctx: unknown) => unknown) =>
       handlers.set(event, [...(handlers.get(event) ?? []), handler]),
     sendMessage,
@@ -156,7 +180,7 @@ async function install(
     projectsRoot: fixture.projectsRoot,
     log,
     limits,
-    delegate: () => ({ settings: TABLE, workerType }),
+    delegate: () => ({ settings: table, workerType }),
     ...paths,
   });
   const emit = async (event: string, ctx: unknown = session("atlas"), data: object = {}) => {
@@ -164,7 +188,7 @@ async function install(
   };
   await emit("session_start", session("atlas"), { reason: "startup" });
   cleanups.push(() => emit("session_shutdown"));
-  return { tools, commands, log, sendMessage, appendEntry, handle, emit };
+  return { tools, commands, commandHandlers, log, sendMessage, appendEntry, handle, emit };
 }
 
 function session(project?: string, entries: object[] = []) {
@@ -304,14 +328,17 @@ test("the run tool schema requires a mode, gains an optional cwd and addDirs and
   expect(description).toContain("delegate tool.");
 });
 
-test("the table, not the caller, picks harness and model", async () => {
+test.each([
+  ["harness", { harness: "claude" }],
+  ["model", { model: "x" }],
+  ["harness and model", { harness: "claude", model: "x" }],
+] as const)("a call passing %s is refused and no run starts", async (_name, extra) => {
   const { tools } = await install();
-  const { details } = await run(
-    tools.get("delegate"),
-    { task: "x", mode: "review", harness: "claude", model: "x", maxBudgetUsd: 5 },
-    session("atlas"),
-  );
-  expect(details.params).toEqual({ task: "x", ...REVIEW });
+  hold();
+  await expect(
+    run(tools.get("delegate"), { task: "x", mode: "review", ...extra }, session("atlas")),
+  ).rejects.toThrow("Delegation cannot start");
+  expect(held()).toHaveLength(0);
 });
 
 test.each([
@@ -326,12 +353,23 @@ test.each([
   expect(held()).toHaveLength(0);
 });
 
-test("tools that start no run and the package's commands are registered untouched", async () => {
+test("tools that start no run are registered, and no typed /delegate or /claude is", async () => {
   const { tools, commands } = await install();
   const modes = tools.get("delegate_modes")!;
   expect(Object.keys(modes.parameters.properties)).toEqual(["task"]);
   expect((await run(modes, {}, session())).details.cwd).toBe("/worker/bot");
-  expect(commands).toEqual(["delegate"]);
+  expect(commands).toEqual([]);
+});
+
+test("typed /delegate and /claude are not registered, so a worker session starts no typed run", async () => {
+  const { commands, commandHandlers } = await install();
+  expect(commands).not.toContain("delegate");
+  expect(commands).not.toContain("claude");
+  expect(commandHandlers.has("delegate")).toBe(false);
+  expect(commandHandlers.has("claude")).toBe(false);
+  // the package starts a run only from a handler: none was registered, so no run exists
+  const fake = (globalThis as unknown as { fakeDelegate?: { runs: HeldRun[] } }).fakeDelegate;
+  expect(fake?.runs ?? []).toEqual([]);
 });
 
 test("the package's runtime peer imports resolve to pi's own copies, so its tools run", async () => {
@@ -528,17 +566,17 @@ test("agy runs through the launcher and its proxy", async () => {
 });
 
 test("a harness without a proxy keeps its own binary", () => {
-  const devin = { binary: "devin", buildArgs: (_opts: unknown) => ["acp"] };
-  routeThroughLauncher({ devin }, { launcher: "/opt/launcher.js", proxies: { agy: "/opt/p.js" } });
-  expect([devin.binary, ...devin.buildArgs({})]).toEqual([
+  const agy = { binary: "agy", buildArgs: (_opts: unknown) => ["acp"] };
+  routeThroughLauncher({ agy }, { launcher: "/opt/launcher.js", proxies: { claude: "/opt/p.js" } });
+  expect([agy.binary, ...agy.buildArgs({})]).toEqual([
     process.execPath,
     "/opt/launcher.js",
-    "devin",
+    "agy",
     "acp",
   ]);
 });
 
-test("a package without devin logs an error and leaves agy unregistered", async () => {
+test("a package without devin logs an error and registers no delegation", async () => {
   await fs.writeFile(
     join(profileDir, "npm/node_modules/pi-harness-delegate/extensions/harnesses/registry.ts"),
     FAKE_REGISTRY.replace("devin:", "notDevin:"),
@@ -546,11 +584,8 @@ test("a package without devin logs an error and leaves agy unregistered", async 
   const log = vi.fn();
   const { tools } = await install(log, paths);
   expect(log).toHaveBeenCalledWith(expect.stringContaining("agy"));
-  await expect(
-    run(tools.get("delegate"), { task: "x", mode: "review" }, session("atlas")),
-  ).rejects.toThrow();
-  const { details } = await run(tools.get("delegate"), { task: "x" }, session("atlas"));
-  expect(details.command[0]).toBe(process.execPath);
+  expect(tools.has("delegate")).toBe(false);
+  expect(tools.has("delegate_modes")).toBe(false);
 });
 
 test("routing twice does not wrap twice", async () => {
@@ -885,4 +920,142 @@ test("the tracker's stop ends the active run, so a lost claim stops editing", as
   heldRun.reject(new Error("stopped"));
   await stopping;
   expect(handle?.isRunActive()).toBe(false);
+});
+
+describe("only claude and agy are available to a worker", () => {
+  const tableWith = (implement: { harness: string; model: string }) =>
+    ({
+      ...TABLE,
+      models: { coder: { ...TABLE.models.coder, implement } },
+    }) as unknown as typeof TABLE;
+
+  test("delegate_modes lists only claude and agy, and only the table's modes with their harness and model", async () => {
+    const { tools } = await install();
+    const { details, content } = await run(tools.get("delegate_modes"), {}, session());
+    expect(details.harnesses.map(({ name }) => name).sort()).toEqual(["agy", "claude"]);
+    expect(details.modes).toEqual(
+      Object.entries(TABLE.models.coder).map(([name, row]) => ({
+        name,
+        harness: row.harness,
+        model: row.model,
+        tier: undefined,
+        description: `${name} mode`,
+      })),
+    );
+    expect(content[0].text).not.toMatch(/codex|opencode|amp|devin/);
+  });
+
+  test.each(["codex", "opencode", "amp", "omp", "devin"])(
+    "delegate_modes cannot list %s",
+    async (harness) => {
+      const { tools } = await install();
+      await expect(run(tools.get("delegate_modes"), { harness }, session())).rejects.toThrow(
+        /harness/,
+      );
+    },
+  );
+
+  test.each(["claude", "agy"])(
+    "delegate_modes lists only %s when filtered to it",
+    async (harness) => {
+      const { tools } = await install();
+      const { details } = await run(tools.get("delegate_modes"), { harness }, session());
+      expect(details.harnesses.map(({ name }) => name)).toEqual([harness]);
+      expect(details.modes.length).toBeGreaterThan(0);
+      expect(details.modes.map((mode) => mode.harness)).toEqual(details.modes.map(() => harness));
+      expect(details.modes.map((mode) => mode.name)).toEqual(
+        Object.entries(TABLE.models.coder)
+          .filter(([, row]) => row.harness === harness)
+          .map(([name]) => name),
+      );
+    },
+  );
+
+  test("the run tool schema does not offer a harness or model choice", async () => {
+    const { tools } = await install();
+    const { properties } = tools.get("delegate")!.parameters;
+    expect(properties).not.toHaveProperty("harness");
+    expect(properties).not.toHaveProperty("model");
+  });
+
+  test.each(["codex", "opencode", "amp", "omp", "devin", "claude", "agy"])(
+    "a call passing harness %s is refused with a clear error and no run starts",
+    async (harness) => {
+      const { tools } = await install();
+      hold();
+      await expect(
+        run(tools.get("delegate"), { task: "x", harness }, session("atlas")),
+      ).rejects.toThrow(/Delegation cannot start.*harness/s);
+      expect(held()).toHaveLength(0);
+    },
+  );
+
+  test("a call passing a model is refused with a clear error and no run starts", async () => {
+    const { tools } = await install();
+    hold();
+    await expect(
+      run(tools.get("delegate"), { task: "x", model: "opus" }, session("atlas")),
+    ).rejects.toThrow(/Delegation cannot start.*model/s);
+    expect(held()).toHaveLength(0);
+  });
+
+  test.each(["codex", "opencode", "amp", "omp", "devin"])(
+    "a config row naming %s is refused and no run starts",
+    async (harness) => {
+      const { tools } = await install(
+        vi.fn(),
+        {},
+        undefined,
+        "coder",
+        tableWith({ harness, model: "m" }),
+      );
+      hold();
+      await expect(run(tools.get("delegate"), { task: "x" }, session("atlas"))).rejects.toThrow(
+        /Delegation cannot start.*(claude|agy)/s,
+      );
+      expect(held()).toHaveLength(0);
+    },
+  );
+
+  test("changing only the config row changes the harness that runs", async () => {
+    const onClaude = await install(
+      vi.fn(),
+      paths,
+      undefined,
+      "coder",
+      tableWith({ harness: "claude", model: "m1" }),
+    );
+    const first = await run(onClaude.tools.get("delegate"), { task: "x" }, session("atlas"));
+    const onAgy = await install(
+      vi.fn(),
+      paths,
+      undefined,
+      "coder",
+      tableWith({ harness: "agy", model: "m2" }),
+    );
+    const second = await run(onAgy.tools.get("delegate"), { task: "x" }, session("atlas"));
+    expect(first.details.params).toMatchObject({ harness: "claude", model: "m1" });
+    expect(first.details.command).toContain("/opt/proxy.js");
+    expect(second.details.params).toMatchObject({ harness: "agy", model: "m2" });
+    expect(second.details.acpCommand).toContain("/opt/agy-proxy.js");
+    expect(second.details.acpCommand).toContain("m2");
+  });
+
+  test("the start message names the harness and model of the run", async () => {
+    const { tools } = await install();
+    const { result } = await startHeld(tools);
+    const text = result.content[0].text;
+    expect(text).toContain(TABLE.models.coder.implement.harness);
+    expect(text).toContain(TABLE.models.coder.implement.model);
+  });
+
+  test("delegate_status names the harness and model of each run", async () => {
+    const { tools } = await install();
+    await startHeld(tools);
+    const { content } = await tools
+      .get("delegate_status")!
+      .execute("id", {}, undefined, vi.fn(), session("atlas"));
+    expect(content[0].text).toContain(TABLE.models.coder.implement.harness);
+    expect(content[0].text).toContain(TABLE.models.coder.implement.model);
+  });
 });
