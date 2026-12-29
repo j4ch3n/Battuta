@@ -4,6 +4,7 @@ import hashlib
 import json
 import sqlite3
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -18,9 +19,12 @@ from .deploy import (
     app_build,
     cloudflare_credentials_from_env,
     database_name,
+    delete_app_bucket,
     delete_app_database,
     deploy_app_version,
+    ensure_app_bucket,
     ensure_app_database,
+    storage_bucket_name,
     teardown_app,
 )
 from .gateways import check_visibility, load_gateways
@@ -56,11 +60,18 @@ class ArtifactGroup(click.Group):
             else:
                 code, status = "INVALID_INPUT", 2
             message = exc.format_message() if isinstance(exc, click.ClickException) else str(exc)
+            message += getattr(exc, "deletion_warning", "")
             if "--json" in args:
                 click.echo(json.dumps({"ok": False, "error": {"code": code, "message": message}}))
             else:
                 click.echo(f"Error: {message}", err=True)
             raise SystemExit(status) from exc
+        except Exception as exc:
+            # Not a handled type: the traceback and exit status stay as they are; the deletion warning is not lost.
+            warning = getattr(exc, "deletion_warning", "")
+            if warning:
+                click.echo(warning.strip(), err=True)
+            raise
 
 
 @click.group(cls=ArtifactGroup)
@@ -119,13 +130,62 @@ def cloudflare_client(settings):
     return Cloudflare(api_token=settings.api_token)
 
 
-def teardown_apps(apps, *, delete_data=False) -> list[dict]:
+def deletion_warning(deleted_apps: list[str]) -> str:
+    return f"\nPartial deletion: the files were deleted and cannot be restored for app(s): {', '.join(deleted_apps)}."
+
+
+class RunState:
+    """What one run has done so far: buckets removed, kept stores, and version-copy cleanup once it is known."""
+
+    def __init__(self):
+        self.deleted_apps: list[str] = []
+        self.kept: list[dict] = []
+        self.kept_buckets: list[dict] = []
+        self.cleanup = None
+
+    def warnings(self) -> str:
+        text = deletion_warning(self.deleted_apps) if self.deleted_apps else ""
+        if self.cleanup is not None:
+            text += cleanup_warning(self.cleanup)
+        return text + kept_message(self.kept, self.kept_buckets)
+
+
+@contextmanager
+def file_deletions():
+    """The one tracker for a run: every failure after a teardown or a registration commit says what was kept or deleted.
+
+    The caller yields the RunState: teardown_apps appends each app whose bucket was removed to run.deleted_apps, and the
+    caller sets run.kept, run.kept_buckets and run.cleanup as they become known. Every error keeps its class and exit
+    code. ArtifactError carries the warnings in its args; other errors carry them in `deletion_warning`, which
+    ArtifactGroup.main appends to the message it prints, or writes to stderr when it does not handle the error type.
+    """
+    run = RunState()
+    try:
+        yield run
+    except ArtifactError as exc:
+        text = run.warnings()
+        if text:
+            exc.args = (f"{exc}{text}",)
+        raise
+    except Exception as exc:
+        text = run.warnings()
+        if text:
+            exc.deletion_warning = text
+        raise
+
+
+def teardown_apps(apps, *, deleted_apps: list[str], delete_data=False, project=None) -> tuple[list[dict], list[dict]]:
     """Tear down every app before any registry record is removed; a failed teardown raises and keeps them all.
 
-    Databases are kept unless delete_data; the kept ones are returned as {name, id} for the report.
+    Per app: the Worker and its routes first; then, only with delete_data, the file bucket is emptied and removed;
+    then the D1 database. Databases and file buckets are kept unless delete_data; the kept ones are returned as
+    ({name, id} databases, {name} buckets) for the report. A failed bucket step raises a partial-deletion error.
+    With `project`, delete_data empties and removes only the file buckets of apps that project owns: another
+    project's app (only sourced under this checkout) keeps its bucket and files, reported with its `owner`.
+    Each app whose bucket was removed is appended to `deleted_apps` (see file_deletions).
     """
     if not apps:
-        return []
+        return [], []
     try:
         credentials = cloudflare_credentials_from_env()
     except DeployFailed as exc:
@@ -133,22 +193,38 @@ def teardown_apps(apps, *, delete_data=False) -> list[dict]:
     client = cloudflare_client(credentials)
     private_host = (urlsplit(private_base_url()).hostname or "") if any(not app["is_public"] for app in apps) else ""
     domain = public_domain() if any(app["is_public"] for app in apps) else ""
-    kept = []
+    kept, kept_buckets = [], []
     for app in apps:
         teardown_app(app, private_host=private_host, public_domain=domain, credentials=credentials, client=client)
+        if app["has_storage"]:
+            bucket = storage_bucket_name(app["id"])
+            foreign = {"owner": app["project"]} if project is not None and app["project"] != project else {}
+            if delete_data and not foreign:
+                delete_app_bucket(client, credentials, bucket)
+                deleted_apps.append(app["slug"])
+            else:
+                kept_buckets.append({"name": bucket, **foreign})
         if app["has_database"] and app["d1_database_id"]:
             if delete_data:
                 delete_app_database(client, credentials, app["d1_database_id"])
             else:
                 kept.append({"name": database_name(app["slug"]), "id": app["d1_database_id"]})
-    return kept
+    return kept, kept_buckets
 
 
-def kept_message(kept: list[dict]) -> str:
-    if not kept:
-        return ""
-    names = ", ".join(f"{item['name']} ({item['id']})" for item in kept)
-    return f"\nKept D1 database(s): {names}. Pass --delete-data to delete them."
+def kept_message(kept: list[dict], kept_buckets: list[dict] = ()) -> str:
+    message = ""
+    if kept:
+        names = ", ".join(f"{item['name']} ({item['id']})" for item in kept)
+        message += f"\nKept D1 database(s): {names}. Pass --delete-data to delete them."
+    own = [item["name"] for item in kept_buckets if "owner" not in item]
+    if own:
+        message += f"\nKept R2 file bucket(s) and their files: {', '.join(own)}. Pass --delete-data to delete them."
+    foreign = [f"{item['name']} (owned by {item['owner']})" for item in kept_buckets if "owner" in item]
+    if foreign:
+        message += (f"\nKept R2 file bucket(s) and their files owned by another project, even with --delete-data: "
+                    f"{', '.join(foreign)}. Deregister the owning project to delete them.")
+    return message
 
 
 def public_client():
@@ -160,14 +236,6 @@ def public_client():
 def resync(store):
     settings, client = public_client()
     return sync_public(store, settings, client)
-
-
-def resync_after_withdraw(store, cleanup, settings, client):
-    """Registration is already removed; a failed sync still reports which version copies were left behind."""
-    try:
-        return sync_public(store, settings, client)
-    except PublicSyncFailed as exc:
-        raise PublicSyncFailed(f"{exc}{cleanup_warning(cleanup)}") from exc
 
 
 def target_slug(store, project, artifact, slug) -> str:
@@ -241,9 +309,11 @@ def setup(ctx, json_output):
               help="Shared gateway the private app binds; repeat for each gateway. Requires --kind app.")
 @click.option("--subdomain", help="Public host label for an app; requires --kind app.")
 @click.option("--database", is_flag=True, help="Give the app a D1 database and migrations/ folder; requires --kind app.")
+@click.option("--storage", is_flag=True, help="Give the app its own R2 file bucket (off by default); requires --kind app.")
 @json_option
 @click.pass_context
-def init(ctx, name, project, slug, vendors, title, description, kind, gateways, subdomain, database, json_output):
+def init(ctx, name, project, slug, vendors, title, description, kind, gateways, subdomain, database, storage,
+         json_output):
     """Initialize a vendor-selected HTML starter or an app as a private draft."""
     from .bundles import app_worker_name, initialize
     slug = slug or name
@@ -256,13 +326,15 @@ def init(ctx, name, project, slug, vendors, title, description, kind, gateways, 
             raise click.UsageError("--subdomain requires --kind app.")
         if database:
             raise click.UsageError("--database requires --kind app.")
+        if storage:
+            raise click.UsageError("--storage requires --kind app.")
     if subdomain is not None:
         validate_subdomain(subdomain)
         settings, client = public_client()
         check_host(settings, client, subdomain, owner=app_worker_name(slug))
     output(ctx, json_output, **initialize(registry(), project=project, name=name, slug=slug, vendors=vendors,
                                           title=title, description=description, kind=kind, gateways=gateways,
-                                          subdomain=subdomain, database=database))
+                                          subdomain=subdomain, database=database, storage=storage))
 
 
 @main.command()
@@ -370,6 +442,9 @@ def publish_app(ctx, store, current, *, make_public, make_private, subdomain, ex
             # Found by name or created, then recorded; migrations run in the deploy before the Worker goes live.
             database_id = ensure_app_database(cloudflare_client(credentials), credentials, current["slug"])
             store.set_database_id(current["slug"], database_id)
+        if current["has_storage"]:
+            # The deploy never creates the bucket (--provision=false); it must exist before the Worker goes live.
+            ensure_app_bucket(cloudflare_client(credentials), credentials, storage_bucket_name(current["id"]))
         deploy_app_version(current, number, Path(store.version(current["slug"], number)["root"]),
                            credentials=credentials, database_id=database_id)
     item = store.publish(current["slug"], expected_revision=current["revision"])
@@ -544,48 +619,53 @@ def show(ctx, slug, json_output):
 @main.command()
 @click.argument("slug")
 @click.option("--expected-revision", type=click.IntRange(min=1))
-@click.option("--delete-data", is_flag=True, help="Also delete the app's D1 database and its data.")
+@click.option("--delete-data", is_flag=True, help="Also delete the app's D1 database and its R2 file bucket with all their data.")
 @json_option
 @click.pass_context
 def deregister(ctx, slug, expected_revision, delete_data, json_output):
-    """Remove registration only; never delete source files. An app's database is kept unless --delete-data."""
+    """Remove registration only; never delete source files. An app's database and file bucket are kept unless --delete-data."""
     store = registry()
     item = store.get(slug)
-    kept = []
-    if item["kind"] == "app":
-        store._expect(item, expected_revision)
-        kept = teardown_apps([item], delete_data=delete_data)  # Torn down first: a failure keeps the registration.
-    settings = client = None
-    if item["is_public"]:
-        settings, client = public_client()  # Refused before removal when credentials are missing.
-    cleanup = store.deregister(slug, expected_revision=expected_revision)
-    if settings is not None:
-        resync_after_withdraw(store, cleanup, settings, client)
-    output(ctx, json_output, message=f"Deregistered {slug}; source files unchanged." + cleanup_warning(cleanup)
-           + kept_message(kept), version_cleanup=cleanup.as_dict(), databases_kept=kept)
+    with file_deletions() as run:
+        if item["kind"] == "app":
+            store._expect(item, expected_revision)
+            run.kept, run.kept_buckets = teardown_apps([item], deleted_apps=run.deleted_apps, delete_data=delete_data,
+                                                       project=item["project"])  # Torn down first: a failure keeps the registration.
+        settings = client = None
+        if item["is_public"]:
+            settings, client = public_client()  # Refused before removal when credentials are missing.
+        run.cleanup = store.deregister(slug, expected_revision=expected_revision)
+        if settings is not None:
+            sync_public(store, settings, client)
+    output(ctx, json_output, message=f"Deregistered {slug}; source files unchanged." + cleanup_warning(run.cleanup)
+           + kept_message(run.kept, run.kept_buckets), version_cleanup=run.cleanup.as_dict(), databases_kept=run.kept,
+           buckets_kept=run.kept_buckets)
 
 
 @main.command("deregister-project")
 @click.argument("project")
-@click.option("--delete-data", is_flag=True, help="Also delete each app's D1 database and its data.")
+@click.option("--delete-data", is_flag=True, help="Also delete each app's D1 database and R2 file bucket with all their data.")
 @json_option
 @click.pass_context
 def deregister_project(ctx, project, delete_data, json_output):
-    """Withdraw all artifacts owned by a registered project. App databases are kept unless --delete-data."""
+    """Withdraw all artifacts owned by a registered project. App databases and file buckets are kept unless --delete-data."""
     from battuta_project.registry import ProjectRegistry
 
     root = ProjectRegistry().load(project).root
     store = registry()
-    kept = teardown_apps(store.project_apps(project, root), delete_data=delete_data)  # Before any record is removed.
-    settings = client = None
-    if store.project_has_public(project, root):
-        settings, client = public_client()  # Refused before removal when credentials are missing.
-    slugs, cleanup = store.deregister_project(project, root)
-    if settings is not None:
-        resync_after_withdraw(store, cleanup, settings, client)
-    output(ctx, json_output, artifacts_removed=slugs, version_cleanup=cleanup.as_dict(), databases_kept=kept,
-           message=f"Deregistered {len(slugs)} artifact(s); source files unchanged." + cleanup_warning(cleanup)
-           + kept_message(kept))
+    with file_deletions() as run:
+        run.kept, run.kept_buckets = teardown_apps(store.project_apps(project, root), deleted_apps=run.deleted_apps,
+                                                   delete_data=delete_data, project=project)  # Before any record is removed.
+        settings = client = None
+        if store.project_has_public(project, root):
+            settings, client = public_client()  # Refused before removal when credentials are missing.
+        slugs, run.cleanup = store.deregister_project(project, root)
+        if settings is not None:
+            sync_public(store, settings, client)
+    output(ctx, json_output, artifacts_removed=slugs, version_cleanup=run.cleanup.as_dict(), databases_kept=run.kept,
+           buckets_kept=run.kept_buckets,
+           message=f"Deregistered {len(slugs)} artifact(s); source files unchanged." + cleanup_warning(run.cleanup)
+           + kept_message(run.kept, run.kept_buckets))
 
 
 @main.command("sync-public")

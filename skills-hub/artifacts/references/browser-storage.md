@@ -22,4 +22,4 @@ const [items, setItems] = useLocalStorage(storageKey(import.meta.env.BASE_URL, "
 - Private apps share one origin with other apps. Keep the base-path prefix so keys
   do not collide.
 - Keep stored data small. Cookies follow the same one-browser limit.
-- Do not store large files in the browser. Use [gdrive](gdrive.md).
+- Do not store files in the browser. Use [file storage](file-storage.md), or [gdrive](gdrive.md) when the owner wants them in Drive.

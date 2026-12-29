@@ -6,7 +6,7 @@ yourself.
 
 | Gateway | Binding     | Use                                    | Reference                 |
 | ------- | ----------- | -------------------------------------- | ------------------------- |
-| `gdrive`| `env.GDRIVE`| Large file upload and download         | [gdrive](gdrive.md)       |
+| `gdrive`| `env.GDRIVE`| Files kept in Google Drive             | [gdrive](gdrive.md)       |
 | `auth`  | `env.AUTH`  | Google sign-in, public apps only       | [sign-in](sign-in.md)     |
 
 ## Trust

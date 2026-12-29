@@ -9,7 +9,7 @@ battuta-artifact init sizing --project procurement --title "VRAM sizing" \
   --description "Sizing assumptions and evidence" --vendor chartjs --slug procurement-sizing --json
 ```
 
-`--kind static|app` selects the artifact kind; the default is `static`. `--database` (app only) gives the app a D1 database and `migrations/`; see [database](database.md). `--vendor NAME` (repeatable) is required for `static`, with at least one, and optional for `app`. `--gateway NAME` (repeatable) and `--subdomain S` are accepted only with `app`. An app is private unless `--subdomain` is given. `--gateway auth` is refused without `--subdomain`. For an app, `init` runs `pnpm add --save-exact` for each selected vendor; without vendors it runs `pnpm install --frozen-lockfile`. See [apps](app.md), and the gateway references [large files](gdrive.md) and [sign-in](sign-in.md).
+`--kind static|app` selects the artifact kind; the default is `static`. `--database` (app only) gives the app a D1 database and `migrations/`; see [database](database.md). `--storage` (app only, off by default) gives the app its own R2 file bucket and file routes; see [file storage](file-storage.md). `--vendor NAME` (repeatable) is required for `static`, with at least one, and optional for `app`. `--gateway NAME` (repeatable) and `--subdomain S` are accepted only with `app`. An app is private unless `--subdomain` is given. `--gateway auth` is refused without `--subdomain`. For an app, `init` runs `pnpm add --save-exact` for each selected vendor; without vendors it runs `pnpm install --frozen-lockfile`. See [apps](app.md), and the gateway references [Drive files](gdrive.md) and [sign-in](sign-in.md).
 
 ```sh
 battuta-artifact init notes --project procurement --title "Site notes" \
@@ -111,5 +111,7 @@ battuta-artifact deregister procurement-sizing --expected-revision 4 --json
 Removes the record and mappings; subsequent requests return 404 and the index refreshes. Originals remain unchanged; in-flight streams and existing downloads cannot be recalled.
 
 For an app, `deregister` and `deregister-project` keep its D1 database and report it as `databases_kept` (`name`, `id`). Add `--delete-data` to delete the database too; this removes its data permanently, so only use it when the owner asks.
+
+For an app with `--storage`, they keep its R2 file bucket and its files and list it in `buckets_kept` (`name`), an additive key next to `databases_kept`. An entry for a bucket owned by another project also has `owner`; that bucket is kept even with `--delete-data`. `--delete-data` removes the Worker, then empties and removes the app's own bucket. A failure keeps the registration (`CLOUD_CLEANUP_FAILED`, exit `8`) and reports a partial deletion; run the same command again. Rollback and withdrawal never delete files.
 
 JSON success has `ok: true`; failure has `ok: false` and `error.code`/`error.message`. Exit codes: `0` success, `2` invalid input, `3` missing artifact, `4` conflict, `5` storage/access/schema failure, `6` public sync failure (`PUBLIC_SYNC_FAILED`), `7` backend deploy failure (`DEPLOY_FAILED`), `8` cloud cleanup failure (`CLOUD_CLEANUP_FAILED`). On unavailable schema or sources (including a missing Markdown origin) report the blocker; never edit SQLite, relocate files, change services or delete existing work as a workaround.

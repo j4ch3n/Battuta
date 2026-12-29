@@ -51,9 +51,9 @@ fail closed.
 Artifact app callers are bound by `battuta-artifact`, which generates each app's
 binding when it deploys the app and sets `props.appId` to the artifact's slug. App
 authors cannot set `appId` or other binding fields, so that generator is the only
-place that assigns it. An app binds the gateway only for large file upload and
-download, optionally with `--gateway gdrive`; it is not app data storage. Public
-apps may bind it too.
+place that assigns it. An app uses Drive only when the owner explicitly asks for
+it (`--gateway gdrive`); other app files go to R2 file storage, with the 25 MB
+guidance. Public apps may bind it too.
 
 Files are flat, direct children addressed by exact name, not Drive IDs or
 paths. Names cannot be empty, dot segments, contain separators, or contain
