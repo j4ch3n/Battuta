@@ -43,6 +43,32 @@ function validKey(key: string): boolean {
   return !key.split("/").some((part) => part === "" || part === "." || part === "..");
 }
 
+// The router drops trailing slashes from the key, so `reports/` reaches the handler as `reports`. The original path
+// must name the same key, and no part of it may be empty (leading, trailing or doubled slash).
+// The key is the route's splat, the tail of the path after its own "files/" prefix. Search from the end, so a key that
+// itself contains "files/" (files/files/a.txt) and an app base named "files" both resolve to the route's prefix.
+function requestedKeyIsExact(url: URL, key: string): boolean {
+  const path = url.pathname;
+  for (
+    let at = path.lastIndexOf("/files/");
+    at !== -1;
+    at = at === 0 ? -1 : path.lastIndexOf("/files/", at - 1)
+  ) {
+    const raw = path.slice(at + "/files/".length);
+    if (decodedKey(raw.replace(/\/+$/, "")) !== key) continue;
+    return !raw.split("/").some((part) => part === "");
+  }
+  return false;
+}
+
+function decodedKey(raw: string): string | null {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
+}
+
 // R2 and Cloudflare refusals surface as thrown errors, sometimes carrying an HTTP status. Pass the status through.
 function refusal(action: string, error: unknown): Response {
   const status = (error as { status?: unknown } | null)?.status;
@@ -164,7 +190,9 @@ export async function handleFiles(
     return new Response(null, { status: 405, headers: { allow: "GET, PUT, DELETE" } });
   }
   const isList = method === "GET" && key === "";
-  if (!isList && !validKey(key)) return failure(400, "Invalid file key.");
+  if (!isList && (!validKey(key) || !requestedKeyIsExact(new URL(request.url), key))) {
+    return failure(400, "Invalid file key.");
+  }
   if (isList && bareListWithQuery(new URL(request.url))) {
     return failure(
       400,

@@ -63,7 +63,8 @@ the wire format or to debug; app code should call the client.
 - `DELETE files/<key>`: remove one file.
 
 Keys are paths of up to 1024 bytes with no empty, `.` or `..` part, no backslash and
-no control character. `PUT` and `DELETE` are accepted only from the app's own origin;
+no control character. A request whose path has an empty part, such as `files/reports/`
+or `files//a`, gets `400` for read, write and delete; it never addresses `reports`. `PUT` and `DELETE` are accepted only from the app's own origin;
 any other request gets `403`. Reads are served with `sandbox` and `nosniff`, so an
 uploaded file never renders as a page of the app. Who may do what is decided by the
 access rule below.

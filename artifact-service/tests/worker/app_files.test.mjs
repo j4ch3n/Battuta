@@ -93,7 +93,7 @@ test("a big upload is never stopped: it is stored and carries a notice", async (
   const bucket = fakeBucket();
   const size = SOFT_LIMIT_BYTES + 1;
   const response = await handleFiles(
-    upload({ ...sameOrigin, "content-length": String(size) }),
+    upload({ ...sameOrigin, "content-length": String(size) }, { path: "big.bin" }),
     bucket,
     "big.bin",
   );
@@ -229,7 +229,11 @@ test("each app's file API touches only the bucket it is given", async () => {
     objects: { "a.txt": { size: 1, httpEtag: '"t"', body: "theirs", httpMetadata: {} } },
   });
 
-  await handleFiles(upload({ ...sameOrigin, "content-length": "5" }), mine, "new.txt");
+  await handleFiles(
+    upload({ ...sameOrigin, "content-length": "5" }, { path: "new.txt" }),
+    mine,
+    "new.txt",
+  );
   await handleFiles(upload(sameOrigin, { method: "DELETE", body: undefined }), mine, "a.txt");
   await handleFiles(new Request(URL_BASE + "?limit=5"), mine, "");
 
@@ -539,7 +543,13 @@ test("the default rule allows only the exact value private", () => {
 test("the marker reaches the rule unchanged, and a write still needs the same-origin check under the default rule", async () => {
   const seen = [];
   const rule = (_request, _action, _target, visibility) => (seen.push(visibility), true);
-  await handleFiles(new Request(URL_BASE + "a.txt"), watchedBucket(), "u1/a.txt", rule, "private");
+  await handleFiles(
+    new Request(URL_BASE + "u1/a.txt"),
+    watchedBucket(),
+    "u1/a.txt",
+    rule,
+    "private",
+  );
   assert.deepEqual(seen, ["private"]);
 
   const bucket = watchedBucket();
@@ -709,4 +719,108 @@ test("the rule never receives the upload stream", async () => {
   assert.equal(response.status, 201);
   assert.equal(body, null);
   assert.ok(bucket.calls.put[0].value instanceof ReadableStream);
+});
+
+// The router drops trailing slashes from the key, so the handler gets `reports` for a request to files/reports/.
+// Each refused path must be refused for read, write and delete, before the rule and the bucket.
+test("a request path with an empty segment is refused before the rule and the bucket, for read, write and delete", async () => {
+  const cases = [
+    ["reports/", "reports"],
+    ["reports//", "reports"],
+    ["/a", "/a"],
+    ["a//b", "a//b"],
+    ["a/", "a"],
+  ];
+  for (const [path, key] of cases) {
+    for (const method of ["PUT", "GET", "DELETE"]) {
+      const bucket = fakeBucket({
+        objects: { reports: { size: 5, httpEtag: '"r"', body: "hello", httpMetadata: {} } },
+      });
+      let asked = 0;
+      const rule = () => ((asked += 1), true);
+      const headers = method === "PUT" ? { ...sameOrigin, "content-length": "1" } : sameOrigin;
+      const request = new Request(URL_BASE + path, {
+        method,
+        headers,
+        body: method === "PUT" ? "x" : undefined,
+        duplex: "half",
+      });
+      const response = await handleFiles(request, bucket, key, rule);
+      const label = `${method} ${path}`;
+      assert.equal(response.status, 400, label);
+      assert.equal((await response.json()).error, "Invalid file key.", label);
+      assert.deepEqual([bucket.calls.put, bucket.calls.delete, asked], [[], [], 0], label);
+    }
+  }
+});
+
+test("reports/ leaves an existing reports file unchanged for PUT, GET and DELETE", async () => {
+  const objects = { reports: { size: 5, httpEtag: '"r"', body: "hello", httpMetadata: {} } };
+  const bucket = fakeBucket({ objects });
+  const put = await handleFiles(
+    new Request(URL_BASE + "reports/", {
+      method: "PUT",
+      headers: { ...sameOrigin, "content-length": "1" },
+      body: "x",
+      duplex: "half",
+    }),
+    bucket,
+    "reports",
+  );
+  const del = await handleFiles(
+    new Request(URL_BASE + "reports/", { method: "DELETE", headers: sameOrigin }),
+    bucket,
+    "reports",
+  );
+  const get = await handleFiles(new Request(URL_BASE + "reports/"), bucket, "reports");
+  assert.deepEqual([put.status, del.status, get.status], [400, 400, 400]);
+  assert.equal(objects.reports.body, "hello");
+  assert.deepEqual([bucket.calls.put, bucket.calls.delete], [[], []]);
+});
+
+test("an encoded slash is refused, and encoded normal keys address exactly the key requested", async () => {
+  const bucket = fakeBucket();
+  const encodedSlash = await handleFiles(
+    new Request(URL_BASE + "reports%2F", {
+      method: "PUT",
+      headers: { ...sameOrigin, "content-length": "1" },
+      body: "x",
+      duplex: "half",
+    }),
+    bucket,
+    "reports/",
+  );
+  assert.equal(encodedSlash.status, 400);
+
+  const nested = await handleFiles(
+    upload({ ...sameOrigin, "content-length": "1" }, { path: "u1/My%20file%C3%A9%2B%25.txt" }),
+    bucket,
+    "u1/My file\u00e9+%.txt",
+  );
+  assert.equal(nested.status, 201);
+  assert.equal(bucket.calls.put[0].key, "u1/My file\u00e9+%.txt");
+});
+
+// A normal key may itself contain "files/": the route's prefix is the last "files/" in the path, not the first.
+test("a normal key that contains files/ reads, writes and deletes", async () => {
+  const bucket = fakeBucket({
+    objects: { "files/a.txt": { size: 5, httpEtag: '"f"', body: "hello", httpMetadata: {} } },
+  });
+  const put = await handleFiles(
+    upload({ ...sameOrigin, "content-length": "5" }, { path: "files/a.txt" }),
+    bucket,
+    "files/a.txt",
+  );
+  assert.equal(put.status, 201);
+  const get = await handleFiles(new Request(URL_BASE + "files/a.txt"), bucket, "files/a.txt");
+  assert.equal(get.status, 200);
+  assert.equal(await get.text(), "hello");
+  const del = await handleFiles(
+    new Request(URL_BASE + "files/a.txt", { method: "DELETE", headers: sameOrigin }),
+    bucket,
+    "files/a.txt",
+  );
+  assert.equal(del.status, 200);
+  assert.deepEqual(bucket.calls.delete, ["files/a.txt"]);
+  assert.equal(bucket.calls.put[0].key, "files/a.txt");
 });
