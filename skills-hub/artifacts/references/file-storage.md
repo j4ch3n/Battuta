@@ -45,7 +45,7 @@ directly. The client exports:
   `cursor`. Returns `files`, `truncated` and, when more follow, `cursor`.
 - `remove(key)`: delete one file.
 
-The client refuses an empty key or a `.` or `..` segment before any request is sent.
+The client refuses an empty key, an empty segment (a leading, trailing or doubled `/`), or a `.` or `..` segment before any request is sent.
 
 The client itself was not run against live Cloudflare. The descriptions above come from its source, not from a live run.
 

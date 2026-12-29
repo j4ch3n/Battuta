@@ -108,6 +108,24 @@ test("read, remove and upload reject an empty key without calling fetch", async 
   assert.deepEqual(calls, []);
 });
 
+test("read, remove and upload reject a key with an empty segment without calling fetch", async () => {
+  const calls = [];
+  await withFetch(
+    async (url) => {
+      calls.push(url);
+      return new Response(null, { status: 204 });
+    },
+    async () => {
+      for (const key of ["a/", "/a", "a//b"]) {
+        await assert.rejects(read(key), /invalid file key/);
+        await assert.rejects(remove(key), /invalid file key/);
+        await assert.rejects(upload(key, "x", "text/plain"), /invalid file key/);
+      }
+    },
+  );
+  assert.deepEqual(calls, []);
+});
+
 test("upload with a 200 response rejects instead of resolving as saved", async () => {
   await withFetch(
     async () => new Response("{}", { status: 200 }),

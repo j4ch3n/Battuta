@@ -10,10 +10,10 @@ function base(): string {
 }
 
 // Keys keep their slashes; each path segment is encoded on its own.
-// An empty key, or a "." or ".." segment, is rejected: URL parsing would collapse it and address a different file.
+// An empty key, an empty segment (leading, trailing or doubled slash), or a "." or ".." segment, is rejected: URL parsing would collapse it and address a different file.
 function fileUrl(key: string): string {
   const segments = key.split("/");
-  if (key === "" || segments.some((segment) => segment === "." || segment === "..")) {
+  if (segments.some((segment) => segment === "" || segment === "." || segment === "..")) {
     throw new Error("invalid file key");
   }
   return base() + "files/" + segments.map(encodeURIComponent).join("/");
