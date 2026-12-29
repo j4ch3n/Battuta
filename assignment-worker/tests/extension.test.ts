@@ -11,6 +11,7 @@ const backend = vi.hoisted(() => ({
   subscribe: vi.fn<(callback: (state: string) => void) => void>(),
   get: vi.fn(),
   start: vi.fn(),
+  record: vi.fn(),
   block: vi.fn(),
   renew: vi.fn(),
   settings: vi.fn(),
@@ -29,6 +30,7 @@ vi.mock("../client.ts", () => ({
       close: backend.close,
       get: backend.get,
       start: backend.start,
+      record: backend.record,
       block: backend.block,
       renew: backend.renew,
       settings: backend.settings,
@@ -557,6 +559,40 @@ test("any Manager mail ends the wait, so no chase follows", async () => {
   );
   await vi.advanceTimersByTimeAsync(settings().ask.chase_after * 1000 * 2);
   expect(backend.mail).toHaveBeenCalledTimes(1);
+  await shutdown();
+});
+
+test("Manager mail to a held worker is followed by one idle reminder once the turn settles", async () => {
+  const { tools, handlers, sendMessage, row, ctx, shutdown } = await bootBound();
+  const held = {
+    ...row.todos[0],
+    status: "in_progress",
+    outcome: "Draft ready",
+    held_for: "Waiting for the Manager's approval",
+  };
+  backend.record.mockResolvedValueOnce({ ok: true, assignment: row.assignment, todo: held });
+  await tools.get("report_execution_result")!.execute("id", {
+    outcome: "held",
+    summary: "Draft ready",
+    evidence: [],
+    blocker: "Waiting for the Manager's approval",
+  });
+  await handlers.get("message_start")!(
+    {
+      message: {
+        role: "custom",
+        customType: "agent-mail",
+        content: JSON.stringify({ sender: "manager", recipient: "worker-1" }),
+      },
+    },
+    ctx,
+  );
+  await handlers.get("agent_settled")!({ aborted: false }, ctx);
+  expect(sendMessage).toHaveBeenLastCalledWith(
+    expect.objectContaining({ customType: "assignment-reminder" }),
+    { triggerTurn: true, deliverAs: "followUp" },
+  );
+  expect(backend.block).not.toHaveBeenCalled();
   await shutdown();
 });
 

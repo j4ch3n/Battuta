@@ -377,7 +377,10 @@ export default async function worker(pi: ExtensionAPI) {
         message_ref?: { conversation_id: string; id: string };
         content?: { project: string };
       };
-      if (mail.sender === settings.roles.manager) ask?.answered();
+      if (mail.sender === settings.roles.manager) {
+        ask?.answered();
+        void coordinator?.managerMailArrived();
+      }
       if (mail.message_ref && mail.content)
         source = {
           id: `${mail.message_ref.conversation_id}:${mail.message_ref.id}`,

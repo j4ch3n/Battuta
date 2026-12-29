@@ -93,6 +93,8 @@ export interface Coordinator {
   acceptReport(value: unknown): Promise<{ accepted: true }>;
   /** The agent ended with an error or was aborted: block with this explanation. False: nothing was executing. */
   agentFailed(blocker: string): Promise<boolean>;
+  /** Manager mail reached the worker: a held TODO may earn one idle reminder. */
+  managerMailArrived(): Promise<void>;
   /** The agent went idle: remind once, then block, when the TODO has no report. */
   agentIdle(): Promise<void>;
   /** The claim is gone: stop the run and the agent, drop the binding. */

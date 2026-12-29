@@ -139,9 +139,11 @@ blocked report blocks it and mails Manager. Reports for a TODO that is no longer
 executing are refused.
 
 A held report keeps the TODO `in_progress` and stores what is awaited in its
-`held_for`. The worker keeps the claim and the lease, and an idle agent is neither
-reminded nor blocked until a completed or blocked report ends the hold. Holding
-sends no mail; the worker asks through `ask_manager`.
+`held_for`. The worker keeps the claim and the lease. An idle agent gets no reminder
+and no block unless Manager mail has arrived since the hold; each such mail earns one
+reminder on the next idle without a report. A held TODO is never blocked for going
+idle. A completed or blocked report ends the hold. Holding sends no mail; the worker
+asks through `ask_manager`.
 
 The coordinator reacts to events, never to a turn ending. An agent run that ends
 in a provider error or abort blocks the TODO with the described error (a retry
