@@ -1,7 +1,5 @@
 """Environment-file syntax supported by bot configuration commands."""
 
-from pathlib import Path
-
 import click
 import pytest
 
@@ -20,11 +18,6 @@ def test_assignment_quotes_exports_and_comment_handling(tmp_path, assignment, ex
     path = tmp_path / ".env"
     path.write_text("# heading\n\n" + assignment + "\n")
     assert read_env(path) == {"TOKEN": expected}
-
-
-def test_example_declares_an_empty_caravan_proxy_entry():
-    example = Path(__file__).parents[4] / ".env.example"
-    assert read_env(example)["BATTUTA_CARAVAN_PROXY_URL"] == ""
 
 
 def test_invalid_quoting_reports_file_without_echoing_secret(tmp_path):

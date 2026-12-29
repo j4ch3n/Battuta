@@ -79,7 +79,7 @@ def source(tmp_path, monkeypatch):
     # Caravan ships its real source, manifest, lockfile and site map. Its tests, installed modules and other config never ship.
     caravan = root / "battuta-caravan"
     shutil.copytree(REPO / "battuta-caravan/src", caravan / "src")
-    for name in ("package.json", "pnpm-lock.yaml"):
+    for name in ("package.json", "pnpm-lock.yaml", ".env.example"):
         shutil.copy2(REPO / "battuta-caravan" / name, caravan / name)
     (caravan / "tests").mkdir()
     (caravan / "tests/keep.test.ts").write_text("test only")
@@ -159,6 +159,7 @@ def test_staged_archive_separates_documentation_and_bots(source, tmp_path):
     assert {path.name for path in (target / "litellm-proxy").iterdir()} == {"config.yaml", ".env.example"}
     assert (target / "battuta-caravan/src/main.ts").is_file()
     assert (target / "battuta-caravan/package.json").is_file() and (target / "battuta-caravan/pnpm-lock.yaml").is_file()
+    assert (target / "battuta-caravan/.env.example").is_file()
     assert not (target / "battuta-caravan/tests").exists()
     assert {path.name for path in (target / "config").iterdir()} == {"battuta-caravan.yaml"}
     assert (target / "bots/LICENSE").read_text() == "repository license"
@@ -284,12 +285,13 @@ def test_extracts_only_bots_and_proxy_files_from_archive_with_documentation(sour
     assert (target / "litellm-proxy/config.yaml").is_file()
     assert (target / "battuta-caravan/src/main.ts").is_file()
     assert (target / "battuta-caravan/package.json").is_file() and (target / "battuta-caravan/pnpm-lock.yaml").is_file()
+    assert (target / "battuta-caravan/.env.example").is_file()
     assert {path.name for path in (target / "config").iterdir()} == {"battuta-caravan.yaml"}
     assert not (target / "battuta-caravan/node_modules").exists()
     assert not list((target / "bots").rglob("skills-hub"))
 
 
-@pytest.mark.parametrize("missing", ["battuta-caravan/package.json", "battuta-caravan/pnpm-lock.yaml", "battuta-caravan/src/main.ts", "config/battuta-caravan.yaml"])
+@pytest.mark.parametrize("missing", ["battuta-caravan/package.json", "battuta-caravan/pnpm-lock.yaml", "battuta-caravan/.env.example", "battuta-caravan/src/main.ts", "config/battuta-caravan.yaml"])
 def test_release_without_a_caravan_file_is_invalid(source, tmp_path, missing):
     target = tmp_path / "release"
     bundle.stage_bots(source, target, tag="v1.2.3", tool_version="1.2.3+gabc1234")

@@ -304,7 +304,7 @@ Manager merges routine pull requests with `gh`, so for `main` it must be signed 
 service user to an account with merge rights on managed repositories. Configuration stops if
 `gh auth status` fails.
 
-For `main`, the Caravan link reader sends X and YouTube links through an owner-supplied outbound proxy. Put its `BATTUTA_CARAVAN_PROXY_URL` value only in `~/.battuta/.env.caravan`, created with mode 0600 (for example under `umask 077`), never in `.env.prod`, which run-bot passes to every bot. Service generation stops until that file exists with mode 0600, and never changes its mode. Caravan has no direct fallback, so while the proxy is down, X and YouTube links fail with a clear error. The influencer bundle does not use this file.
+For `main`, the Caravan link reader sends X and YouTube links through an owner-supplied outbound proxy. Create `~/.battuta/.env.caravan` from `battuta-caravan/.env.example` with mode 0600 (for example under `umask 077`) and put its `BATTUTA_CARAVAN_PROXY_URL` value only there, never in `.env.prod`, which run-bot passes to every bot. Service generation stops until that file exists with mode 0600, and never changes its mode. Caravan has no direct fallback, so while the proxy is down, X and YouTube links fail with a clear error. The influencer bundle does not use this file.
 
 Load the file and check required keys and worker selections by name only; values
 are never printed:

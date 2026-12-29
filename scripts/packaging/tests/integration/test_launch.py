@@ -64,6 +64,7 @@ def installed(tmp_path):
     (root / "battuta-caravan/src/main.ts").write_text("")
     (root / "battuta-caravan/package.json").write_text("{}")
     (root / "battuta-caravan/pnpm-lock.yaml").write_text("")
+    (root / "battuta-caravan/.env.example").write_text("")
     (root / "config").mkdir()
     (root / "config/battuta-caravan.yaml").write_text("")
     env = tmp_path / ".env.prod"
