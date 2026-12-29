@@ -16,13 +16,14 @@ type DefuddleFetch = NonNullable<DefuddleOptions["fetch"]>;
 /** Site options this handler accepts. Any other option in a site entry is rejected at startup. */
 const DEFUDDLE_OPTION_KEYS: readonly string[] = ["require"];
 
-const X_HOSTS = ["x.com", "twitter.com"];
-const YOUTUBE_HOSTS = ["youtube.com", "youtu.be"];
+/** The rule a site entry may set with "require". */
+type Requirement = "transcript" | "post";
+
 const FXTWITTER_HOST = "api.fxtwitter.com";
 /** Defuddle's X extractor falls back here when FxTwitter fails. Never requested, nor any subdomain of it. */
 const REFUSED_HOSTS = ["publish.twitter.com"];
 
-/** What one read saw on the wire, so X success means FxTwitter answered and no refused host was asked. */
+/** What one read saw on the wire, so a "post" read means FxTwitter answered and no refused host was asked. */
 interface ReadTrace {
   fxtwitterOk: boolean;
   refused: boolean;
@@ -31,17 +32,16 @@ interface ReadTrace {
 /**
  * Reads a page with Defuddle. Every request, the page included, goes through the injected fetch
  * and never the global one. Defuddle is given the injected fetch too, so its own requests use it.
+ * The site entry's "require" option is the only policy: the handler never looks at the link's host.
  */
 export const createDefuddleHandler: HandlerFactory<SiteHandler> = ({
   options,
   fetch,
 }: HandlerDeps) => {
-  const transcriptRequired = readOptions(options);
+  const requirement = readOptions(options);
   return {
     async read(link) {
       const host = hostOf(link);
-      const isX = coveredBy(host, X_HOSTS);
-      const isYouTube = coveredBy(host, YOUTUBE_HOSTS);
       const trace: ReadTrace = { fxtwitterOk: false, refused: false };
       const guarded = guardFetch(fetch, trace);
 
@@ -56,14 +56,12 @@ export const createDefuddleHandler: HandlerFactory<SiteHandler> = ({
         fetch: guarded as DefuddleFetch,
       } satisfies DefuddleOptions);
 
-      if (isX && (!trace.fxtwitterOk || trace.refused)) {
+      if (requirement === "post" && (!trace.fxtwitterOk || trace.refused)) {
         throw new Error(`${FXTWITTER_HOST} did not return the post text for ${host}`);
       }
       const transcript = transcriptOf(result);
-      if (transcriptRequired && transcript === "") {
-        throw new Error(
-          `No transcript is available for this ${isYouTube ? "video" : "link"}, so no text was read`,
-        );
+      if (requirement === "transcript" && transcript === "") {
+        throw new Error("No transcript is available for this link, so no text was read");
       }
       const text = transcript !== "" ? transcript : (result.contentMarkdown ?? "").trim();
       if (text === "") {
@@ -74,8 +72,8 @@ export const createDefuddleHandler: HandlerFactory<SiteHandler> = ({
   };
 };
 
-/** Checks the site options this handler knows and returns whether a transcript is required. */
-function readOptions(options: SiteOptions): boolean {
+/** Checks the site options this handler knows and returns the requirement they set, if any. */
+function readOptions(options: SiteOptions): Requirement | undefined {
   const unknownKeys = Object.keys(options).filter((key) => !DEFUDDLE_OPTION_KEYS.includes(key));
   if (unknownKeys.length > 0) {
     throw new Error(
@@ -83,13 +81,13 @@ function readOptions(options: SiteOptions): boolean {
     );
   }
   if (options.require === undefined) {
-    return false;
+    return undefined;
   }
-  if (options.require === "transcript") {
-    return true;
+  if (options.require === "transcript" || options.require === "post") {
+    return options.require;
   }
   throw new Error(
-    `"require" must be "transcript" when set, got ${JSON.stringify(options.require)}`,
+    `"require" must be "transcript" or "post" when set, got ${JSON.stringify(options.require)}`,
   );
 }
 
@@ -100,7 +98,7 @@ function readOptions(options: SiteOptions): boolean {
 function guardFetch(inner: CaravanFetch, trace: ReadTrace): CaravanFetch {
   return async (input, init) => {
     const target = hostOfRequest(input);
-    if (coveredBy(target, REFUSED_HOSTS)) {
+    if (REFUSED_HOSTS.some((refused) => hostCovers(target, refused))) {
       trace.refused = true;
       throw new Error(`Refused a request to ${target}: this site never requests that host`);
     }
@@ -110,11 +108,6 @@ function guardFetch(inner: CaravanFetch, trace: ReadTrace): CaravanFetch {
     }
     return response;
   };
-}
-
-/** True when the host is one of the listed hosts or a subdomain of one. */
-function coveredBy(host: string, listed: readonly string[]): boolean {
-  return listed.some((item) => hostCovers(host, item));
 }
 
 function transcriptOf(result: DefuddleResponse): string {

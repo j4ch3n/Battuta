@@ -22,7 +22,7 @@ export interface RecordedReply {
  * byte the client sends (0x16 is a TLS handshake record) and closes it; with it, TLS runs inside the
  * tunnel. "refuse" answers 403; "silent" never answers.
  */
-export type ConnectMode = "accept" | "refuse" | "silent";
+export type ConnectMode = "accept" | "refuse" | "silent" | "stall";
 
 export interface StubProxy {
   readonly url: string;
@@ -122,6 +122,11 @@ export async function startStubProxy(options: StubOptions = {}): Promise<StubPro
       return;
     }
     socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+    if (mode === "stall") {
+      // Tunnel opened, then nothing: the TLS handshake never gets a reply.
+      socket.on("error", () => {});
+      return;
+    }
     if (tlsServer) {
       tlsServer.emit("connection", socket);
       return;

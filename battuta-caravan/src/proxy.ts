@@ -299,14 +299,29 @@ async function openTunnel(
   return new Promise((resolve, reject) => {
     // Verification stays on. testOnlyCa is undefined outside tests, so the system trust store applies.
     const secure = tlsConnect({ socket: tunnel, servername: hostname, ca: exchange.testOnlyCa });
-    // The TLS handshake has no other timer, so an abort during it must end both sockets here.
-    const onAbort = () => {
-      tunnel.destroy();
-      secure.destroy(new Error(ABORTED));
-    };
-    secure.on("error", reject);
-    secure.once("secureConnect", () => {
+    // The TLS handshake has no other timer: a proxy that goes silent after CONNECT must not hang the read.
+    // An abort during the handshake must also end both sockets here.
+    const finish = () => {
+      clearTimeout(timer);
       signal?.removeEventListener("abort", onAbort);
+    };
+    const fail = (error: Error) => {
+      finish();
+      tunnel.destroy();
+      secure.destroy();
+      reject(error);
+    };
+    const timer = setTimeout(
+      () => fail(new Error(`no data for ${proxy.timeoutMs} ms`)),
+      proxy.timeoutMs,
+    );
+    const onAbort = () => fail(new Error(ABORTED));
+    secure.on("error", (error) => {
+      finish();
+      reject(error);
+    });
+    secure.once("secureConnect", () => {
+      finish();
       resolve(secure);
     });
     signal?.addEventListener("abort", onAbort, { once: true });

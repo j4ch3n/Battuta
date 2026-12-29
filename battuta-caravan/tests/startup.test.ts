@@ -97,6 +97,34 @@ test("a typo of the Defuddle require option stops startup and names the option a
   assert.deepEqual(guard.attempted, []);
 });
 
+test("an unsupported require value on the Defuddle entry stops startup and names the value and site", async (t) => {
+  const stub = await startStubProxy();
+  t.after(() => stub.close());
+  const guard = guardSockets(t, []);
+
+  await assert.rejects(
+    () =>
+      startCaravan({
+        env: { [PROXY_ENV]: stub.url },
+        configPath: siteMapFile(
+          "sites:\n  - hosts: [news.test]\n    handler: defuddle\n    require: captions\n",
+        ),
+        port: 0,
+        log: () => {},
+      }),
+    (error: unknown) => {
+      assert.ok(error instanceof CaravanConfigError);
+      assert.match(
+        error.message,
+        /"require" must be "transcript" or "post" when set, got "captions"/,
+      );
+      assert.match(error.message, /site 1 \(hosts: news\.test\)/);
+      return true;
+    },
+  );
+  assert.deepEqual(guard.attempted, []);
+});
+
 test("startup listens on loopback, and a read goes through the proxy with the proxy credentials", async (t) => {
   const stub = await startStubProxy({
     requireAuth: true,

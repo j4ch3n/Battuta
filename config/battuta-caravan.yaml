@@ -3,6 +3,7 @@
 sites:
   - hosts: [x.com, twitter.com]
     handler: defuddle
+    require: post
   - hosts: [youtube.com, youtu.be]
     handler: defuddle
     require: transcript

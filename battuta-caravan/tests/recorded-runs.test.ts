@@ -190,9 +190,23 @@ test("recorded YouTube video without captions: POST /read answers a clear error,
 
   assert.equal(run.status, 502);
   const result = JSON.parse(run.body) as { error: string; text?: string };
-  assert.match(result.error, /No transcript is available for this video, so no text was read/);
+  assert.match(result.error, /No transcript is available for this link, so no text was read/);
   assert.equal(result.text, undefined);
   assertGoesThroughProxy(run, [YOUTUBE_VIDEO]);
+  assertNoCredential(run);
+});
+
+test("recorded X post without an FxTwitter answer: POST /read answers the FxTwitter error, as the committed require: post entry demands", async (t) => {
+  const run = await runRecorded(t, X_POST, {
+    [X_POST]: { type: HTML, body: recorded("x-post-page.html") },
+  });
+  record(t, "X post without FxTwitter", X_POST, run);
+
+  assert.equal(run.status, 502);
+  const result = JSON.parse(run.body) as { error: string; text?: string };
+  assert.match(result.error, /api\.fxtwitter\.com did not return the post text for x\.com/);
+  assert.equal(result.text, undefined);
+  assertGoesThroughProxy(run, [X_POST, FXTWITTER_POST]);
   assertNoCredential(run);
 });
 

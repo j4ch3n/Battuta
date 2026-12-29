@@ -164,6 +164,20 @@ test("a proxy that stays silent times out with a clear error", async (t) => {
   );
 });
 
+test(
+  "a proxy that answers CONNECT and then stays silent times out during the TLS handshake",
+  { timeout: 5000 },
+  async (t) => {
+    const stub = await startStubProxy({ connect: "stall" });
+    t.after(() => stub.close());
+
+    await assert.rejects(
+      () => createProxiedFetch(new URL(stub.url), { timeoutMs: 50 })("https://secure.test/story"),
+      /Could not fetch secure\.test through the proxy: no data for 50 ms/,
+    );
+  },
+);
+
 // Hand-written YouTube caption shape, as Defuddle reads it: an empty caption page, a player POST
 // with a JSON body that lists caption tracks, then the caption file. Run over plain http and over
 // https, where the stub reads the requests inside a TLS tunnel.

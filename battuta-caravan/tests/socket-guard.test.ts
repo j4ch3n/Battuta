@@ -15,6 +15,7 @@ const SITE_MAP_WITH_X_AND_YOUTUBE = [
   "sites:",
   "  - hosts: [x.com, twitter.com]",
   "    handler: defuddle",
+  "    require: post",
   "  - hosts: [youtube.com, youtu.be]",
   "    handler: defuddle",
   "    require: transcript",
