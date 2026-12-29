@@ -14,8 +14,8 @@ battuta-artifact init --project procurement --artifact gallery --kind app --stor
 ```
 
 `--storage` is off by default and is refused for static pages. `init` adds the file
-routes, the access rule and types (`src/routes/files/$.ts`, `src/server/files.ts`,
-`src/server/access.ts`, `src/storage.d.ts`).
+routes, the access rule, the file client and types (`src/routes/files/$.ts`,
+`src/server/files.ts`, `src/server/access.ts`, `src/client/files.ts`, `src/storage.d.ts`).
 The Worker sees the bucket as `FILES`.
 
 ## File size
@@ -27,12 +27,32 @@ The Worker sees the bucket as `FILES`.
   it is saved, and the reply carries a `notice`.
 - The real limit is Cloudflare's request size limit: about 100 MB on the Free and Pro
   plans. Whether it differs on the owner's plan is unverified. Cloudflare refuses a
-  larger upload before the app sees it. The live upload over 25 MB has not been run.
+  larger upload before the app sees it. Uploads above 25 MB passed in the owner's signed-in run (C3). An over-100 MB upload returned `413 Payload Too Large` (owner's report).
 
 ## Calls
 
-Call the file API from the browser at the app's base path, for example
-`` `${import.meta.env.BASE_URL}files/${key}` ``. These are the only operations:
+Use the app's file client, `src/client/files.ts`, for every read, list, write and
+delete. It is the first and default way to work with files; do not call the HTTP API
+directly. The client exports:
+
+- `upload(key, body, contentType)`: write one file. The body is a `Blob`, `ArrayBuffer`,
+  typed array or string; streams are not accepted. Resolves with the server's size notice for files over 25 MB, when
+  it sends one. A file too large is reported as too large and not saved; a lost
+  connection is reported as "could not confirm it was saved", so check with `list` or
+  `read` before retrying.
+- `read(key)`: read one file; returns the `Response`. The server answers a missing file with `404`.
+- `list(options)`: list files with `prefix`, `limit` (default 100, at most 1000) and
+  `cursor`. Returns `files`, `truncated` and, when more follow, `cursor`.
+- `remove(key)`: delete one file.
+
+The client refuses an empty key or a `.` or `..` segment before any request is sent.
+
+The client itself was not run against live Cloudflare. The descriptions above come from its source, not from a live run.
+
+### Raw HTTP API (reference only)
+
+The client calls these operations on `<base>files/<key>`. Use them only to understand
+the wire format or to debug; app code should call the client.
 
 - `PUT files/<key>`: stream the file as the request body. Send `Content-Length`;
   without it the reply is `411`, because uploads are streamed, never buffered. Reply
@@ -59,7 +79,7 @@ same-origin check on `PUT` and `DELETE` still applies on top of the rule.
 
 - A **public** app starts refusing everything, so its files stay unreachable until the
   app's code allows them. A private app starts allowing, because Cloudflare Access
-  protects its host; whether Access covers the file routes live has not been run.
+  protects its host; signed-in file operations passed under Access in the owner's run. On `fa-live-test-296d`, unauthenticated `GET files/` and `GET files/?prefix=x` returned `302` to the Access login (raw check). A path-by-path no-bypass check was not run. The storage app's own page, opened signed in, was not run (owner's report).
 - Hiding a button is not access control; the rule is.
 - Allowing anonymous writes lets anyone fill or overwrite the app's files. Do not allow
   `write` or `delete` without knowing who is asking.
@@ -81,8 +101,8 @@ same-origin check on `PUT` and `DELETE` still applies on top of the rule.
   it is missing, before the Worker goes live. If that fails, publish returns
   `DEPLOY_FAILED` and the version stays a draft. A private app's host routes the exact
   `files` path and `files/*` to the Worker; for a public app the Worker serves its own
-  host. Whether Cloudflare Access covers these private routes with no bypass is a live
-  check that has not been run.
+  host. The no-bypass Access coverage of these private routes was not checked path by
+  path (see Who may use the files); bare `files` and deeper paths were not run.
 
 ## Rollback and withdrawal
 
