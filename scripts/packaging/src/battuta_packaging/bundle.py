@@ -19,7 +19,7 @@ from bot_setup.extensions import profile_settings, source_extension_links
 LITELLM_FILES = ("litellm-proxy/config.yaml", "litellm-proxy/.env.example")
 # The Caravan link reader runs from the installed root and reads its site map from config/ beside it.
 # Its dependencies are installed by install-runtime; tests and node_modules never ship.
-CARAVAN_FILES = ("battuta-caravan/package.json", "battuta-caravan/pnpm-lock.yaml", "config/battuta-caravan.yaml")
+CARAVAN_FILES = ("battuta-caravan/package.json", "battuta-caravan/pnpm-lock.yaml", "battuta-caravan/.env.example", "config/battuta-caravan.yaml")
 CARAVAN_SOURCE = "battuta-caravan/src"
 CARAVAN_ENTRY = "battuta-caravan/src/main.ts"
 CARAVAN_CONFIG = "config/battuta-caravan.yaml"
