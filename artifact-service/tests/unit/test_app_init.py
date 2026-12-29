@@ -250,7 +250,7 @@ def test_storage_option_is_refused_for_static_pages_and_writes_nothing(bundle, i
     install.assert_not_called()
 
 
-FILE_ROUTE_FILES = ("src/routes/files/$.ts", "src/server/files.ts", "src/storage.d.ts")
+FILE_ROUTE_FILES = ("src/routes/files/$.ts", "src/server/files.ts", "src/storage.d.ts", "src/client/files.ts")
 
 
 def test_file_api_starter_files_are_copied_only_with_storage(bundle, install):
