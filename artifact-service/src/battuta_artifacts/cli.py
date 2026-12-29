@@ -131,7 +131,7 @@ def cloudflare_client(settings):
 
 
 def deletion_warning(deleted_apps: list[str]) -> str:
-    return f"\nWarning: the files were deleted and cannot be restored for app(s): {', '.join(deleted_apps)}."
+    return f"\nPartial deletion: the files were deleted and cannot be restored for app(s): {', '.join(deleted_apps)}."
 
 
 @contextmanager
@@ -220,12 +220,12 @@ def resync(store):
     return sync_public(store, settings, client)
 
 
-def resync_after_withdraw(store, cleanup, settings, client):
-    """Registration is already removed; a failed sync still reports which version copies were left behind."""
+def resync_after_withdraw(store, cleanup, settings, client, kept, kept_buckets):
+    """Registration is already removed; a failed sync still reports which version copies and kept stores were left behind."""
     try:
         return sync_public(store, settings, client)
     except PublicSyncFailed as exc:
-        raise PublicSyncFailed(f"{exc}{cleanup_warning(cleanup)}") from exc
+        raise PublicSyncFailed(f"{exc}{cleanup_warning(cleanup)}{kept_message(kept, kept_buckets)}") from exc
 
 
 def target_slug(store, project, artifact, slug) -> str:
@@ -627,7 +627,7 @@ def deregister(ctx, slug, expected_revision, delete_data, json_output):
             settings, client = public_client()  # Refused before removal when credentials are missing.
         cleanup = store.deregister(slug, expected_revision=expected_revision)
         if settings is not None:
-            resync_after_withdraw(store, cleanup, settings, client)
+            resync_after_withdraw(store, cleanup, settings, client, kept, kept_buckets)
     output(ctx, json_output, message=f"Deregistered {slug}; source files unchanged." + cleanup_warning(cleanup)
            + kept_message(kept, kept_buckets), version_cleanup=cleanup.as_dict(), databases_kept=kept,
            buckets_kept=kept_buckets)
@@ -652,7 +652,7 @@ def deregister_project(ctx, project, delete_data, json_output):
             settings, client = public_client()  # Refused before removal when credentials are missing.
         slugs, cleanup = store.deregister_project(project, root)
         if settings is not None:
-            resync_after_withdraw(store, cleanup, settings, client)
+            resync_after_withdraw(store, cleanup, settings, client, kept, kept_buckets)
     output(ctx, json_output, artifacts_removed=slugs, version_cleanup=cleanup.as_dict(), databases_kept=kept,
            buckets_kept=kept_buckets,
            message=f"Deregistered {len(slugs)} artifact(s); source files unchanged." + cleanup_warning(cleanup)

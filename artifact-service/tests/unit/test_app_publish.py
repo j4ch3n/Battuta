@@ -3,6 +3,7 @@ import shutil
 import sqlite3
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import click
 import httpx
@@ -779,6 +780,41 @@ def test_withdraw_keeps_the_files_and_the_bucket_and_names_it(stash, app_runner,
         stash.store.get("stash")
 
 
+@pytest.mark.parametrize("app", [True], indirect=True, ids=["public"])
+@pytest.mark.parametrize("command", ["deregister", "deregister-project"])
+def test_public_sync_failure_after_withdraw_names_the_kept_bucket(app, app_runner, cloud, monkeypatch, command):
+    with patch("battuta_artifacts.cli.host_taken", return_value=False):  # A public stash needs its subdomain at init.
+        created = app.command("init", "stash", "--project", "procurement", "--title", "Stash", "--description", "D",
+                              "--vendor", "mermaid", "--kind", "app", "--gateway", "gdrive", "--storage",
+                              "--subdomain", "stash")
+    assert created.exit_code == 0, created.output
+    assert app.store.get("stash")["is_public"] == 1
+    app_runner.reset()
+    assert stash_command(app, "build").exit_code == 0
+    assert stash_command(app, "publish").exit_code == 0
+    bucket = f"battuta-app-{app.store.get('stash')['id']}"
+    cloud.buckets[bucket] = ["a.txt", "b/c.txt", "d.txt", "e.txt", "f.txt"]
+    cloud.routes = {"zone-long": list(STASH_ROUTES)}
+    cloud.events.clear()
+    target = ["stash"] if command == "deregister" else ["procurement"]
+
+    def failing_sync(store, settings, client):
+        raise cli_module.PublicSyncFailed("public sync failed")
+
+    monkeypatch.setattr(cli_module, "sync_public", failing_sync)
+
+    result = app.command(command, *target, "--json")
+
+    assert result.exit_code == 6, result.output
+    error = json.loads(result.output)["error"]
+    assert error["code"] == "PUBLIC_SYNC_FAILED"
+    assert bucket in error["message"] and "Pass --delete-data" in error["message"]
+    assert cloud.object_deletes == [] and cloud.bucket_deletes == []
+    assert len(cloud.buckets[bucket]) == 5
+    with pytest.raises(NotFound):
+        app.store.get("stash")
+
+
 def test_rollback_keeps_the_files_and_the_bucket(stash, app_runner, cloud):
     published_stash(stash, cloud)
     bucket = stash_bucket(stash)
@@ -865,7 +901,7 @@ def test_d1_failure_after_bucket_removal_says_the_files_are_gone(app, app_runner
 
     assert result.exit_code == 8, result.output
     message = json.loads(result.output)["error"]["message"]
-    assert "files were deleted" in message and "cannot be restored" in message
+    assert "Partial deletion: the files were deleted" in message and "cannot be restored" in message
     assert "stash" in message and "denied" in message
     assert TOKEN not in result.output
     assert bucket in cloud.bucket_deletes and bucket not in cloud.buckets
@@ -885,7 +921,7 @@ def test_second_app_teardown_failure_says_the_first_apps_files_were_deleted(app,
 
     assert result.exit_code == 8, result.output
     message = json.loads(result.output)["error"]["message"]
-    assert "files were deleted" in message and "cannot be restored" in message
+    assert "Partial deletion: the files were deleted" in message and "cannot be restored" in message
     assert "archive" in message and "denied" in message
     assert TOKEN not in result.output
     assert cloud.bucket_deletes == [archive_bucket] and archive_bucket not in cloud.buckets
@@ -907,7 +943,7 @@ def test_missing_public_credentials_after_bucket_removal_say_the_files_are_gone(
 
     assert result.exit_code == 6, result.output
     message = json.loads(result.output)["error"]["message"]
-    assert "files were deleted" in message and "cannot be restored" in message
+    assert "Partial deletion: the files were deleted" in message and "cannot be restored" in message
     assert "stash" in message
     assert bucket in cloud.bucket_deletes and bucket not in cloud.buckets
     assert stash.store.get("stash")["slug"] == "stash"
@@ -923,7 +959,7 @@ def test_failure_before_bucket_removal_does_not_claim_deleted_files(stash, app_r
 
     assert result.exit_code == 8, result.output
     assert "denied" in result.output
-    assert "files were deleted" not in result.output and "cannot be restored" not in result.output
+    assert "Partial deletion: the files were deleted" not in result.output and "cannot be restored" not in result.output
     assert cloud.object_deletes == [] and cloud.bucket_deletes == []
     assert bucket in cloud.buckets
 
@@ -943,7 +979,7 @@ def test_sqlite_failure_after_bucket_removal_says_the_files_are_gone(stash, app_
     error = json.loads(result.output)["error"]
     assert error["code"] == "STORAGE_ERROR"
     assert "database is locked" in error["message"]
-    assert "files were deleted" in error["message"] and "cannot be restored" in error["message"]
+    assert "Partial deletion: the files were deleted" in error["message"] and "cannot be restored" in error["message"]
     assert "stash" in error["message"]
     assert bucket in cloud.bucket_deletes and bucket not in cloud.buckets
     assert stash.store.get("stash")["slug"] == "stash"
@@ -962,7 +998,7 @@ def test_unhandled_error_after_bucket_removal_warns_on_stderr_and_still_raises(s
 
     assert result.exit_code == 1, result.stderr
     assert isinstance(result.exception, RuntimeError) and str(result.exception) == "boom"
-    assert "files were deleted" in result.stderr and "cannot be restored" in result.stderr
+    assert "Partial deletion: the files were deleted" in result.stderr and "cannot be restored" in result.stderr
     assert "stash" in result.stderr
     assert bucket in cloud.bucket_deletes and bucket not in cloud.buckets
     assert stash.store.get("stash")["slug"] == "stash"
@@ -991,6 +1027,6 @@ def test_text_output_keeps_the_error_and_says_the_files_were_deleted(stash, app_
 
     assert result.exit_code == status, result.stderr
     assert f"Error: {error}" in result.stderr
-    assert "files were deleted" in result.stderr and "cannot be restored" in result.stderr
+    assert "Partial deletion: the files were deleted" in result.stderr and "cannot be restored" in result.stderr
     assert bucket in cloud.bucket_deletes and bucket not in cloud.buckets
     assert stash.store.get("stash")["slug"] == "stash"
