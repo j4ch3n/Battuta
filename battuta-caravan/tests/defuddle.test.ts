@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { parseCaravanConfig } from "../src/config.ts";
+import { readLink } from "../src/dispatch.ts";
 import type { CaravanFetch, SiteOptions } from "../src/handler.ts";
 import { createDefuddleHandler } from "../src/handlers/defuddle.ts";
+import { defaultRegistry } from "../src/registry.ts";
 
 interface RecordedReply {
   readonly status?: number;
@@ -36,6 +39,9 @@ function handlerWith(fetch: CaravanFetch, options: SiteOptions = {}) {
 const HTML = "text/html; charset=utf-8";
 const JSON_TYPE = "application/json";
 const TEXT_XML = "text/xml; charset=utf-8";
+
+// The site option the config gives the YouTube entry. Every other site entry sets no options.
+const TRANSCRIPT_OPTIONS: SiteOptions = { require: "transcript" };
 
 // Hand-written X shape: a shell page with no post text, and an FxTwitter reply for one post.
 const X_LINK = "https://x.com/example_user/status/1234567890";
@@ -88,7 +94,10 @@ test("a YouTube reply without a transcript is a clear error, not success, empty 
   for (const link of YOUTUBE_LINKS) {
     const { fetch, requested } = recordingFetch(youtubeReplies(link, false));
 
-    await assert.rejects(() => handlerWith(fetch).read(link), /No transcript is available/);
+    await assert.rejects(
+      () => handlerWith(fetch, TRANSCRIPT_OPTIONS).read(link),
+      /No transcript is available for this video, so no text was read/,
+    );
     assert.ok(requested.length > 0);
     assert.ok(requested.every(isYouTubeHost), `only YouTube hosts are requested: ${requested}`);
   }
@@ -97,7 +106,7 @@ test("a YouTube reply without a transcript is a clear error, not success, empty 
 test("a YouTube video with captions returns its transcript as the text", async () => {
   const { fetch } = recordingFetch(youtubeReplies(YOUTUBE_LINKS[0], true));
 
-  const result = await handlerWith(fetch).read(YOUTUBE_LINKS[0]);
+  const result = await handlerWith(fetch, TRANSCRIPT_OPTIONS).read(YOUTUBE_LINKS[0]);
 
   assert.equal(result.title, "Example video");
   assert.match(result.text, /Recorded transcript line one\./);
@@ -141,7 +150,7 @@ test("when FxTwitter does not return the post, the X read is a clear error and m
 
     await assert.rejects(
       () => handlerWith(fetch).read(X_LINK),
-      /FxTwitter did not return the post text/,
+      /api\.fxtwitter\.com did not return the post text for x\.com/,
     );
     // Defuddle may retry FxTwitter in its second async pass; no other URL is ever requested.
     assert.deepEqual([...new Set(requested)], [X_LINK, FX_URL]);
@@ -155,7 +164,7 @@ test("the injected fetch is the only fetch: the global fetch is never called", a
   t.mock.property(globalThis, "fetch", globalFetch as unknown as typeof globalThis.fetch);
   const { fetch } = recordingFetch(youtubeReplies(YOUTUBE_LINKS[0], true));
 
-  const result = await handlerWith(fetch).read(YOUTUBE_LINKS[0]);
+  const result = await handlerWith(fetch, TRANSCRIPT_OPTIONS).read(YOUTUBE_LINKS[0]);
 
   assert.match(result.text, /Recorded transcript line one\./);
   assert.equal(globalFetch.mock.callCount(), 0);
@@ -177,7 +186,7 @@ test("require: transcript on a site with no transcript is a clear error", async 
 
   await assert.rejects(
     () => handlerWith(fetch, { require: "transcript" }).read(ARTICLE_LINK),
-    /No transcript is available/,
+    /No transcript is available for this link, so no text was read/,
   );
 });
 
@@ -185,5 +194,41 @@ test("an unsupported require value stops the handler from being built", () => {
   const { fetch } = recordingFetch({});
   for (const require of ["captions", "", true]) {
     assert.throws(() => handlerWith(fetch, { require }), /"require" must be "transcript"/);
+  }
+});
+
+const REFUSED_LINKS = [
+  "https://publish.twitter.com/oembed?url=https%3A%2F%2Fx.com%2Fexample_user%2Fstatus%2F1234567890",
+  "https://sub.publish.twitter.com/oembed?url=https%3A%2F%2Fx.com%2Fexample_user%2Fstatus%2F1234567890",
+];
+
+test("a subdomain of a refused host is refused by the guard before any request leaves", async () => {
+  for (const link of REFUSED_LINKS) {
+    const { fetch, requested } = recordingFetch({});
+
+    await assert.rejects(
+      () => handlerWith(fetch).read(link),
+      /Refused a request to .*publish\.twitter\.com/,
+    );
+    assert.deepEqual(requested, []);
+  }
+});
+
+test("a site entry with only hosts and handler gets the X rules from its host", async () => {
+  for (const link of [X_LINK, "https://twitter.com/example_user/status/1234567890"]) {
+    const { fetch, requested } = recordingFetch({
+      [link]: { type: HTML, body: X_SHELL },
+      [FX_URL]: { type: JSON_TYPE, body: FX_POST },
+    });
+    const config = parseCaravanConfig(
+      "sites:\n  - hosts: [x.com, twitter.com]\n    handler: defuddle\n",
+      defaultRegistry(),
+      () => fetch,
+    );
+
+    const result = await readLink(link, config);
+
+    assert.match(result.text, /Recorded post text for the test\./);
+    assert.deepEqual(requested, [link, FX_URL]);
   }
 });

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { parseCaravanConfig } from "../src/config.ts";
 import type { HandlerFactory, SiteHandler } from "../src/handler.ts";
 import { readLink } from "../src/dispatch.ts";
-import { stubFetch } from "./fixtures.ts";
+import { stubFetchFor } from "./fixtures.ts";
 
 /** Config for a test-local registry: two dummy handlers, one of them named apart from the rest. */
 const CONFIG_TEXT = `
@@ -12,14 +12,14 @@ sites:
     handler: alpha-handler
   - hosts: [gamma.test]
     handler: gamma-handler
-    tag: from-config
+    require: transcript
 `;
 
 /** A dummy handler that echoes its name, its site option and the link it was given. */
 function echo(name: string): HandlerFactory<SiteHandler> {
   return ({ options }) => ({
     async read(link) {
-      const tag = typeof options.tag === "string" ? ` ${options.tag}` : "";
+      const tag = typeof options.require === "string" ? ` ${options.require}` : "";
       return { title: `${name}${tag}`, text: link };
     },
   });
@@ -33,20 +33,20 @@ function registry(): Map<string, HandlerFactory<SiteHandler>> {
 }
 
 test("a second dummy handler registered through config reads its listed host and subdomains", async () => {
-  const config = parseCaravanConfig(CONFIG_TEXT, registry(), stubFetch);
+  const config = parseCaravanConfig(CONFIG_TEXT, registry(), stubFetchFor);
 
   assert.deepEqual(await readLink("https://gamma.test/post", config), {
-    title: "gamma from-config",
+    title: "gamma transcript",
     text: "https://gamma.test/post",
   });
   assert.deepEqual(await readLink("https://www.gamma.test/post", config), {
-    title: "gamma from-config",
+    title: "gamma transcript",
     text: "https://www.gamma.test/post",
   });
 });
 
 test("each listed host is read by its own handler", async () => {
-  const config = parseCaravanConfig(CONFIG_TEXT, registry(), stubFetch);
+  const config = parseCaravanConfig(CONFIG_TEXT, registry(), stubFetchFor);
 
   assert.equal((await readLink("https://alpha.test/x", config)).title, "alpha");
 });
@@ -67,7 +67,7 @@ test("an unlisted or lookalike link is refused and no handler runs", async () =>
   const config = parseCaravanConfig(
     "sites:\n  - hosts: [alpha.test]\n    handler: alpha-handler\n",
     counting,
-    stubFetch,
+    stubFetchFor,
   );
 
   for (const url of [

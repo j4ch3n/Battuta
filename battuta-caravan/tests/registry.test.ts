@@ -14,7 +14,7 @@ test("the default registry builds the handler a config names, with the injected 
   const config = parseCaravanConfig(
     "sites:\n  - hosts: [example.test]\n    handler: defuddle\n",
     defaultRegistry(),
-    countingFetch,
+    () => countingFetch,
   );
 
   assert.equal(config.sites[0]?.handlerName, "defuddle");

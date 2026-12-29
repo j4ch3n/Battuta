@@ -32,11 +32,10 @@ export interface RunningCaravan {
 export async function startCaravan(options: StartOptions): Promise<RunningCaravan> {
   const proxyUrl = readProxyUrl(options.env);
   const redact = createRedactor([proxyUrl]);
-  const fetch = createProxiedFetch(proxyUrl);
   const config = loadCaravanConfig(
     options.configPath ?? DEFAULT_CONFIG_PATH,
     defaultRegistry(),
-    fetch,
+    (siteHosts) => createProxiedFetch(proxyUrl, { redirectHosts: siteHosts }),
   );
   const server = createCaravanServer({
     read: (link) => readLink(link, config),

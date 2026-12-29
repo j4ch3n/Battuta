@@ -27,10 +27,8 @@ test("a read of a plain http link makes its only connection to the stub proxy", 
   });
   t.after(() => stub.close());
   const guard = guardSockets(t, [`127.0.0.1:${stub.port}`]);
-  const config = parseCaravanConfig(
-    NEWS_SITE_MAP,
-    defaultRegistry(),
-    createProxiedFetch(new URL(stub.url)),
+  const config = parseCaravanConfig(NEWS_SITE_MAP, defaultRegistry(), (hosts) =>
+    createProxiedFetch(new URL(stub.url), { redirectHosts: hosts }),
   );
 
   const result = await readLink(ARTICLE_LINK, config);
@@ -54,10 +52,8 @@ for (const link of [
     const stub = await startStubProxy({ connect: "accept" });
     t.after(() => stub.close());
     const guard = guardSockets(t, [`127.0.0.1:${stub.port}`]);
-    const config = parseCaravanConfig(
-      SITE_MAP_WITH_X_AND_YOUTUBE,
-      defaultRegistry(),
-      createProxiedFetch(new URL(stub.url)),
+    const config = parseCaravanConfig(SITE_MAP_WITH_X_AND_YOUTUBE, defaultRegistry(), (hosts) =>
+      createProxiedFetch(new URL(stub.url), { redirectHosts: hosts }),
     );
 
     await assert.rejects(() => readLink(link, config), /through the proxy/);

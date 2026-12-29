@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseCaravanConfig } from "../src/config.ts";
 import { matchSite } from "../src/match.ts";
-import { TEST_CONFIG, dummyRegistry, stubFetch } from "./fixtures.ts";
+import { TEST_CONFIG, dummyRegistry, stubFetchFor } from "./fixtures.ts";
 
-const config = parseCaravanConfig(TEST_CONFIG, dummyRegistry(), stubFetch);
+const config = parseCaravanConfig(TEST_CONFIG, dummyRegistry(), stubFetchFor);
 
 function handlerFor(url: string): string | undefined {
   const result = matchSite(url, config);
@@ -68,7 +68,7 @@ sites:
     handler: beta-handler
 `,
     dummyRegistry(),
-    stubFetch,
+    stubFetchFor,
   );
 
   const result = matchSite("https://a.child.parent.test/", nested);

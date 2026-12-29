@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { parse } from "yaml";
-import type { CaravanFetch, HandlerFactory, SiteOptions } from "./handler.ts";
+import type { HandlerFactory, SiteFetchFactory, SiteOptions } from "./handler.ts";
+import { isBareHost } from "./match.ts";
 
 export interface SiteConfig<H> {
   readonly hosts: readonly string[];
@@ -15,12 +16,12 @@ export interface CaravanConfig<H> {
 
 export class CaravanConfigError extends Error {}
 
-const HOST_PATTERN = /^[a-z0-9-]+(\.[a-z0-9-]+)*$/;
+const SITE_ENTRY_KEYS: readonly string[] = ["hosts", "handler", "require"];
 
 export function loadCaravanConfig<H>(
   path: string,
   registry: ReadonlyMap<string, HandlerFactory<H>>,
-  fetch: CaravanFetch,
+  fetchFor: SiteFetchFactory,
 ): CaravanConfig<H> {
   let text: string;
   try {
@@ -28,13 +29,13 @@ export function loadCaravanConfig<H>(
   } catch (error) {
     throw new CaravanConfigError(`Cannot read Caravan config "${path}": ${messageOf(error)}`);
   }
-  return parseCaravanConfig(text, registry, fetch, `Caravan config "${path}"`);
+  return parseCaravanConfig(text, registry, fetchFor, `Caravan config "${path}"`);
 }
 
 export function parseCaravanConfig<H>(
   text: string,
   registry: ReadonlyMap<string, HandlerFactory<H>>,
-  fetch: CaravanFetch,
+  fetchFor: SiteFetchFactory,
   source = "Caravan config",
 ): CaravanConfig<H> {
   let raw: unknown;
@@ -49,7 +50,7 @@ export function parseCaravanConfig<H>(
 
   const labelByHost = new Map<string, string>();
   const sites = raw.sites.map((entry: unknown, index) => {
-    const site = parseSite(entry, index, registry, fetch, source);
+    const site = parseSite(entry, index, registry, fetchFor, source);
     const label = siteLabel(index);
     for (const host of site.hosts) {
       const earlier = labelByHost.get(host);
@@ -69,7 +70,7 @@ function parseSite<H>(
   entry: unknown,
   index: number,
   registry: ReadonlyMap<string, HandlerFactory<H>>,
-  fetch: CaravanFetch,
+  fetchFor: SiteFetchFactory,
   source: string,
 ): SiteConfig<H> {
   const label = siteLabel(index);
@@ -84,7 +85,7 @@ function parseSite<H>(
   }
   const hosts = rawHosts.map((host: unknown) => {
     const normalized = typeof host === "string" ? host.trim().toLowerCase() : "";
-    if (!HOST_PATTERN.test(normalized)) {
+    if (!isBareHost(normalized)) {
       throw new CaravanConfigError(
         `${source}: ${label} has invalid host ${JSON.stringify(host)}; list bare host names such as example.com`,
       );
@@ -93,6 +94,12 @@ function parseSite<H>(
   });
 
   const described = `${label} (hosts: ${hosts.join(", ")})`;
+  const unknownKeys = Object.keys(entry).filter((key) => !SITE_ENTRY_KEYS.includes(key));
+  if (unknownKeys.length > 0) {
+    throw new CaravanConfigError(
+      `${source}: ${described} has unknown key ${unknownKeys.map((key) => JSON.stringify(key)).join(", ")}; allowed keys are ${SITE_ENTRY_KEYS.join(", ")}`,
+    );
+  }
   if (typeof handlerName !== "string" || handlerName === "") {
     throw new CaravanConfigError(`${source}: ${described} needs a "handler" name`);
   }
@@ -105,7 +112,7 @@ function parseSite<H>(
   }
   let handler: H;
   try {
-    handler = factory({ options, fetch });
+    handler = factory({ options, fetch: fetchFor(hosts) });
   } catch (error) {
     throw new CaravanConfigError(
       `${source}: handler "${handlerName}" for ${described} rejected its options: ${messageOf(error)}`,

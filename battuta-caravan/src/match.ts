@@ -16,7 +16,7 @@ export interface SiteRefusal {
 
 /**
  * Picks the site for a link by its URL host only. A listed host matches itself
- * and its subdomains; lookalikes such as notx.com do not. When several listed
+ * and its subdomains; a host that only ends with the same letters does not. When several listed
  * hosts match, the longest one wins.
  */
 export function matchSite<H>(rawUrl: string, config: CaravanConfig<H>): SiteMatch<H> | SiteRefusal {
@@ -42,9 +42,16 @@ export function matchSite<H>(rawUrl: string, config: CaravanConfig<H>): SiteMatc
   return best ?? refuse(`host "${host}" is not listed`);
 }
 
-/** True when a lowercased host is a listed host or one of its subdomains. Lookalikes such as notx.com are not. */
+/** True when a lowercased host is a listed host or one of its subdomains. A host that only ends with the same letters is not. */
 export function hostCovers(host: string, listed: string): boolean {
   return host === listed || host.endsWith(`.${listed}`);
+}
+
+const HOST_PATTERN = /^[a-z0-9-]+(\.[a-z0-9-]+)*$/;
+
+/** True when a lowercased value is a bare host name such as example.com: no scheme, path or port. */
+export function isBareHost(value: string): boolean {
+  return HOST_PATTERN.test(value);
 }
 
 function refuse(reason: string): SiteRefusal {

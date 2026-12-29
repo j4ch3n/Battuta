@@ -112,7 +112,7 @@ test("an injected-fetch error that carries the proxy credentials is redacted in 
   const config = parseCaravanConfig(
     "sites:\n  - hosts: [leak.test]\n    handler: leaky-handler\n",
     registry,
-    leakyFetch,
+    () => leakyFetch,
   );
   const logged: string[] = [];
   const server = createCaravanServer({
@@ -140,7 +140,7 @@ test("a read through the proxied fetch never leaks the proxy value into a read f
     new Map<string, HandlerFactory<SiteHandler>>([
       ["fetching-handler", (deps) => createProxiedHandler(deps.fetch)],
     ]),
-    createProxiedFetch(proxyUrl, { timeoutMs: 1000 }),
+    (hosts) => createProxiedFetch(proxyUrl, { timeoutMs: 1000, redirectHosts: hosts }),
   );
   const logged: string[] = [];
   const server = createCaravanServer({

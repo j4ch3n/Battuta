@@ -5,10 +5,10 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { CaravanConfigError, loadCaravanConfig, parseCaravanConfig } from "../src/config.ts";
 import type { CaravanFetch, HandlerDeps, HandlerFactory } from "../src/handler.ts";
-import { TEST_CONFIG, dummyRegistry, stubFetch } from "./fixtures.ts";
+import { TEST_CONFIG, dummyRegistry, stubFetch, stubFetchFor } from "./fixtures.ts";
 
 test("parses listed hosts lowercased and passes site options to the named handler", () => {
-  const config = parseCaravanConfig(TEST_CONFIG, dummyRegistry(), stubFetch);
+  const config = parseCaravanConfig(TEST_CONFIG, dummyRegistry(), stubFetchFor);
 
   assert.equal(config.sites.length, 2);
   assert.deepEqual(config.sites[0]?.hosts, ["alpha.test", "beta.test"]);
@@ -35,21 +35,26 @@ test("the base host passes the injected fetch and the site options to each handl
     ],
   ]);
   const callerFetch: CaravanFetch = async () => new Response("caller fetch");
+  const fetchedFor: (readonly string[])[] = [];
 
   parseCaravanConfig(
     `
 sites:
-  - hosts: [alpha.test]
+  - hosts: [alpha.test, Beta.Test]
     handler: recording-handler
     require: transcript
 `,
     registry,
-    callerFetch,
+    (siteHosts) => {
+      fetchedFor.push(siteHosts);
+      return callerFetch;
+    },
   );
 
   assert.equal(calls.length, 1);
   assert.equal(calls[0]?.fetch, callerFetch);
   assert.deepEqual(calls[0]?.options, { require: "transcript" });
+  assert.deepEqual(fetchedFor, [["alpha.test", "beta.test"]]);
 });
 
 test("loads the config from a file path", () => {
@@ -57,7 +62,7 @@ test("loads the config from a file path", () => {
   const path = join(dir, "battuta-caravan.yaml");
   writeFileSync(path, TEST_CONFIG);
 
-  const config = loadCaravanConfig(path, dummyRegistry(), stubFetch);
+  const config = loadCaravanConfig(path, dummyRegistry(), stubFetchFor);
 
   assert.equal(config.sites[1]?.handlerName, "beta-handler");
 });
@@ -72,7 +77,7 @@ sites:
 `;
 
   assert.throws(
-    () => parseCaravanConfig(text, dummyRegistry(), stubFetch),
+    () => parseCaravanConfig(text, dummyRegistry(), stubFetchFor),
     (error: unknown) => {
       assert.ok(error instanceof CaravanConfigError);
       assert.match(error.message, /unknown handler "missing-handler"/);
@@ -100,7 +105,7 @@ sites:
 `;
 
   assert.throws(
-    () => parseCaravanConfig(text, registry, stubFetch),
+    () => parseCaravanConfig(text, registry, stubFetchFor),
     /site 1 \(hosts: alpha\.test\) rejected its options: require must be transcript/,
   );
 });
@@ -119,7 +124,7 @@ sites:
     handler: gamma-handler
 `,
     registry,
-    stubFetch,
+    stubFetchFor,
   );
 
   assert.equal(config.sites[1]?.handler, "gamma");
@@ -143,13 +148,52 @@ const INVALID_CONFIGS: Array<[string, string]> = [
 
 for (const [name, text] of INVALID_CONFIGS) {
   test(`rejects config with ${name}`, () => {
-    assert.throws(() => parseCaravanConfig(text, dummyRegistry(), stubFetch), CaravanConfigError);
+    assert.throws(
+      () => parseCaravanConfig(text, dummyRegistry(), stubFetchFor),
+      CaravanConfigError,
+    );
+  });
+}
+
+test("a site entry with only hosts and handler loads", () => {
+  const config = parseCaravanConfig(
+    "sites:\n  - hosts: [alpha.test]\n    handler: alpha-handler\n",
+    dummyRegistry(),
+    stubFetchFor,
+  );
+
+  assert.deepEqual(config.sites[0]?.hosts, ["alpha.test"]);
+  assert.deepEqual(config.sites[0]?.handler, { kind: "alpha-handler", options: {} });
+});
+
+const UNKNOWN_SITE_KEYS: Array<[string, string]> = [
+  ["kind", "kind: defuddle"],
+  ["fxtwitter_host", "fxtwitter_host: api.fxtwitter.test"],
+  ["refuse_hosts", "refuse_hosts: [bad.test]"],
+  ["a typo of require", "requre: transcript"],
+];
+
+for (const [name, line] of UNKNOWN_SITE_KEYS) {
+  test(`rejects a site entry with unknown key (${name}) and names it`, () => {
+    const text = `sites:\n  - hosts: [alpha.test]\n    handler: alpha-handler\n  - hosts: [gamma.test]\n    handler: alpha-handler\n    ${line}\n`;
+    const key = line.split(":")[0];
+
+    assert.throws(
+      () => parseCaravanConfig(text, dummyRegistry(), stubFetchFor),
+      (error: unknown) => {
+        assert.ok(error instanceof CaravanConfigError);
+        assert.match(error.message, new RegExp(`unknown key "${key}"`));
+        assert.match(error.message, /site 2 \(hosts: gamma\.test\)/);
+        assert.match(error.message, /allowed keys are hosts, handler, require/);
+        return true;
+      },
+    );
   });
 }
 
 test("reports an unreadable config file as a config error", () => {
   assert.throws(
-    () => loadCaravanConfig("/nonexistent/battuta-caravan.yaml", dummyRegistry(), stubFetch),
+    () => loadCaravanConfig("/nonexistent/battuta-caravan.yaml", dummyRegistry(), stubFetchFor),
     CaravanConfigError,
   );
 });

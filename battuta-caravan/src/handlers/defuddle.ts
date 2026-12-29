@@ -16,13 +16,13 @@ type DefuddleFetch = NonNullable<DefuddleOptions["fetch"]>;
 const X_HOSTS = ["x.com", "twitter.com"];
 const YOUTUBE_HOSTS = ["youtube.com", "youtu.be"];
 const FXTWITTER_HOST = "api.fxtwitter.com";
-/** Defuddle's X extractor falls back here when FxTwitter fails. Never allowed. */
-const OEMBED_HOST = "publish.twitter.com";
+/** Defuddle's X extractor falls back here when FxTwitter fails. Never requested, nor any subdomain of it. */
+const REFUSED_HOSTS = ["publish.twitter.com"];
 
-/** What one read saw on the wire, so X success means FxTwitter answered and Defuddle used no oEmbed. */
+/** What one read saw on the wire, so X success means FxTwitter answered and no refused host was asked. */
 interface ReadTrace {
   fxtwitterOk: boolean;
-  oembedRefused: boolean;
+  refused: boolean;
 }
 
 /**
@@ -37,9 +37,9 @@ export const createDefuddleHandler: HandlerFactory<SiteHandler> = ({
   return {
     async read(link) {
       const host = hostOf(link);
-      const isX = X_HOSTS.some((listed) => hostCovers(host, listed));
-      const isYouTube = YOUTUBE_HOSTS.some((listed) => hostCovers(host, listed));
-      const trace: ReadTrace = { fxtwitterOk: false, oembedRefused: false };
+      const isX = coveredBy(host, X_HOSTS);
+      const isYouTube = coveredBy(host, YOUTUBE_HOSTS);
+      const trace: ReadTrace = { fxtwitterOk: false, refused: false };
       const guarded = guardFetch(fetch, trace);
 
       const page = await guarded(link, { headers: { Accept: "text/html,application/xhtml+xml" } });
@@ -53,13 +53,13 @@ export const createDefuddleHandler: HandlerFactory<SiteHandler> = ({
         fetch: guarded as DefuddleFetch,
       } satisfies DefuddleOptions);
 
-      if (isX && (!trace.fxtwitterOk || trace.oembedRefused)) {
-        throw new Error(`FxTwitter did not return the post text for ${host}`);
+      if (isX && (!trace.fxtwitterOk || trace.refused)) {
+        throw new Error(`${FXTWITTER_HOST} did not return the post text for ${host}`);
       }
       const transcript = transcriptOf(result);
-      if ((isYouTube || transcriptRequired) && transcript === "") {
+      if (transcriptRequired && transcript === "") {
         throw new Error(
-          `No transcript is available for this ${isYouTube ? "YouTube video" : "link"}, so no text was read`,
+          `No transcript is available for this ${isYouTube ? "video" : "link"}, so no text was read`,
         );
       }
       const text = transcript !== "" ? transcript : (result.contentMarkdown ?? "").trim();
@@ -84,15 +84,15 @@ function readRequireOption(options: SiteOptions): boolean {
 }
 
 /**
- * Wraps the injected fetch. Refuses publish.twitter.com before any request is made, and records
- * whether FxTwitter answered OK.
+ * Wraps the injected fetch. Refuses a request to a refused host, or any subdomain of one, before
+ * it is made, and records whether FxTwitter answered OK.
  */
 function guardFetch(inner: CaravanFetch, trace: ReadTrace): CaravanFetch {
   return async (input, init) => {
     const target = hostOfRequest(input);
-    if (target === OEMBED_HOST) {
-      trace.oembedRefused = true;
-      throw new Error(`Refused a request to ${OEMBED_HOST}: the X oEmbed endpoint is not used`);
+    if (coveredBy(target, REFUSED_HOSTS)) {
+      trace.refused = true;
+      throw new Error(`Refused a request to ${target}: this site never requests that host`);
     }
     const response = await inner(input, init);
     if (target === FXTWITTER_HOST && response.ok) {
@@ -100,6 +100,11 @@ function guardFetch(inner: CaravanFetch, trace: ReadTrace): CaravanFetch {
     }
     return response;
   };
+}
+
+/** True when the host is one of the listed hosts or a subdomain of one. */
+function coveredBy(host: string, listed: readonly string[]): boolean {
+  return listed.some((item) => hostCovers(host, item));
 }
 
 function transcriptOf(result: DefuddleResponse): string {

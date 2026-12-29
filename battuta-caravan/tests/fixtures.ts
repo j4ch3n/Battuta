@@ -1,4 +1,9 @@
-import type { CaravanFetch, HandlerFactory, SiteOptions } from "../src/handler.ts";
+import type {
+  CaravanFetch,
+  HandlerFactory,
+  SiteFetchFactory,
+  SiteOptions,
+} from "../src/handler.ts";
 
 export interface DummyHandler {
   readonly kind: string;
@@ -13,6 +18,9 @@ function dummy(kind: string): HandlerFactory<DummyHandler> {
 export const stubFetch: CaravanFetch = async () => {
   throw new Error("stub fetch: no network in unit tests");
 };
+
+/** The per-site fetch factory for tests that do not care which site asks. */
+export const stubFetchFor: SiteFetchFactory = () => stubFetch;
 
 /** Test-local registry: two dummy handlers, no real site data. */
 export function dummyRegistry(): Map<string, HandlerFactory<DummyHandler>> {
