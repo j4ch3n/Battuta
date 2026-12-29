@@ -1,11 +1,12 @@
 """The generated storage app's file API, through the real app router.
 
-A storage app is made with the real `init` (installs stubbed, as in test_preview_isolation), the starter's installed
-dependencies are copied in, and the app is built and served with `vite preview` (workerd, simulated R2). Requests go
-over HTTP through the TanStack files/$ route, so the router's own rewriting of the key is part of what is tested.
+A storage app is made with the real `init` (installs stubbed, as in test_preview_isolation). The test then runs
+`pnpm install --frozen-lockfile` in that generated app folder, builds it, and serves it with `vite preview` (workerd,
+simulated R2). It installs its own dependencies, so it needs no pre-installed starter node_modules. Requests go over
+HTTP through the TanStack files/$ route, so the router's own rewriting of the key is part of what is tested.
 
 No Cloudflare API is called: CI=true, the R2 binding and visibility variable are local, and every CLOUDFLARE_*, CF_*
-and token variable is removed from the environment the child processes receive.
+and token variable is removed from the environment the child processes receive (including pnpm's).
 """
 
 import json
@@ -32,7 +33,7 @@ PROJECT, ARTIFACT = "procurement", "sizing"
 SAME_ORIGIN = {"Sec-Fetch-Site": "same-origin"}
 # Every path here names an empty segment somewhere; the router drops or keeps the slash, and each must be refused.
 REFUSED = ["files/reports/", "files/reports//", "files//a", "files/a//b", "files/a/", "files/reports%2F",
-           "files/reports/%2F"]
+           "files/reports/%2F", "files/reports/.", "files/reports/%2e"]
 
 
 def child_environment(home):
@@ -74,8 +75,6 @@ def send(base, method, path, body=None):
 
 @pytest.fixture(scope="module")
 def preview(tmp_path_factory):
-    if not (STARTER / "node_modules" / ".bin" / "vite").exists():
-        pytest.fail(f"starter dependencies are not installed: run `pnpm install --frozen-lockfile` in {STARTER}")
     home = tmp_path_factory.mktemp("router").resolve()
     database = home / "registry.sqlite3"
     project = home / ".battuta/projects" / PROJECT
@@ -88,15 +87,13 @@ def preview(tmp_path_factory):
         for name, value in env.items():
             patcher.setenv(name, value)
         migrate(database)
-        with patch("battuta_artifacts.runner.run"):  # No pnpm install: dependencies are copied below.
+        with patch("battuta_artifacts.runner.run"):  # No pnpm install here: dependencies are installed below.
             result = CliRunner().invoke(main, ["init", ARTIFACT, "--project", PROJECT, "--title", "Sizing",
                                                "--description", "Evidence", "--kind", "app", "--storage", "--json"])
         assert result.exit_code == 0, result.output
         item = Registry(database).project_artifact(PROJECT, ARTIFACT)
     assert item["has_storage"]
     folder = Path(item["source_root"])
-    subprocess.run(["cp", "-a", "--reflink=auto", str(STARTER / "node_modules"), str(folder / "node_modules")],
-                   check=True)
 
     # Local bindings only: an R2 bucket with no name (simulated by workerd) and the private-app visibility marker.
     config = home / "cloudflare.json"
@@ -104,6 +101,13 @@ def preview(tmp_path_factory):
                                   "env": {"FILES": {"type": "r2"},
                                           "BATTUTA_APP_VISIBILITY": {"type": "text", "value": "private"}}}))
     child = {**child_environment(home), "BATTUTA_CLOUDFLARE_CONFIG": str(config), "BATTUTA_BASE_PATH": "/"}
+
+    # The generated app installs its own dependencies from its frozen lockfile, with the same cleaned environment.
+    install = subprocess.run(["pnpm", "install", "--frozen-lockfile"], cwd=folder, env=child, capture_output=True,
+                             text=True, timeout=900)
+    if install.returncode:
+        pytest.fail("pnpm install --frozen-lockfile failed in the generated app:\n"
+                    + (install.stdout + install.stderr)[-3000:])
     vite = str(folder / "node_modules" / ".bin" / "vite")
     build = subprocess.run([vite, "build"], cwd=folder, env=child, capture_output=True, text=True, timeout=600)
     assert build.returncode == 0, (build.stdout + build.stderr)[-3000:]
