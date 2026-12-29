@@ -71,6 +71,11 @@ def _style(vendor: Vendor) -> bytes:
 THEME_FILES = (
     BundleFile(path="theme.css", purpose="Shared artifact theme: colours, type and article styles.", serve=True),
 )
+ICON_FILES = (
+    BundleFile(path="favicon.svg", purpose="Battuta B icon for browser tabs.", serve=True),
+    BundleFile(path="favicon.ico", purpose="Battuta B icon fallback for browsers without SVG icons.", serve=True),
+    BundleFile(path="apple-touch-icon.png", purpose="Battuta B icon for home screens.", serve=True),
+)
 
 
 def _notice(vendors: tuple[Vendor, ...]) -> bytes:
@@ -113,10 +118,11 @@ def load_bundle(vendors: tuple[str, ...], *, starter: Path | None = None):
     contents.update({entry.path: _style(vendor) for entry, vendor in zip(extension_files, resolved, strict=True)})
     # Bundles keep their own copy of the theme so later redesigns never restyle published work.
     assets = Path(__file__).parent / "assets"
-    contents.update({entry.path: _resource(assets, entry.path) for entry in THEME_FILES})
+    contents.update({entry.path: _resource(assets, entry.path) for entry in (*THEME_FILES, *ICON_FILES)})
     contents["NOTICE.txt"] = _notice(resolved)
     notice = BundleFile(path="NOTICE.txt", purpose="Selected dependency provenance and licenses.", serve=False)
-    return Bundle(entry=bundle.entry, files=[*bundle.files, *THEME_FILES, notice, *extension_files]), contents
+    files = [*bundle.files, *THEME_FILES, *ICON_FILES, notice, *extension_files]
+    return Bundle(entry=bundle.entry, files=files), contents
 
 
 def open_directory(path: Path):
@@ -170,6 +176,7 @@ def _app_files(project: str, vendors: tuple[Vendor, ...], gateways: tuple[str, .
     colour = project_colour(project)
     contents["src/theme.css"] = _resource(Path(__file__).parent / "assets", "theme.css")
     contents["public/fonts.js"] = _resource(STARTER_ROOT, "fonts.js")
+    contents["public/favicon.svg"] = _resource(Path(__file__).parent / "assets", "favicon.svg")
     contents["src/project.css"] = f":root {{ --paint: {colour['paint']}; --ink: {colour['ink']}; }}\n".encode()
     catalog = load_gateways()
     for gateway in gateways:

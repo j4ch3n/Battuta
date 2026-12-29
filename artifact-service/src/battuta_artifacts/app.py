@@ -120,17 +120,33 @@ def create_app(path: Path | None = None) -> FastAPI:
         return FileResponse(Path(__file__).parent / "assets/catalog.js", media_type="text/javascript",
                              headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
-    def stylesheet(name: str):
-        return FileResponse(Path(__file__).parent / "assets" / name, media_type="text/css",
+    def packaged(name: str, media: str):
+        return FileResponse(Path(__file__).parent / "assets" / name, media_type=media,
                             headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
     @app.get("/artifacts/catalog.css")
     def catalog_styles():
-        return stylesheet("catalog.css")
+        return packaged("catalog.css", "text/css")
 
     @app.get("/artifacts/theme.css")
     def theme_styles():
-        return stylesheet("theme.css")
+        return packaged("theme.css", "text/css")
+
+    @app.get("/artifacts/favicon.ico")
+    def favicon_icon():
+        return packaged("favicon.ico", "image/vnd.microsoft.icon")
+
+    @app.get("/artifacts/favicon.svg")
+    def favicon_svg():
+        return packaged("favicon.svg", "image/svg+xml")
+
+    @app.get("/artifacts/apple-touch-icon.png")
+    def apple_touch_icon():
+        return packaged("apple-touch-icon.png", "image/png")
+
+    @app.get("/artifacts/battuta-symbol.svg")
+    def battuta_symbol():
+        return packaged("battuta-symbol.svg", "image/svg+xml")
 
     @app.get("/artifacts/events")
     async def catalog_events():

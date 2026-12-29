@@ -21,6 +21,7 @@ not rename or move them.
 | `vite.config.ts`                         | starter        | Reads the `BATTUTA_*` variables. Keep that wiring.                                                 |
 | `src/`, `public/`, `test/`               | author         | App code, static files and tests.                                                                  |
 | `src/theme.css`, `public/fonts.js`       | battuta (init) | Shared theme and font loader.                                                                      |
+| `public/favicon.svg`                     | battuta (init) | Battuta B icon for the browser tab.                                                                |
 | `src/project.css`                        | battuta (init) | Project colour.                                                                                    |
 | `src/vendor/<name>.css`                  | battuta (init) | Vendor styles for catalog vendors.                                                                 |
 | `public/licenses/`                       | battuta (init) | Licence notices for catalog vendors.                                                               |

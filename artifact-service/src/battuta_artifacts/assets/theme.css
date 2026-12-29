@@ -81,12 +81,10 @@ video {
   text-decoration: none;
 }
 
-.home-mark::before {
-  content: "";
-  width: 22px;
+.home-mark img {
   height: 22px;
-  border-radius: 7px;
-  background: radial-gradient(circle at 70% 30%, var(--sunny) 0 3.5px, transparent 4px) var(--black);
+  width: auto;
+  flex: none;
 }
 
 .hand {

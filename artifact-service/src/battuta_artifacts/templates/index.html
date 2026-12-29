@@ -1,4 +1,4 @@
-{% macro artifact_row(artifact={}, extra=false) -%}
+{% from "parts.html" import icons %}{% macro artifact_row(artifact={}, extra=false) -%}
 <li class="artifact{{ ' extra' if extra }}" data-slug="{{ artifact.slug | default('') }}">
   <a class="artifact-link" href="{{ artifact.url | default('') }}">
     <div class="artifact-copy">
@@ -56,6 +56,7 @@ default({})).colour | default({'paint': '#000000', 'ink': '#FFFFFF'}) %}
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#ffffff" />
     <title>Artifacts</title>
+    {{ icons() }}
     <link rel="stylesheet" href="/artifacts/theme.css" />
     <link rel="stylesheet" href="/artifacts/catalog.css" />
     <script>
@@ -66,7 +67,16 @@ default({})).colour | default({'paint': '#000000', 'ink': '#FFFFFF'}) %}
   <body>
     <header class="page hero">
       <div>
-        <h1>Artifacts</h1>
+        <div class="hero-title">
+          <img
+            class="hero-mark"
+            src="/artifacts/battuta-symbol.svg"
+            alt=""
+            width="149"
+            height="184"
+          />
+          <h1>Artifacts</h1>
+        </div>
         <p class="hero-description">Documents, demos and work in progress.</p>
       </div>
       <p id="artifact-count" class="pill" aria-live="polite">
