@@ -45,6 +45,14 @@ def install_services(root: Path, *, env_file: Path, node: Path, replace: bool = 
         raise click.ClickException(LITELLM_INSTALL_HINT)
     if deployment == "main" and (litellm_env.is_symlink() or not litellm_env.is_file()):
         raise click.ClickException(f"Create {litellm_env} from {root / 'litellm-proxy/.env.example'} before installing the main services")
+    # Caravan ships only in source checkouts, so release bundles without it get no Caravan unit.
+    caravan_root = root / "battuta-caravan"
+    caravan = deployment == "main" and (caravan_root / "package.json").is_file()
+    caravan_env = Path.home() / ".battuta/.env.caravan"
+    if caravan and not (caravan_root / "node_modules").is_dir():
+        raise click.ClickException("Install battuta-caravan dependencies with pnpm --dir battuta-caravan install --frozen-lockfile --ignore-workspace before installing the main services")
+    if caravan and (caravan_env.is_symlink() or not caravan_env.is_file()):
+        raise click.ClickException(f"Create {caravan_env} with BATTUTA_CARAVAN_PROXY_URL before installing the main services")
     active = subprocess.run(["systemctl", "--user", "list-units", "battuta-worker@*.service", "--all", "--plain", "--no-legend"], capture_output=True, text=True)
     if active.returncode:
         raise click.ClickException("Cannot inspect existing worker services")
@@ -164,6 +172,30 @@ RestartSec=5
 [Install]
 WantedBy=default.target
 '''
+    if caravan:
+        # Node runs the TypeScript entry point directly. The proxy URL comes only from its private file, which only this unit loads.
+        units["battuta-caravan.service"] = f'''[Unit]
+Description=Battuta Caravan link reader
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory={caravan_root}
+Environment="PATH={path_value}"
+Environment=HOME={Path.home()}
+UMask=0077
+EnvironmentFile={caravan_env}
+ExecStart={node} {caravan_root / "src/main.ts"}
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=read-only
+
+[Install]
+WantedBy=default.target
+'''
     directory =Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "systemd/user"
     for parent in (directory.parent.parent, directory.parent, directory):
         if parent.is_symlink() or (parent.exists() and not parent.is_dir()):
@@ -185,5 +217,7 @@ WantedBy=default.target
     selected = [*(f"battuta-{component}.service" for component in components)]
     if deployment == "main":
         selected.extend(["battuta-litellm.service", "battuta-cos.service", "battuta-manager.service", "battuta-notebooklm.service"])
+    if caravan:
+        selected.append("battuta-caravan.service")
     selected.extend(sorted(expected))
     click.echo("Installed units without activation. After owner approval:\nsystemctl --user daemon-reload\nsystemctl --user enable --now " + " ".join(selected))

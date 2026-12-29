@@ -156,3 +156,49 @@ def test_missing_litellm_keys_file_stops_before_writes(deployment):
         services.install_services(root, env_file=env, node=node)
     assert not units.exists()
     services.install_services(root, env_file=env, node=node, deployment="influencer")
+
+
+def _caravan_checkout(root: Path) -> None:
+    (root / "battuta-caravan/node_modules").mkdir(parents=True)
+    (root / "battuta-caravan/package.json").write_text("{}")
+
+
+def _caravan_proxy_file() -> None:
+    (Path.home() / ".battuta/.env.caravan").write_text("BATTUTA_CARAVAN_PROXY_URL=proxy-sentinel\n")
+
+
+def test_caravan_unit_reads_its_proxy_from_a_private_file_only(deployment, capsys):
+    root, env, node, units = deployment
+    _caravan_checkout(root)
+    _caravan_proxy_file()
+    services.install_services(root, env_file=env, node=node)
+    caravan = (units / "battuta-caravan.service").read_text()
+    assert f"EnvironmentFile={Path.home()}/.battuta/.env.caravan" in caravan and str(env.resolve()) not in caravan
+    assert f"ExecStart={node} {root.resolve()}/battuta-caravan/src/main.ts" in caravan
+    assert "NoNewPrivileges=true" in caravan and "ProtectHome=read-only" in caravan and "UMask=0077" in caravan
+    assert "proxy-sentinel" not in "".join(path.read_text() for path in units.iterdir())
+    assert "battuta-caravan.service" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(("missing", "match"), [("dependencies", "battuta-caravan dependencies"), ("proxy-file", "env.caravan")], ids=["dependencies", "proxy-file"])
+def test_caravan_preflight_stops_before_writes(deployment, missing, match):
+    root, env, node, units = deployment
+    _caravan_checkout(root)
+    _caravan_proxy_file()
+    if missing == "dependencies":
+        (root / "battuta-caravan/node_modules").rmdir()
+    else:
+        (Path.home() / ".battuta/.env.caravan").unlink()
+    with pytest.raises(click.ClickException, match=match):
+        services.install_services(root, env_file=env, node=node)
+    assert not units.exists()
+
+
+@pytest.mark.parametrize(("checkout", "kind"), [(True, "influencer"), (False, "main")], ids=["influencer-checkout", "main-release-bundle"])
+def test_caravan_unit_needs_a_main_source_checkout(deployment, checkout, kind):
+    root, env, node, units = deployment
+    if checkout:
+        _caravan_checkout(root)
+        _caravan_proxy_file()
+    services.install_services(root, env_file=env, node=node, deployment=kind)
+    assert not (units / "battuta-caravan.service").exists()
