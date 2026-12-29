@@ -361,29 +361,15 @@ test("tools that start no run are registered, and no typed /delegate or /claude 
   expect(commands).toEqual([]);
 });
 
-describe("typed /delegate and /claude in a worker session start no run", () => {
-  test.each([
-    "--mode=implement fix it",
-    "--mode=implement --mode=security-audit fix it",
-    "--mode=review --mode=implement fix it",
-    "--MODE=security-audit fix it",
-    'explain "--mode=security-audit" fix it',
-    "review fix it",
-    "rerun",
-    "rerun 1",
-    "--mode=implement --resume=s-1 continue",
-    "--resume=s-1 continue",
-    "--harness=codex fix it",
-  ])("%j starts no run", async () => {
-    const { commands, commandHandlers } = await install();
-    for (const name of ["delegate", "claude"]) {
-      expect(commands).not.toContain(name);
-      expect(commandHandlers.get(name)).toBeUndefined();
-    }
-    // no run was started by the package: the fake package records a run only when one starts
-    const fake = (globalThis as unknown as { fakeDelegate?: { runs: HeldRun[] } }).fakeDelegate;
-    expect(fake?.runs ?? []).toEqual([]);
-  });
+test("typed /delegate and /claude are not registered, so a worker session starts no typed run", async () => {
+  const { commands, commandHandlers } = await install();
+  expect(commands).not.toContain("delegate");
+  expect(commands).not.toContain("claude");
+  expect(commandHandlers.has("delegate")).toBe(false);
+  expect(commandHandlers.has("claude")).toBe(false);
+  // the package starts a run only from a handler: none was registered, so no run exists
+  const fake = (globalThis as unknown as { fakeDelegate?: { runs: HeldRun[] } }).fakeDelegate;
+  expect(fake?.runs ?? []).toEqual([]);
 });
 
 test("the package's runtime peer imports resolve to pi's own copies, so its tools run", async () => {

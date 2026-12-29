@@ -26,7 +26,7 @@ function treeHash(root: string): string {
   }
   return hash.digest("hex");
 }
-const installedBefore = treeHash(packageSource);
+const installedBefore = existsSync(packageSource) ? treeHash(packageSource) : undefined;
 const botPins = [
   ...readFileSync(join(here, "../../bots/worker-coder/bot.toml"), "utf8").matchAll(
     /npm:pi-harness-delegate@([^"\s]+)/g,
@@ -210,29 +210,6 @@ async function start(edit?: (registryText: string) => string, table: unknown = T
   return { tools, commands, log, handle, registry, ctx, exec: target.exec };
 }
 
-/** What a headless typed command wrote to stderr, which is where the package and the guard report. */
-function captureStderr() {
-  const written: string[] = [];
-  vi.spyOn(process.stderr, "write").mockImplementation((chunk: string | Uint8Array) => {
-    written.push(String(chunk));
-    return true;
-  });
-  return written;
-}
-
-/** Types `/command args`: a command the worker does not register has no handler, so nothing can run. */
-async function type(command: string, args: string, table?: unknown) {
-  const written = captureStderr();
-  const { commands, ctx } = await start(undefined, table);
-  const handler = commands.get(command);
-  if (handler) await handler(args, ctx);
-  return {
-    stderr: written.join(""),
-    launched: await launches(),
-    registered: handler !== undefined,
-  };
-}
-
 // Never a silent skip: a missing install, or a pin that drifts from the bot's, fails the file in CI and locally.
 if (installedVersion === undefined)
   throw new Error(
@@ -317,30 +294,17 @@ describe("a worker's harnesses, with the real pi-harness-delegate", () => {
     );
   });
 
-  describe("typed /delegate and /claude start no run; the delegate tool runs only the table's rows", () => {
-    // Typed, in a worker session, every one of these starts nothing: neither command is registered.
-    const typedInputs = [
-      "--mode=implement fix it",
-      "--mode=implement --mode=security-audit fix it",
-      "--mode=review --mode=implement fix it",
-      "--MODE=security-audit fix it",
-      'explain "--mode=security-audit" fix it',
-      "review fix it",
-      "--harness=codex fix it",
-      "--mode=implement --model=opus fix it",
-      "rerun run_0123456789abcdef",
-      "rerun --resume",
-      "--mode=implement --resume=s-codex continue",
-    ];
+  describe("the real package registers none of the typed run commands in a worker session", () => {
+    test.each(["delegate", "claude", "codex", "opencode", "amp", "omp", "devin"])(
+      "%s is not a registered command",
+      async (name) => {
+        const { commands } = await start();
+        expect(commands.has(name)).toBe(false);
+      },
+    );
+  });
 
-    test.each(typedInputs)("typed /delegate and /claude with %j start no run", async (args) => {
-      for (const command of ["delegate", "claude"]) {
-        const { launched, registered } = await type(command, args);
-        expect(registered).toBe(false);
-        expect(launched).toEqual([]);
-      }
-    });
-
+  describe("the delegate tool runs only the table's rows", () => {
     test.each([
       ["implement", CLAUDE_PROXY, "model-a"],
       ["review", AGY_PROXY, "model-b"],
