@@ -197,7 +197,6 @@ ICONS = {
     "favicon.svg": "image/svg+xml",
     "apple-touch-icon.png": "image/png",
     "battuta-symbol.svg": "image/svg+xml",
-    "battuta-artifacts-logo.svg": "image/svg+xml",
 }
 
 

@@ -82,8 +82,8 @@ video {
 }
 
 .home-mark img {
-  width: 22px;
   height: 22px;
+  width: auto;
   flex: none;
 }
 

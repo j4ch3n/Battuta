@@ -24,8 +24,8 @@
 
 .hero-mark {
   flex: none;
-  width: clamp(2.75rem, 7vw, 3.5rem);
-  height: auto;
+  height: clamp(3.5rem, 8.5vw, 4.25rem);
+  width: auto;
 }
 
 .hero-description {

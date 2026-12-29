@@ -148,10 +148,6 @@ def create_app(path: Path | None = None) -> FastAPI:
     def battuta_symbol():
         return packaged("battuta-symbol.svg", "image/svg+xml")
 
-    @app.get("/artifacts/battuta-artifacts-logo.svg")
-    def battuta_logo():
-        return packaged("battuta-artifacts-logo.svg", "image/svg+xml")
-
     @app.get("/artifacts/events")
     async def catalog_events():
         return EventSourceResponse(events.stream(), ping=15, send_timeout=30, headers={"Cache-Control": "no-store"})
