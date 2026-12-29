@@ -4,9 +4,12 @@ import sqlite3
 from pathlib import Path
 from types import SimpleNamespace
 
+import click
 import httpx
 import pytest
+from click.testing import CliRunner
 from cloudflare import CloudflareError, NotFoundError
+from pydantic import ValidationError
 
 from battuta_artifacts import cli as cli_module
 from battuta_artifacts.registry import NotFound
@@ -847,3 +850,147 @@ def test_publish_of_an_app_without_storage_binds_no_bucket_and_makes_no_bucket_c
     assert result.exit_code == 0, result.output
     assert "FILES" not in app_runner.calls[1]["worker"]["env"]
     assert cloud.bucket_creates == [] and cloud.buckets == {}
+
+
+def test_d1_failure_after_bucket_removal_says_the_files_are_gone(app, app_runner, cloud):
+    created = app.command("init", "stash", "--project", "procurement", "--title", "Stash", "--description", "D",
+                          "--vendor", "mermaid", "--kind", "app", "--gateway", "gdrive", "--storage", "--database")
+    assert created.exit_code == 0, created.output
+    app_runner.reset()
+    published_stash(app, cloud)
+    bucket = stash_bucket(app)
+    cloud.database_error = CloudflareError(f"denied for {TOKEN}")
+
+    result = app.command("deregister", "stash", "--delete-data", "--json")
+
+    assert result.exit_code == 8, result.output
+    message = json.loads(result.output)["error"]["message"]
+    assert "files were deleted" in message and "cannot be restored" in message
+    assert "stash" in message and "denied" in message
+    assert TOKEN not in result.output
+    assert bucket in cloud.bucket_deletes and bucket not in cloud.buckets
+    assert app.store.get("stash")["slug"] == "stash"
+
+
+def test_second_app_teardown_failure_says_the_first_apps_files_were_deleted(app, app_runner, cloud):
+    created = app.command("init", "archive", "--project", "procurement", "--title", "Archive", "--description", "D",
+                          "--vendor", "mermaid", "--kind", "app", "--gateway", "gdrive", "--storage")
+    assert created.exit_code == 0, created.output
+    app_runner.reset()
+    archive_bucket = f"battuta-app-{app.store.get('archive')['id']}"
+    cloud.buckets[archive_bucket] = ["a.txt"]
+    cloud.route_delete_error = CloudflareError(f"denied for {TOKEN}")  # Fails at sizing's route, after archive is cleared.
+
+    result = app.command("deregister-project", "procurement", "--delete-data", "--json")
+
+    assert result.exit_code == 8, result.output
+    message = json.loads(result.output)["error"]["message"]
+    assert "files were deleted" in message and "cannot be restored" in message
+    assert "archive" in message and "denied" in message
+    assert TOKEN not in result.output
+    assert cloud.bucket_deletes == [archive_bucket] and archive_bucket not in cloud.buckets
+    assert app.store.get("archive")["slug"] == "archive"
+    assert app.store.get("sizing")["slug"] == "sizing"
+
+
+PUBLIC_CLIENT = cli_module.public_client  # Captured at import, before the cloud fixture swaps in a fake.
+
+
+@pytest.mark.parametrize("app", [True], indirect=True, ids=["public"])
+def test_missing_public_credentials_after_bucket_removal_say_the_files_are_gone(stash, app_runner, cloud, monkeypatch):
+    published_stash(stash, cloud)
+    bucket = stash_bucket(stash)
+    monkeypatch.setattr(cli_module, "public_client", PUBLIC_CLIENT)
+    monkeypatch.delenv("BATTUTA_PUBLIC_ARTIFACT_RUM_TOKEN")
+
+    result = stash.command("deregister-project", "procurement", "--delete-data", "--json")
+
+    assert result.exit_code == 6, result.output
+    message = json.loads(result.output)["error"]["message"]
+    assert "files were deleted" in message and "cannot be restored" in message
+    assert "stash" in message
+    assert bucket in cloud.bucket_deletes and bucket not in cloud.buckets
+    assert stash.store.get("stash")["slug"] == "stash"
+    assert stash.store.get("sizing")["slug"] == "sizing"
+
+
+def test_failure_before_bucket_removal_does_not_claim_deleted_files(stash, app_runner, cloud):
+    published_stash(stash, cloud)
+    bucket = stash_bucket(stash)
+    cloud.route_delete_error = CloudflareError(f"denied for {TOKEN}")
+
+    result = stash.command("deregister", "stash", "--delete-data", "--json")
+
+    assert result.exit_code == 8, result.output
+    assert "denied" in result.output
+    assert "files were deleted" not in result.output and "cannot be restored" not in result.output
+    assert cloud.object_deletes == [] and cloud.bucket_deletes == []
+    assert bucket in cloud.buckets
+
+
+def test_sqlite_failure_after_bucket_removal_says_the_files_are_gone(stash, app_runner, cloud, monkeypatch):
+    published_stash(stash, cloud)
+    bucket = stash_bucket(stash)
+
+    def locked_database(self, slug, **kwargs):
+        raise sqlite3.Error("database is locked")
+
+    monkeypatch.setattr(cli_module.Registry, "deregister", locked_database)
+
+    result = stash.command("deregister", "stash", "--delete-data", "--json")
+
+    assert result.exit_code == 5, result.output
+    error = json.loads(result.output)["error"]
+    assert error["code"] == "STORAGE_ERROR"
+    assert "database is locked" in error["message"]
+    assert "files were deleted" in error["message"] and "cannot be restored" in error["message"]
+    assert "stash" in error["message"]
+    assert bucket in cloud.bucket_deletes and bucket not in cloud.buckets
+    assert stash.store.get("stash")["slug"] == "stash"
+
+
+def test_unhandled_error_after_bucket_removal_warns_on_stderr_and_still_raises(stash, app_runner, cloud, monkeypatch):
+    published_stash(stash, cloud)
+    bucket = stash_bucket(stash)
+
+    def broken_registry(self, slug, **kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(cli_module.Registry, "deregister", broken_registry)
+
+    result = CliRunner().invoke(cli_module.main, ["deregister", "stash", "--delete-data"])
+
+    assert result.exit_code == 1, result.stderr
+    assert isinstance(result.exception, RuntimeError) and str(result.exception) == "boom"
+    assert "files were deleted" in result.stderr and "cannot be restored" in result.stderr
+    assert "stash" in result.stderr
+    assert bucket in cloud.bucket_deletes and bucket not in cloud.buckets
+    assert stash.store.get("stash")["slug"] == "stash"
+
+
+@pytest.mark.parametrize(("make_error", "status"), [
+    pytest.param(lambda: sqlite3.Error("database is locked"), 5, id="sqlite"),
+    pytest.param(lambda: OSError("disk full"), 5, id="os"),
+    pytest.param(lambda: ValueError("bad value"), 2, id="value"),
+    pytest.param(lambda: click.ClickException("usage problem"), 2, id="click"),
+    pytest.param(lambda: ValidationError.from_exception_data(
+        "Settings", [{"type": "missing", "loc": ("name",), "input": {}}]), 2, id="pydantic"),
+])
+def test_text_output_keeps_the_error_and_says_the_files_were_deleted(stash, app_runner, cloud, monkeypatch, make_error,
+                                                                    status):
+    published_stash(stash, cloud)
+    bucket = stash_bucket(stash)
+    error = make_error()
+
+    def failing_registry(self, slug, **kwargs):
+        raise error
+
+    monkeypatch.setattr(cli_module.Registry, "deregister", failing_registry)
+
+    result = CliRunner().invoke(cli_module.main, ["deregister", "stash", "--delete-data"])
+
+    assert result.exit_code == status, result.stderr
+    assert f"Error: {error}" in result.stderr
+    assert "files were deleted" in result.stderr and "cannot be restored" in result.stderr
+    assert bucket in cloud.bucket_deletes and bucket not in cloud.buckets
+    assert stash.store.get("stash")["slug"] == "stash"
