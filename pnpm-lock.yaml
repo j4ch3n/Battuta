@@ -128,6 +128,9 @@ importers:
       '@vitest/coverage-v8':
         specifier: 4.1.11
         version: 4.1.11(vitest@4.1.11)
+      pi-harness-delegate:
+        specifier: 0.9.0
+        version: 0.9.0(@earendil-works/pi-ai@1.10.0(@modelcontextprotocol/sdk@1.32.1(zod@4.3.6))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(undici@8.12.4)(ws@8.23.0)(zod@4.3.6))(@earendil-works/pi-coding-agent@1.10.0(@modelcontextprotocol/sdk@1.32.1(zod@4.3.6))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(ws@8.23.0)(zod@4.3.6))(@earendil-works/pi-tui@1.10.0)(typebox@1.3.27)
       postgres:
         specifier: 3.4.7
         version: 3.4.7
@@ -1919,6 +1922,15 @@ packages:
 
   pathe@2.0.3:
     resolution: {integrity: sha512-WUjGcAqP1gQacoQe+OBJsFA7Ld4DyXuUIjZ5cc75cLHvJ7dtNsTugphxIADwspS+AraAUePCKrSVtPLFj/F88w==}
+
+  pi-harness-delegate@0.9.0:
+    resolution: {integrity: sha512-npySzwh3qs8FJ3jWXCWBlYI+8A6gDnSxokWB0E221HURZZVrzOQICE44pVcOQ58R4sDC3dxmPWBLO4LjsIiUPg==}
+    engines: {node: 22 || 24 || 26}
+    peerDependencies:
+      '@earendil-works/pi-ai': 1.10.0
+      '@earendil-works/pi-coding-agent': '*'
+      '@earendil-works/pi-tui': 1.10.0
+      typebox: '*'
 
   picocolors@1.1.1:
     resolution: {integrity: sha512-xceH2snhtb5M9liqDsmEw56le376mTZkEX/jEb/RxNFyegNul7eNslCXP9FDj/Lcu0X8KEyMceP2ntpaHrDEVA==}
@@ -4012,6 +4024,13 @@ snapshots:
   path-to-regexp@8.4.2: {}
 
   pathe@2.0.3: {}
+
+  pi-harness-delegate@0.9.0(@earendil-works/pi-ai@1.10.0(@modelcontextprotocol/sdk@1.32.1(zod@4.3.6))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(undici@8.12.4)(ws@8.23.0)(zod@4.3.6))(@earendil-works/pi-coding-agent@1.10.0(@modelcontextprotocol/sdk@1.32.1(zod@4.3.6))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(ws@8.23.0)(zod@4.3.6))(@earendil-works/pi-tui@1.10.0)(typebox@1.3.27):
+    dependencies:
+      '@earendil-works/pi-ai': 1.10.0(@modelcontextprotocol/sdk@1.32.1(zod@4.3.6))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(undici@8.12.4)(ws@8.23.0)(zod@4.3.6)
+      '@earendil-works/pi-coding-agent': 1.10.0(@modelcontextprotocol/sdk@1.32.1(zod@4.3.6))(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(ws@8.23.0)(zod@4.3.6)
+      '@earendil-works/pi-tui': 1.10.0
+      typebox: 1.3.27
 
   picocolors@1.1.1: {}
 

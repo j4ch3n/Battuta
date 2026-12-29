@@ -77,8 +77,10 @@ never load: they could raise a run's permission tier or run a host command. This
 affect access to the folder or which requests need approval.
 
 Package modes, run records, and transcripts otherwise behave unchanged.
-`{{cwd}}` in templates is the selected folder. A person typing `/delegate` still
-runs in the worker's own directory. Worker tool calls fail before launch if the
+`{{cwd}}` in templates is the selected folder. In a worker session a typed `/delegate` or
+`/claude` is not registered, so it starts no run, whatever its arguments (including `rerun` and
+`resume`); runs come only from the delegate tool, which takes its harness and model from the
+lifecycle table. Worker tool calls fail before launch if the
 session has no bound assignment or its project or folder cannot be validated;
 there is no fallback directory.
 
@@ -120,8 +122,8 @@ receives questions, permission requests, and results as messages. Each message
 starts a turn when the worker is idle, after current tool calls finish.
 While a run is active, shell `sleep` calls longer than 60 seconds are refused.
 
-Interactive `/delegate` has no worker to answer approval requests, so they are
-denied immediately, as with `claude -p`.
+A worker session has no typed `/delegate`, so no interactive run can ask for approval; a
+request from a delegate-tool run is answered through the worker's messages, as above.
 
 ## Concurrent and stalled runs
 

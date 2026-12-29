@@ -2,11 +2,7 @@ import { promises as fs } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type {
-  ExtensionAPI,
-  ExtensionCommandContext,
-  ExtensionContext,
-} from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { currentBinding, type DelegateSettings, type WorkerType } from "./contracts.ts";
 import { agyHarness, type Harness } from "./agy-harness.ts";
@@ -64,120 +60,21 @@ function boundAssignment(ctx: Pick<ExtensionContext, "sessionManager">) {
   return binding;
 }
 
-/** The package's per-harness alias commands for harnesses a worker may not use; `/delegate` and `/claude` stay. */
-const DROPPED_COMMANDS = new Set(["codex", "opencode", "amp", "omp", "devin"]);
-
-/** Harness names, and the fan-out word, that a typed `/delegate` must not name; the package would run them. */
-const REFUSED_HARNESSES = new Set([...DROPPED_COMMANDS, "all"]);
-
-/** The harness spec a typed `/delegate` names: any `--harness=`/`harness=` value, the first word, or the word after `list`/`history`/`logs`. */
-function namedHarnesses(args: string): string[] {
-  const words = args.trim().split(/\s+/).filter(Boolean);
-  const flagged = words.flatMap((word) => word.match(/^(?:--)?harness=(.*)$/i)?.[1] ?? []);
-  const positional = words.filter((word) => !word.startsWith("-"));
-  const first = positional[0]?.toLowerCase();
-  const spec = ["list", "history", "logs"].includes(first ?? "") ? positional[1] : positional[0];
-  return [...flagged, ...(spec ? [spec] : [])].flatMap((value) => value.toLowerCase().split(","));
-}
-
-/** The mode a typed `/delegate` or `/claude` run takes when none is typed; the coder type's table must have it. */
-const TYPED_DEFAULT_MODE = "implement";
-
-/** The package's own read-only subcommands and rerun; any other typed `/delegate` or `/claude` is a run. */
-const SUBCOMMANDS = new Set([
-  "list",
-  "history",
-  "logs",
-  "rerun",
-  "status",
-  "health",
-  "doctor",
-  "check",
-]);
-
-/** A typed flag that chooses the harness or model, which only the mode's table row may do. */
-const CHOICE_FLAG = /^(?:--(?:harness|model)(?:=|$)|(?:harness|model)=)/i;
-
-/** A fan-out: `--fanout` on a rerun, or `--resume=` of a fan-out id. */
-const FAN_OUT = /(?:^|\s)--fanout\b|--resume=["']?fan_/i;
-
-type TypedCheck = { args: string } | { refusal: string };
-
 /**
- * Decides what a typed `/delegate` or `/claude` may do: a run takes a mode from the worker's table ("implement"
- * when none is typed) and gets its harness and model from that row; no harness or model choice, other mode,
- * fan-out, or harness the worker may not use passes.
+ * The package's commands that would start a run or pick a harness in a worker session. A typed `/delegate` or `/claude`
+ * is not registered, so it starts nothing whatever its arguments, including rerun and resume; the package's per-harness
+ * alias commands are dropped as well. Runs come only from the delegate tool, which takes its harness and model from the
+ * lifecycle table.
  */
-function checkTyped(
-  command: string,
-  args: string,
-  ctx: ExtensionCommandContext,
-  loaded: ReturnType<DelegateTable>,
-): TypedCheck {
-  const words = args.trim().split(/\s+/).filter(Boolean);
-  if (words.some((word) => CHOICE_FLAG.test(word.replace(/^["'`]+/, ""))))
-    return {
-      refusal:
-        "Workers cannot pass --harness or --model: the mode's row in the lifecycle table sets the harness and model. Pass at most --mode=<mode>.",
-    };
-  if (FAN_OUT.test(args))
-    return { refusal: "Workers do not run a fan-out: start one run per mode." };
-  const named = namedHarnesses(args).find((name) => REFUSED_HARNESSES.has(name));
-  if (named)
-    return {
-      refusal: `Workers delegate only to ${WORKER_HARNESSES.join(" or ")}; "${named}" is not available.`,
-    };
-  if (!words.length || SUBCOMMANDS.has(words[0].toLowerCase())) return { args };
-  if (!loaded) return { refusal: "Delegation cannot start: lifecycle settings are not loaded." };
-  const rows = rowsFor(loaded.settings, loaded.workerType) ?? {};
-  const modes = Object.keys(rows).join(", ");
-  const given = args
-    .match(/(?:^|\s)--mode=("[^"]*"|'[^']*'|\S+)/i)?.[1]
-    ?.replace(/^["']|["']$/g, "");
-  const mode = given ?? TYPED_DEFAULT_MODE;
-  if (!Object.hasOwn(rows, mode))
-    return {
-      refusal:
-        given !== undefined
-          ? `Mode "${mode}" is not in this worker's lifecycle table; use one of: ${modes}.`
-          : `A typed run with no --mode uses the "${TYPED_DEFAULT_MODE}" mode, which this worker's lifecycle table does not have; pass --mode=<mode> from: ${modes}.`,
-    };
-  const plan = delegatePlan(
-    loaded.settings,
-    loaded.workerType,
-    mode,
-    boundAssignment(ctx).difficulty,
-  );
-  if (command === "claude" && plan.harness !== "claude")
-    return {
-      refusal: `/claude runs only claude, but mode "${mode}" runs on ${plan.harness}; use /delegate.`,
-    };
-  const harness = command === "claude" ? "" : `--harness=${plan.harness} `;
-  const pinned = given ? "" : `--mode=${mode} `;
-  return { args: `${harness}--model=${plan.model} ${pinned}${args}` };
-}
-
-/** Checks a typed `/delegate` or `/claude` before the package sees it, and gives a run its table harness and model. */
-function guardCommand(
-  command: string,
-  options: Parameters<ExtensionAPI["registerCommand"]>[1],
-  table: DelegateTable,
-) {
-  return {
-    ...options,
-    handler: async (args: string, ctx: ExtensionCommandContext) => {
-      let checked: TypedCheck;
-      try {
-        checked = checkTyped(command, args, ctx, table());
-      } catch (error) {
-        checked = { refusal: error instanceof Error ? error.message : String(error) };
-      }
-      if (!("refusal" in checked)) return options.handler(checked.args, ctx);
-      if (ctx.hasUI) ctx.ui.notify(checked.refusal, "warning");
-      else process.stderr.write(`${checked.refusal}\n`);
-    },
-  };
-}
+const UNREGISTERED_COMMANDS = new Set([
+  "delegate",
+  "claude",
+  "codex",
+  "opencode",
+  "amp",
+  "omp",
+  "devin",
+]);
 
 /** Package guideline lines that advertise a harness choice or fan-out, which workers do not have. */
 const keepGuideline = (line: string) => !/harness|fan-?out/i.test(line);
@@ -664,13 +561,8 @@ export async function registerProjectDelegate(
           };
         if (property === "registerCommand")
           return (name: string, options: Parameters<ExtensionAPI["registerCommand"]>[1]) => {
-            if (DROPPED_COMMANDS.has(name)) return;
-            target.registerCommand(
-              name,
-              name === "delegate" || name === "claude"
-                ? guardCommand(name, options, delegate)
-                : options,
-            );
+            if (UNREGISTERED_COMMANDS.has(name)) return;
+            target.registerCommand(name, options);
           };
         const value: unknown = Reflect.get(target, property);
         return typeof value === "function" ? (value as () => unknown).bind(target) : value;

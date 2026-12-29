@@ -353,71 +353,36 @@ test.each([
   expect(held()).toHaveLength(0);
 });
 
-test("tools that start no run and the package's commands are registered untouched", async () => {
+test("tools that start no run are registered, and no typed /delegate or /claude is", async () => {
   const { tools, commands } = await install();
   const modes = tools.get("delegate_modes")!;
   expect(Object.keys(modes.parameters.properties)).toEqual(["task"]);
   expect((await run(modes, {}, session())).details.cwd).toBe("/worker/bot");
-  expect(commands).toEqual(["delegate"]);
+  expect(commands).toEqual([]);
 });
 
-describe("the /delegate command", () => {
-  const typed = async (args: string) => {
-    const seen = globalThis as unknown as { packageCommandArgs?: string[] };
-    seen.packageCommandArgs = [];
-    const notify = vi.fn();
-    const { commandHandlers } = await install();
-    await commandHandlers.get("delegate")!(args, {
-      ...session("atlas"),
-      hasUI: true,
-      ui: { notify },
-    });
-    return { reached: seen.packageCommandArgs, notify };
-  };
-
+describe("typed /delegate and /claude in a worker session start no run", () => {
   test.each([
-    "codex review fix it",
-    "CODEX review fix it",
+    "--mode=implement fix it",
+    "--mode=implement --mode=security-audit fix it",
+    "--mode=review --mode=implement fix it",
+    "--MODE=security-audit fix it",
+    'explain "--mode=security-audit" fix it',
+    "review fix it",
+    "rerun",
+    "rerun 1",
+    "--mode=implement --resume=s-1 continue",
+    "--resume=s-1 continue",
     "--harness=codex fix it",
-    "--harness=claude,opencode fix it",
-    "harness=amp fix it",
-    "omp fix it",
-    "devin fix it",
-    "all fix it",
-    "list codex",
-    "history --harness=devin",
-    "--budget=1 codex fix it",
-    "--harness=agy --mode=implement fix it",
-    "--model=other --mode=implement fix it",
-    "--mode=security-audit fix it",
-  ])("refuses %j before the package sees it", async (args) => {
-    const { reached, notify } = await typed(args);
-    expect(reached).toEqual([]);
-    expect(notify).toHaveBeenCalledWith(expect.any(String), "warning");
-  });
-
-  test.each(["list claude", "history", ""])(
-    "passes the subcommand %j to the package unchanged",
-    async (args) => {
-      const { reached, notify } = await typed(args);
-      expect(reached).toEqual([args]);
-      expect(notify).not.toHaveBeenCalled();
-    },
-  );
-
-  test.each([
-    ["--mode=implement fix the codex parser", "--harness=claude --model=model-a"],
-    ["--mode=review fix it", "--harness=agy --model=model-b"],
-  ])("gives %j its table row's harness and model", async (args, row) => {
-    const { reached, notify } = await typed(args);
-    expect(reached).toEqual([`${row} ${args}`]);
-    expect(notify).not.toHaveBeenCalled();
-  });
-
-  test("takes the table's mode, harness and model for a run that names no mode", async () => {
-    const { reached, notify } = await typed("fix it");
-    expect(reached).toEqual(["--harness=claude --model=model-a --mode=implement fix it"]);
-    expect(notify).not.toHaveBeenCalled();
+  ])("%j starts no run", async () => {
+    const { commands, commandHandlers } = await install();
+    for (const name of ["delegate", "claude"]) {
+      expect(commands).not.toContain(name);
+      expect(commandHandlers.get(name)).toBeUndefined();
+    }
+    // no run was started by the package: the fake package records a run only when one starts
+    const fake = (globalThis as unknown as { fakeDelegate?: { runs: HeldRun[] } }).fakeDelegate;
+    expect(fake?.runs ?? []).toEqual([]);
   });
 });
 

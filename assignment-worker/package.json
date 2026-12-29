@@ -15,13 +15,14 @@
   "devDependencies": {
     "@types/node": "26.6.11",
     "@vitest/coverage-v8": "4.1.11",
+    "pi-harness-delegate": "0.9.0",
     "postgres": "3.4.7",
     "typescript": "~5.9.3",
     "vitest": "4.1.11"
   },
   "scripts": {
     "check": "tsc --noEmit",
-    "test": "vitest run --project unit && vitest run --project integration tests/mail-package.integration.test.ts tests/notify.integration.test.ts tests/delegate-package.integration.test.ts",
+    "test": "vitest run --project unit && vitest run --project integration tests/mail-package.integration.test.ts tests/notify.integration.test.ts tests/delegate-package.integration.test.ts tests/worker-harness-restriction.integration.test.ts",
     "test:coverage": "vitest run --project unit --coverage",
     "test:integration": "vitest run --project integration"
   }

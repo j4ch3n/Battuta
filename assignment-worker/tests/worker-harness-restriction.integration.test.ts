@@ -1,25 +1,46 @@
-import { existsSync, promises as fs } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, promises as fs, readdirSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
-import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { registerProjectDelegate, routeThroughLauncher } from "../project-delegate.ts";
 import { settings } from "./fixtures.ts";
 import { createProjectsFixture, type ProjectsFixture } from "./project-fixture.ts";
 
-// The real, pinned pi-harness-delegate (a copy per test, so every load starts from a fresh registry), loaded through
-// the same jiti path registerProjectDelegate uses. Only the binaries it would start are stubbed.
-const PACKAGE_CANDIDATES = [
-  fileURLToPath(
-    new URL("../../bots/worker-coder/.pi/npm/node_modules/pi-harness-delegate", import.meta.url),
+// The real pi-harness-delegate, from this assignment-worker's own devDependency install (exact pin, lockfile), copied per
+// test so every load starts from a fresh registry, and loaded through the same jiti path registerProjectDelegate uses.
+// Only the binaries it would start are stubbed. No fallback path: a missing install or a version that differs from the
+// worker bot's pin fails the suite.
+const here = dirname(fileURLToPath(import.meta.url));
+const packageSource = join(here, "../node_modules/pi-harness-delegate");
+
+/** A sha256 over every file of the installed package (through its symlink), so any write into it is caught. */
+function treeHash(root: string): string {
+  const hash = createHash("sha256");
+  for (const rel of readdirSync(root, { recursive: true }).map(String).sort()) {
+    const file = join(root, rel);
+    if (statSync(file).isFile()) hash.update(`${rel}\0`).update(readFileSync(file)).update("\0");
+  }
+  return hash.digest("hex");
+}
+const installedBefore = treeHash(packageSource);
+const botPins = [
+  ...readFileSync(join(here, "../../bots/worker-coder/bot.toml"), "utf8").matchAll(
+    /npm:pi-harness-delegate@([^"\s]+)/g,
   ),
-  join(homedir(), "battuta/latest/bots/worker-coder/.pi/npm/node_modules/pi-harness-delegate"),
-];
-const packageSource = PACKAGE_CANDIDATES.find((dir) =>
-  existsSync(join(dir, "extensions/index.ts")),
-);
+].map((match) => match[1]);
+const installedVersion = existsSync(join(packageSource, "extensions/index.ts"))
+  ? (JSON.parse(readFileSync(join(packageSource, "package.json"), "utf8")) as { version: string })
+      .version
+  : undefined;
+const declaredVersion = (
+  JSON.parse(readFileSync(join(here, "../package.json"), "utf8")) as {
+    devDependencies?: Record<string, string>;
+  }
+).devDependencies?.["pi-harness-delegate"];
 
 const CLAUDE_PROXY = "/stub/claude-proxy.js";
 const AGY_PROXY = "/stub/agy-proxy.js";
@@ -72,6 +93,11 @@ let profileDir: string;
 let packageDir: string;
 const cleanups: (() => Promise<void> | void)[] = [];
 
+afterAll(() => {
+  // The installed package must be byte-for-byte what it was before the suite ran.
+  expect(treeHash(packageSource)).toBe(installedBefore);
+});
+
 beforeEach(async () => {
   fixture = await createProjectsFixture();
   work = await fs.mkdtemp(join(tmpdir(), "worker-harness-"));
@@ -80,7 +106,8 @@ beforeEach(async () => {
   profileDir = join(work, "profile");
   packageDir = join(profileDir, "npm/node_modules/pi-harness-delegate");
   await fs.mkdir(join(work, "bin"), { recursive: true });
-  await fs.cp(packageSource!, packageDir, { recursive: true });
+  // The install is a pnpm symlink: copy from its real folder, so each test writes only its own copy.
+  await fs.cp(await fs.realpath(packageSource), packageDir, { recursive: true });
   // Every harness CLI is a stub that only reports a version, so the package's detection finds all of them.
   for (const name of ["claude", "codex", "opencode", "amp", "devin", "agy"]) {
     const file = join(work, "bin", name);
@@ -193,62 +220,34 @@ function captureStderr() {
   return written;
 }
 
+/** Types `/command args`: a command the worker does not register has no handler, so nothing can run. */
 async function type(command: string, args: string, table?: unknown) {
   const written = captureStderr();
   const { commands, ctx } = await start(undefined, table);
-  await commands.get(command)!(args, ctx);
-  return { stderr: written.join(""), launched: await launches() };
+  const handler = commands.get(command);
+  if (handler) await handler(args, ctx);
+  return {
+    stderr: written.join(""),
+    launched: await launches(),
+    registered: handler !== undefined,
+  };
 }
 
-/** A recorded run of `harness` on disk, written by the package's own record writer. */
-async function recordRun(options: {
-  harness: string;
-  runId: string;
-  sessionId: string;
-  fanoutId?: string;
-}) {
-  const jiti = await jitiFor();
-  const engine = await jiti.import<{ saveOutput: (h: string, m: string, t: string) => string }>(
-    join(packageDir, "extensions/engine.ts"),
+// Never a silent skip: a missing install, or a pin that drifts from the bot's, fails the file in CI and locally.
+if (installedVersion === undefined)
+  throw new Error(
+    `pi-harness-delegate is not installed at ${packageSource}: run pnpm install in assignment-worker. This suite does not skip.`,
   );
-  const records = await jiti.import<{
-    buildRunRecord: (source: object) => object;
-    writeRunRecord: (file: string, record: object) => string;
-  }>(join(packageDir, "extensions/run-record.ts"));
-  const transcript = engine.saveOutput(options.harness, "implement", "earlier run");
-  expect(transcript.endsWith(".md")).toBe(true);
-  records.writeRunRecord(
-    transcript,
-    records.buildRunRecord({
-      runId: options.runId,
-      fanoutId: options.fanoutId ?? null,
-      origin: "command",
-      harness: options.harness,
-      mode: "implement",
-      permission: "edit",
-      nativePermission: null,
-      nativeClass: "none",
-      model: null,
-      sessionId: options.sessionId,
-      resumed: false,
-      startedAtMs: Date.now() - 2000,
-      endedAtMs: Date.now() - 1000,
-      durationMs: 1000,
-      isError: false,
-      stopReason: null,
-      timeoutMs: null,
-      numTurns: null,
-      totalCostUsd: null,
-      usage: null,
-      transcriptFile: transcript,
-      cwd: fixture.atlasCode,
-      task: "fix it",
-      hadVerify: false,
-    }),
+if (botPins.length === 0 || botPins.some((pin) => pin !== installedVersion))
+  throw new Error(
+    `pi-harness-delegate installed at ${installedVersion} does not match the worker bot's pin (${botPins.join(", ") || "none"}) in bots/worker-coder/bot.toml.`,
   );
-}
+if (declaredVersion !== installedVersion)
+  throw new Error(
+    `assignment-worker declares pi-harness-delegate ${declaredVersion ?? "nothing"} but ${installedVersion} is installed: the devDependency must be the exact pin.`,
+  );
 
-describe.skipIf(!packageSource)("a worker's harnesses, with the real pi-harness-delegate", () => {
+describe("a worker's harnesses, with the real pi-harness-delegate", () => {
   describe("after the extension loads", () => {
     test("the registry the package reads is the routed one and holds exactly claude and agy", async () => {
       const { registry } = await start();
@@ -318,115 +317,46 @@ describe.skipIf(!packageSource)("a worker's harnesses, with the real pi-harness-
     );
   });
 
-  describe("no route starts a harness other than claude or agy", () => {
-    const refusedFlags = [
-      '--harness="codex" fix it',
-      "--harness='codex' fix it",
-      "--harness=claude,codex fix it",
-      '--harness="claude,codex" fix it',
-      '--mode=implement harness="codex" fix it',
-      "--mode=implement --harness=agy fix it",
-      "--mode=implement --harness=claude fix it",
-      "--mode=implement --model=other fix it",
+  describe("typed /delegate and /claude start no run; the delegate tool runs only the table's rows", () => {
+    // Typed, in a worker session, every one of these starts nothing: neither command is registered.
+    const typedInputs = [
+      "--mode=implement fix it",
+      "--mode=implement --mode=security-audit fix it",
+      "--mode=review --mode=implement fix it",
+      "--MODE=security-audit fix it",
+      'explain "--mode=security-audit" fix it',
+      "review fix it",
+      "--harness=codex fix it",
+      "--mode=implement --model=opus fix it",
+      "rerun run_0123456789abcdef",
+      "rerun --resume",
+      "--mode=implement --resume=s-codex continue",
     ];
 
-    test.each(refusedFlags)("typed /delegate %s is refused and starts nothing", async (args) => {
-      const { stderr, launched } = await type("delegate", args);
-      expect(launched).toEqual([]);
-      expect(stderr).toMatch(/--harness|--model/);
-    });
-
-    test.each([
-      "--mode=implement --model=opus fix it",
-      "--mode=implement --harness=codex fix it",
-      '--mode=implement --harness="codex" fix it',
-      "--mode=implement --harness=claude fix it",
-    ])("typed /claude %s is refused and starts nothing", async (args) => {
-      const { stderr, launched } = await type("claude", args);
-      expect(launched).toEqual([]);
-      expect(stderr).toMatch(/--harness|--model/);
-    });
-
-    test("a mode outside the worker's table is refused and starts nothing", async () => {
-      const { stderr, launched } = await type("delegate", "--mode=security-audit fix it");
-      expect(launched).toEqual([]);
-      expect(stderr).toContain('"security-audit"');
-      expect(stderr).toContain("implement, review");
-    });
-
-    test("a typed run without a mode takes the table's mode, harness and model", async () => {
-      const { stderr, launched } = await type("delegate", "fix it");
-      expect(launched).toHaveLength(1);
-      expect(launched[0].slice(0, 2)).toEqual([process.execPath, CLAUDE_PROXY]);
-      expect(launched[0]).toContain("model-a");
-      expect(stderr).not.toMatch(/not available/);
-    });
-
-    const reviewOnly = {
-      ...settings().delegate,
-      models: { coder: { review: { harness: "agy", model: "model-b" } } },
-    } as never;
-
-    test.each(["delegate", "claude"])(
-      "typed /%s with no mode is refused when the table has no implement mode",
-      async (command) => {
-        const { stderr, launched } = await type(command, "fix it", reviewOnly);
+    test.each(typedInputs)("typed /delegate and /claude with %j start no run", async (args) => {
+      for (const command of ["delegate", "claude"]) {
+        const { launched, registered } = await type(command, args);
+        expect(registered).toBe(false);
         expect(launched).toEqual([]);
-        expect(stderr).toContain('"implement"');
-      },
-    );
-
-    test("typed /claude with no mode takes the implement row", async () => {
-      const { launched, stderr } = await type("claude", "fix it");
-      expect(launched).toHaveLength(1);
-      expect(launched[0].slice(0, 2)).toEqual([process.execPath, CLAUDE_PROXY]);
-      expect(launched[0]).toContain("model-a");
-      expect(stderr).not.toMatch(/not in this worker|not available/);
-    });
-
-    test("typed /claude refuses a mode whose row runs on agy", async () => {
-      const { stderr, launched } = await type("claude", "--mode=review fix it");
-      expect(launched).toEqual([]);
-      expect(stderr).toContain("agy");
+      }
     });
 
     test.each([
-      ["delegate", "implement", CLAUDE_PROXY, "model-a"],
-      ["delegate", "review", AGY_PROXY, "model-b"],
-      ["claude", "implement", CLAUDE_PROXY, "model-a"],
-    ])(
-      "typed /%s --mode=%s takes its harness and model from the lifecycle table",
-      async (command, mode, proxy, model) => {
-        const { launched, stderr } = await type(command, `--mode=${mode} fix the bug`);
-        expect(launched).toHaveLength(1);
-        expect(launched[0].slice(0, 2)).toEqual([process.execPath, proxy]);
-        expect(launched[0]).toContain(model);
-        expect(stderr).not.toMatch(/not available/);
-      },
-    );
-
-    test("a verify argument carrying a codex word is not a harness choice", async () => {
-      const { launched } = await type(
-        "delegate",
-        '--mode=implement --verify="codex exec check" fix it',
-      );
-      expect(launched).toHaveLength(1);
-      expect(launched[0].slice(0, 2)).toEqual([process.execPath, CLAUDE_PROXY]);
+      ["implement", CLAUDE_PROXY, "model-a"],
+      ["review", AGY_PROXY, "model-b"],
+    ])("the delegate tool runs the %s row on its table harness", async (mode, proxy, model) => {
+      const { tools, ctx } = await start();
+      await tools
+        .get("delegate")!
+        .execute("id", { mode, task: "fix it" }, undefined, vi.fn(), ctx)
+        .catch(() => undefined);
+      await vi.waitFor(async () => expect(await launches()).toHaveLength(1));
+      const [argv] = await launches();
+      expect(argv.slice(0, 2)).toEqual([process.execPath, proxy]);
+      expect(argv).toContain(model);
     });
 
-    test("a template whose harnesses names codex does not choose the harness", async () => {
-      const templates = join(agentDir, "delegate/templates");
-      await fs.mkdir(templates, { recursive: true });
-      await fs.writeFile(
-        join(templates, "implement.md"),
-        "---\nname: implement\ndescription: custom\nharnesses: codex\npermissionMode: acceptEdits\ndefaultTask: do it\n---\nWork on the task.\n",
-      );
-      const { launched } = await type("delegate", "--mode=implement fix it");
-      expect(launched).toHaveLength(1);
-      expect(launched[0].slice(0, 2)).toEqual([process.execPath, CLAUDE_PROXY]);
-    });
-
-    test("the delegate tool with that template starts only claude", async () => {
+    test("the delegate tool with a template naming codex starts only claude", async () => {
       const templates = join(agentDir, "delegate/templates");
       await fs.mkdir(templates, { recursive: true });
       await fs.writeFile(
@@ -440,58 +370,6 @@ describe.skipIf(!packageSource)("a worker's harnesses, with the real pi-harness-
         .catch(() => undefined);
       await vi.waitFor(async () => expect(await launches()).toHaveLength(1));
       expect(await strays()).toEqual([]);
-    });
-
-    test.each(["rerun", "rerun --resume"])(
-      "/delegate %s of a recorded codex run starts nothing",
-      async (flags) => {
-        const runId = "run_0123456789abcdef";
-        await recordRun({ harness: "codex", runId, sessionId: "s-codex" });
-        const { launched, stderr } = await type(
-          "delegate",
-          `rerun ${runId} ${flags.replace("rerun", "")}`.trim(),
-        );
-        expect(launched).toEqual([]);
-        expect(stderr).not.toBe("");
-      },
-    );
-
-    test.each(["rerun run_0123456789abcdef --fanout"])(
-      "/delegate %s is refused because workers do not fan out",
-      async (args) => {
-        const { launched, stderr } = await type("delegate", args);
-        expect(launched).toEqual([]);
-        expect(stderr).toMatch(/fan-out/);
-      },
-    );
-
-    test("a fan-out resume with a codex member starts nothing", async () => {
-      const fanoutId = "fan_0123456789abcdef";
-      await recordRun({
-        harness: "claude",
-        runId: "run_1111111111111111",
-        sessionId: "s-claude",
-        fanoutId,
-      });
-      await recordRun({
-        harness: "codex",
-        runId: "run_2222222222222222",
-        sessionId: "s-codex",
-        fanoutId,
-      });
-      const { launched, stderr } = await type(
-        "delegate",
-        `--mode=implement --resume=${fanoutId} continue`,
-      );
-      expect(launched).toEqual([]);
-      expect(stderr).toMatch(/fan-out/);
-    });
-
-    test("a single resume of a recorded codex session starts nothing on codex", async () => {
-      await recordRun({ harness: "codex", runId: "run_3333333333333333", sessionId: "s-codex" });
-      const { launched } = await type("delegate", "--mode=implement --resume=s-codex continue");
-      expect(launched.filter((argv) => argv[0] === "codex")).toEqual([]);
-      expect(launched.every((argv) => argv[0] === process.execPath)).toBe(true);
     });
   });
 
