@@ -22,13 +22,11 @@ from urllib.request import Request, urlopen
 import pytest
 from click.testing import CliRunner
 
-import battuta_artifacts
 from battuta_artifacts.cli import main
 from battuta_artifacts.registry import Registry, migrate
 
 pytestmark = pytest.mark.integration
 
-STARTER = Path(battuta_artifacts.__file__).parent / "starters" / "app"
 PROJECT, ARTIFACT = "procurement", "sizing"
 SAME_ORIGIN = {"Sec-Fetch-Site": "same-origin"}
 # Every path here names an empty segment somewhere; the router drops or keeps the slash, and each must be refused.
