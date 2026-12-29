@@ -44,9 +44,10 @@ def test_installed_resources_generate_selected_styles_and_notices(tmp_path):
     assert {f"{app_starter}{key}" for key in ("package.json", "cloudflare.config.ts", "vite.config.ts",
                                               "src/routes/index.tsx")} <= set(names)
     assert not any("node_modules" in name for name in names)
-    assert output["served"] == ["fonts.js", "index.html", "index.js", "styles.css", "theme.css",
-                                "vendor/live-diagram.css", "vendor/mermaid.css"]
-    assert len(output["paths"]) == 9
+    assert output["served"] == ["apple-touch-icon.png", "favicon.ico", "favicon.svg", "fonts.js", "index.html",
+                                "index.js", "styles.css", "theme.css", "vendor/live-diagram.css",
+                                "vendor/mermaid.css"]
+    assert len(output["paths"]) == 12
     assert [vendor["name"] for vendor in output["vendors"]] == ["mermaid", "live-diagram"]
     assert not output["vendors"][0]["selected"]
     assert output["notice"] and output["styles"]

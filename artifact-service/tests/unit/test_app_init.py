@@ -39,6 +39,7 @@ def test_app_init_writes_the_fixed_starter_files_with_shared_theme_and_fonts(bun
     assert (directory / "cloudflare.config.ts").is_file()
     assert (directory / "src/theme.css").read_bytes() == (SOURCE / "assets/theme.css").read_bytes()
     assert (directory / "public/fonts.js").read_bytes() == (SOURCE / "starter/fonts.js").read_bytes()
+    assert (directory / "public/favicon.svg").read_bytes() == (SOURCE / "assets/favicon.svg").read_bytes()
     assert not (directory / "node_modules").exists()
 
 

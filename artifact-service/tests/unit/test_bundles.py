@@ -123,6 +123,9 @@ def test_live_diagram_bundle_links_resolved_css_and_matching_import_maps(bundle)
         "vendor/mermaid.css",
         "vendor/live-diagram.css",
         "theme.css",
+        "favicon.svg",
+        "favicon.ico",
+        "apple-touch-icon.png",
         "NOTICE.txt",
     }
     assert [vendor["name"] for vendor in payload["vendors"]] == ["mermaid", "live-diagram"]
@@ -154,3 +157,11 @@ def test_human_output_identifies_available_imports_and_local_styles(bundle):
     assert "vendor/live-diagram.css" in result.output
     assert str(bundle.directory) in result.output
     assert select_vendors(("live-diagram",))[1].purpose in result.output
+
+
+@pytest.mark.parametrize("name", ["favicon.svg", "favicon.ico", "apple-touch-icon.png"])
+def test_new_static_bundle_copies_and_links_its_icons(bundle, name):
+    assert bundle.init("--vendor", "mermaid").exit_code == 0
+
+    assert (bundle.directory / name).read_bytes() == (ASSETS / name).read_bytes()
+    assert f'href="{name}"' in (bundle.directory / "index.html").read_text()

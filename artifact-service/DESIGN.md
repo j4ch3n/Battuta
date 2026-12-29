@@ -28,7 +28,7 @@ typography:
 # Artifact page design
 
 Covers the home catalog, rendered Markdown, error pages and the starter that `init` copies into new
-bundles. Local to the artifact service, not Battuta's product identity. The owner chose MINI's design
+bundles. The B logo is Battuta's identity; the paint-chip look is local to the artifact service, not the identity. The owner chose MINI's design
 language as the reference after rejecting the Sienna look as dated, and rejected gradients, glass,
 pastels and coloured page backgrounds as artificial.
 

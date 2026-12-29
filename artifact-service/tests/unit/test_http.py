@@ -189,3 +189,67 @@ def test_stored_but_unserved_version_file_returns_404(http):
     assert client.get("/artifacts/a/demo/stored/secret.txt").status_code == 404
     assert "stored/secret.txt" not in http.registry.get("demo")["serving"]["files"]
     assert (Path(http.registry.version("demo", 2)["root"]) / "stored/secret.txt").read_text() == "private"
+
+
+ASSETS = Path(__file__).parents[2] / "src/battuta_artifacts/assets"
+ICONS = {
+    "favicon.ico": "image/vnd.microsoft.icon",
+    "favicon.svg": "image/svg+xml",
+    "apple-touch-icon.png": "image/png",
+    "battuta-symbol.svg": "image/svg+xml",
+    "battuta-artifacts-logo.svg": "image/svg+xml",
+}
+
+
+@pytest.mark.parametrize("name", list(ICONS), ids=list(ICONS))
+def test_packaged_icon_is_served_byte_for_byte(http, name):
+    response = http.client().get(f"/artifacts/{name}")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith(ICONS[name])
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["cache-control"] == "no-store"
+    assert response.content == (ASSETS / name).read_bytes()
+
+
+def test_front_page_links_the_b_icon_and_shows_the_symbol_beside_the_title(http):
+    html = http.client().get("/artifacts/").text
+
+    assert '<link rel="icon" href="/artifacts/favicon.svg"' in html
+    assert '<link rel="apple-touch-icon" href="/artifacts/apple-touch-icon.png"' in html
+    assert re.search(r'<img[^>]*src="/artifacts/battuta-symbol\.svg"', html)
+    assert "<h1>Artifacts</h1>" in html
+
+
+def test_markdown_page_links_the_default_icon(http):
+    (http.source / "report.md").write_text("# Report\n")
+    http.registry.replace_files("demo", source_root=str(http.source), entry_path="report.md", format="markdown",
+                                files={"report.md": "text/markdown"})
+    http.release()
+
+    html = http.client().get("/artifacts/a/demo/").text
+
+    assert '<link rel="icon" href="/artifacts/favicon.svg"' in html
+    assert '<link rel="apple-touch-icon" href="/artifacts/apple-touch-icon.png"' in html
+
+
+def test_error_page_links_the_default_icon(http):
+    html = http.client().get("/artifacts/a/missing/").text
+
+    assert '<link rel="icon" href="/artifacts/favicon.svg"' in html
+    assert '<link rel="apple-touch-icon" href="/artifacts/apple-touch-icon.png"' in html
+
+
+def test_artifact_with_its_own_icon_is_served_unchanged(http):
+    own = (b'<!doctype html><link rel="icon" href="own.ico"><link rel="apple-touch-icon" href="own.png">'
+           b"<h1>Mine</h1>\n")
+    (http.source / "custom.html").write_bytes(own)
+    (http.source / "custom.ico").write_bytes(b"\x00\x00\x01\x00")
+    http.registry.replace_files("demo", source_root=str(http.source), entry_path="custom.html", format="html",
+                                files={"custom.html": "text/html", "custom.ico": "image/x-icon"})
+    http.release()
+
+    response = http.client().get("/artifacts/a/demo/")
+
+    assert response.status_code == 200
+    assert response.content == own
