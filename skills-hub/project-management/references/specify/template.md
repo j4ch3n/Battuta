@@ -1,131 +1,43 @@
-# Feature Specification: [FEATURE NAME]
-
-**Feature Branch**: `[###-feature-name]`
-
-**Created**: [DATE]
-
-**Status**: Draft
-
-**Input**: User description: "$ARGUMENTS"
-
-## User Scenarios & Testing _(mandatory)_
-
 <!--
-  IMPORTANT: User stories should be PRIORITIZED as user journeys ordered by importance.
-  Each user story/journey must be INDEPENDENTLY TESTABLE - meaning if you implement just ONE of them,
-  you should still have a viable MVP (Minimum Viable Product) that delivers value.
-
-  Assign priorities (P1, P2, P3, etc.) to each story, where P1 is the most critical.
-  Think of each story as a standalone slice of functionality that can be:
-  - Developed independently
-  - Tested independently
-  - Deployed independently
-  - Demonstrated to users independently
+One page. Plain sentences, written for the owner to read. Delete a section that has nothing in it.
+Say what the result must be, not how to build it. No requirement IDs, user-story numbering or Given/When/Then.
+Where a choice was made between options, note it where it belongs: "chose X over Y, because ...; gives up ...".
+The design must not reverse a recorded trade-off without a new spec version.
 -->
 
-### User Story 1 - [Brief Title] (Priority: P1)
+# Spec: <name>
 
-[Describe this user journey in plain language]
+## Problem
 
-**Why this priority**: [Explain the value and why it has this priority level]
+Who has the problem, what happens today, and why it matters now. Two to four sentences.
 
-**Independent Test**: [Describe how this can be tested independently - e.g., "Can be fully tested by [specific action] and delivers [specific value]"]
+## Goal
 
-**Acceptance Scenarios**:
+What is true once this is done. Use the owner's words where they gave them.
 
-1. **Given** [initial state], **When** [action], **Then** [expected outcome]
-2. **Given** [initial state], **When** [action], **Then** [expected outcome]
+## Scope
 
----
+- **In:** what this covers.
+- **Out:** what it deliberately does not cover, including anything the owner set aside, and why.
 
-### User Story 2 - [Brief Title] (Priority: P2)
+## Decided behaviour
 
-[Describe this user journey in plain language]
+What it must do, as a user or another system would see it. One line each. These lines are the source for the acceptance criteria.
 
-**Why this priority**: [Explain the value and why it has this priority level]
+- <behaviour>
 
-**Independent Test**: [Describe how this can be tested independently]
+## Technical guidance from the owner
 
-**Acceptance Scenarios**:
+Technical points the owner raised, in their own words, each with a one-line reading. Leave the design itself to the plan.
 
-1. **Given** [initial state], **When** [action], **Then** [expected outcome]
+- **Decided** (binding): "<owner's words>". Read as: <one line>.
+- **Proposed** (a preference; the design may differ if it gives a reason): "<owner's words>". Read as: <one line>.
+- **Open** (raised but not settled; left to the design): "<owner's words>".
 
----
+## Open questions
 
-### User Story 3 - [Brief Title] (Priority: P3)
+What is still unknown, who decides it, and whether it blocks approval. Approve the spec only once no question blocks it.
 
-[Describe this user journey in plain language]
+## Done when
 
-**Why this priority**: [Explain the value and why it has this priority level]
-
-**Independent Test**: [Describe how this can be tested independently]
-
-**Acceptance Scenarios**:
-
-1. **Given** [initial state], **When** [action], **Then** [expected outcome]
-
----
-
-[Add more user stories as needed, each with an assigned priority]
-
-### Edge Cases
-
-<!--
-  ACTION REQUIRED: The content in this section represents placeholders.
-  Fill them out with the right edge cases.
--->
-
-- What happens when [boundary condition]?
-- How does system handle [error scenario]?
-
-## Requirements _(mandatory)_
-
-<!--
-  ACTION REQUIRED: The content in this section represents placeholders.
-  Fill them out with the right functional requirements.
--->
-
-### Functional Requirements
-
-- **FR-001**: System MUST [specific capability, e.g., "allow users to create accounts"]
-- **FR-002**: System MUST [specific capability, e.g., "validate email addresses"]
-- **FR-003**: Users MUST be able to [key interaction, e.g., "reset their password"]
-- **FR-004**: System MUST [data requirement, e.g., "persist user preferences"]
-- **FR-005**: System MUST [behavior, e.g., "log all security events"]
-
-_Example of marking unclear requirements:_
-
-- **FR-006**: System MUST authenticate users via [NEEDS CLARIFICATION: auth method not specified - email/password, SSO, OAuth?]
-- **FR-007**: System MUST retain user data for [NEEDS CLARIFICATION: retention period not specified]
-
-### Key Entities _(include if feature involves data)_
-
-- **[Entity 1]**: [What it represents, key attributes without implementation]
-- **[Entity 2]**: [What it represents, relationships to other entities]
-
-## Success Criteria _(mandatory)_
-
-<!--
-  ACTION REQUIRED: Define measurable success criteria.
-  These must be technology-agnostic and measurable.
--->
-
-### Measurable Outcomes
-
-- **SC-001**: [Measurable metric, e.g., "Users can complete account creation in under 2 minutes"]
-- **SC-002**: [Measurable metric, e.g., "System handles 1000 concurrent users without degradation"]
-- **SC-003**: [User satisfaction metric, e.g., "90% of users successfully complete primary task on first attempt"]
-- **SC-004**: [Business metric, e.g., "Reduce support tickets related to [X] by 50%"]
-
-## Assumptions
-
-<!--
-  ACTION REQUIRED: The content in this section represents placeholders.
-  Fill them out with the right assumptions based on reasonable defaults
-  chosen when the feature description did not specify certain details.
--->
-
-- [Assumption about target users, e.g., "Users have stable internet connectivity"]
-- [Assumption about scope boundaries, e.g., "Mobile support is out of scope for v1"]
-- [Assumption about data/environment, e.g., "Existing authentication system will be reused"]
-- [Dependency on existing system/service, e.g., "Requires access to the existing user profile API"]
+How the owner will know it worked: the result they will see, not the tests.

@@ -20,7 +20,7 @@ reads and edits. Never run sync, Git, or Obsidian app commands on it.
   and other material. Read or change only files under the folder that
   `battuta-project obsidian path` returns for the project at hand. One folder
   belongs to one project.
-- **Owner record only.** PRDs and specs belong to project-spec tools,
+- **Owner record only.** Specs belong to project-spec tools,
   assignment working material to the `execution-note-taking` skill, and rich
   presentations or live demos to the `artifacts` skill. Research belongs here
   as its conclusions and evidence, not as a search diary.

@@ -1,12 +1,11 @@
 # Document sources and integration adaptations
 
-The seven specification prompts preserve the wording of the locally generated GitHub Copilot skills from [GitHub Spec Kit v1.0.13](https://github.com/github/spec-kit/tree/v1.0.13). They were moved from `.github/skills/speckit-<entry>/SKILL.md` to `<entry>/prompt.md`; no parallel rewritten prompt set remains. The five templates were copied from the matching installed CLI's `core_pack/templates/` assets. Markdown formatting is normalized with Prettier.
+Six of the seven specification prompts preserve the wording of the locally generated GitHub Copilot skills from [GitHub Spec Kit v1.0.13](https://github.com/github/spec-kit/tree/v1.0.13). They were moved from `.github/skills/speckit-<entry>/SKILL.md` to `<entry>/prompt.md`; no parallel rewritten prompt set remains. Four of the five templates were copied from the matching installed CLI's `core_pack/templates/` assets. Markdown formatting is normalized with Prettier.
 
 Copyright GitHub, Inc. Original material is retained under the [MIT license](licenses/spec-kit-MIT.txt).
 
 | Responsibility | Upstream command under `templates/commands/` | Upstream template under `templates/`  |
 | -------------- | -------------------------------------------- | ------------------------------------- |
-| specify        | `specify.md`                                 | `spec-template.md`                    |
 | clarify        | `clarify.md`                                 | No new document template              |
 | plan           | `plan.md`                                    | `plan-template.md`                    |
 | tasks          | `tasks.md`                                   | `tasks-template.md`                   |
@@ -14,7 +13,7 @@ Copyright GitHub, Inc. Original material is retained under the [MIT license](lic
 | analyze        | `analyze.md`                                 | Findings, not an output-file template |
 | constitution   | `constitution.md`                            | `constitution-template.md`            |
 
-The summary prompt, Markdown reference, and CLI Jinja skeleton are Battuta-specific.
+The specify prompt and template, the summary prompt, Markdown reference, and CLI Jinja skeleton are Battuta-specific.
 
 ## Integration edits
 

@@ -68,7 +68,7 @@ are separate assignments. Independence means a separate session: each assignment
 
 | Focus | Question | Reviewer needs |
 | --- | --- | --- |
-| Spec compliance | Does it do what the brief and PRD asked, nothing missing or extra? | Brief, PRD, acceptance, diff |
+| Spec compliance | Does it do what the brief and spec asked, nothing missing or extra? | Brief, spec, acceptance, diff |
 | Correctness and quality | Is it correct, tested and maintainable? | Diff and tests |
 | Verification | Does it run and pass the stated checks? | The checks to run and expected results |
 | Risk and integration | Does the whole milestone fit the system and break nothing else? | Full milestone, neighbouring code |
@@ -122,7 +122,7 @@ verification, and decisions workers must raise.
 
 Make the brief self-contained: specify what must change, what must not change,
 and how success is checked. Include exact checkout and input document paths,
-especially the relevant PRD/version, with enough context to interpret them. Resolve
+especially the relevant spec version, with enough context to interpret them. Resolve
 consequential product gaps with the requester before handing affected execution
 to a worker.
 Do not require workers to discover project context or infer the requested outcome.

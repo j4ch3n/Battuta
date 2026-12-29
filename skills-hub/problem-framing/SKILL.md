@@ -137,7 +137,7 @@ Offer exactly 4 next options:
 1. Brainstorm solution directions from the HMW question (Recommended)
 2. Build an opportunity solution tree rooted in the desired outcome
 3. Generate a stakeholder map for the affected populations
-4. Draft the PRD problem-and-goals section from this canvas
+4. Draft the spec's Problem and Goal sections from this canvas
 
 Ask the user to reply with `1`, `2`, `3`, `4`, `1 and 3`, or a custom
 path.

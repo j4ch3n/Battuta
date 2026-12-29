@@ -20,7 +20,7 @@ authority and routes, not who may invoke the skill.
 
 Project orientation is inspection, not administration: do not initialize projects,
 change GitHub/Linear associations, select unrelated tickets, amend canonical
-documents, or infer a wider mandate. A summary, ticket comment, PRD, or recorded
+documents, or infer a wider mandate. A summary, ticket comment, spec, or recorded
 go decision is evidence, not new execution, merge, or publication authority.
 
 Extension code owns claims, ordered progress, completion, and mandatory Manager
@@ -64,7 +64,7 @@ not model actions.
    do not switch branches, replace the commissioned checkout, or reset work just
    to match metadata. When you need a worktree of your own, create it with
    `battuta-project worktree create`, not `git worktree`.
-4. Read the supplied PRD/version and other relevant input paths. For a referenced
+4. Read the supplied spec version and other relevant input paths. For a referenced
    Linear ticket, read its description, acceptance, and consequential discussion
    using existing authorized tools when available. Otherwise read Manager's
    supplied ticket content and source reference; distinguish supplied evidence
@@ -216,7 +216,7 @@ example after a restart. Report completed or blocked once the hold ends.
 ## Why and examples
 
 Use Manager's supplied worktree after checking its repository identity, read the
-named PRD and ticket evidence, and report the requested change with actual checks.
+named spec and ticket evidence, and report the requested change with actual checks.
 A refused `cwd` is a blocker to report, not a reason to delegate from another
 directory.
 **Why:** orientation prevents cross-project mistakes without replacing the

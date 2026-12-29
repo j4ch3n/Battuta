@@ -71,6 +71,5 @@ include = [
   "browser-evidence",
   "impeccable",
   "problem-framing",
-  "prd",
   "herald",
 ]

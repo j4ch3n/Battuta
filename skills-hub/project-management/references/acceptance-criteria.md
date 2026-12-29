@@ -8,9 +8,9 @@ Use only for a larger task: one that is foundational, crosses components, or nee
 
 ## Write the criteria
 
-Manager writes 5 to 8 criteria from the confirmed spec, as the canonical checklist.
+Manager writes 5 to 8 criteria from the confirmed spec, as the canonical checklist, alongside a design that keeps every Decided point in the spec's technical guidance and gives a reason for departing from a Proposed one. The review before the lock checks scope and fit with the spec and that guidance, not the technical approach.
 
-- **Traced.** Each criterion names the spec requirement it checks. A criterion with no requirement behind it does not belong; a requirement with none is a gap to resolve before the lock.
+- **Traced.** Each criterion names the spec requirement it checks: a line of "Decided behaviour" or "Done when". A criterion with no requirement behind it does not belong; a requirement with none is a gap to resolve before the lock.
 - **Observable evidence.** Each names what a separate reviewer can check: a command and its expected output, a file or record, a test, a screen. A reviewer must not need the author to explain it.
 - **Pass or fail.** Each can only pass or fail. Avoid vague quality words such as "good", "clean", "robust" or "user-friendly"; state the measurable condition.
 
