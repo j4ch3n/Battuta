@@ -16,13 +16,13 @@ human acceptance, not agent-run setup checks.
 Ask the owner which bundle to set up if not specified. Each bundle has its own
 platform archive and install instructions: main uses `oracle-ampere`, influencer uses
 `raspberry-pi`. Each bundle installs only its wheels: main needs all ten tool wheels, and
-influencer omits `battuta-artifacts`, `battuta-memory`, `battuta-studio`, `battuta-doc`, `battuta-location`, `battuta-herald`, `battuta-colab`, `battuta-redact`, `herald-drills.zip`, and the NotebookLM and LiteLLM services. The bundle controls private
-configuration and generated services, not the files included in the archive.
+influencer omits `battuta-artifacts`, `battuta-memory`, `battuta-studio`, `battuta-doc`, `battuta-location`, `battuta-herald`, `battuta-colab`, `battuta-redact`, `herald-drills.zip`, and the NotebookLM, LiteLLM and Caravan services. The bundle controls private
+configuration and generated services, not the files included in the archive. Only the main archive includes the Caravan link reader; the influencer archive has no Caravan files.
 
-| Bundle             | `deployment` | Configured bots                                         | Services to activate after approval                                                                                  | Setup validation                                                                           |
-| ------------------ | ------------ | ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| Main machine       | `main`       | CoS, Manager, selected coder, researcher and ML workers | LiteLLM, memory, artifacts, studio, documents, location, herald, Colab machine tools, CoS, Manager, selected workers | Bundle validation, private configuration and named service status                          |
-| Influencer machine | `influencer` | Exactly one influencer worker                           | selected worker                                                                                                      | Bundle validation, worker private configuration, ADB availability and named service status |
+| Bundle             | `deployment` | Configured bots                                         | Services to activate after approval                                                                                           | Setup validation                                                                           |
+| ------------------ | ------------ | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Main machine       | `main`       | CoS, Manager, selected coder, researcher and ML workers | LiteLLM, memory, artifacts, studio, documents, location, herald, Colab machine tools, Caravan, CoS, Manager, selected workers | Bundle validation, private configuration and named service status                          |
+| Influencer machine | `influencer` | Exactly one influencer worker                           | selected worker                                                                                                               | Bundle validation, worker private configuration, ADB availability and named service status |
 
 Set both `deployment` and `platform` in the trusted shell before continuing:
 `deployment=main platform=oracle-ampere` or
@@ -45,9 +45,12 @@ services are not removed, disabled or stopped by choosing a bundle.
   worker-coder/                        # Worker type profiles
   worker-researcher/
   worker-influencer/                   # Influencer worker profile
+<install-path>/battuta-caravan/        # Caravan link reader: source and locked production dependencies
+<install-path>/config/battuta-caravan.yaml  # Caravan site map
 
 ~/.battuta/
   .env.prod                            # Operator credentials/configuration
+  .env.caravan                         # Caravan outbound proxy only (main; mode 0600)
   pi-bots/
     cos-bot/.pi/                       # Private settings/auth/models/sessions
     manager-bot/.pi/
@@ -236,7 +239,7 @@ battuta-packaging validate-bundle --root "$install_path"
 ```
 
 Extraction refuses nonempty/symlink destinations, archive traversal, links, and
-special files. Dependency installation uses frozen production lockfiles and exact
+special files. Dependency installation, including the main bundle's Caravan reader (frozen production lockfile), uses exact
 Pi package versions. It does not launch a bot or install packages into private
 agent directories. Ordinary bot startup rejects incomplete installation or missing
 and mismatched Pi packages; rerun `install-runtime` before proceeding. Pi runs with
@@ -301,6 +304,8 @@ Manager merges routine pull requests with `gh`, so for `main` it must be signed 
 service user to an account with merge rights on managed repositories. Configuration stops if
 `gh auth status` fails.
 
+For `main`, the Caravan link reader sends X and YouTube links through an owner-supplied outbound proxy. Put its `BATTUTA_CARAVAN_PROXY_URL` value only in `~/.battuta/.env.caravan`, created with mode 0600 (for example under `umask 077`), never in `.env.prod`, which run-bot passes to every bot. Service generation stops until that file exists with mode 0600, and never changes its mode. Caravan has no direct fallback, so while the proxy is down, X and YouTube links fail with a clear error. The influencer bundle does not use this file.
+
 Load the file and check required keys and worker selections by name only; values
 are never printed:
 
@@ -340,6 +345,16 @@ chosen bundle only.
 Setup does not copy or rewrite private model/authentication files or start bots.
 CoS alone receives Telegram configuration. Repeating configuration preserves
 existing private files.
+
+Existing installations keep their `.pi/web-search.json` files on repeated
+configuration. To apply the Battuta-owned web fetch settings, review the dry run
+first, then apply it. The command changes only those keys and keeps every other
+setting; restarting a running bot needs owner approval:
+
+```bash
+battuta-bot-setup update-web-config --root "$install_path" --env-file "$env_file"
+battuta-bot-setup update-web-config --root "$install_path" --env-file "$env_file" --apply
+```
 
 Before activation, the owner must prepare provider authentication and each bot's
 private model catalog using the model-proxy entry in the setup index. For main,
@@ -400,7 +415,7 @@ battuta-packaging install-services --root "$install_path" \
 ```
 
 The main bundle writes CoS, Manager, LiteLLM, memory, artifact, studio, document, location, herald, NotebookLM, Colab machine tools
-(`battuta-colab.service`), and `battuta-worker@.service` definitions. The influencer bundle writes only the
+(`battuta-colab.service`), Caravan (`battuta-caravan.service`), and `battuta-worker@.service` definitions. The influencer bundle writes only the
 `battuta-worker@.service` definition. Confirm the printed activation
 list matches the table above before proceeding.
 

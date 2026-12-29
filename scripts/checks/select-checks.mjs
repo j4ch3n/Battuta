@@ -45,6 +45,7 @@ const node = [
   "location-client",
   "assignment-watch",
   worker,
+  "battuta-caravan",
 ];
 const python = [
   "toolkit",
@@ -85,7 +86,8 @@ const selected = {
       (changed("web-capture/") && ["memory-client", "spark-client"].includes(component)) ||
       (mail && ["agent-mail", worker].includes(component)) ||
       (component === "memory-client" && changed("bots/cos-bot/")) ||
-      (component === "spark-client" && changed("bots/cos-bot/")),
+      (component === "spark-client" && changed("bots/cos-bot/")) ||
+      (component === "battuta-caravan" && files.includes("config/battuta-caravan.yaml")),
   ),
   python: [
     "scripts",

@@ -1,0 +1,9 @@
+# Battuta Caravan site map. Each site lists hosts (a listed host also covers its
+# subdomains), the handler that reads them, and optional site policy.
+sites:
+  - hosts: [x.com, twitter.com]
+    handler: defuddle
+    require: post
+  - hosts: [youtube.com, youtu.be]
+    handler: defuddle
+    require: transcript

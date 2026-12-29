@@ -10,6 +10,7 @@ from .json_config import read_config, write_config
 from .manifest import has_step, load_manifest
 from .runtime import initialize_settings_if_missing
 from .files import prepare_files
+from .web_config import WEB_CONFIG, report_create_only_web_config
 
 
 def validate_worker_settings(settings: dict) -> None:
@@ -108,6 +109,8 @@ def copy_worker_profile(profile: Path, bot_dir: Path) -> None:
         configure_browser(profile, bot_dir, home=Path.home(), bot=bot_dir.name)
     if "web-search.json" in names and not (bot_dir / ".pi/web-search.json").exists():
         write_config(bot_dir / ".pi/web-search.json", source["web-search.json"], ".web-")
+    if "web-search.json" in names:
+        report_create_only_web_config(bot_dir / WEB_CONFIG, profile / WEB_CONFIG)
     if not (bot_dir / "AGENTS.md").exists():
         path = bot_dir / "AGENTS.md"
         path.write_text(instructions)

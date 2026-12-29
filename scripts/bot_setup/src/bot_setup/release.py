@@ -18,6 +18,7 @@ from .manifest import has_step, load_profile
 from .files import merged_json, prepare_files, write_file
 from .github import check_github
 from .runtime import initialize_settings_if_missing
+from .web_config import WEB_CONFIG, report_create_only_web_config
 
 
 def validate_private_home(bot_home: Path) -> None:
@@ -109,6 +110,7 @@ def configure_release(root: Path, *, env_file: Path, home: Path, deployment: str
             skipped.append(f"Browser setup skipped for {path}; review browser configuration before launch.")
         results.extend(install_harness_skills(profile / HARNESS_SKILLS, manifest, home))
         results.extend(prepare_files(root, profile, private, [rule.model_copy(update={"policy": "create-only"}) for rule in manifest.files if rule.destination == "private"]))
+        report_create_only_web_config(private / WEB_CONFIG, profile / WEB_CONFIG)
     if deployment == "main":
         assert herald_cli is not None
         herald_env = {**os.environ, **values, "HOME": str(home)}

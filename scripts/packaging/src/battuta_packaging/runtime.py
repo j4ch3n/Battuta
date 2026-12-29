@@ -36,6 +36,8 @@ def install_runtime(root: Path, *, node: Path) -> None:
         raise click.ClickException("pnpm must match the release metadata")
     profiles = bot_profiles(root)
     directories = [root / "bots" / profile for profile in profiles]
+    if metadata["deployment"] == "main":
+        directories.append(root / "battuta-caravan")
     directories += [
         path.parent for profile in profiles
         for path in (root / "bots" / profile / ".pi/extensions").glob("*/package.json")

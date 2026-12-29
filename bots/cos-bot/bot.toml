@@ -15,7 +15,7 @@ pi = [
   "npm:pi-claude-directsdk@1.0.2",
   # cos-bot, usage-report and location-client pin the same pi-telegram version so their command and delivery registries match the bridge.
   "npm:@llblab/pi-telegram@0.64.0",
-  "npm:pi-web-access@0.48.0",
+  "npm:pi-web-access@0.49.0",
   "npm:@amaster.ai/pi-browser-use@0.1.47",
 ]
 node_projects = ["agent-mail", "project-spec", "memory-client", "usage-report", "location-client", "spark-client"]

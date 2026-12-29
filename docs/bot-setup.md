@@ -170,6 +170,35 @@ loading. Setup never edits the owner's global file, substitutes HOME, wraps the
 loader, or patches the extension. Existing unrelated private preferences are
 preserved; conflicting browser values fail rather than being overwritten.
 
+## Web fetch settings
+
+Every bot that installs pi-web-access reads `.pi/web-search.json` from its private
+home. Each profile seeds the same settings: a desktop Safari `fetchContent.userAgent`,
+YouTube built-in handling off at the top level (`youtube.enabled` false), a top-level
+`fetchRouting.providers` list of only `http` and the `caravan` reader, and a top-level
+`customFetchProviders.caravan` entry that posts links to Battuta Caravan on loopback
+(`127.0.0.1:8909/read`). pi-web-access ignores `youtube`, `fetchRouting` and
+`customFetchProviders` when they are nested under `fetchContent`, so only `userAgent`
+stays there. The Caravan proxy value is not part of this file; it lives in
+`~/.battuta/.env.caravan`.
+
+Setup creates a missing file from the profile and never replaces an existing one.
+When an existing file's Battuta-owned keys differ from the profile, setup reports
+the keys and leaves the file unchanged.
+
+Battuta owns exactly these keys: `fetchContent.userAgent`, `youtube.enabled`,
+`fetchRouting.providers`, `fetchRouting.allowRemoteHostedProviders`, and
+`customFetchProviders.caravan`. The update command
+`battuta-bot-setup update-web-config --root DIR --env-file FILE` compares the live
+file of CoS, Manager and every worker instance selected by the environment file
+with its profile. It prints each owned key whose value differs, with its before
+and after values, and writes nothing without `--apply`. With `--apply`, it writes
+only after every file has been planned, so one invalid file leaves all files
+unchanged. Every other setting, including the owner's own `fetchContent` keys, is
+kept. The command never creates a missing live file; configure that instance
+instead. Running bots keep their current settings until restarted, and restarts
+need owner approval.
+
 ## File rules
 
 ```toml

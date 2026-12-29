@@ -14,7 +14,7 @@ import click
 
 from .instances import agy_home_environment
 
-# pi-web-access@0.48.0 pins defuddle 0.19.3, which logs "Unknown pseudo-class :1" on X pages.
+# A pi-web-access release may pin defuddle 0.19.3, which logs "Unknown pseudo-class :1" on X pages.
 # Drop this pin once pi-web-access depends on a fixed version.
 DEFUDDLE_VERSION = "0.19.13"
 DEFUDDLE_INTEGRITY = "sha512-BMrCxWUmHge6o8ZBKRDTFxXNSfGDiWiV2rzJLh9vVMJnDExzCvLzaSrSH1mwa/sZZtCBa3Z+jccCXNblj3qnCg=="

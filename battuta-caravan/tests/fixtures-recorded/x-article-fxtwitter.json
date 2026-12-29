@@ -1,0 +1,40 @@
+{
+  "code": 200,
+  "message": "OK",
+  "tweet": {
+    "id": "1234567891",
+    "url": "https://x.com/example_user/article/1234567891",
+    "text": "",
+    "created_at": "Thu Jan 01 00:00:00 +0000 2026",
+    "author": { "name": "Example User", "screen_name": "example_user" },
+    "article": {
+      "title": "Recorded article title",
+      "preview_text": "Recorded article preview.",
+      "created_at": "Thu Jan 01 00:00:00 +0000 2026",
+      "content": {
+        "blocks": [
+          {
+            "type": "header-two",
+            "text": "Recorded heading",
+            "inlineStyleRanges": [],
+            "entityRanges": []
+          },
+          {
+            "type": "unstyled",
+            "text": "Recorded article paragraph one.",
+            "inlineStyleRanges": [],
+            "entityRanges": []
+          },
+          {
+            "type": "unstyled",
+            "text": "Recorded article paragraph two.",
+            "inlineStyleRanges": [],
+            "entityRanges": []
+          }
+        ],
+        "entityMap": []
+      },
+      "media_entities": []
+    }
+  }
+}

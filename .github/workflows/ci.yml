@@ -148,6 +148,10 @@ jobs:
       - name: Install workspace dependencies
         if: matrix.group == 'scripts'
         run: pnpm install --frozen-lockfile
+      # The release integration test starts battuta-caravan from its checkout; without these dependencies it would skip.
+      - name: Install battuta-caravan dependencies
+        if: matrix.group == 'scripts'
+        run: pnpm --dir battuta-caravan install --frozen-lockfile --ignore-workspace
       - run: node scripts/checks/check-support.mjs "$GROUP"
         env:
           GROUP: ${{ matrix.group }}

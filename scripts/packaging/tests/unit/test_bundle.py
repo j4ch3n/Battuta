@@ -75,3 +75,17 @@ def test_documentation_special_members_are_rejected(tmp_path, kind):
     with pytest.raises(click.ClickException):
         bundle.extract_bundle(archive, target)
     assert not target.exists()
+
+
+@pytest.mark.parametrize("name", ["config/assignment-lifecycle.yaml", "config/secret.env", "config"],
+                         ids=["other-config", "private-config", "config-as-file"])
+def test_archive_config_is_limited_to_the_caravan_site_map(tmp_path, name):
+    archive = tmp_path / "release.tar.gz"
+    with tarfile.open(archive, "w:gz") as output:
+        info = tarfile.TarInfo(name)
+        info.size = 1
+        output.addfile(info, io.BytesIO(b"x"))
+    target = tmp_path / "install"
+    with pytest.raises(click.ClickException):
+        bundle.extract_bundle(archive, target)
+    assert not target.exists()

@@ -24,6 +24,7 @@ from .workers import copy_worker_profile
 from .runtime import initialize_settings_if_missing, resolve_agent_dir
 from .extensions import prepare_source_extensions, profile_settings, source_extension_links
 from .instances import instance_paths, worker_names, worker_profile
+from .web_config import WEB_CONFIG, report_create_only_web_config
 
 
 def configure_source(root: Path, *, role: str, bot_dir: Path | None = None, env_file: Path | None = None, env_prefix: str | None = None, telegram_package: str | None = None) -> None:
@@ -74,6 +75,7 @@ def configure_source(root: Path, *, role: str, bot_dir: Path | None = None, env_
         raise click.ClickException("Bot manifest requires defaults")
     source_extension_links(root, bot_dir, manifest.extensions)
     prepare_files(root, bot_dir, private, manifest.files)
+    report_create_only_web_config(private / WEB_CONFIG, bot_dir / WEB_CONFIG)
     write_config(bot_dir / ".pi/settings.json", profile_settings(manifest), ".settings-")
     prepare_source_extensions(root, bot_dir, manifest.extensions)
     initialize_settings_if_missing(private / ".pi", manifest.defaults)
