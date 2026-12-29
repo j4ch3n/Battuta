@@ -127,6 +127,9 @@ for value in data['requires']:
     litellm_env = Path(env["HOME"]) / ".battuta/.env.litellm"
     litellm_env.parent.mkdir(parents=True, exist_ok=True)
     litellm_env.write_text("LITELLM_MASTER_KEY=fixture\n")
+    caravan_env = litellm_env.with_name(".env.caravan")
+    caravan_env.write_text("BATTUTA_CARAVAN_PROXY_URL=http://127.0.0.1:9\n")
+    caravan_env.chmod(0o600)
     units = Path(env["XDG_CONFIG_HOME"]) / "systemd/user"
     configure_env = env if influencer else {**env, "PATH": f"{installed['battuta-herald'][0]}{os.pathsep}{env['PATH']}"}
     def configure():
