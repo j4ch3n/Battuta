@@ -179,6 +179,8 @@ def _app_files(project: str, vendors: tuple[Vendor, ...], gateways: tuple[str, .
         contents.update(_overlay_files("database"))
     if storage:
         contents.update(_overlay_files("storage"))
+        if "auth" in gateways:  # Both overlays add a route; the combined route tree follows the storage tree.
+            contents.update(_overlay_files("storage-auth"))
     for vendor in vendors:
         contents[f"src/vendor/{vendor.name}.css"] = _resource(AUTHORING, vendor.style)
         for license_path in vendor.licenses:
