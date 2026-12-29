@@ -134,25 +134,43 @@ def deletion_warning(deleted_apps: list[str]) -> str:
     return f"\nPartial deletion: the files were deleted and cannot be restored for app(s): {', '.join(deleted_apps)}."
 
 
+class RunState:
+    """What one run has done so far: buckets removed, kept stores, and version-copy cleanup once it is known."""
+
+    def __init__(self):
+        self.deleted_apps: list[str] = []
+        self.kept: list[dict] = []
+        self.kept_buckets: list[dict] = []
+        self.cleanup = None
+
+    def warnings(self) -> str:
+        text = deletion_warning(self.deleted_apps) if self.deleted_apps else ""
+        if self.cleanup is not None:
+            text += cleanup_warning(self.cleanup)
+        return text + kept_message(self.kept, self.kept_buckets)
+
+
 @contextmanager
 def file_deletions():
-    """The one tracker for a run: a failure after any app's file bucket was removed says those files are gone.
+    """The one tracker for a run: every failure after a teardown or a registration commit says what was kept or deleted.
 
-    The caller passes the yielded list to teardown_apps, which appends each app whose bucket was removed. Every error
-    keeps its class and exit code. ArtifactError carries the warning in its args; other errors carry it in
-    `deletion_warning`, which ArtifactGroup.main appends to the message it prints, or writes to stderr when it does
-    not handle the error type.
+    The caller yields the RunState: teardown_apps appends each app whose bucket was removed to run.deleted_apps, and the
+    caller sets run.kept, run.kept_buckets and run.cleanup as they become known. Every error keeps its class and exit
+    code. ArtifactError carries the warnings in its args; other errors carry them in `deletion_warning`, which
+    ArtifactGroup.main appends to the message it prints, or writes to stderr when it does not handle the error type.
     """
-    deleted_apps: list[str] = []
+    run = RunState()
     try:
-        yield deleted_apps
+        yield run
     except ArtifactError as exc:
-        if deleted_apps:
-            exc.args = (f"{exc}{deletion_warning(deleted_apps)}",)
+        text = run.warnings()
+        if text:
+            exc.args = (f"{exc}{text}",)
         raise
     except Exception as exc:
-        if deleted_apps:
-            exc.deletion_warning = deletion_warning(deleted_apps)
+        text = run.warnings()
+        if text:
+            exc.deletion_warning = text
         raise
 
 
@@ -218,14 +236,6 @@ def public_client():
 def resync(store):
     settings, client = public_client()
     return sync_public(store, settings, client)
-
-
-def resync_after_withdraw(store, cleanup, settings, client, kept, kept_buckets):
-    """Registration is already removed; a failed sync still reports which version copies and kept stores were left behind."""
-    try:
-        return sync_public(store, settings, client)
-    except PublicSyncFailed as exc:
-        raise PublicSyncFailed(f"{exc}{cleanup_warning(cleanup)}{kept_message(kept, kept_buckets)}") from exc
 
 
 def target_slug(store, project, artifact, slug) -> str:
@@ -616,21 +626,20 @@ def deregister(ctx, slug, expected_revision, delete_data, json_output):
     """Remove registration only; never delete source files. An app's database and file bucket are kept unless --delete-data."""
     store = registry()
     item = store.get(slug)
-    kept, kept_buckets = [], []
-    with file_deletions() as deleted_apps:
+    with file_deletions() as run:
         if item["kind"] == "app":
             store._expect(item, expected_revision)
-            kept, kept_buckets = teardown_apps([item], deleted_apps=deleted_apps, delete_data=delete_data,
-                                               project=item["project"])  # Torn down first: a failure keeps the registration.
+            run.kept, run.kept_buckets = teardown_apps([item], deleted_apps=run.deleted_apps, delete_data=delete_data,
+                                                       project=item["project"])  # Torn down first: a failure keeps the registration.
         settings = client = None
         if item["is_public"]:
             settings, client = public_client()  # Refused before removal when credentials are missing.
-        cleanup = store.deregister(slug, expected_revision=expected_revision)
+        run.cleanup = store.deregister(slug, expected_revision=expected_revision)
         if settings is not None:
-            resync_after_withdraw(store, cleanup, settings, client, kept, kept_buckets)
-    output(ctx, json_output, message=f"Deregistered {slug}; source files unchanged." + cleanup_warning(cleanup)
-           + kept_message(kept, kept_buckets), version_cleanup=cleanup.as_dict(), databases_kept=kept,
-           buckets_kept=kept_buckets)
+            sync_public(store, settings, client)
+    output(ctx, json_output, message=f"Deregistered {slug}; source files unchanged." + cleanup_warning(run.cleanup)
+           + kept_message(run.kept, run.kept_buckets), version_cleanup=run.cleanup.as_dict(), databases_kept=run.kept,
+           buckets_kept=run.kept_buckets)
 
 
 @main.command("deregister-project")
@@ -644,19 +653,19 @@ def deregister_project(ctx, project, delete_data, json_output):
 
     root = ProjectRegistry().load(project).root
     store = registry()
-    with file_deletions() as deleted_apps:
-        kept, kept_buckets = teardown_apps(store.project_apps(project, root), deleted_apps=deleted_apps,
-                                           delete_data=delete_data, project=project)  # Before any record is removed.
+    with file_deletions() as run:
+        run.kept, run.kept_buckets = teardown_apps(store.project_apps(project, root), deleted_apps=run.deleted_apps,
+                                                   delete_data=delete_data, project=project)  # Before any record is removed.
         settings = client = None
         if store.project_has_public(project, root):
             settings, client = public_client()  # Refused before removal when credentials are missing.
-        slugs, cleanup = store.deregister_project(project, root)
+        slugs, run.cleanup = store.deregister_project(project, root)
         if settings is not None:
-            resync_after_withdraw(store, cleanup, settings, client, kept, kept_buckets)
-    output(ctx, json_output, artifacts_removed=slugs, version_cleanup=cleanup.as_dict(), databases_kept=kept,
-           buckets_kept=kept_buckets,
-           message=f"Deregistered {len(slugs)} artifact(s); source files unchanged." + cleanup_warning(cleanup)
-           + kept_message(kept, kept_buckets))
+            sync_public(store, settings, client)
+    output(ctx, json_output, artifacts_removed=slugs, version_cleanup=run.cleanup.as_dict(), databases_kept=run.kept,
+           buckets_kept=run.kept_buckets,
+           message=f"Deregistered {len(slugs)} artifact(s); source files unchanged." + cleanup_warning(run.cleanup)
+           + kept_message(run.kept, run.kept_buckets))
 
 
 @main.command("sync-public")
