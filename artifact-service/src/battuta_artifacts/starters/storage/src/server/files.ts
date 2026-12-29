@@ -30,6 +30,12 @@ export function sameOriginWrite(request: Request): boolean {
   return origin !== null && origin === new URL(request.url).origin;
 }
 
+// A list with a query must be asked as files/?..., the slash before the query. The bare files?... is refused
+// here, on the original URL, so the mistake shows in preview; bare files and files/ still list.
+function bareListWithQuery(url: URL): boolean {
+  return url.search !== "" && url.pathname.endsWith("/files");
+}
+
 function validKey(key: string): boolean {
   if (key === "" || new TextEncoder().encode(key).length > MAX_KEY_BYTES) return false;
   // eslint-disable-next-line no-control-regex
@@ -159,6 +165,12 @@ export async function handleFiles(
   }
   const isList = method === "GET" && key === "";
   if (!isList && !validKey(key)) return failure(400, "Invalid file key.");
+  if (isList && bareListWithQuery(new URL(request.url))) {
+    return failure(
+      400,
+      "A file list with a query goes at files/?... (the slash comes before the ?), not files?...",
+    );
+  }
   const action: FileAction = isList
     ? "list"
     : method === "GET"

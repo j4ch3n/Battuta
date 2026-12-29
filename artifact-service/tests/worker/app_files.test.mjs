@@ -405,6 +405,40 @@ test("list returns keys with a cursor and clamps the limit", async () => {
   assert.deepEqual(bucket.calls.list, { limit: 1000, prefix: "b/", cursor: "c1" });
 });
 
+// The list is at files/?query. files?query is refused on the original URL, before the bucket; the bare and slash forms list.
+const BARE_LIST = "https://private.example.test/artifacts/a/notes/files";
+
+test("a list as files?prefix= is refused with a clear error naming files/?, and the bucket is not listed", async () => {
+  const bucket = fakeBucket();
+  const response = await handleFiles(new Request(BARE_LIST + "?prefix=b/"), bucket, "");
+
+  assert.equal(response.status, 400);
+  assert.match((await response.json()).error, /files\/\?/);
+  assert.equal(bucket.calls.list, undefined);
+});
+
+test("a bare files list with no query still lists", async () => {
+  const bucket = fakeBucket({ objects: { "a.txt": { size: 1 } } });
+  const response = await handleFiles(new Request(BARE_LIST), bucket, "");
+
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).files[0].key, "a.txt");
+  assert.deepEqual(bucket.calls.list, { limit: 100, prefix: undefined, cursor: undefined });
+});
+
+test("files/ lists with and without a query", async () => {
+  const plain = fakeBucket();
+  assert.equal((await handleFiles(new Request(BARE_LIST + "/"), plain, "")).status, 200);
+  assert.deepEqual(plain.calls.list, { limit: 100, prefix: undefined, cursor: undefined });
+
+  const queried = fakeBucket();
+  assert.equal(
+    (await handleFiles(new Request(BARE_LIST + "/?prefix=b/"), queried, "")).status,
+    200,
+  );
+  assert.equal(queried.calls.list.prefix, "b/");
+});
+
 for (const key of ["", "../x", "a/../b", "a//b", "a/./b", "a\\b", "a\u0000b", "x".repeat(1025)]) {
   test(`invalid key ${JSON.stringify(key.slice(0, 12))} is refused`, async () => {
     const bucket = fakeBucket();
