@@ -7,23 +7,25 @@ export interface TestOrigin {
 }
 
 /**
- * Makes a self-signed certificate for one hostname, in memory, with node:crypto alone. Nothing is
- * written to disk and no binary runs. Only the tests use it: the stub proxy terminates TLS with it
- * inside a CONNECT tunnel, and the test passes the same certificate as the test-only `testOnlyCa`
- * option. Production code never receives it.
+ * Makes a self-signed certificate for one or more hostnames, in memory, with node:crypto alone.
+ * Nothing is written to disk and no binary runs. Only the tests use it: the stub proxy terminates
+ * TLS with it inside a CONNECT tunnel, and the test passes the same certificate as the test-only
+ * `testOnlyCa` option. Production code never receives it. The first name is the common name.
  */
-export function makeTestOrigin(hostname: string): TestOrigin {
+export function makeTestOrigin(hostnames: string | readonly string[]): TestOrigin {
+  const names = typeof hostnames === "string" ? [hostnames] : [...hostnames];
+  const [commonName = ""] = names;
   const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
   const now = Date.now();
   const tbs = seq(
     der(0xa0, der(0x02, Buffer.from([2]))), // version 3
     der(0x02, Buffer.from([1])), // serial number
     seq(oid("1.2.840.10045.4.3.2")), // ecdsa-with-SHA256
-    name(hostname), // issuer: self-signed
+    name(commonName), // issuer: self-signed
     seq(generalizedTime(now - DAY_MS), generalizedTime(now + 10 * 365 * DAY_MS)),
-    name(hostname), // subject
+    name(commonName), // subject
     publicKey.export({ type: "spki", format: "der" }), // already a DER SEQUENCE
-    der(0xa3, seq(subjectAltName(hostname), basicConstraintsCa())),
+    der(0xa3, seq(subjectAltName(names), basicConstraintsCa())),
   );
   const signature = sign("sha256", tbs, { key: privateKey, dsaEncoding: "der" });
   const certificate = seq(
@@ -39,8 +41,11 @@ export function makeTestOrigin(hostname: string): TestOrigin {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-function subjectAltName(hostname: string): Buffer {
-  return seq(oid("2.5.29.17"), der(0x04, seq(der(0x82, Buffer.from(hostname)))));
+function subjectAltName(hostnames: readonly string[]): Buffer {
+  return seq(
+    oid("2.5.29.17"),
+    der(0x04, seq(...hostnames.map((hostname) => der(0x82, Buffer.from(hostname))))),
+  );
 }
 
 function basicConstraintsCa(): Buffer {
