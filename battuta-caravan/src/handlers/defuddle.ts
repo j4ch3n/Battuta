@@ -13,6 +13,9 @@ import { hostCovers } from "../match.ts";
 /** The type of Defuddle's fetch option. Named through its options so src/ never names the global fetch. */
 type DefuddleFetch = NonNullable<DefuddleOptions["fetch"]>;
 
+/** Site options this handler accepts. Any other option in a site entry is rejected at startup. */
+const DEFUDDLE_OPTION_KEYS: readonly string[] = ["require"];
+
 const X_HOSTS = ["x.com", "twitter.com"];
 const YOUTUBE_HOSTS = ["youtube.com", "youtu.be"];
 const FXTWITTER_HOST = "api.fxtwitter.com";
@@ -33,7 +36,7 @@ export const createDefuddleHandler: HandlerFactory<SiteHandler> = ({
   options,
   fetch,
 }: HandlerDeps) => {
-  const transcriptRequired = readRequireOption(options);
+  const transcriptRequired = readOptions(options);
   return {
     async read(link) {
       const host = hostOf(link);
@@ -71,7 +74,14 @@ export const createDefuddleHandler: HandlerFactory<SiteHandler> = ({
   };
 };
 
-function readRequireOption(options: SiteOptions): boolean {
+/** Checks the site options this handler knows and returns whether a transcript is required. */
+function readOptions(options: SiteOptions): boolean {
+  const unknownKeys = Object.keys(options).filter((key) => !DEFUDDLE_OPTION_KEYS.includes(key));
+  if (unknownKeys.length > 0) {
+    throw new Error(
+      `unknown option ${unknownKeys.map((key) => JSON.stringify(key)).join(", ")}; allowed options are ${DEFUDDLE_OPTION_KEYS.join(", ")}`,
+    );
+  }
   if (options.require === undefined) {
     return false;
   }

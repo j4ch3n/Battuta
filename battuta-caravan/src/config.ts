@@ -16,8 +16,6 @@ export interface CaravanConfig<H> {
 
 export class CaravanConfigError extends Error {}
 
-const SITE_ENTRY_KEYS: readonly string[] = ["hosts", "handler", "require"];
-
 export function loadCaravanConfig<H>(
   path: string,
   registry: ReadonlyMap<string, HandlerFactory<H>>,
@@ -94,12 +92,6 @@ function parseSite<H>(
   });
 
   const described = `${label} (hosts: ${hosts.join(", ")})`;
-  const unknownKeys = Object.keys(entry).filter((key) => !SITE_ENTRY_KEYS.includes(key));
-  if (unknownKeys.length > 0) {
-    throw new CaravanConfigError(
-      `${source}: ${described} has unknown key ${unknownKeys.map((key) => JSON.stringify(key)).join(", ")}; allowed keys are ${SITE_ENTRY_KEYS.join(", ")}`,
-    );
-  }
   if (typeof handlerName !== "string" || handlerName === "") {
     throw new CaravanConfigError(`${source}: ${described} needs a "handler" name`);
   }

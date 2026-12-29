@@ -197,6 +197,16 @@ test("an unsupported require value stops the handler from being built", () => {
   }
 });
 
+for (const key of ["kind", "fxtwitter_host", "refuse_hosts", "requre"]) {
+  test(`the handler rejects the unknown option ${key} and names it, so the handler is not built`, () => {
+    const { fetch } = recordingFetch({});
+    assert.throws(
+      () => handlerWith(fetch, { [key]: "transcript" }),
+      new RegExp(`unknown option "${key}"; allowed options are require`),
+    );
+  });
+}
+
 const REFUSED_LINKS = [
   "https://publish.twitter.com/oembed?url=https%3A%2F%2Fx.com%2Fexample_user%2Fstatus%2F1234567890",
   "https://sub.publish.twitter.com/oembed?url=https%3A%2F%2Fx.com%2Fexample_user%2Fstatus%2F1234567890",

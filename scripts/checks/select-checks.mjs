@@ -45,6 +45,7 @@ const node = [
   "location-client",
   "assignment-watch",
   worker,
+  "battuta-caravan",
 ];
 const python = [
   "toolkit",

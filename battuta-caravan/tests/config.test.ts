@@ -5,7 +5,13 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { CaravanConfigError, loadCaravanConfig, parseCaravanConfig } from "../src/config.ts";
 import type { CaravanFetch, HandlerDeps, HandlerFactory } from "../src/handler.ts";
-import { TEST_CONFIG, dummyRegistry, stubFetch, stubFetchFor } from "./fixtures.ts";
+import {
+  TEST_CONFIG,
+  dummyRegistry,
+  stubFetch,
+  stubFetchFor,
+  type DummyHandler,
+} from "./fixtures.ts";
 
 test("parses listed hosts lowercased and passes site options to the named handler", () => {
   const config = parseCaravanConfig(TEST_CONFIG, dummyRegistry(), stubFetchFor);
@@ -110,10 +116,10 @@ sites:
   );
 });
 
-test("a second dummy handler registered through config is routed without base-host changes", () => {
-  const registry = new Map([
-    ["alpha-handler", () => "alpha"],
-    ["gamma-handler", () => "gamma"],
+test("a second dummy handler registered through config gets its options without base-host changes", () => {
+  const registry = new Map<string, HandlerFactory<DummyHandler>>([
+    ["alpha-handler", ({ options }) => ({ kind: "alpha", options })],
+    ["gamma-handler", ({ options }) => ({ kind: "gamma", options })],
   ]);
   const config = parseCaravanConfig(
     `
@@ -122,12 +128,13 @@ sites:
     handler: alpha-handler
   - hosts: [gamma.test]
     handler: gamma-handler
+    limit: 3
 `,
     registry,
     stubFetchFor,
   );
 
-  assert.equal(config.sites[1]?.handler, "gamma");
+  assert.deepEqual(config.sites[1]?.handler, { kind: "gamma", options: { limit: 3 } });
 });
 
 const INVALID_CONFIGS: Array<[string, string]> = [
@@ -166,30 +173,19 @@ test("a site entry with only hosts and handler loads", () => {
   assert.deepEqual(config.sites[0]?.handler, { kind: "alpha-handler", options: {} });
 });
 
-const UNKNOWN_SITE_KEYS: Array<[string, string]> = [
-  ["kind", "kind: defuddle"],
-  ["fxtwitter_host", "fxtwitter_host: api.fxtwitter.test"],
-  ["refuse_hosts", "refuse_hosts: [bad.test]"],
-  ["a typo of require", "requre: transcript"],
-];
+test("the base host passes unknown site keys through to the handler without rejecting them", () => {
+  const config = parseCaravanConfig(
+    "sites:\n  - hosts: [alpha.test]\n    handler: alpha-handler\n    limit: 3\n    label: news\n",
+    dummyRegistry(),
+    stubFetchFor,
+  );
 
-for (const [name, line] of UNKNOWN_SITE_KEYS) {
-  test(`rejects a site entry with unknown key (${name}) and names it`, () => {
-    const text = `sites:\n  - hosts: [alpha.test]\n    handler: alpha-handler\n  - hosts: [gamma.test]\n    handler: alpha-handler\n    ${line}\n`;
-    const key = line.split(":")[0];
-
-    assert.throws(
-      () => parseCaravanConfig(text, dummyRegistry(), stubFetchFor),
-      (error: unknown) => {
-        assert.ok(error instanceof CaravanConfigError);
-        assert.match(error.message, new RegExp(`unknown key "${key}"`));
-        assert.match(error.message, /site 2 \(hosts: gamma\.test\)/);
-        assert.match(error.message, /allowed keys are hosts, handler, require/);
-        return true;
-      },
-    );
+  assert.deepEqual(config.sites[0]?.options, { limit: 3, label: "news" });
+  assert.deepEqual(config.sites[0]?.handler, {
+    kind: "alpha-handler",
+    options: { limit: 3, label: "news" },
   });
-}
+});
 
 test("reports an unreadable config file as a config error", () => {
   assert.throws(

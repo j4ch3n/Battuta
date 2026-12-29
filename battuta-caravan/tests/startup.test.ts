@@ -72,6 +72,31 @@ test("an unknown handler name in the site map stops startup with a clear error",
   assert.deepEqual(guard.attempted, []);
 });
 
+test("a typo of the Defuddle require option stops startup and names the option and site", async (t) => {
+  const stub = await startStubProxy();
+  t.after(() => stub.close());
+  const guard = guardSockets(t, []);
+
+  await assert.rejects(
+    () =>
+      startCaravan({
+        env: { [PROXY_ENV]: stub.url },
+        configPath: siteMapFile(
+          "sites:\n  - hosts: [news.test]\n    handler: defuddle\n    requre: transcript\n",
+        ),
+        port: 0,
+        log: () => {},
+      }),
+    (error: unknown) => {
+      assert.ok(error instanceof CaravanConfigError);
+      assert.match(error.message, /unknown option "requre"/);
+      assert.match(error.message, /site 1 \(hosts: news\.test\)/);
+      return true;
+    },
+  );
+  assert.deepEqual(guard.attempted, []);
+});
+
 test("startup listens on loopback, and a read goes through the proxy with the proxy credentials", async (t) => {
   const stub = await startStubProxy({
     requireAuth: true,
