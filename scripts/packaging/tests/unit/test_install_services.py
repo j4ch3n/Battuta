@@ -163,8 +163,10 @@ def _caravan_checkout(root: Path) -> None:
     (root / "battuta-caravan/package.json").write_text("{}")
 
 
-def _caravan_proxy_file() -> None:
-    (Path.home() / ".battuta/.env.caravan").write_text("BATTUTA_CARAVAN_PROXY_URL=proxy-sentinel\n")
+def _caravan_proxy_file(mode: int = 0o600) -> None:
+    path = Path.home() / ".battuta/.env.caravan"
+    path.write_text("BATTUTA_CARAVAN_PROXY_URL=proxy-sentinel\n")
+    path.chmod(mode)
 
 
 def test_caravan_unit_reads_its_proxy_from_a_private_file_only(deployment, capsys):
@@ -194,11 +196,20 @@ def test_caravan_preflight_stops_before_writes(deployment, missing, match):
     assert not units.exists()
 
 
-@pytest.mark.parametrize(("checkout", "kind"), [(True, "influencer"), (False, "main")], ids=["influencer-checkout", "main-release-bundle"])
-def test_caravan_unit_needs_a_main_source_checkout(deployment, checkout, kind):
+@pytest.mark.parametrize("mode", [0o644, 0o640, 0o604, 0o400, 0o666], ids=lambda mode: oct(mode))
+def test_caravan_proxy_file_must_be_mode_0600_and_nothing_is_written(deployment, mode):
     root, env, node, units = deployment
-    if checkout:
-        _caravan_checkout(root)
-        _caravan_proxy_file()
-    services.install_services(root, env_file=env, node=node, deployment=kind)
+    _caravan_checkout(root)
+    _caravan_proxy_file(mode)
+    with pytest.raises(click.ClickException, match="mode 0600"):
+        services.install_services(root, env_file=env, node=node)
+    assert not units.exists()
+    assert (Path.home() / ".battuta/.env.caravan").stat().st_mode & 0o777 == mode
+
+
+def test_influencer_installs_no_caravan_unit_even_with_the_reader_present(deployment):
+    root, env, node, units = deployment
+    _caravan_checkout(root)
+    _caravan_proxy_file()
+    services.install_services(root, env_file=env, node=node, deployment="influencer")
     assert not (units / "battuta-caravan.service").exists()

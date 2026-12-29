@@ -2,7 +2,7 @@
 Battuta {{ tag }} install instructions: Oracle Ampere (main machine)
 ==================================================================
 
-Bundle:        main (CoS, Manager, coder, researcher and ML workers, memory, artifacts, studio, documents, locations, herald, NotebookLM, LiteLLM model proxy, Colab machine tools)
+Bundle:        main (CoS, Manager, coder, researcher and ML workers, memory, artifacts, studio, documents, locations, herald, NotebookLM, LiteLLM model proxy, Colab machine tools, Caravan link reader)
 Platform:      Oracle Linux 9 on AArch64 (OCI Ampere A1)
 {%- else -%}
 Battuta {{ tag }} install instructions: Raspberry Pi (influencer machine)
@@ -42,7 +42,7 @@ Download into a new, empty directory outside the installation path.
 {%- if deployment != "main" %}
 The influencer bundle does not use `battuta-artifacts`, `battuta-memory`,
 `battuta-studio`, `battuta-doc`, `battuta-location`, `battuta-herald`,
-`battuta-colab`, `herald-drills.zip`, or the NotebookLM and LiteLLM services.
+`battuta-colab`, `herald-drills.zip`, or the NotebookLM, LiteLLM and Caravan services.
 {% endif %}
 
 2. Verify checksums
@@ -134,6 +134,9 @@ artifacts, and Herald (`battuta-herald sync-drill --zip herald-drills.zip --pres
 The main bundle's private environment must set SPARK_LOCAL_TOKEN (see docs/spark.md); configuration,
 service installation and CoS launch stop without it.
 
+The main bundle's Caravan link reader also needs `~/.battuta/.env.caravan` with mode 0600 (RELEASE.md
+step 4). Its proxy value never goes in `.env.prod`.
+
 App builds and publishes run `node` and `pnpm` at the pinned versions (RELEASE.md step 1),
 and RELEASE.md step 5 checks them. Shared gateway Workers, such as `gdrive-gateway` and the auth
 gateway, must be deployed before any app that binds them; see "Shared gateways" in RELEASE.md.
@@ -163,7 +166,7 @@ sessions are kept. To roll back, rename the releases back the same way.
 Launch is an owner decision. After setup validation passes, generate the
 services and review the printed activation command, which covers
 {%- if deployment == "main" %} memory,
-artifacts, studio, documents, location, herald, NotebookLM, LiteLLM, Colab machine tools, CoS, Manager, and the selected workers.
+artifacts, studio, documents, location, herald, NotebookLM, LiteLLM, Colab machine tools, Caravan, CoS, Manager, and the selected workers.
 {%- else %} only the
 influencer worker.
 {%- endif %} Activate it only with owner approval.

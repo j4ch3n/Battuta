@@ -13,6 +13,7 @@ from .instances import instance_paths, worker_names, worker_environment
 from .source_launch import run_source_worker, run_source_bot
 from .json_config import write_config
 from .telegram import prepare_telegram_config
+from .web_config import update_live_web_config
 
 DIRECTORY = click.Path(exists=True, file_okay=False, path_type=Path, resolve_path=True)
 FILE = click.Path(dir_okay=False, path_type=Path, resolve_path=True)
@@ -102,6 +103,15 @@ def browser_executable(profile, bot_dir, bot):
 def configure(root, role, bot_dir, env_file, env_prefix, telegram_package):
     """Configure a source-checkout bot."""
     configure_source(root, role=role, bot_dir=bot_dir, env_file=env_file, env_prefix=env_prefix, telegram_package=telegram_package)
+
+
+@main.command("update-web-config")
+@click.option("--root", type=DIRECTORY, required=True, help="Checkout or installed release root that holds bots/.")
+@click.option("--env-file", type=FILE, required=True, help="Environment file that selects the workers, such as .env or ~/.battuta/.env.prod.")
+@click.option("--apply", is_flag=True, help="Write the changes. Without it, only the changes are shown.")
+def update_web_config(root, env_file, apply):
+    """Update Battuta-owned web fetch keys in existing live configuration, keeping all other settings."""
+    update_live_web_config(root, env_file=env_file, home=Path.home(), apply=apply)
 
 
 @main.command("refresh-telegram")

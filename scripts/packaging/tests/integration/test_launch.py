@@ -57,8 +57,15 @@ def installed(tmp_path):
         package.parent.mkdir(parents=True)
         package.write_text('{"name":"@example/extension","version":"1.2.3"}')
     version = subprocess.check_output([str(node), "--version"], text=True).strip().removeprefix("v")
-    (root / "bots/release.json").write_text(json.dumps({"node": version, "skills": {p: [] for p in PROFILES}, "packages": {p: ["npm:@example/extension@1.2.3"] for p in PROFILES}}))
+    (root / "bots/release.json").write_text(json.dumps({"node": version, "deployment": "main", "skills": {p: [] for p in PROFILES}, "packages": {p: ["npm:@example/extension@1.2.3"] for p in PROFILES}}))
     (root / "bots/runtime.json").write_text(json.dumps({"node": str(node)}))
+    # A release carries the Caravan reader beside the bots, and bundle validation requires its files.
+    (root / "battuta-caravan/src").mkdir(parents=True)
+    (root / "battuta-caravan/src/main.ts").write_text("")
+    (root / "battuta-caravan/package.json").write_text("{}")
+    (root / "battuta-caravan/pnpm-lock.yaml").write_text("")
+    (root / "config").mkdir()
+    (root / "config/battuta-caravan.yaml").write_text("")
     env = tmp_path / ".env.prod"
     env.write_text("BATTUTA_WORKER_1_TYPE=coder\nBATTUTA_WORKER_2_TYPE=influencer\nSUPABASE_URL=https://example.com\nSUPABASE_SECRET_KEY=private-key\nLINEAR_API_TOKEN=private-linear\nCOS_TELEGRAM_TOKEN=private-telegram\nSPARK_LOCAL_TOKEN=private-spark\n")
     for name in ("cos-bot", "manager-bot", "worker-1", "worker-2"):

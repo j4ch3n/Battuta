@@ -25,7 +25,7 @@ def test_install_runtime_pins_defuddle_for_web_access(tmp_path, monkeypatch):
         member.size = len(data)
         archive.addfile(member, io.BytesIO(data))
     tarball = buffer.getvalue()
-    metadata = {"node": "24.21.0", "packageManager": "pnpm@10.20.0", "packages": {"cos-bot": ["npm:pi-web-access@0.48.0"]}}
+    metadata = {"node": "24.21.0", "packageManager": "pnpm@10.20.0", "deployment": "main", "packages": {"cos-bot": ["npm:pi-web-access@0.49.0"]}}
     monkeypatch.setattr(runtime, "validate_bundle", lambda root: metadata)
     monkeypatch.setattr(runtime, "bot_profiles", lambda root: ["cos-bot"])
     bot = tmp_path / "bots/cos-bot"
@@ -38,7 +38,7 @@ def test_install_runtime_pins_defuddle_for_web_access(tmp_path, monkeypatch):
     def command(args, **kwargs):
         if args[-1] == "--version":
             return SimpleNamespace(stdout="v24.21.0\n" if str(args[0]).endswith("node") else "10.20.0\n")
-        if "pi" in args:  # pi-web-access@0.48.0 leaves defuddle 0.19.3 behind.
+        if "pi" in args:  # Pi package installs are checked for the pinned defuddle version.
             target.mkdir(parents=True)
             (target / "package.json").write_text(json.dumps({"name": "defuddle", "version": "0.19.3"}))
         if args[:3] == ("npm", "pack", "defuddle@0.19.13"):

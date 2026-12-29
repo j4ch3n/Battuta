@@ -57,9 +57,10 @@ def instructions(source, platform, tag, tool_version, archive, wheels_dir, outpu
 @click.option("--destination", required=True, type=click.Path(file_okay=False, path_type=Path))
 @click.option("--tag", required=True)
 @click.option("--tool-version", required=True)
-def stage(source, destination, tag, tool_version):
+@click.option("--platform", required=True, type=click.Choice(sorted(BUNDLES)))
+def stage(source, destination, tag, tool_version, platform):
     """Build generated role profiles into an empty installation tree."""
-    stage_bots(source.resolve(), destination, tag=tag, tool_version=tool_version)
+    stage_bots(source.resolve(), destination, tag=tag, tool_version=tool_version, deployment=BUNDLES[platform][0])
 
 
 @main.command("validate-bundle")

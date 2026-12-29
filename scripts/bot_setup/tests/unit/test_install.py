@@ -21,7 +21,7 @@ def pi_install(source):
 
 @pytest.mark.parametrize("packages", [
     ["npm:telegram"],
-    ["npm:telegram", "npm:pi-web-access@0.48.0"],
+    ["npm:telegram", "npm:pi-web-access@0.49.0"],
     ["npm:telegram", "npm:pi-agy-acp@0.2.4"],
 ], ids=["telegram-only", "additional-packages", "antigravity"])
 def test_installs_each_package_with_bot_local_state_before_listing(tmp_path, packages):
@@ -58,7 +58,7 @@ def fake_web_access_install(bot, tarball):
     target = bot / ".pi/npm/node_modules/defuddle"
 
     def fake_run(args, **kwargs):
-        # pi-web-access@0.48.0 depends on defuddle 0.19.3 exactly; any later pi install may restore it.
+        # A web-access install that depends on defuddle 0.19.3 exactly; any later pi install may restore it.
         if args[-4:-1] == ("install", "-l", "--approve"):
             (target / "node_modules/linkedom").mkdir(parents=True, exist_ok=True)
             (target / "dist").mkdir(exist_ok=True)
@@ -79,7 +79,7 @@ def test_web_access_install_pins_defuddle(tmp_path, name):
     with patch("bot_setup.install.shutil.which", return_value="pnpm"), \
             patch("bot_setup.install.DEFUDDLE_INTEGRITY", integrity), \
             patch("bot_setup.install.subprocess.run", side_effect=fake_run):
-        install_packages(bot, ["npm:pi-web-access@0.48.0"])
+        install_packages(bot, ["npm:pi-web-access@0.49.0"])
     assert json.loads((target / "package.json").read_text())["version"] == "0.19.13"
     assert not (target / "dist").exists()
     assert (target / "node_modules/linkedom").is_dir()
@@ -91,7 +91,7 @@ def test_defuddle_integrity_mismatch_keeps_installed_copy(tmp_path):
     with patch("bot_setup.install.shutil.which", return_value="pnpm"), \
             patch("bot_setup.install.subprocess.run", side_effect=fake_run):
         with pytest.raises(click.ClickException, match="integrity"):
-            install_packages(bot, ["npm:pi-web-access@0.48.0"])
+            install_packages(bot, ["npm:pi-web-access@0.49.0"])
     assert json.loads((target / "package.json").read_text())["version"] == "0.19.3"
     assert (target / "dist").is_dir()
 
@@ -100,7 +100,7 @@ def test_defuddle_integrity_mismatch_keeps_installed_copy(tmp_path):
 def test_pin_defuddle_passes_env_to_npm_pack(tmp_path, env):
     tarball = packed_defuddle()
     target, fake_run = fake_web_access_install(tmp_path, tarball)
-    fake_run(("pi", "install", "-l", "--approve", "npm:pi-web-access@0.48.0"))
+    fake_run(("pi", "install", "-l", "--approve", "npm:pi-web-access@0.49.0"))
     integrity = "sha512-" + base64.b64encode(hashlib.sha512(tarball).digest()).decode()
     with patch("bot_setup.install.DEFUDDLE_INTEGRITY", integrity), \
             patch("bot_setup.install.subprocess.run", side_effect=fake_run) as run:

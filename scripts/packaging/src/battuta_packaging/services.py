@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import shlex
 import shutil
+import stat
 import subprocess
 import tempfile
 
@@ -45,14 +46,16 @@ def install_services(root: Path, *, env_file: Path, node: Path, replace: bool = 
         raise click.ClickException(LITELLM_INSTALL_HINT)
     if deployment == "main" and (litellm_env.is_symlink() or not litellm_env.is_file()):
         raise click.ClickException(f"Create {litellm_env} from {root / 'litellm-proxy/.env.example'} before installing the main services")
-    # Caravan ships only in source checkouts, so release bundles without it get no Caravan unit.
+    # The main bundle runs Caravan from the installed root, which validation requires; the influencer bundle gets no Caravan unit.
     caravan_root = root / "battuta-caravan"
     caravan = deployment == "main" and (caravan_root / "package.json").is_file()
     caravan_env = Path.home() / ".battuta/.env.caravan"
     if caravan and not (caravan_root / "node_modules").is_dir():
-        raise click.ClickException("Install battuta-caravan dependencies with pnpm --dir battuta-caravan install --frozen-lockfile --ignore-workspace before installing the main services")
+        raise click.ClickException("Run install-runtime before installing the main services; it installs the battuta-caravan dependencies")
     if caravan and (caravan_env.is_symlink() or not caravan_env.is_file()):
         raise click.ClickException(f"Create {caravan_env} with BATTUTA_CARAVAN_PROXY_URL before installing the main services")
+    if caravan and stat.S_IMODE(caravan_env.stat().st_mode) != 0o600:
+        raise click.ClickException(f"Set {caravan_env} to mode 0600 before installing the main services; nothing was written")
     active = subprocess.run(["systemctl", "--user", "list-units", "battuta-worker@*.service", "--all", "--plain", "--no-legend"], capture_output=True, text=True)
     if active.returncode:
         raise click.ClickException("Cannot inspect existing worker services")

@@ -11,7 +11,7 @@ from battuta_packaging import runtime
 
 
 def test_install_is_frozen_and_install_local(tmp_path, monkeypatch):
-    monkeypatch.setattr(runtime, "validate_bundle", lambda root: {"node": "24.21.0", "packageManager": "pnpm@10.20.0", "packages": {"cos-bot": ["npm:example@1.2.3"], "manager-bot": [], "worker-coder": [], "worker-influencer": []}})
+    monkeypatch.setattr(runtime, "validate_bundle", lambda root: {"node": "24.21.0", "packageManager": "pnpm@10.20.0", "deployment": "main", "packages": {"cos-bot": ["npm:example@1.2.3"], "manager-bot": [], "worker-coder": [], "worker-influencer": []}})
     calls = []
     def command(args, **kwargs):
         calls.append((args, kwargs))
@@ -44,3 +44,35 @@ def test_wrong_node_stops_before_install(tmp_path, monkeypatch):
     with pytest.raises(click.ClickException, match="Node"):
         runtime.install_runtime(tmp_path, node=Path("/tools/node"))
     assert not (tmp_path / "bots/runtime.json").exists()
+
+
+def test_caravan_reader_installs_its_locked_production_dependencies_from_the_installed_root(tmp_path, monkeypatch):
+    monkeypatch.setattr(runtime, "validate_bundle", lambda root: {"node": "24.21.0", "packageManager": "pnpm@10.20.0", "deployment": "main", "packages": {}})
+    calls = []
+    def command(args, **kwargs):
+        calls.append((args, kwargs))
+        if args[-1] == "--version":
+            return SimpleNamespace(stdout="v24.21.0\n" if str(args[0]).endswith("node") else "10.20.0\n")
+        return SimpleNamespace(returncode=0)
+    monkeypatch.setattr(runtime.subprocess, "run", command)
+    monkeypatch.setattr(runtime.shutil, "which", lambda name, **kwargs: "/tools/" + name)
+    (tmp_path / "bots").mkdir()
+    runtime.install_runtime(tmp_path, node=Path("/tools/node"))
+    caravan = [args for args, options in calls if options.get("cwd") == tmp_path / "battuta-caravan"]
+    assert caravan == [["/tools/pnpm", "install", "--prod", "--frozen-lockfile"]]
+
+
+def test_influencer_install_runs_no_caravan_dependency_install(tmp_path, monkeypatch):
+    monkeypatch.setattr(runtime, "validate_bundle", lambda root: {"node": "24.21.0", "packageManager": "pnpm@10.20.0", "deployment": "influencer", "packages": {}})
+    calls = []
+    def command(args, **kwargs):
+        calls.append((args, kwargs))
+        if args[-1] == "--version":
+            return SimpleNamespace(stdout="v24.21.0\n" if str(args[0]).endswith("node") else "10.20.0\n")
+        return SimpleNamespace(returncode=0)
+    monkeypatch.setattr(runtime.subprocess, "run", command)
+    monkeypatch.setattr(runtime.shutil, "which", lambda name, **kwargs: "/tools/" + name)
+    (tmp_path / "bots").mkdir()
+    runtime.install_runtime(tmp_path, node=Path("/tools/node"))
+    assert not [args for args, options in calls if options.get("cwd") == tmp_path / "battuta-caravan"]
+    assert json.loads((tmp_path / "bots/runtime.json").read_text())["node"] == "/tools/node"

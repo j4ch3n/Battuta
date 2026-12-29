@@ -17,9 +17,11 @@ git clone --no-hardlinks /source "$work/source"
 cd "$work/source"
 pnpm install --frozen-lockfile
 uv run --project scripts/packaging --locked --python 3.12 battuta-packaging stage-bots \
-  --source . --destination "$work/stage" --tag "$tag" --tool-version "$tool_version"
+  --source . --destination "$work/stage" --tag "$tag" --tool-version "$tool_version" --platform "$platform"
 archive="battuta-$tag-$platform-arm64.tar.gz"
-tar -C "$work/stage" -czf "/assets/$archive" bots RELEASE.md docs .agents memory-service litellm-proxy
+# The archive holds exactly what this platform's bundle staged; only the main bundle stages the Caravan reader.
+mapfile -t members < <(ls -A "$work/stage")
+tar -C "$work/stage" -czf "/assets/$archive" "${members[@]}"
 cd /assets
 sha256sum "$archive" > "$archive.sha256"
 uv run --project "$work/source/scripts/packaging" --locked --python 3.12 battuta-packaging render-instructions \
