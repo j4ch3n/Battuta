@@ -23,7 +23,6 @@ def test_actual_worker_profiles(kind, steps):
     root = Path(__file__).resolve().parents[4]
     manifest = load_profile(root / f"bots/worker-{kind}/bot.toml", "worker")
     assert manifest.setup.steps == steps
-    assert "prd" not in manifest.skills.include
     assert ("research" in manifest.skills.include) == (kind == "researcher")
     assert ("research" in (manifest.harness.skills if manifest.harness else [])) == (kind == "researcher")
     browser = any("pi-browser-use" in package for package in manifest.packages.pi)

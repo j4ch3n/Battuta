@@ -48,10 +48,14 @@ Each worker type can have several persistent workers.
 
 A task is larger if it is foundational, crosses components, or needs more than one implementation assignment. Everything else skips this.
 
-1. CoS writes a short spec. The owner confirms an exact version.
-2. Manager writes todos and 5 to 8 pass/fail criteria from it. CoS checks and locks them.
-3. Work starts only after the lock. Criteria change only through a new spec version the owner confirms.
-4. A separate session reviews against the locked criteria only. A re-review covers only what failed or changed. Record other findings; only security, data loss or broken functionality can block.
+1. **Requirement.** The owner gives CoS a requirement. CoS discusses it until the problem, goal, scope, exclusions and decided behaviour are clear.
+2. **Spec.** CoS writes these as a short spec, with no implementation detail of its own. Technical points the owner raised go into the spec's guidance section in the owner's words, each marked Decided, Proposed or Open. CoS asks the owner to approve that exact saved version. That approval replaces the usual intent confirmation.
+3. **Handover.** After approval, CoS commissions Manager and names the approved spec version. No commission before approval.
+4. **Design and criteria.** Manager writes the design, the plan, ordered todos and 5 to 8 pass/fail criteria, each traced to the spec. The design keeps every Decided point and gives a reason for any departure from a Proposed one. Manager keeps the design as a file in the commissioned checkout, outside the managed specs folder, and sends CoS its path and SHA-256 with the criteria. CoS reviews the file at that hash; a later change to the file needs a new review.
+5. **Lock.** CoS checks scope and fit with the spec and the guidance, not the technical approach. If they don't fit, CoS returns them to Manager with what is missing. If they do, CoS locks them with `battuta-project checklist lock` and tells Manager. CoS asks the owner only if they would change or exceed the spec.
+6. **Dispatch.** Manager publishes implement assignments only after `checklist show` reports the lock.
+7. **Review.** A separate session reviews against the locked criteria only. A re-review covers only what failed or changed. Record other findings; only security, data loss or broken functionality can block.
+8. **Change.** If the spec or a Decided point proves wrong, the affected work stops and goes through Manager to CoS. The owner approves a new spec version, CoS unlocks, Manager revises and CoS locks again.
 
 Track it with `battuta-project checklist`. Required repo checks still apply, and passing is not approval to merge or release.
 
@@ -69,7 +73,7 @@ Track it with `battuta-project checklist`. Required repo checks still apply, and
 ## Managed project information
 
 - The project CLI owns project discovery, workspace context and Linear association. Project-scoped operations name their project explicitly; conversations have no shared execution-project selection. Project-spec tools own managed specifications, versions, checklists, reviews and product decisions.
-- Inspect the intended project and explicit document versions before affected work. Manager supplies workers with clear instructions, required context and explicit input paths, including the relevant PRD or version when needed. Workers follow those inputs and report missing or conflicting requirements to Manager. Use role-specific project-spec tools to persist complete managed documents; never patch their files or JSON directly. Saved versions are immutable.
+- Inspect the intended project and explicit document versions before affected work. Manager supplies workers with clear instructions, required context and explicit input paths, including the relevant spec version when needed. Workers follow those inputs and report missing or conflicting requirements to Manager. Use role-specific project-spec tools to persist complete managed documents; never patch their files or JSON directly. Saved versions are immutable.
 - CoS persists versioned product content and terminal product decisions. Manager authors the canonical checklist and review, and sends proposed versioned technical content to CoS for persistence.
 - A canonical checklist applies across versions, and a review records the assessed version and checklist fingerprint. A terminal go or no-go locks further specification, checklist, review and decision authoring; it does not block read access.
 - Memory is context, never authority. Keep scope explicit. Do not retain credentials, raw tool logs, copied canonical documents, speculation or temporary status as durable memory.

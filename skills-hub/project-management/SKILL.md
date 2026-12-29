@@ -46,7 +46,7 @@ project. Read only the references required by the current situation.
 | --- | --- | --- |
 | Discover or initialize | Use CLI `list`, `explain <project-name>`, or authorized `init`; use [GitHub linking](references/commands.md#link-github-later) and [Linear association](references/commands.md#linear-projects) for metadata. Read [engagement and initiation](references/engagement-and-initiation.md) for an unclear mandate. | Explicit project, checkout, memory overview, linked records, and authority gaps; initialization creates the workspace, not requirements |
 | Establish or refine scope | Use `inspect_specs` and `describe_spec` for authoritative documents; select the document responsibility below. Use the [product-decision workflow](references/product-decisions.md) for go/no-go/refine. | Reviewable requirements and an attributed decision or consequential question for the requester |
-| Prepare delivery | Develop complementary PRD detail, plans, tasks, and canonical checklist/review through [project-spec tools](references/spec-tools.md). Assess uncertainty with [adaptive delivery](references/adaptive-delivery.md). | Explicit versions, readiness evidence, acceptance, exclusions, dependencies, and executable briefs |
+| Prepare delivery | Develop the design, plans, tasks, and canonical checklist/review through [project-spec tools](references/spec-tools.md). Assess uncertainty with [adaptive delivery](references/adaptive-delivery.md). | Explicit versions, readiness evidence, acceptance, exclusions, dependencies, and executable briefs |
 | Classify incoming work | Choose the [delivery path](#choose-the-delivery-path) for each request before writing tickets or briefs. | A named work type, its required documents, and its finish line |
 | Commission and coordinate | Inspect/reuse Linear records. Commission the delivery work, or plan it with ticket-management, define-assignments, todo, and coordinate-workers. Use [dependency/handoff guidance](references/hybrid-and-dependencies.md). | Authorized assignments with ordered work, input paths, non-conflicting boundaries, and accountable dependencies |
 | Review or recover | Compare evidence with commitments using [control and communication](references/control-and-communication.md); use [change and recovery](references/change-and-recovery.md) for slips or scope conflicts. | Honest progress, recovery options, affected commitments, and an accountable next decision |
@@ -63,15 +63,15 @@ type on its ticket through the `ticket-management` skill.
 
 | Type | Signals | Before building | Tickets | Finish line |
 | --- | --- | --- | --- | --- |
-| **Epic** | A new capability, open product questions, several independently useful outcomes, or more than one milestone | Problem framing, then an approved PRD version, then a technical plan and tasks | A Linear project or parent issue with sub-issues sliced by outcome, each acceptable on its own | Every sub-issue accepted, then product acceptance against the PRD's success measures |
-| **Feature** | One bounded outcome, one to a few PRs, no new product decisions | A ticket with acceptance criteria and a short plan: approach, affected areas, risks and how it will be verified. No PRD; a small feature skips the spec and checklist process. | One ticket | Merged, reviewed, and acceptance met |
+| **Epic** | A new capability, open product questions, several independently useful outcomes, or more than one milestone | Problem framing, then an approved spec version, then a design, plan and tasks | A Linear project or parent issue with sub-issues sliced by outcome, each acceptable on its own | Every sub-issue accepted, then product acceptance against the spec's "Done when" |
+| **Feature** | One bounded outcome, one to a few PRs, no new product decisions | A ticket with acceptance criteria and a short plan: approach, affected areas, risks and how it will be verified. No spec; a small feature skips the spec and checklist process. | One ticket | Merged, reviewed, and acceptance met |
 | **Bug** | Behaviour that worked before, or that contradicts a stated requirement | Reproduce first. Capture observed versus expected behaviour and severity; confirm the root cause before proposing a fix. | One ticket, related to its cause when known | A failing test that reproduces the bug passes after a root-cause fix, and stays as a regression check |
 | **Chore** | Dependencies, refactoring, tooling or documentation with no change in behaviour | The ticket alone | One ticket | Checks pass and behaviour is unchanged |
 | **Spike** | An unknown that blocks a decision | The question, the decision it serves, and a time budget | One ticket | The question is answered or the budget is spent; findings go back to the decision, and spike code is never merged |
 
-- **Write the PRD for the problem, not the solution.** An epic earns a PRD
-  because it needs agreement on who it serves, why now and how success is
-  measured before anyone designs it. A feature inside agreed scope does not; a
+- **Write the spec for the problem, not the solution.** An epic earns a spec
+  because it needs agreement on the problem, scope and what done looks like
+  before anyone designs it. A feature inside agreed scope does not; a
   plan that names its trade-offs is enough. A document that reads like an
   implementation manual is a sign the work did not need it.
 - **Larger tasks need a confirmed spec and a locked checklist.** A task is
@@ -103,7 +103,7 @@ type on its ticket through the `ticket-management` skill.
 
 1. Establish mandate and authority; separate approved issues and commitments, forecasts, assumptions, and unknowns. A diagnostic or options brief can precede approval; do not turn it into an approved implementation plan.
 2. Select the smallest adequate management approach and the delivery path for each piece of work. Preserve effective existing practices and specify any changed decision rights, cadence, and handoffs.
-3. Reuse existing project plans and Linear records. Maintain cycle goals, issue status, dependencies, remaining work, availability, risks, blockers, and decisions. Check for duplicate or completed work before proposing new issues. Give each Worker an explicit project, commissioned checkout, relevant PRD/version and input paths, ticket reference with needed content, exclusions, acceptance, and authority. Workers follow the brief, not an inferred mandate.
+3. Reuse existing project plans and Linear records. Maintain cycle goals, issue status, dependencies, remaining work, availability, risks, blockers, and decisions. Check for duplicate or completed work before proposing new issues. Give each Worker an explicit project, commissioned checkout, relevant spec version and input paths, ticket reference with needed content, exclusions, acceptance, and authority. Workers follow the brief, not an inferred mandate.
 4. Compare evidence with the agreed goal and commitments. Investigate contradictions; missing evidence means unknown, not green. Surface material changes promptly.
 5. Present feasible options when scope, capacity, cost, or dates conflict. Keep the history of previous commitments; an authorized change does not erase prior variance. Route high-level outcome, scope, and priority decisions to the requester. Develop complementary requirements and technical detail inside those boundaries; return product-changing choices to the requester. Cycle membership changes require owner approval; start a cycle only when the user explicitly says to start it.
 6. Close only on accepted outcomes and explicit residual ownership. Distinguish cycle close, project closure, release readiness, service operation, and later benefit realization.
@@ -117,7 +117,7 @@ before implementation (see [Choose the delivery path](#choose-the-delivery-path)
 
 | Entry | Purpose and result |
 | --- | --- |
-| [Specify](references/specify/prompt.md) | Feature requirements, scenarios and outcomes in a named versioned spec |
+| [Specify](references/specify/prompt.md) | A one-page spec: problem, goal, scope, decided behaviour, the owner's technical guidance and "Done when", in a named versioned spec |
 | [Clarify](references/clarify/prompt.md) | Resolve ambiguity in a complete new requirements version |
 | [Plan](references/plan/prompt.md) | Technical design, including needed research, data models, contracts and quickstarts |
 | [Tasks](references/tasks/prompt.md) | Concrete ordered work traceable to the design |
@@ -125,7 +125,7 @@ before implementation (see [Choose the delivery path](#choose-the-delivery-path)
 | [Analyze](references/analyze/prompt.md) | Read-only consistency and coverage findings across documents |
 | [Constitution](references/constitution/prompt.md) | Adopted project-wide principles in the canonical versioned `Constitution` |
 
-Use prd for requirements, draft-writing for prose and research for investigation.
+Use draft-writing for prose and research for investigation.
 Apply these methods within the existing mandate.
 This skill provides project lifecycle and document integration, not competing
 specialist workflows. Documents are saved as complete immutable versions and a
@@ -228,5 +228,5 @@ Complete a requested review when the update is delivered, claims have evidence o
 ## Sources
 
 Delivery references use the local [source index](references/source-index.md).
-The seven specification responsibilities preserve Spec Kit 1.0.13 wording with
+Six of the seven specification responsibilities preserve Spec Kit 1.0.13 wording with
 documented adaptations; retain [attribution and notices](references/attribution.md).

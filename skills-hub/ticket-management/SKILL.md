@@ -58,7 +58,7 @@ the work type that `project-management` selected:
 
 | Work type | The ticket must carry |
 | --- | --- |
-| Epic | The shared outcome and success measure, a link to the PRD version, and sub-issues for each independently acceptable part |
+| Epic | The shared outcome and success measure, a link to the spec version, and sub-issues for each independently acceptable part |
 | Feature | Who gains what capability, its boundaries, acceptance, and a link to or summary of the short plan |
 | Bug | Observed versus expected behaviour, reproduction steps, affected conditions and severity. No proposed fix until the bug is reproduced. |
 | Chore | The change and how to confirm nothing else changed |

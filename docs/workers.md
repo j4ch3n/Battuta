@@ -16,7 +16,7 @@ Each worker has one focus, chosen by `BATTUTA_WORKER_<N>_TYPE`:
 | `influencer` | Operates a phone for social and mobile work  | A connected Android phone; no delegated runs               |
 | `ml`         | Writes ML code and runs it on Colab GPU/TPU  | Delegated harness runs and the `colab-machines` MCP server |
 
-Only the researcher carries the `research` skill, and no worker writes PRDs. The
+Only the researcher carries the `research` skill. The
 main release bundles every type; the influencer deployment runs influencer workers
 only. See [bot setup](bot-setup.md#worker-types) for selection.
 

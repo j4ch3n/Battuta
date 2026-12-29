@@ -61,8 +61,7 @@ Coder and researcher select `artifacts` in their own manifests for commissioned
 creation and authorized publication. The shared worker base does not select it,
 and `worker-influencer` does not get it. The coder pairs it with
 `frontend-design` and `emil-design-eng`, also shared via `[harness] skills` for
-delegated harness execution. Only the researcher selects `research`, and no
-worker selects `prd`. Manager selects
+delegated harness execution. Only the researcher selects `research`. Manager selects
 `artifact-review` for independent editorial judgment and `impeccable` to translate
 design languages into UX flow, states, and structured critique. CoS selects
 `design-principles` and `impeccable` to set creative direction, feel, visitor mode,
