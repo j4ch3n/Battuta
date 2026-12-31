@@ -5,11 +5,12 @@ keywords and add negative keywords take owner_confirmed, which the agent passes 
 chat. Pause takes no such flag.
 
 A change is drafted, then dry-run with Google, then applied only if the dry run passed, then read back from Google.
-An ad or keyword add reads its ad group before it drafts, and returns that read with the content it drafted. Without
-the owner's yes (owner_confirmed absent or false), that is all it does: a preview, with no dry run and no write.
-Nothing is retried here. When an apply does not complete, its plan is retired, the request is recorded as unclear, and
-Google is read so the caller sees what Google holds. A repeat of an unclear request reads Google first and applies
-only when that read shows the change absent.
+An enable reads the whole campaign, and an ad or keyword add reads its ad group, before anything is drafted; the read
+is returned with the content the change would make. Without the owner's yes (owner_confirmed absent or false), that is
+all it does: a preview, with no dry run and no write. An enable applies each item in order (the campaign, its paused ad
+groups, its paused ads), each dry-run and read back on its own. Nothing is retried here. When an apply does not
+complete, its plan is retired, the request is recorded as unclear, and Google is read so the caller sees what Google
+holds. A repeat of an unclear request reads Google first and applies only when that read shows the change absent.
 """
 
 import json
@@ -41,7 +42,7 @@ from battuta_marketing.accounts import (
     reject_unknown_fields,
     require_fields,
 )
-from battuta_marketing.campaigns import live_safety, parse_total_budget
+from battuta_marketing.campaigns import live_safety, parse_total_budget, read_campaign
 
 _BUDGET_PREFIX = "battuta_budget_"
 _BUDGET_OPERATION = "battuta_budget_raise_total_budget"
@@ -57,12 +58,15 @@ _READ_BUDGET = (
     "SELECT campaign.id, campaign.campaign_budget, campaign_budget.total_amount_micros "
     "FROM campaign WHERE campaign.id = {campaign_id}"
 )
+_READ_AD_GROUP = "SELECT ad_group.id, ad_group.status FROM ad_group WHERE ad_group.id = {ad_group_id}"
 _READ_ADS = (
-    "SELECT ad_group_ad.resource_name, ad_group_ad.status FROM ad_group_ad WHERE ad_group.id = {ad_group_id}"
+    "SELECT ad_group_ad.resource_name, ad_group_ad.ad.id, ad_group_ad.status, ad_group_ad.ad_group "
+    "FROM ad_group_ad WHERE ad_group.id = {ad_group_id}"
 )
 _READ_KEYWORDS = (
     "SELECT ad_group_criterion.resource_name, ad_group_criterion.keyword.text, "
-    "ad_group_criterion.keyword.match_type FROM ad_group_criterion WHERE ad_group.id = {ad_group_id}"
+    "ad_group_criterion.keyword.match_type, ad_group_criterion.status, ad_group_criterion.ad_group "
+    "FROM ad_group_criterion WHERE ad_group.id = {ad_group_id}"
 )
 _READ_NEGATIVES = (
     "SELECT campaign_criterion.resource_name, campaign_criterion.negative, campaign_criterion.keyword.text, "
@@ -241,15 +245,183 @@ def _campaign_status(arguments: dict[str, Any], name: str, target: str) -> dict[
     early = _recheck(key, read, is_target)
     if early is not None:
         return early
-    change = enable_entity if target == "ENABLED" else pause_entity
-    draft = change(config, customer_id=customer_id, entity_type="campaign", entity_id=campaign_id)
+    draft = pause_entity(config, customer_id=customer_id, entity_type="campaign", entity_id=campaign_id)
     return _drafted(config, key, draft, lambda _: read(), is_target)
 
 
+def _read_whole_campaign(config: AdLoopConfig, customer_id: str, campaign_id: str) -> dict[str, Any] | None:
+    """What Google holds for the campaign now: its settings, and each ad group with its ads and keywords."""
+    campaign = read_campaign(config, customer_id, campaign_id)
+    if campaign is None:
+        return None
+    for group in campaign["ad_groups"]:
+        group["ads"] = _read_ads(config, customer_id, group["ad_group_id"], None)
+        group["keywords"] = _read_keywords(config, customer_id, group["ad_group_id"], None)
+    return campaign
+
+
+def _read_ad_group(config: AdLoopConfig, customer_id: str, ad_group_id: str) -> dict[str, Any] | None:
+    rows = execute_query(config, customer_id, _READ_AD_GROUP.format(ad_group_id=ad_group_id))
+    found = [row for row in rows if str(row["ad_group.id"]) == ad_group_id]
+    if not found:
+        return None
+    return {"id": found[0]["ad_group.id"], "status": found[0]["ad_group.status"]}
+
+
+def _enable_steps(campaign: dict[str, Any]) -> list[dict[str, Any]]:
+    """What enabling the campaign turns on, in order: the campaign, its PAUSED ad groups, then its PAUSED ads.
+
+    Nothing already ENABLED is listed, and nothing REMOVED. An ad group that is REMOVED takes its ads with it, so none
+    of its ads are listed either.
+    """
+    if campaign["status"] == "REMOVED":
+        return []
+    steps: list[dict[str, Any]] = []
+    if campaign["status"] == "PAUSED":
+        steps.append({"entity_type": "campaign", "entity_id": str(campaign["campaign_id"]), "name": campaign["name"]})
+    live_groups = [group for group in campaign["ad_groups"] if group["status"] != "REMOVED"]
+    steps.extend(
+        {"entity_type": "ad_group", "entity_id": str(group["ad_group_id"]), "name": group["name"]}
+        for group in live_groups
+        if group["status"] == "PAUSED"
+    )
+    steps.extend(
+        {"entity_type": "ad", "entity_id": _last_part(ad["resource_name"]), "ad_group_id": str(group["ad_group_id"])}
+        for group in live_groups
+        for ad in group["ads"]
+        if ad["status"] == "PAUSED"
+    )
+    return steps
+
+
+def _last_part(resource: str) -> str:
+    return resource.rsplit("/", 1)[-1]
+
+
+def _enable_complete(found: dict[str, Any] | None) -> bool | None:
+    """True when the campaign is ENABLED and nothing the enable turns on is still PAUSED. None when the read holds no
+    campaign, so the read cannot show it."""
+    if found is None:
+        return None
+    return found["status"] == "ENABLED" and not _enable_steps(found)
+
+
+def _enable_step(config: AdLoopConfig, customer_id: str, key: str, step: dict[str, Any]) -> dict[str, Any]:
+    """Dry-run, apply and read back one item of the enable. Its read back is the item's own status in Google."""
+    kind, item = step["entity_type"], step["entity_id"]
+    if kind == "ad":
+        ad_group_id = step["ad_group_id"]
+
+        def read_state(result: dict[str, Any] | None) -> list[dict[str, Any]]:
+            return _read_ads(config, customer_id, ad_group_id, None if result is None else [result["resource_name"]])
+
+        def matches(found: list[dict[str, Any]]) -> bool:
+            return len(found) == 1 and found[0]["status"] == "ENABLED"
+
+    else:
+        read = _read_campaign if kind == "campaign" else _read_ad_group
+
+        def read_state(_: dict[str, Any] | None) -> dict[str, Any] | None:
+            return read(config, customer_id, item)
+
+        def matches(found: dict[str, Any] | None) -> bool:
+            return found is not None and found["status"] == "ENABLED"
+
+    draft = enable_entity(config, customer_id=customer_id, entity_type=kind, entity_id=item)
+    return _drafted(config, key, draft, read_state, matches)
+
+
+def _stopped(
+    config: AdLoopConfig,
+    customer_id: str,
+    before: dict[str, Any],
+    done: list[dict[str, Any]],
+    step: dict[str, Any],
+    result: dict[str, Any],
+) -> dict[str, Any]:
+    """The enable stopped at this step. Google is read so the caller sees the whole campaign as it stands now."""
+    return {
+        **result,
+        "status": result.get("status", "REFUSED"),
+        "failed_step": step,
+        "steps_done": done,
+        "google_before": before,
+        "google_read": _read_whole_campaign(config, customer_id, str(before["campaign_id"])),
+    }
+
+
+def _enable_all(
+    config: AdLoopConfig, customer_id: str, key: str, before: dict[str, Any], steps: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """Enables each step in order. The first step that does not complete stops the sequence."""
+    done: list[dict[str, Any]] = []
+    for step in steps:
+        result = _enable_step(config, customer_id, key, step)
+        if result.get("status") != "CHANGED":
+            return _stopped(config, customer_id, before, done, step, result)
+        if result["matches_request"] is not True:
+            _UNCLEAR.add(key)
+            unclear = {
+                **result,
+                "status": "UNCLEAR",
+                "message": (
+                    "Google's read after the apply does not show this item ENABLED. Nothing was retried. Read "
+                    "google_read before enabling again."
+                ),
+            }
+            return _stopped(config, customer_id, before, done, step, unclear)
+        done.append({"step": step, **result})
+    after = _read_whole_campaign(config, customer_id, str(before["campaign_id"]))
+    return {
+        "status": "CHANGED",
+        "steps": done,
+        "google_before": before,
+        "read_back": after,
+        "matches_request": _enable_complete(after) is True,
+    }
+
+
 def enable_campaign(arguments: dict[str, Any]) -> dict[str, Any]:
+    """Enables the campaign and what it holds that is PAUSED. Without the owner's yes it only reads and previews."""
     reject_unknown_fields(arguments, _OWNER_FIELDS)
-    _refuse_without_owner_yes(arguments)
-    return _campaign_status(arguments, "ads_enable_campaign", "ENABLED")
+    owner_yes = _owner_yes(arguments)
+    customer_id, config = _context(arguments)
+    campaign_id = entity_id(arguments.get("campaign_id"), "campaign_id")
+    key = _request_key(
+        "ads_enable_campaign",
+        customer_id=customer_id,
+        login_customer_id=login_customer_id(arguments),
+        campaign_id=campaign_id,
+        target="ENABLED",
+    )
+    before = _read_whole_campaign(config, customer_id, campaign_id)
+    if owner_yes:
+        early = _recheck(key, lambda: before, _enable_complete)
+        if early is not None:
+            return early
+    if before is None:
+        raise ValueError("no campaign with this campaign_id in the account")
+    if before["status"] == "REMOVED":
+        raise ValueError("this campaign is REMOVED, so it cannot be enabled")
+    steps = _enable_steps(before)
+    if not owner_yes:
+        return {
+            "status": "PREVIEW",
+            "google_before": before,
+            "content": steps,
+            "message": (
+                "Nothing was enabled. Show this content to the owner. Only after the owner's yes in chat, call this "
+                "tool again with owner_confirmed true."
+            ),
+        }
+    if not steps:
+        return {
+            "status": "NOTHING_TO_ENABLE",
+            "google_before": before,
+            "read_back": before,
+            "message": "Nothing is PAUSED in the campaign, so nothing was applied.",
+        }
+    return _enable_all(config, customer_id, key, before, steps)
 
 
 def pause_campaign(arguments: dict[str, Any]) -> dict[str, Any]:
@@ -360,9 +532,14 @@ def _read_ads(
 ) -> list[dict[str, Any]]:
     rows = execute_query(config, customer_id, _READ_ADS.format(ad_group_id=ad_group_id))
     return [
-        {"resource_name": row["ad_group_ad.resource_name"], "status": row["ad_group_ad.status"]}
+        {
+            "id": row["ad_group_ad.ad.id"],
+            "resource_name": row["ad_group_ad.resource_name"],
+            "status": row["ad_group_ad.status"],
+        }
         for row in rows
-        if names is None or row["ad_group_ad.resource_name"] in names
+        if _last_part(row["ad_group_ad.ad_group"]) == str(ad_group_id)
+        and (names is None or row["ad_group_ad.resource_name"] in names)
     ]
 
 
@@ -427,9 +604,11 @@ def _read_keywords(
             "resource_name": row["ad_group_criterion.resource_name"],
             "text": row["ad_group_criterion.keyword.text"],
             "match_type": row["ad_group_criterion.keyword.match_type"],
+            "status": row["ad_group_criterion.status"],
         }
         for row in rows
-        if names is None or row["ad_group_criterion.resource_name"] in names
+        if _last_part(row["ad_group_criterion.ad_group"]) == str(ad_group_id)
+        and (names is None or row["ad_group_criterion.resource_name"] in names)
     ]
 
 

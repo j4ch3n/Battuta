@@ -1,9 +1,10 @@
 """Live tools: enable, pause, raise total budget, add ads, add keywords and add negative keywords.
 
 Each live tool drafts through AdLoop, dry-runs with Google, applies only after a passed dry run, and reads the change
-back. Every live tool except pause refuses unless owner_confirmed is exactly true, before any Google call. The exception
-is an ad or keyword add with owner_confirmed absent or false: it reads its ad group and returns a preview, and writes
-nothing. The owner's yes in chat is the control; the code does not compare a request with a stored draft.
+back. Every live tool except pause refuses unless owner_confirmed is exactly true, before any Google call. The
+exceptions are enable and an ad or keyword add with owner_confirmed absent or false: they read Google and return a
+preview, and write nothing. The owner's yes in chat is the control; the code does not compare a request with a stored
+draft.
 """
 
 import socket
@@ -28,8 +29,10 @@ OWNER_YES_TOOLS = [
 ]
 LIVE_TOOLS = [*OWNER_YES_TOOLS, "ads_pause_campaign"]
 # Without the yes these only read Google and return a preview. Every other owner-yes tool refuses without it.
+# Enable previews too, but from a read of the whole campaign, not from a draft: it is not in PREVIEW_TOOLS.
 PREVIEW_TOOLS = ["ads_add_ads", "ads_add_keywords"]
-REFUSE_WITHOUT_YES_TOOLS = [name for name in OWNER_YES_TOOLS if name not in PREVIEW_TOOLS]
+NO_YES_PREVIEW_TOOLS = [*PREVIEW_TOOLS, "ads_enable_campaign"]
+REFUSE_WITHOUT_YES_TOOLS = [name for name in OWNER_YES_TOOLS if name not in NO_YES_PREVIEW_TOOLS]
 
 REQUESTS = {
     "ads_enable_campaign": {"customer_id": ADS_ID, "campaign_id": 1},
@@ -83,6 +86,11 @@ def reachable_landing_pages(monkeypatch):
 def account(fake_google):
     fake_google.campaigns = [campaign(1, "Water purifier - UK", "ENABLED", total_micros=500_000_000)]
     return fake_google
+
+
+def start_status(name: str) -> str:
+    """The campaign status a live call acts on: enable needs a paused campaign, the others start from an enabled one."""
+    return "PAUSED" if name == "ads_enable_campaign" else "ENABLED"
 
 
 @pytest.fixture(autouse=True)
@@ -153,7 +161,7 @@ def test_live_change_is_refused_without_the_owner_yes_before_any_google_call(nam
     assert account.configs == []
 
 
-@pytest.mark.parametrize("name", PREVIEW_TOOLS)
+@pytest.mark.parametrize("name", NO_YES_PREVIEW_TOOLS)
 @pytest.mark.parametrize(
     "flag",
     [
@@ -161,7 +169,8 @@ def test_live_change_is_refused_without_the_owner_yes_before_any_google_call(nam
         pytest.param({"owner_confirmed": False}, id="flag-false"),
     ],
 )
-def test_add_without_the_owner_yes_reads_google_previews_its_content_and_writes_nothing(name, flag, account):
+def test_without_the_owner_yes_the_call_reads_google_previews_its_content_and_writes_nothing(name, flag, account):
+    account.campaigns[0]["status"] = start_status(name)
     result = tools.call_tool(name, {**REQUESTS[name], **flag})
 
     assert result["status"] == "PREVIEW"
@@ -190,8 +199,9 @@ def test_a_preview_retires_its_plan_so_nothing_can_apply_it(name, account, monke
     assert get_plan(retired[0]) is None
 
 
-@pytest.mark.parametrize("name", PREVIEW_TOOLS)
+@pytest.mark.parametrize("name", NO_YES_PREVIEW_TOOLS)
 def test_a_repeat_without_the_owner_yes_after_an_unclear_outcome_previews_and_writes_nothing(name, account):
+    account.campaigns[0]["status"] = start_status(name)
     lose_the_response(account, name)
     calls_before = len(account.calls)
 
@@ -236,6 +246,7 @@ def test_enable_changes_a_paused_campaign_after_a_passed_dry_run(account):
 
 @pytest.mark.parametrize("name", LIVE_TOOLS)
 def test_a_failed_dry_run_stops_the_change(name, account):
+    account.campaigns[0]["status"] = start_status(name)
     account.reject_validation = RuntimeError("INVALID_ARGUMENT: the request was rejected")
 
     result = tools.call_tool(name, request(name))
@@ -243,11 +254,12 @@ def test_a_failed_dry_run_stops_the_change(name, account):
     assert result["status"] == "DRY_RUN_FAILED"
     assert "apply" not in account.calls
     assert account.campaigns[0]["total_amount_micros"] == 500_000_000
-    assert account.campaigns[0]["status"] == "ENABLED"
+    assert account.campaigns[0]["status"] == start_status(name)
 
 
 @pytest.mark.parametrize("name", LIVE_TOOLS)
 def test_every_live_change_is_dry_run_before_it_is_applied_and_read_back(name, account):
+    account.campaigns[0]["status"] = start_status(name)
     result = tools.call_tool(name, request(name))
 
     assert result["status"] == "CHANGED"
@@ -259,6 +271,7 @@ def test_every_live_change_is_dry_run_before_it_is_applied_and_read_back(name, a
 
 @pytest.mark.parametrize("name", LIVE_TOOLS)
 def test_an_apply_that_does_not_complete_is_not_retried_and_google_is_read(name, account):
+    account.campaigns[0]["status"] = start_status(name)
     account.lose_response_after_apply = True
 
     result = tools.call_tool(name, request(name))
@@ -375,6 +388,7 @@ def test_pause_takes_no_owner_confirmed_flag():
 
 @pytest.mark.parametrize("name", LIVE_TOOLS)
 def test_a_repeat_after_an_unclear_outcome_reads_google_before_anything_else(name, account):
+    account.campaigns[0]["status"] = start_status(name)
     lose_the_response(account, name)
     calls_before = len(account.calls)
 
@@ -443,6 +457,7 @@ def test_a_repeat_with_owner_yes_applies_once_the_read_shows_the_change_absent(n
     ],
 )
 def test_a_repeat_does_not_apply_when_the_read_shows_the_change_present(name, account):
+    account.campaigns[0]["status"] = start_status(name)
     lose_the_response(account, name)
 
     result = tools.call_tool(name, request(name))

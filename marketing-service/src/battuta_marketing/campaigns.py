@@ -310,7 +310,7 @@ def _preview(plan: ChangePlan) -> dict[str, Any]:
     }
 
 
-def _read_campaign(config: AdLoopConfig, customer_id: str, campaign_id: int) -> dict[str, Any] | None:
+def read_campaign(config: AdLoopConfig, customer_id: str, campaign_id: int) -> dict[str, Any] | None:
     rows = execute_query(config, customer_id, _READ_CAMPAIGN.format(campaign_id=campaign_id))
     if not rows:
         return None
@@ -428,7 +428,7 @@ def apply_search_campaign(arguments: dict[str, Any]) -> dict[str, Any]:
     if applied["status"] == "APPLIED":
         campaign_id = applied["result"]["campaign_id"]
         ad_group_id = applied["result"]["ad_group_id"]
-        read_back = _read_campaign(config, plan.customer_id, campaign_id)
+        read_back = read_campaign(config, plan.customer_id, campaign_id)
         return {
             "status": "CREATED",
             "plan_id": plan.plan_id,

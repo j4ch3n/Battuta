@@ -25,6 +25,11 @@ _CREATED = {
     "AdGroupAdService": ("ad_group_ad", "adGroupAds"),
 }
 _PATH_NOUNS = {"campaign_path": "campaigns", "ad_group_path": "adGroups"}
+# The row field and status enum of each mutate service whose existing rows a status update changes.
+_STATUS_OF = {
+    "AdGroupService": ("ad_group", enum_types.AdGroupStatusEnum.AdGroupStatus),
+    "AdGroupAdService": ("ad_group_ad", enum_types.AdGroupAdStatusEnum.AdGroupAdStatus),
+}
 # The bidding strategy Google reports for each campaign bidding oneof the fake campaigns can hold.
 _BIDDING_NAMES = {"target_spend": "TARGET_SPEND"}
 
@@ -35,6 +40,11 @@ class SocketBlocked(OSError):
 
 def _unescape(text: str) -> str:
     return re.sub(r"\\(.)", r"\1", text)
+
+
+def _id_of(resource: str) -> int:
+    """The ID at the end of a resource name such as customers/1/adGroups/555."""
+    return int(resource.rsplit("/", 1)[-1])
 
 
 def _proto_type(name: str):
@@ -283,12 +293,32 @@ class FakeGoogleAds:
                 if campaign["budget"] == resource:
                     campaign["total_amount_micros"] = operation.update.total_amount_micros
             return resource
+        if service in _STATUS_OF and operation.update.resource_name:
+            field, status_enum = _STATUS_OF[service]
+            resource = operation.update.resource_name
+            row = self._created_row_of(field, resource)
+            getattr(row, field).status = status_enum(operation.update.status).name
+            return resource
+        if service == "AdGroupAdService":
+            ad_group_id = _id_of(operation.create.ad_group)
+            ad_id = next(self._ids)
+            resource = f"customers/{customer_id}/adGroupAds/{ad_group_id}~{ad_id}"
+            row = _created_row("ad_group_ad", operation.create, resource)
+            row.ad_group_ad.ad.id = ad_id
+            self.created.append(("ad_group_ad", row))
+            return resource
         if service in _CREATED:
             field, noun = _CREATED[service]
             resource = f"customers/{customer_id}/{noun}/{next(self._ids)}"
             self.created.append((field, _created_row(field, operation.create, resource)))
             return resource
         raise ValueError(f"the fake does not mutate {service}")
+
+    def _created_row_of(self, field: str, resource: str) -> gas.GoogleAdsRow:
+        for kind, row in self.created:
+            if kind == field and getattr(row, field).resource_name == resource:
+                return row
+        raise ValueError(f"no {field} {resource} in the fake account")
 
     def _campaign(self, resource: str) -> dict:
         campaign_id = int(resource.rsplit("/", 1)[-1])

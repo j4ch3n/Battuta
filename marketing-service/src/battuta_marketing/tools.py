@@ -191,8 +191,10 @@ _TOOLS = (
     _Tool(
         name="ads_enable_campaign",
         description=(
-            "Enable a paused Google Ads campaign. Dry-run with Google first, then applied and read back. "
-            "Needs the owner's yes in chat before calling. Pass owner_confirmed true only after that yes."
+            "Enable a paused Google Ads campaign with its paused ad groups and paused ads. Each is dry-run with Google "
+            "first, then applied and read back. Needs the owner's yes in chat before calling. Pass owner_confirmed "
+            "true only after that yes. With owner_confirmed false it only reads the whole campaign and returns what it "
+            "would enable, and changes nothing."
         ),
         input_schema=_schema(
             {**_CAMPAIGN, "owner_confirmed": _OWNER_FLAG}, ["customer_id", "campaign_id", "owner_confirmed"]
