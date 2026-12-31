@@ -1,0 +1,10 @@
+Ads daily report, account {{ customer_id | clean(40) }}, {{ start | clean(10) }}{% if end != start %} to {{ end | clean(10) }}{% endif %}.
+{% for campaign in campaigns %}
+Campaign {{ campaign.campaign_id | clean(40) }}{% if campaign.name %} ({{ campaign.name }}){% endif %}
+{% if campaign.spend is not none %}- Spend {{ "%.2f" | format(campaign.spend) }}, clicks {{ campaign.clicks }}.
+{% endif %}{% for reason in campaign.unreadable %}- Unreadable: {{ reason | clean(160) }}.
+{% endfor %}{% if campaign.terms_read %}- Negative keyword drafts for owner review (not added to Google):
+{% for term in campaign.drafts %}  - {{ term }}
+{% else %}  - none
+{% endfor %}{% if campaign.more %}  [+{{ campaign.more }} more]
+{% endif %}{% endif %}{% endfor %}

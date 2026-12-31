@@ -1,0 +1,8 @@
+# Drafts search campaigns and reports from read and draft marketing tools; it does not delegate.
+extends = "../worker-base/base.toml"
+
+[skills]
+include = [
+  "draft-writing",
+  "search-test",
+]

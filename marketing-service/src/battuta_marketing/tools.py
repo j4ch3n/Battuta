@@ -95,6 +95,29 @@ _TOOLS = (
         handler=reads.sign_up_count,
     ),
     _Tool(
+        name="ads_budget_check",
+        description=(
+            "Check a campaign's spend against its total budget. Spend is Google's for the campaign from its start date "
+            "to today, and the ratio is spend over the total budget. Verdict OK below 0.8, WARN from 0.8 to below 1.0, "
+            "PAUSE at 1.0 or more. UNREADABLE, with no ratio, when the total budget is 0 or missing, the campaign is "
+            "not in the account, or Google cannot be read. Read live from Google. Read-only."
+        ),
+        request=inputs.BudgetCheckInput,
+        handler=reads.budget_check,
+    ),
+    _Tool(
+        name="ads_test_result",
+        description=(
+            "Judge a campaign's test. Clicks are Google's for the campaign from its start date to today; sign-ups are "
+            "the landing page's own count from the same start date, never Google's conversions. The sign-up rate is "
+            "sign-ups over clicks. Verdict NOT_ENOUGH_CLICKS below 100 clicks; otherwise CONTINUE at a rate of 0.05 or "
+            "more, OWNER_DECIDES from 0.02 to below 0.05, STOP_OR_CHANGE below 0.02. UNREADABLE, with no verdict, when "
+            "the landing page's count or Google's clicks cannot be read. Read-only."
+        ),
+        request=inputs.AdTestResultInput,
+        handler=reads.ad_test_result,
+    ),
+    _Tool(
         name="ads_keyword_ideas",
         description=(
             "Keyword ideas from Google Keyword Planner, from seed keywords, a web address, or both, with monthly "

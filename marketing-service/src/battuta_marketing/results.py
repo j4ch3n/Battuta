@@ -354,3 +354,54 @@ class SignUpReport(BaseModel):
     campaigns: list[ConversionCampaign]
     total_google_recorded_conversions: int | float
     landing_page_sign_ups: LandingSignUps
+
+
+class BudgetVerdict(StrEnum):
+    """The budget check's verdict on spend against the total budget. UNREADABLE gives no verdict."""
+
+    OK = "OK"
+    WARN = "WARN"
+    PAUSE = "PAUSE"
+    UNREADABLE = "UNREADABLE"
+
+
+class AdTestVerdict(StrEnum):
+    """The test check's verdict on clicks and sign-ups. UNREADABLE gives no verdict."""
+
+    NOT_ENOUGH_CLICKS = "NOT_ENOUGH_CLICKS"
+    CONTINUE = "CONTINUE"
+    OWNER_DECIDES = "OWNER_DECIDES"
+    STOP_OR_CHANGE = "STOP_OR_CHANGE"
+    UNREADABLE = "UNREADABLE"
+
+
+class BudgetCheck(BaseModel):
+    """A campaign's spend over its run so far, against its total budget. The ratio is null when there is no ratio: the
+    total is 0 or missing, or the campaign could not be read, and read_error then names the failure."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    customer_id: str
+    campaign_id: str
+    verdict: BudgetVerdict
+    spend: float | None
+    total_budget: float | None
+    ratio: float | None
+    message: str
+    read_error: str | None
+
+
+class AdTestResult(BaseModel):
+    """A campaign's clicks from Google and sign-ups from the landing page's own count, over the campaign's run so far.
+    The landing page's read is set when it was made; read_error names a Google failure."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    customer_id: str
+    campaign_id: str
+    verdict: AdTestVerdict
+    clicks: int | None
+    rate: float | None
+    landing_page_sign_ups: LandingSignUps | None
+    message: str
+    read_error: str | None

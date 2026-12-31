@@ -306,7 +306,7 @@ export const ExecutionResultParameters = Type.Object(
   },
   { additionalProperties: false },
 );
-export const WORKER_TYPES = ["coder", "researcher", "influencer", "ml"] as const;
+export const WORKER_TYPES = ["coder", "researcher", "influencer", "ml", "marketer"] as const;
 export type WorkerType = (typeof WORKER_TYPES)[number];
 /** The worker's own type; it claims only assignments made for this type. */
 export function parseWorkerType(value: unknown): WorkerType {

@@ -16,9 +16,9 @@ const timestamp = z.iso.datetime({ offset: true });
 const assignmentStatus = z.enum(["active", "in_process", "blocked", "done", "cancelled"]);
 const difficulty = z.enum(["easy", "medium", "hard", "hail_mary"]);
 export const workerType = z
-  .enum(["coder", "researcher", "influencer", "ml"])
+  .enum(["coder", "researcher", "influencer", "ml", "marketer"])
   .describe(
-    "The only worker type that may claim this assignment: coder (build, test, review code), researcher (investigate and report cited findings), influencer (operate the team phone) or ml (write machine-learning code and run it on Colab accelerators).",
+    "The only worker type that may claim this assignment: coder (build, test, review code), researcher (investigate and report cited findings), influencer (operate the team phone), ml (write machine-learning code and run it on Colab accelerators) or marketer (draft search campaigns and reports with the marketing tools).",
   );
 const sources = (z.fromJSONSchema(SOURCES_SCHEMA as never) as z.ZodType<SourceValue[]>).refine(
   (list) => list.every(sourceMatchesAssignment),

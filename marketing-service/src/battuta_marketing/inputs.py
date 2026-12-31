@@ -117,6 +117,14 @@ class CampaignStatusInput(AccountRequest):
     pass
 
 
+class BudgetCheckInput(CampaignRequest):
+    pass
+
+
+class AdTestResultInput(CampaignRequest):
+    pass
+
+
 class CreateSearchCampaignInput(AccountRequest):
     campaign_name: CampaignName
     total_budget: Money

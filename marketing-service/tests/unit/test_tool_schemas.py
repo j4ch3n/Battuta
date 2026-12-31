@@ -49,6 +49,8 @@ EXAMPLES = {
         **WINDOW,
         "landing_page_start_date": "2026-12-01",
     },
+    "ads_budget_check": CAMPAIGN,
+    "ads_test_result": CAMPAIGN,
     "ads_keyword_ideas": {
         "customer_id": ADS_ID,
         "login_customer_id": LOGIN_ID,

@@ -1,0 +1,4 @@
+Ads spend check, account {{ customer_id | clean(40) }}:
+{% for item in actions -%}
+- Campaign {{ item.campaign_id | clean(40) }}{% if item.action == "warn" %}: spent {{ item.ratio | percent }} of its budget; it pauses at 100%.{% elif item.action == "paused" %}: paused at {{ item.ratio | percent }} of its budget.{% elif item.action == "would_pause" %}: dry run, would have paused at {{ item.ratio | percent }} of its budget.{% elif item.action == "pause_failed" %}: pause failed ({{ item.reason | clean(160) }}).{% elif item.action == "pause_unconfirmed" %}: pause not confirmed (status {{ item.reason | clean(40) }}).{% else %}: Google could not be read ({{ item.reason | clean(160) }}); nothing was paused.{% endif %}
+{% endfor %}
