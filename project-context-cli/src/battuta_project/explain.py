@@ -101,6 +101,8 @@ def explain_project(project: ProjectContext) -> Explanation:
             managed_root=project.root,
             overview=overview_section(project.name),
             repository_url=f"https://github.com/{repository}" if repository else None,
+            ads_customer_id=project.config.ads.customer_id if project.config.ads else None,
+            ads_login_customer_id=project.config.ads.login_customer_id if project.config.ads else None,
             readme="README.md" if "README.md" in documents else None,
             agents="AGENTS.md" if "AGENTS.md" in documents else None,
             sub_readmes=sorted(path for path in documents if path.endswith("/README.md")),

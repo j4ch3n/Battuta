@@ -4,6 +4,10 @@ Managed Project Directory: {{ managed_root | display_path }}
 Project Root: {{ root | display_path }}
 Repository URL: {{ repository_url or 'no GitHub repository linked yet' }}
 Linear Project URL: {{ linear_project_url or 'not linked' }}
+Google Ads customer ID: {{ ads_customer_id or 'not linked' }}
+{% if ads_customer_id %}
+Google Ads login customer ID: {{ ads_login_customer_id or 'not set' }}
+{% endif %}
 
 ## Project overview
 
