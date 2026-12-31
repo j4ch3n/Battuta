@@ -1,8 +1,9 @@
 """Live tools: enable, pause, raise total budget, add ads, add keywords and add negative keywords.
 
 Each live tool drafts through AdLoop, dry-runs with Google, applies only after a passed dry run, and reads the change
-back. Every live tool except pause refuses unless owner_confirmed is exactly true, before any Google call. The owner's
-yes in chat is the control; the code does not compare a request with a stored draft.
+back. Every live tool except pause refuses unless owner_confirmed is exactly true, before any Google call. The exception
+is an ad or keyword add with owner_confirmed absent or false: it reads its ad group and returns a preview, and writes
+nothing. The owner's yes in chat is the control; the code does not compare a request with a stored draft.
 """
 
 import socket
@@ -26,6 +27,9 @@ OWNER_YES_TOOLS = [
     "ads_add_negative_keywords",
 ]
 LIVE_TOOLS = [*OWNER_YES_TOOLS, "ads_pause_campaign"]
+# Without the yes these only read Google and return a preview. Every other owner-yes tool refuses without it.
+PREVIEW_TOOLS = ["ads_add_ads", "ads_add_keywords"]
+REFUSE_WITHOUT_YES_TOOLS = [name for name in OWNER_YES_TOOLS if name not in PREVIEW_TOOLS]
 
 REQUESTS = {
     "ads_enable_campaign": {"customer_id": ADS_ID, "campaign_id": 1},
@@ -114,14 +118,12 @@ def test_socket_guard_fires_when_a_connection_is_attempted(no_sockets):
 @pytest.mark.parametrize(
     "refusal",
     [
-        pytest.param({}, id="flag-missing"),
-        pytest.param({"owner_confirmed": False}, id="flag-false"),
         pytest.param({"owner_confirmed": "true"}, id="flag-string"),
         pytest.param({"owner_confirmed": 1}, id="flag-number"),
         pytest.param({"owner_confirmed": None}, id="flag-null"),
     ],
 )
-def test_live_change_is_refused_without_an_exact_owner_yes_before_any_google_call(name, refusal, account):
+def test_live_change_is_refused_for_a_flag_that_is_not_true_or_false_before_any_google_call(name, refusal, account):
     values = {key: value for key, value in REQUESTS[name].items()}
 
     with pytest.raises(ValueError):
@@ -130,6 +132,76 @@ def test_live_change_is_refused_without_an_exact_owner_yes_before_any_google_cal
     assert account.calls == []
     assert account.searches == []
     assert account.configs == []
+
+
+@pytest.mark.parametrize("name", REFUSE_WITHOUT_YES_TOOLS)
+@pytest.mark.parametrize(
+    "refusal",
+    [
+        pytest.param({}, id="flag-missing"),
+        pytest.param({"owner_confirmed": False}, id="flag-false"),
+    ],
+)
+def test_live_change_is_refused_without_the_owner_yes_before_any_google_call(name, refusal, account):
+    values = {key: value for key, value in REQUESTS[name].items()}
+
+    with pytest.raises(ValueError):
+        tools.call_tool(name, {**values, **refusal})
+
+    assert account.calls == []
+    assert account.searches == []
+    assert account.configs == []
+
+
+@pytest.mark.parametrize("name", PREVIEW_TOOLS)
+@pytest.mark.parametrize(
+    "flag",
+    [
+        pytest.param({}, id="flag-missing"),
+        pytest.param({"owner_confirmed": False}, id="flag-false"),
+    ],
+)
+def test_add_without_the_owner_yes_reads_google_previews_its_content_and_writes_nothing(name, flag, account):
+    result = tools.call_tool(name, {**REQUESTS[name], **flag})
+
+    assert result["status"] == "PREVIEW"
+    assert result["content"]
+    assert result["google_before"] is not None
+    assert account.searches
+    assert "validate" not in account.calls
+    assert "apply" not in account.calls
+    assert account.created == []
+
+
+@pytest.mark.parametrize("name", PREVIEW_TOOLS)
+def test_a_preview_retires_its_plan_so_nothing_can_apply_it(name, account, monkeypatch):
+    retired = []
+    real_remove_plan = changes.remove_plan
+
+    def spy_remove_plan(plan_id):
+        retired.append(plan_id)
+        return real_remove_plan(plan_id)
+
+    monkeypatch.setattr(changes, "remove_plan", spy_remove_plan)
+
+    tools.call_tool(name, {**REQUESTS[name], "owner_confirmed": False})
+
+    assert len(retired) == 1
+    assert get_plan(retired[0]) is None
+
+
+@pytest.mark.parametrize("name", PREVIEW_TOOLS)
+def test_a_repeat_without_the_owner_yes_after_an_unclear_outcome_previews_and_writes_nothing(name, account):
+    lose_the_response(account, name)
+    calls_before = len(account.calls)
+
+    result = tools.call_tool(name, dict(REQUESTS[name]))
+
+    new_calls = account.calls[calls_before:]
+    assert result["status"] == "PREVIEW"
+    assert "validate" not in new_calls
+    assert "apply" not in new_calls
+    assert changes._UNCLEAR
 
 
 def test_pause_needs_no_owner_yes_and_reads_the_status_back(account):
@@ -327,7 +399,7 @@ def test_a_repeat_after_an_ad_outcome_stays_unclear_and_does_not_apply(account):
     assert changes._UNCLEAR
 
 
-@pytest.mark.parametrize("name", OWNER_YES_TOOLS)
+@pytest.mark.parametrize("name", REFUSE_WITHOUT_YES_TOOLS)
 def test_a_repeat_without_owner_yes_is_refused_before_any_google_call(name, account):
     lose_the_response(account, name)
     account.calls.clear()

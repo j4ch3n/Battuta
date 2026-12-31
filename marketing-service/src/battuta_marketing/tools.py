@@ -227,7 +227,8 @@ _TOOLS = (
         name="ads_add_ads",
         description=(
             "Add a paused Responsive Search Ad to an ad group. Dry-run with Google first, then created and read back. "
-            "Needs the owner's yes in chat before calling. Pass owner_confirmed true only after that yes."
+            "Needs the owner's yes in chat before calling. Pass owner_confirmed true only after that yes. With "
+            "owner_confirmed false it only reads the ad group and returns the ad it would add, and changes nothing."
         ),
         input_schema=_schema(
             {
@@ -250,7 +251,9 @@ _TOOLS = (
         description=(
             "Add keywords to an ad group, each with its match type. Dry-run with Google first, then added and read "
             "back. "
-            "Needs the owner's yes in chat before calling. Pass owner_confirmed true only after that yes."
+            "Needs the owner's yes in chat before calling. Pass owner_confirmed true only after that yes. With "
+            "owner_confirmed false it only reads the ad group and returns the keywords it would add, and changes "
+            "nothing."
         ),
         input_schema=_schema(
             {

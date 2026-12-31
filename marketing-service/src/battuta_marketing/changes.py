@@ -5,6 +5,8 @@ keywords and add negative keywords take owner_confirmed, which the agent passes 
 chat. Pause takes no such flag.
 
 A change is drafted, then dry-run with Google, then applied only if the dry run passed, then read back from Google.
+An ad or keyword add reads its ad group before it drafts, and returns that read with the content it drafted. Without
+the owner's yes (owner_confirmed absent or false), that is all it does: a preview, with no dry run and no write.
 Nothing is retried here. When an apply does not complete, its plan is retired, the request is recorded as unclear, and
 Google is read so the caller sees what Google holds. A repeat of an unclear request reads Google first and applies
 only when that read shows the change absent.
@@ -167,6 +169,38 @@ def _drafted(
     if "plan_id" not in draft:
         return draft
     return _execute(config, key, draft["plan_id"], read_back, matches)
+
+
+def _with_read_and_content(before: Any, draft: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
+    """Adds what Google held before the change and the content the draft holds to the add's result."""
+    return {"google_before": before, "content": draft.get("changes"), **result}
+
+
+def _owner_yes(arguments: dict[str, Any]) -> bool:
+    """True with the owner's yes. False when the flag is absent or false: the add is then a preview that writes nothing.
+    Any other value is refused before any Google call."""
+    value = arguments.get("owner_confirmed", False)
+    if value is True or value is False:
+        return value
+    raise ValueError("owner_confirmed must be true or false: true only after the owner's yes in chat")
+
+
+def _previewed(before: Any, draft: dict[str, Any]) -> dict[str, Any]:
+    """An add drafted without the owner's yes. Nothing is written. The draft's plan is retired, so nothing applies it."""
+    if "plan_id" not in draft:
+        return {"google_before": before, **draft}
+    remove_plan(draft["plan_id"])
+    return _with_read_and_content(
+        before,
+        draft,
+        {
+            "status": "PREVIEW",
+            "message": (
+                "Nothing was created. Show this content to the owner. Only after the owner's yes in chat, call this "
+                "tool again with owner_confirmed true."
+            ),
+        },
+    )
 
 
 def _presence(requested: list[tuple], rows: list[tuple]) -> bool | None:
@@ -334,7 +368,7 @@ def _read_ads(
 
 def add_ads(arguments: dict[str, Any]) -> dict[str, Any]:
     reject_unknown_fields(arguments, _ADS_FIELDS)
-    _refuse_without_owner_yes(arguments)
+    owner_yes = _owner_yes(arguments)
     require_fields(arguments, ["ad_group_id", "headlines", "descriptions", "final_url"])
     customer_id, config = _context(arguments)
     ad_group_id = entity_id(arguments["ad_group_id"], "ad_group_id")
@@ -352,9 +386,11 @@ def add_ads(arguments: dict[str, Any]) -> dict[str, Any]:
         path2=path2,
     )
     # A new ad's headlines are not in the read, so a read cannot show whether a lost ad was created.
-    early = _recheck(key, lambda: _read_ads(config, customer_id, ad_group_id, None), None)
-    if early is not None:
-        return early
+    if owner_yes:
+        early = _recheck(key, lambda: _read_ads(config, customer_id, ad_group_id, None), None)
+        if early is not None:
+            return early
+    before = _read_ads(config, customer_id, ad_group_id, None)
     draft = draft_responsive_search_ad(
         config,
         customer_id=customer_id,
@@ -365,14 +401,20 @@ def add_ads(arguments: dict[str, Any]) -> dict[str, Any]:
         path1=path1,
         path2=path2,
     )
-    return _drafted(
-        config,
-        key,
+    if not owner_yes:
+        return _previewed(before, draft)
+    return _with_read_and_content(
+        before,
         draft,
-        lambda result: _read_ads(
-            config, customer_id, ad_group_id, None if result is None else [result["resource_name"]]
+        _drafted(
+            config,
+            key,
+            draft,
+            lambda result: _read_ads(
+                config, customer_id, ad_group_id, None if result is None else [result["resource_name"]]
+            ),
+            lambda read: len(read) == 1 and read[0]["status"] == "PAUSED",
         ),
-        lambda read: len(read) == 1 and read[0]["status"] == "PAUSED",
     )
 
 
@@ -393,7 +435,7 @@ def _read_keywords(
 
 def add_keywords(arguments: dict[str, Any]) -> dict[str, Any]:
     reject_unknown_fields(arguments, _KEYWORD_FIELDS)
-    _refuse_without_owner_yes(arguments)
+    owner_yes = _owner_yes(arguments)
     require_fields(arguments, ["ad_group_id", "keywords"])
     customer_id, config = _context(arguments)
     ad_group_id = entity_id(arguments["ad_group_id"], "ad_group_id")
@@ -410,20 +452,28 @@ def add_keywords(arguments: dict[str, Any]) -> dict[str, Any]:
     def read(names: list[str] | None = None) -> list[dict]:
         return _read_keywords(config, customer_id, ad_group_id, names)
 
-    early = _recheck(
-        key,
-        read,
-        lambda found: _presence(requested, [(row["text"], row["match_type"]) for row in found]),
-    )
-    if early is not None:
-        return early
+    if owner_yes:
+        early = _recheck(
+            key,
+            read,
+            lambda found: _presence(requested, [(row["text"], row["match_type"]) for row in found]),
+        )
+        if early is not None:
+            return early
+    before = read()
     draft = draft_keywords(config, customer_id=customer_id, ad_group_id=ad_group_id, keywords=keywords)
-    return _drafted(
-        config,
-        key,
+    if not owner_yes:
+        return _previewed(before, draft)
+    return _with_read_and_content(
+        before,
         draft,
-        lambda result: read(None if result is None else result["resource_names"]),
-        lambda found: sorted((row["text"], row["match_type"]) for row in found) == requested,
+        _drafted(
+            config,
+            key,
+            draft,
+            lambda result: read(None if result is None else result["resource_names"]),
+            lambda found: sorted((row["text"], row["match_type"]) for row in found) == requested,
+        ),
     )
 
 
