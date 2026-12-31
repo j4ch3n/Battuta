@@ -34,10 +34,11 @@ def test_adloop_tool_names_cannot_be_called(name, fake_google):
 EXPECTED_TOOLS = {
     "ads_campaign_status",
     "ads_create_search_campaign",
-    "ads_apply_search_campaign",
     "ads_spend",
     "ads_search_terms",
     "ads_sign_up_count",
+    "ads_budget_check",
+    "ads_test_result",
     "ads_keyword_ideas",
     "ads_estimate",
     "ads_enable_campaign",

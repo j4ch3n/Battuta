@@ -1,0 +1,4 @@
+kind = "script"
+default_enabled = false
+description = "Check each configured campaign's spend against its total budget: warn once at 0.8, pause at 1.0."
+params_schema = {type = "object", required = ["customer_id", "campaign_ids"], properties = {customer_id = {type = "string", description = "Google Ads customer ID (ten digits)"}, campaign_ids = {type = "array", items = {type = "string"}, minItems = 1, description = "Campaign IDs to check"}}}

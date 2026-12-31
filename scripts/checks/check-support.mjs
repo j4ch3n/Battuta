@@ -43,6 +43,8 @@ if (names.includes("scripts")) {
   run("bash", ["-n", "scripts/bot_setup/run-worker.sh"]);
   run("bash", ["-n", "scripts/cloudflare/deploy-worker.sh"]);
   run(process.execPath, ["--test", "scripts/supabase/sync-lifecycle-settings.test.mjs"]);
+  run(process.execPath, ["--test", "scripts/checks/check-skill-frontmatter.test.mjs"]);
+  run(process.execPath, ["scripts/checks/check-skill-frontmatter.mjs"]);
 }
 for (const name of names)
   for (const project of groups[name]) pythonTests(`${project}/tests`, project);

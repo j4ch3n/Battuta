@@ -1,0 +1,13 @@
+Ads daily report, account {{ customer_id | clean(40) }}, {{ start | clean(10) }}{% if end != start %} to {{ end | clean(10) }}{% endif %}.
+{% if landing_page.unreadable is none %}Landing page sign-ups {{ landing_page.window | clean(80) }}: {{ landing_page.sign_ups }}, the landing page's own count, not Google's conversions.
+{% else %}Landing page sign-ups: unreadable, {{ landing_page.unreadable | clean(160) }}. Google's conversions are not used in its place.
+{% endif %}{% for campaign in campaigns %}
+Campaign {{ campaign.campaign_id | clean(40) }}{% if campaign.name %} ({{ campaign.name }}){% endif %}
+{% if campaign.spend is not none %}- Spend {{ "%.2f" | format(campaign.spend) }}, clicks {{ campaign.clicks }}.
+{% endif %}{% for reason in campaign.unreadable %}- Unreadable: {{ reason | clean(160) }}.
+{% endfor %}{% if campaign.terms_read %}- Negative keyword drafts for owner review, not added to Google (spent money, no Google-recorded conversion):
+{% if campaign.no_conversions %}  Google recorded no conversions in this window: the list is only terms to check, and good terms may appear too.
+{% endif %}{% for term in campaign.drafts %}  - {{ term }}
+{% else %}  - none
+{% endfor %}{% if campaign.more %}  [+{{ campaign.more }} more]
+{% endif %}{% endif %}{% endfor %}

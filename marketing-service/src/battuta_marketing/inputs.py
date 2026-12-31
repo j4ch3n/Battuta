@@ -117,6 +117,14 @@ class CampaignStatusInput(AccountRequest):
     pass
 
 
+class BudgetCheckInput(CampaignRequest):
+    pass
+
+
+class AdTestResultInput(CampaignRequest):
+    pass
+
+
 class CreateSearchCampaignInput(AccountRequest):
     campaign_name: CampaignName
     total_budget: Money
@@ -129,6 +137,9 @@ class CreateSearchCampaignInput(AccountRequest):
         AfterValidator(_unique),
     ]
     language_id: CriterionId = Field(default_factory=lambda: settings.load().default_language_id)
+    # False previews: the request is validated and dry-run, and nothing is created. True creates the campaign, paused, in
+    # this same call. There is no keyword field: keywords are added afterwards with ads_add_keywords.
+    owner_confirmed: bool
 
     @field_validator("end_date")
     @classmethod
@@ -143,18 +154,6 @@ class CreateSearchCampaignInput(AccountRequest):
                 f"end_date must be {limits.min_campaign_days} to {limits.max_campaign_days} days after start_date; "
                 f"it is {days} days after"
             )
-        return value
-
-
-class ApplySearchCampaignInput(ContractModel):
-    plan_id: TextInput
-    owner_confirmed: bool
-
-    @field_validator("owner_confirmed")
-    @classmethod
-    def _owner_said_yes(cls, value: bool) -> bool:
-        if not value:
-            raise ValueError("must be true: a campaign is created only after the owner's yes in chat")
         return value
 
 

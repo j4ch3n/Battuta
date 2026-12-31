@@ -1,6 +1,6 @@
 ---
 name: operate-phone
-description: Use when a commissioned task needs the Android phone: waking it, reading what is on screen, tapping, typing, launching apps, or recovering when the screen looks wrong or a screenshot comes back black.
+description: "Use when a commissioned task needs the Android phone: waking it, reading what is on screen, tapping, typing, launching apps, or recovering when the screen looks wrong or a screenshot comes back black."
 ---
 
 # Operate the phone

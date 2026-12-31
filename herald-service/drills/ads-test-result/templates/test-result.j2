@@ -1,0 +1,4 @@
+Ads test result, account {{ customer_id | clean(40) }}:
+{% for item in campaigns -%}
+- Campaign {{ item.campaign_id | clean(40) }}: {% if item.verdict is none %}no verdict ({{ item.reason | clean(160) }}).{% elif item.verdict == "NOT_ENOUGH_CLICKS" %}{{ item.verdict }}, {{ item.clicks }} clicks so far.{% else %}{{ item.verdict }}, {{ item.clicks }} clicks, {{ item.sign_ups }} landing page sign-ups, sign-up rate {{ item.rate | percent }}.{% endif %}
+{% endfor %}

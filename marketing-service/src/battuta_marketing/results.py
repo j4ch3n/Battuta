@@ -240,10 +240,9 @@ class CampaignPreview(BaseModel):
 
 
 class CreateChecked(Result):
-    """A campaign preview that is ready to apply, with the checks Google ran in its dry run."""
+    """A campaign preview that Google's dry run passed, with the checks it ran. Nothing is created until the owner's yes."""
 
     status: Literal[Status.READY_TO_APPLY]
-    plan_id: str
     preview: CampaignPreview
     checks: Any
     message: str
@@ -251,7 +250,6 @@ class CreateChecked(Result):
 
 class Created(Result):
     status: Literal[Status.CREATED]
-    plan_id: str
     campaign_id: int
     ad_group_id: int
     read_back: Snapshot
@@ -260,7 +258,6 @@ class Created(Result):
 
 class CreatedNotReadBack(Result):
     status: Literal[Status.APPLIED_NOT_READ_BACK]
-    plan_id: str
     campaign_id: int
     ad_group_id: int
     read_error: str
@@ -271,7 +268,6 @@ class CampaignUnconfirmed(Result):
     """A campaign create that did not confirm. AdLoop's error for the apply is kept as it is."""
 
     status: Literal[Status.UNCLEAR, Status.UNKNOWN_OUTCOME, Status.PARTIAL_APPLY]
-    plan_id: str
     error: Any
     google_read: Snapshot
     read_error: str | None
@@ -354,3 +350,56 @@ class SignUpReport(BaseModel):
     campaigns: list[ConversionCampaign]
     total_google_recorded_conversions: int | float
     landing_page_sign_ups: LandingSignUps
+
+
+class BudgetVerdict(StrEnum):
+    """The budget check's verdict on spend against the total budget. UNREADABLE gives no verdict."""
+
+    OK = "OK"
+    WARN = "WARN"
+    PAUSE = "PAUSE"
+    UNREADABLE = "UNREADABLE"
+
+
+class AdTestVerdict(StrEnum):
+    """The test check's verdict on clicks and sign-ups. UNREADABLE gives no verdict."""
+
+    NOT_ENOUGH_CLICKS = "NOT_ENOUGH_CLICKS"
+    CONTINUE = "CONTINUE"
+    OWNER_DECIDES = "OWNER_DECIDES"
+    STOP_OR_CHANGE = "STOP_OR_CHANGE"
+    UNREADABLE = "UNREADABLE"
+
+
+class BudgetCheck(BaseModel):
+    """A campaign's spend over its run so far, against its total budget. The ratio is null when there is no ratio: the
+    total is 0 or missing, or the campaign could not be read, and read_error then names the failure. The status is
+    Google's status for the campaign (ENABLED, PAUSED, ...), null when the campaign could not be read."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    customer_id: str
+    campaign_id: str
+    status: str | None
+    verdict: BudgetVerdict
+    spend: float | None
+    total_budget: float | None
+    ratio: float | None
+    message: str
+    read_error: str | None
+
+
+class AdTestResult(BaseModel):
+    """A campaign's clicks from Google and sign-ups from the landing page's own count, over the campaign's run so far.
+    The landing page's read is set when it was made; read_error names a Google failure."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    customer_id: str
+    campaign_id: str
+    verdict: AdTestVerdict
+    clicks: int | None
+    rate: float | None
+    landing_page_sign_ups: LandingSignUps | None
+    message: str
+    read_error: str | None

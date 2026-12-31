@@ -1367,7 +1367,9 @@ async def test_scheduled_child_cannot_set_read_job_id(
     client: httpx.AsyncClient = herald_env["client"]
     engine: HeraldEngine = herald_env["engine"]
     # Stub drill lookup so the schedule route sees a ready drill without registering one.
-    monkeypatch.setattr(engine.drills, "get_drill", lambda drill_id: SimpleNamespace(status="ready"))
+    monkeypatch.setattr(
+        engine.drills, "get_drill", lambda drill_id: SimpleNamespace(status="ready", default_enabled=True)
+    )
 
     target, _ = await _seed_job_with_run(engine, "private-job", {}, data={"secret": 1})
     # operator-configured reader: may read exactly its configured job.
@@ -1838,3 +1840,67 @@ async def test_token_less_operator_create_job_with_read_job_id_unchanged(
     body = _body_of(created)
     stored = await engine.store.get_job(body["job"]["id"])
     assert stored is not None and stored.params == {"read_job_id": target.id}
+
+
+async def test_a_drill_with_default_enabled_false_is_not_scheduled_active(
+    herald_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A scheduled job that does not say whether it is enabled takes its drill's default_enabled, as an MCP create does."""
+    client: httpx.AsyncClient = herald_env["client"]
+    engine: HeraldEngine = herald_env["engine"]
+    monkeypatch.setattr(
+        engine.drills, "get_drill", lambda drill_id: SimpleNamespace(status="ready", default_enabled=False)
+    )
+    token = engine.register_run_token("run-default-off", "job-parent-off", "manager", False)
+
+    res = await client.post(
+        "/internal/runs/run-default-off/schedule",
+        headers={"Authorization": f"Bearer {token}"},
+        json={
+            "name": "child-default-off",
+            "drill_id": "timed-nudge",
+            "params": {},
+            "schedule": {"type": "once", "delay_seconds": 600},
+        },
+    )
+
+    assert res.status_code == 200
+    assert res.json()["status"] == "paused"
+
+
+@pytest.mark.parametrize(
+    "name, drill_default, payload, status",
+    [
+        pytest.param("child-drill-on", True, {}, "active", id="drill-default-on"),
+        pytest.param("child-explicit-on", False, {"enabled": True}, "active", id="explicit-enabled-wins"),
+    ],
+)
+async def test_a_scheduled_job_takes_its_drill_default_unless_it_says_otherwise(
+    herald_env: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+    drill_default: bool,
+    payload: dict[str, Any],
+    status: str,
+) -> None:
+    client: httpx.AsyncClient = herald_env["client"]
+    engine: HeraldEngine = herald_env["engine"]
+    monkeypatch.setattr(
+        engine.drills, "get_drill", lambda drill_id: SimpleNamespace(status="ready", default_enabled=drill_default)
+    )
+    token = engine.register_run_token("run-default-check", "job-parent-check", "manager", False)
+
+    res = await client.post(
+        "/internal/runs/run-default-check/schedule",
+        headers={"Authorization": f"Bearer {token}"},
+        json={
+            "name": name,
+            "drill_id": "timed-nudge",
+            "params": {},
+            "schedule": {"type": "once", "delay_seconds": 600},
+            **payload,
+        },
+    )
+
+    assert res.status_code == 200
+    assert res.json()["status"] == status

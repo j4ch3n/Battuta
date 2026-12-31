@@ -104,6 +104,9 @@ async def test_all_drills_register_ready_and_pass_ast_and_zero_deps(tmp_path: Pa
     reg = DrillRegistry(copied, uv_bin="true")
     synced = await reg.sync_drills()
     expected_ids = [
+        "ads-daily-report",
+        "ads-spend-check",
+        "ads-test-result",
         "email-watch",
         "nightly-memory-dream",
         "pr-watch",
@@ -114,16 +117,25 @@ async def test_all_drills_register_ready_and_pass_ast_and_zero_deps(tmp_path: Pa
     ]
     assert [p.drill_id for p in synced] == expected_ids
     assert all(p.status == "ready" and p.errors == [] for p in synced)
-    assert reg.get_drill("email-watch").default_enabled is False
+    for disabled_by_default in ("ads-daily-report", "ads-spend-check", "ads-test-result", "email-watch"):
+        assert reg.get_drill(disabled_by_default).default_enabled is False
 
-    for script_id in ("pr-watch", "email-watch", "spark-triage", "spark-explore"):
+    for script_id in (
+        "pr-watch",
+        "email-watch",
+        "spark-triage",
+        "spark-explore",
+        "ads-spend-check",
+        "ads-daily-report",
+        "ads-test-result",
+    ):
         drill_info = reg.get_drill(script_id)
         assert drill_info is not None
         assert drill_info.drill_file is not None
         assert drill_info.pyproject_file is not None
         assert validate_invoke_ast(drill_info.drill_file.read_text(encoding="utf-8")) == []
         pyproject = tomllib.loads(drill_info.pyproject_file.read_text(encoding="utf-8"))
-        if script_id == "email-watch":
+        if script_id in ("email-watch", "ads-spend-check", "ads-daily-report", "ads-test-result"):
             expected_deps = ["Jinja2>=3.1,<4"]
         else:
             expected_deps = []
@@ -432,3 +444,505 @@ async def test_email_watch_reports_missing_gog() -> None:
     email_missing_res = InvokeResult.model_validate(await email_invoke(email_missing_ctx, {}))
     assert email_missing_res.status == "error"
     assert email_missing_res.error_code == "gog_missing"
+
+
+# Ads drills: the battuta-marketing CLI is faked from the shell command each drill builds (tool and JSON arguments).
+
+ADS_CUSTOMER = "1234567890"
+ADS_PARAMS = {"customer_id": ADS_CUSTOMER, "campaign_ids": ["CMP1"]}
+ADS_WINDOW = {"date_range_start": "2026-12-30", "date_range_end": "2026-12-30"}
+Calls = list[tuple[str, dict[str, Any]]]
+
+
+def _ok(payload: dict[str, Any]) -> CmdResult:
+    return CmdResult(returncode=0, stdout=json.dumps(payload), stderr="")
+
+
+def _cli_failed() -> CmdResult:
+    error = {"error": {"type": "RuntimeError", "message": "tool call failed; see the service log"}}
+    return CmdResult(returncode=1, stdout=json.dumps(error), stderr="")
+
+
+def _marketing(handlers: dict[str, Any], calls: Calls) -> Any:
+    async def run(cmd: list[str]) -> CmdResult:
+        assert cmd[:2] == ["sh", "-c"] and cmd[3] == "sh"
+        tool, arguments = cmd[5], json.loads(cmd[4])
+        calls.append((tool, arguments))
+        return handlers[tool](arguments)
+
+    return run
+
+
+def _budget(
+    campaign_id: str, verdict: str, ratio: float | None, read_error: str | None = None, status: str = "ENABLED"
+) -> CmdResult:
+    total = None if ratio is None else 100.0
+    return _ok(
+        {
+            "customer_id": ADS_CUSTOMER,
+            "campaign_id": campaign_id,
+            "status": status,
+            "verdict": verdict,
+            "spend": None if ratio is None else ratio * 100,
+            "total_budget": total,
+            "ratio": ratio,
+            "message": "budget reading",
+            "read_error": read_error,
+        }
+    )
+
+
+def _spend_ctx(handlers: dict[str, Any], calls: Calls, **kwargs: Any) -> FakeContext:
+    return FakeContext("ads-spend-check", DRILLS_ROOT / "ads-spend-check", _marketing(handlers, calls), **kwargs)
+
+
+def _budget_then_pause(verdict: str, ratio: float, pause: Any) -> dict[str, Any]:
+    return {"ads_budget_check": lambda _args: _budget("CMP1", verdict, ratio), "ads_pause_campaign": pause}
+
+
+PAUSED = lambda _args: _ok({"status": "CHANGED"})  # noqa: E731
+
+
+@pytest.mark.parametrize(
+    ("ratio", "verdict", "action"),
+    [(0.79, "OK", None), (0.8, "WARN", "warn"), (0.99, "WARN", "warn"), (1.0, "PAUSE", "paused")],
+    ids=["0.79-no-warn", "0.8-warn", "0.99-warn-no-pause", "1.0-pause"],
+)
+async def test_spend_check_warns_at_0_8_and_pauses_only_at_1_0(ratio: float, verdict: str, action: str | None) -> None:
+    invoke = _load_drill_invoke("ads-spend-check")
+    calls: Calls = []
+    ctx = _spend_ctx(_budget_then_pause(verdict, ratio, PAUSED), calls)
+
+    result = InvokeResult.model_validate(await invoke(ctx, ADS_PARAMS))
+
+    assert result.notify is (action is not None)
+    assert [item["action"] for item in (result.data or {})["actions"]] == ([action] if action else [])
+    assert [tool for tool, _ in calls].count("ads_pause_campaign") == (1 if action == "paused" else 0)
+
+
+async def test_pause_is_the_only_write_and_names_only_the_campaign() -> None:
+    invoke = _load_drill_invoke("ads-spend-check")
+    calls: Calls = []
+    ctx = _spend_ctx(_budget_then_pause("PAUSE", 1.2, PAUSED), calls)
+
+    await invoke(ctx, ADS_PARAMS)
+
+    assert calls == [
+        ("ads_budget_check", {"customer_id": ADS_CUSTOMER, "campaign_id": "CMP1"}),
+        ("ads_pause_campaign", {"customer_id": ADS_CUSTOMER, "campaign_id": "CMP1"}),
+    ]
+
+
+async def test_warning_is_sent_once_per_campaign_across_runs() -> None:
+    invoke = _load_drill_invoke("ads-spend-check")
+    calls: Calls = []
+    ctx = _spend_ctx({"ads_budget_check": lambda _args: _budget("CMP1", "WARN", 0.85)}, calls)
+
+    first = InvokeResult.model_validate(await invoke(ctx, ADS_PARAMS))
+    second = InvokeResult.model_validate(await invoke(ctx, ADS_PARAMS))
+
+    assert first.notify is True
+    assert second.notify is False
+    assert ctx.state.data == {"warned:CMP1": True}
+
+
+async def test_warning_is_not_repeated_when_state_says_it_was_sent() -> None:
+    invoke = _load_drill_invoke("ads-spend-check")
+    ctx = _spend_ctx(
+        {"ads_budget_check": lambda _args: _budget("CMP1", "WARN", 0.85)},
+        [],
+        state=FakeState({"warned:CMP1": True}),
+    )
+
+    result = InvokeResult.model_validate(await invoke(ctx, ADS_PARAMS))
+
+    assert result.notify is False
+
+
+async def test_ok_verdict_clears_the_warning_flag() -> None:
+    invoke = _load_drill_invoke("ads-spend-check")
+    ctx = _spend_ctx(
+        {"ads_budget_check": lambda _args: _budget("CMP1", "OK", 0.5)},
+        [],
+        state=FakeState({"warned:CMP1": True}),
+    )
+
+    await invoke(ctx, ADS_PARAMS)
+
+    assert ctx.state.data == {}
+
+
+@pytest.mark.parametrize("mode", ["unreadable_verdict", "cli_failed"])
+async def test_unreadable_google_read_is_reported_and_never_paused(mode: str) -> None:
+    invoke = _load_drill_invoke("ads-spend-check")
+    calls: Calls = []
+    if mode == "unreadable_verdict":
+        check = lambda _args: _budget("CMP1", "UNREADABLE", None, "campaign is not in the account")  # noqa: E731
+    else:
+        check = lambda _args: _cli_failed()  # noqa: E731
+    ctx = _spend_ctx(_budget_then_pause("PAUSE", 1.0, PAUSED) | {"ads_budget_check": check}, calls)
+
+    result = InvokeResult.model_validate(await invoke(ctx, ADS_PARAMS))
+
+    assert result.notify is True
+    assert [item["action"] for item in (result.data or {})["actions"]] == ["unreadable"]
+    assert (result.data or {})["actions"][0]["campaign_id"] == "CMP1"
+    assert all(tool != "ads_pause_campaign" for tool, _ in calls)
+
+
+async def test_dry_run_says_it_would_pause_and_changes_nothing() -> None:
+    invoke = _load_drill_invoke("ads-spend-check")
+    calls: Calls = []
+    ctx = _spend_ctx(_budget_then_pause("PAUSE", 1.0, PAUSED), calls, dry_run=True)
+
+    result = InvokeResult.model_validate(await invoke(ctx, ADS_PARAMS))
+
+    assert [item["action"] for item in (result.data or {})["actions"]] == ["would_pause"]
+    assert all(tool != "ads_pause_campaign" for tool, _ in calls)
+    assert ctx.state.data == {}
+
+
+async def test_dry_run_warning_is_reported_without_recording_it() -> None:
+    invoke = _load_drill_invoke("ads-spend-check")
+    ctx = _spend_ctx({"ads_budget_check": lambda _args: _budget("CMP1", "WARN", 0.9)}, [], dry_run=True)
+
+    result = InvokeResult.model_validate(await invoke(ctx, ADS_PARAMS))
+
+    assert result.notify is True
+    assert ctx.state.data == {}
+
+
+async def test_pause_of_an_already_paused_campaign_stays_quiet() -> None:
+    invoke = _load_drill_invoke("ads-spend-check")
+    ctx = _spend_ctx(
+        _budget_then_pause("PAUSE", 1.3, lambda _args: _ok({"status": "ALREADY_IN_PLACE"})), []
+    )
+
+    result = InvokeResult.model_validate(await invoke(ctx, ADS_PARAMS))
+
+    assert result.notify is False
+
+
+@pytest.mark.parametrize(
+    ("pause", "action"),
+    [
+        (lambda _args: _cli_failed(), "pause_failed"),
+        (lambda _args: _ok({"status": "UNKNOWN_OUTCOME"}), "pause_unconfirmed"),
+    ],
+    ids=["pause-call-failed", "pause-not-confirmed"],
+)
+async def test_failed_or_unconfirmed_pause_is_reported(pause: Any, action: str) -> None:
+    invoke = _load_drill_invoke("ads-spend-check")
+    ctx = _spend_ctx(_budget_then_pause("PAUSE", 1.0, pause), [])
+
+    result = InvokeResult.model_validate(await invoke(ctx, ADS_PARAMS))
+
+    assert result.notify is True
+    assert [item["action"] for item in (result.data or {})["actions"]] == [action]
+
+
+@pytest.mark.parametrize("verdict, ratio", [("WARN", 0.9), ("PAUSE", 1.3)], ids=["warn-level", "pause-level"])
+async def test_an_already_paused_campaign_is_silent_across_two_hourly_runs(verdict: str, ratio: float) -> None:
+    invoke = _load_drill_invoke("ads-spend-check")
+    calls: Calls = []
+    paused = lambda _args: _budget("CMP1", verdict, ratio, status="PAUSED")  # noqa: E731
+    ctx = _spend_ctx({"ads_budget_check": paused, "ads_pause_campaign": PAUSED}, calls)
+
+    first = InvokeResult.model_validate(await invoke(ctx, ADS_PARAMS))
+    second = InvokeResult.model_validate(await invoke(ctx, ADS_PARAMS))
+
+    assert first.notify is False and second.notify is False
+    assert [tool for tool, _ in calls] == ["ads_budget_check", "ads_budget_check"]
+    assert ctx.state.data == {}
+
+
+async def test_spend_check_without_campaigns_is_an_error() -> None:
+    invoke = _load_drill_invoke("ads-spend-check")
+    calls: Calls = []
+    ctx = _spend_ctx({}, calls)
+
+    res = await invoke(ctx, {"customer_id": ADS_CUSTOMER, "campaign_ids": []})
+
+    assert res["status"] == "error" and res["error_code"] == "missing_params"
+    assert calls == []
+
+
+# --- ads-daily-report
+
+
+def _spend_report() -> CmdResult:
+    spend = {
+        "customer_id": ADS_CUSTOMER,
+        "campaigns": [{"id": "CMP1", "name": "Brand", "spend": 12.5, "clicks": 40}],
+        "total_spend": 12.5,
+        "total_clicks": 40,
+    }
+    return _ok(spend)
+
+
+def _term(campaign_id: str, term: str, spend: float, conversions: float) -> dict[str, Any]:
+    return {
+        "search_term": term,
+        "status": "ADDED",
+        "campaign_id": campaign_id,
+        "campaign_name": "Brand",
+        "ad_group_id": "9",
+        "ad_group_name": "Group",
+        "clicks": 3,
+        "impressions": 30,
+        "spend": spend,
+        "google_recorded_conversions": conversions,
+    }
+
+
+def _terms_report(rows: list[dict[str, Any]]) -> CmdResult:
+    return _ok({"customer_id": ADS_CUSTOMER, "search_terms": rows})
+
+
+def _report_ctx(handlers: dict[str, Any], calls: Calls, **kwargs: Any) -> FakeContext:
+    return FakeContext("ads-daily-report", DRILLS_ROOT / "ads-daily-report", _marketing(handlers, calls), **kwargs)
+
+
+LANDING_READ = {"status": "READ", "sign_ups": 7, "window": "from 2026-12-30", "message": "the landing page's own count"}
+LANDING_NOT_CONFIGURED = {"status": "NOT_CONFIGURED", "sign_ups": None, "window": "from 2026-12-30", "message": "not set"}
+LANDING_UNREADABLE = {
+    "status": "UNREADABLE",
+    "sign_ups": None,
+    "window": "from 2026-12-30",
+    "message": "could not be read",
+    "read_error": "HTTP 500",
+}
+
+
+def _sign_ups(landing: dict[str, Any] | None = LANDING_READ, google_conversions: float = 0) -> CmdResult:
+    """ads_sign_up_count's reading: Google's conversions per campaign, and the landing page's own count when the reading
+    has one (None leaves the field out)."""
+    payload: dict[str, Any] = {
+        "customer_id": ADS_CUSTOMER,
+        "campaigns": [{"id": "CMP1", "name": "Brand", "google_recorded_conversions": google_conversions}],
+        "total_google_recorded_conversions": google_conversions,
+    }
+    if landing is not None:
+        payload["landing_page_sign_ups"] = landing
+    return _ok(payload)
+
+
+def _report_handlers(rows: list[dict[str, Any]], sign_up: Any = None) -> dict[str, Any]:
+    return {
+        "ads_spend": lambda _args: _spend_report(),
+        "ads_search_terms": lambda _args: _terms_report(rows),
+        "ads_sign_up_count": sign_up or (lambda _args: _sign_ups()),
+    }
+
+
+async def test_daily_report_drafts_spent_terms_without_sign_ups_once_each() -> None:
+    invoke = _load_drill_invoke("ads-daily-report")
+    rows = [
+        _term("CMP1", "cheap widgets", 2.0, 0),
+        _term("CMP1", "Cheap Widgets", 1.0, 0),
+        _term("CMP1", "widgets pro", 3.0, 1),
+        _term("CMP1", "free stuff", 0, 0),
+        _term("CMP2", "other campaign term", 4.0, 0),
+    ]
+    handlers = _report_handlers(rows)
+    ctx = _report_ctx(handlers, [])
+
+    params = ADS_WINDOW | {"customer_id": ADS_CUSTOMER, "campaign_ids": ["CMP1", "CMP2"]}
+    result = InvokeResult.model_validate(await invoke(ctx, params))
+
+    campaigns = {item["campaign_id"]: item for item in (result.data or {})["campaigns"]}
+    assert result.notify is True
+    assert campaigns["CMP1"]["drafts"] == ["cheap widgets"]
+    assert campaigns["CMP1"]["spend"] == 12.5 and campaigns["CMP1"]["clicks"] == 40
+    assert campaigns["CMP2"]["drafts"] == ["other campaign term"]
+    assert campaigns["CMP2"]["spend"] == 0.0
+
+
+@pytest.mark.parametrize("blank", ["", "   ", "\t \n"], ids=["empty", "spaces", "tabs-and-newline"])
+async def test_blank_search_terms_are_never_drafted(blank: str) -> None:
+    invoke = _load_drill_invoke("ads-daily-report")
+    rows = [_term("CMP1", blank, 2.0, 0), _term("CMP1", "real term", 2.0, 0)]
+    handlers = _report_handlers(rows)
+
+    result = InvokeResult.model_validate(await invoke(_report_ctx(handlers, []), ADS_WINDOW | ADS_PARAMS))
+
+    assert (result.data or {})["campaigns"][0]["drafts"] == ["real term"]
+
+
+async def test_daily_report_calls_only_the_three_read_tools_in_the_window() -> None:
+    invoke = _load_drill_invoke("ads-daily-report")
+    calls: Calls = []
+    handlers = _report_handlers([_term("CMP1", "cheap widgets", 2.0, 0)])
+
+    result = InvokeResult.model_validate(await invoke(_report_ctx(handlers, calls), ADS_WINDOW | ADS_PARAMS))
+
+    window = {"customer_id": ADS_CUSTOMER} | ADS_WINDOW
+    assert calls == [
+        ("ads_spend", window),
+        ("ads_search_terms", window),
+        ("ads_sign_up_count", window | {"landing_page_start_date": "2026-12-30"}),
+    ]
+    assert (result.data or {})["campaigns"][0]["drafts"] == ["cheap widgets"]
+
+
+@pytest.mark.parametrize("failing", ["ads_spend", "ads_search_terms"])
+async def test_unreadable_read_is_reported_and_the_other_read_still_shown(failing: str) -> None:
+    invoke = _load_drill_invoke("ads-daily-report")
+    handlers = {
+        "ads_spend": lambda _args: _spend_report(),
+        "ads_search_terms": lambda _args: _terms_report([_term("CMP1", "cheap widgets", 2.0, 0)]),
+    }
+    handlers[failing] = lambda _args: _cli_failed()
+    handlers["ads_sign_up_count"] = lambda _args: _sign_ups()
+
+    result = InvokeResult.model_validate(await invoke(_report_ctx(handlers, []), ADS_WINDOW | ADS_PARAMS))
+
+    campaign = (result.data or {})["campaigns"][0]
+    assert result.notify is True
+    assert any(failing in reason for reason in campaign["unreadable"])
+    assert campaign["terms_read"] is (failing != "ads_search_terms")
+    assert (campaign["spend"] is None) == (failing == "ads_spend")
+    assert campaign["drafts"] == ([] if failing == "ads_search_terms" else ["cheap widgets"])
+
+
+async def test_daily_report_states_the_landing_page_sign_ups_it_read_and_never_google_conversions() -> None:
+    invoke = _load_drill_invoke("ads-daily-report")
+    calls: Calls = []
+    handlers = _report_handlers(
+        [_term("CMP1", "cheap widgets", 2.0, 0)],
+        sign_up=lambda _args: _sign_ups(google_conversions=99),
+    )
+
+    result = InvokeResult.model_validate(await invoke(_report_ctx(handlers, calls), ADS_WINDOW | ADS_PARAMS))
+
+    assert "Landing page sign-ups from 2026-12-30: 7," in result.message
+    assert "99" not in result.message
+    assert (result.data or {})["landing_page_sign_ups"]["sign_ups"] == 7
+    assert ("ads_sign_up_count", ADS_WINDOW | {"customer_id": ADS_CUSTOMER, "landing_page_start_date": "2026-12-30"}) in calls
+
+
+@pytest.mark.parametrize(
+    "sign_up, reason",
+    [
+        pytest.param(lambda _args: _sign_ups(landing=None), "the reading has no landing page count", id="field-missing"),
+        pytest.param(lambda _args: _cli_failed(), "ads_sign_up_count failed (RuntimeError)", id="tool-failed"),
+        pytest.param(lambda _args: _sign_ups(landing=LANDING_NOT_CONFIGURED), "not configured", id="not-configured"),
+        pytest.param(lambda _args: _sign_ups(landing=LANDING_UNREADABLE), "HTTP 500", id="page-unreadable"),
+    ],
+)
+async def test_daily_report_says_the_landing_page_sign_ups_are_unreadable(sign_up: Any, reason: str) -> None:
+    invoke = _load_drill_invoke("ads-daily-report")
+    handlers = _report_handlers([_term("CMP1", "cheap widgets", 2.0, 0)], sign_up=sign_up)
+
+    result = InvokeResult.model_validate(await invoke(_report_ctx(handlers, []), ADS_WINDOW | ADS_PARAMS))
+
+    assert f"Landing page sign-ups: unreadable, {reason}." in result.message
+    assert "Google's conversions are not used in its place" in result.message
+    assert "Landing page sign-ups from" not in result.message
+    assert (result.data or {})["landing_page_sign_ups"]["sign_ups"] is None
+
+
+@pytest.mark.parametrize("recorded", [False, True], ids=["none-recorded", "some-recorded"])
+async def test_negative_drafts_are_labelled_as_spent_money_without_a_conversion(recorded: bool) -> None:
+    invoke = _load_drill_invoke("ads-daily-report")
+    rows = [_term("CMP1", "cheap widgets", 2.0, 0), _term("CMP1", "widgets pro", 3.0, 1 if recorded else 0)]
+
+    result = InvokeResult.model_validate(
+        await invoke(_report_ctx(_report_handlers(rows), []), ADS_WINDOW | ADS_PARAMS)
+    )
+
+    assert "(spent money, no Google-recorded conversion)" in result.message
+    assert ("only terms to check" in result.message) is not recorded
+    assert ("good terms may appear too" in result.message) is not recorded
+
+
+# --- ads-test-result
+
+TEST_BOUNDARIES = [
+    (99, 5, "NOT_ENOUGH_CLICKS"),
+    (100, 1, "STOP_OR_CHANGE"),
+    (100, 2, "OWNER_DECIDES"),
+    (100, 5, "CONTINUE"),
+    (1000, 19, "STOP_OR_CHANGE"),
+    (1000, 20, "OWNER_DECIDES"),
+    (1000, 49, "OWNER_DECIDES"),
+    (1000, 50, "CONTINUE"),
+]
+
+
+def _test_reading(campaign_id: str, clicks: int, sign_ups: int, verdict: str) -> CmdResult:
+    landing = {
+        "status": "READ",
+        "sign_ups": sign_ups,
+        "window": "since start",
+        "message": "landing page",
+        "read_error": None,
+    }
+    return _ok(
+        {
+            "customer_id": ADS_CUSTOMER,
+            "campaign_id": campaign_id,
+            "verdict": verdict,
+            "clicks": clicks,
+            "rate": sign_ups / clicks,
+            "landing_page_sign_ups": landing,
+            "message": "test reading",
+            "read_error": None,
+        }
+    )
+
+
+def _test_ctx(handlers: dict[str, Any], calls: Calls) -> FakeContext:
+    return FakeContext("ads-test-result", DRILLS_ROOT / "ads-test-result", _marketing(handlers, calls))
+
+
+@pytest.mark.parametrize(("clicks", "sign_ups", "verdict"), TEST_BOUNDARIES)
+async def test_test_result_reports_the_verdict_at_each_boundary(clicks: int, sign_ups: int, verdict: str) -> None:
+    invoke = _load_drill_invoke("ads-test-result")
+    handlers = {"ads_test_result": lambda _args: _test_reading("CMP1", clicks, sign_ups, verdict)}
+
+    result = InvokeResult.model_validate(await invoke(_test_ctx(handlers, []), ADS_PARAMS))
+
+    campaign = (result.data or {})["campaigns"][0]
+    assert result.notify is True
+    assert campaign["verdict"] == verdict
+    assert campaign["clicks"] == clicks and campaign["sign_ups"] == sign_ups
+    assert campaign["reason"] is None
+
+
+@pytest.mark.parametrize("mode", ["unreadable_verdict", "cli_failed"])
+async def test_unreadable_read_gives_no_test_verdict(mode: str) -> None:
+    invoke = _load_drill_invoke("ads-test-result")
+    if mode == "unreadable_verdict":
+        unreadable = _ok(
+            {
+                "customer_id": ADS_CUSTOMER,
+                "campaign_id": "CMP1",
+                "verdict": "UNREADABLE",
+                "clicks": None,
+                "rate": None,
+                "landing_page_sign_ups": None,
+                "message": "No verdict",
+                "read_error": "landing page count not read",
+            }
+        )
+        handler = lambda _args: unreadable  # noqa: E731
+    else:
+        handler = lambda _args: _cli_failed()  # noqa: E731
+
+    result = InvokeResult.model_validate(await invoke(_test_ctx({"ads_test_result": handler}, []), ADS_PARAMS))
+
+    campaign = (result.data or {})["campaigns"][0]
+    assert result.notify is True
+    assert campaign["verdict"] is None
+    assert campaign["reason"]
+
+
+async def test_test_result_only_reads_and_changes_nothing_in_google() -> None:
+    invoke = _load_drill_invoke("ads-test-result")
+    calls: Calls = []
+    handlers = {"ads_test_result": lambda _args: _test_reading("CMP1", 100, 5, "CONTINUE")}
+
+    await invoke(_test_ctx(handlers, calls), {"customer_id": ADS_CUSTOMER, "campaign_ids": ["CMP1"]})
+
+    assert calls == [("ads_test_result", {"customer_id": ADS_CUSTOMER, "campaign_id": "CMP1"})]

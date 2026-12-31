@@ -20,7 +20,8 @@ def run_checks(tmp_path):
     """Run the real runner against a disposable tree whose `uv` only logs its arguments."""
     for name in ("scripts/checks/check-support.mjs", "scripts/packaging/release-build.sh", "scripts/packaging/release-wheels.sh", "scripts/bot_setup/run-dev.sh",
                  "scripts/setup-memory.sh", "scripts/setup-artifacts.sh", "scripts/bot_setup/run-worker.sh", "scripts/cloudflare/deploy-worker.sh",
-                 "scripts/supabase/sync-lifecycle-settings.test.mjs"):
+                 "scripts/supabase/sync-lifecycle-settings.test.mjs", "scripts/checks/check-skill-frontmatter.mjs",
+                 "scripts/checks/check-skill-frontmatter.test.mjs"):
         path = tmp_path / name
         path.parent.mkdir(parents=True, exist_ok=True)
         if name == "scripts/checks/check-support.mjs":

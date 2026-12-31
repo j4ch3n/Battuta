@@ -391,6 +391,14 @@ def _read_log_tail(log_path: str | None, run_id: str, tail_lines: int) -> list[s
     return source[-tail_lines:]
 
 
+def with_drill_default_enabled(req: JobCreate, arguments: dict[str, Any], drill: Any) -> JobCreate:
+    """A job whose arguments do not say whether it is enabled takes its drill's default_enabled. Every path that creates a
+    job from a drill uses this, so a drill with default_enabled false is never scheduled active by omission."""
+    if "enabled" in arguments:
+        return req
+    return req.model_copy(update={"enabled": drill.default_enabled})
+
+
 async def _create_job(arguments: dict[str, Any], engine: HeraldEngine) -> dict[str, Any]:
     req = _parse(JobCreate, arguments)
     drill = engine.drills.get_drill(req.drill_id)
@@ -406,8 +414,7 @@ async def _create_job(arguments: dict[str, Any], engine: HeraldEngine) -> dict[s
             "invalid_config",
             f"timeout_seconds must be in 5..{engine.settings.max_timeout_seconds}",
         )
-    if "enabled" not in arguments:
-        req = req.model_copy(update={"enabled": drill.default_enabled})
+    req = with_drill_default_enabled(req, arguments, drill)
     job, action = await engine.store.create_job(req, now_utc=engine._now())
     return {"action": action, "job": job.model_dump(mode="json")}
 
