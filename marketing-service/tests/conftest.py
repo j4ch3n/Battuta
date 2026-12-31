@@ -8,6 +8,7 @@ from battuta_marketing import (
     ads,
     budget,
     campaigns,
+    env_file,
     keywords,
     landing,
     outcomes,
@@ -40,6 +41,16 @@ LANDING_ADDRESS_VARIABLE = "BATTUTA_MARKETING_SIGN_UP_COUNT_URL"
 def no_landing_address(monkeypatch):
     """No test reads the landing page address from the environment it runs in."""
     monkeypatch.delenv(LANDING_ADDRESS_VARIABLE, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def isolated_settings_file(monkeypatch, tmp_path):
+    """No test reads the real settings file (~/.battuta/.env.marketer) or the settings variables of the environment it runs
+    in: the home folder is a temporary one. A variable the settings file sets during a test is removed when it ends."""
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    for name in env_file.SETTINGS_VARIABLES:
+        monkeypatch.setenv(name, "")
+        monkeypatch.delenv(name)
 
 
 @pytest.fixture

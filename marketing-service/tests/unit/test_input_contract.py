@@ -17,6 +17,7 @@ CREATE = {
     "start_date": "2027-01-10",
     "end_date": "2027-02-09",
     "max_cpc": 1.5,
+    "owner_confirmed": False,
 }
 
 
@@ -25,6 +26,7 @@ CREATE = {
     "name, base",
     [
         ("ads_enable_campaign", {"customer_id": ADS_ID, "campaign_id": 1}),
+        ("ads_create_search_campaign", {key: value for key, value in CREATE.items() if key != "owner_confirmed"}),
         ("ads_add_keywords", {"customer_id": ADS_ID, "ad_group_id": 555, "keywords": [{"text": "water", "match_type": "PHRASE"}]}),
     ],
 )

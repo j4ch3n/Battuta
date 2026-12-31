@@ -51,6 +51,7 @@ services are not removed, disabled or stopped by choosing a bundle.
 ~/.battuta/
   .env.prod                            # Operator credentials/configuration
   .env.caravan                         # Caravan outbound proxy only (main; mode 0600)
+  .env.marketer                        # Marketing service only (mode 0600), read by battuta-marketing
   pi-bots/
     cos-bot/.pi/                       # Private settings/auth/models/sessions
     manager-bot/.pi/
@@ -305,6 +306,8 @@ service user to an account with merge rights on managed repositories. Configurat
 `gh auth status` fails.
 
 For `main`, the Caravan link reader sends X and YouTube links through an owner-supplied outbound proxy. Create `~/.battuta/.env.caravan` from `battuta-caravan/.env.example` with mode 0600 (for example under `umask 077`) and put its `BATTUTA_CARAVAN_PROXY_URL` value only there, never in `.env.prod`, which run-bot passes to every bot. Service generation stops until that file exists with mode 0600, and never changes its mode. Caravan has no direct fallback, so while the proxy is down, X and YouTube links fail with a clear error. The influencer bundle does not use this file.
+
+Where the marketing service is installed, create `~/.battuta/.env.marketer` from `marketing-service/.env.example` with mode 0600 (for example under `umask 077`). Set `GOOGLE_APPLICATION_CREDENTIALS` there to the absolute path of the Google Ads service-account key, and optionally `BATTUTA_MARKETING_SIGN_UP_COUNT_URL`. `battuta-marketing` reads this file itself on each call, so every bot and drill gets the same settings; a variable already in the process environment wins, and a missing file is allowed for calls that need no login. The service refuses a file readable by its group or others, naming the path and never a value, so set its mode to 0600. Keep these values out of `.env.prod`. No account IDs go in this file.
 
 Load the file and check required keys and worker selections by name only; values
 are never printed:

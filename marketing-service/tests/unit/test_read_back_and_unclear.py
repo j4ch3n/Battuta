@@ -98,10 +98,9 @@ def test_a_lost_apply_whose_read_also_fails_is_unclear_with_the_read_error(name,
 
 
 def test_a_created_campaign_whose_read_back_fails_is_applied_not_read_back(account):
-    preview = tools.call_tool("ads_create_search_campaign", CREATE)
     account.fail_reads_after_write = True
 
-    result = tools.call_tool("ads_apply_search_campaign", {"plan_id": preview["plan_id"], "owner_confirmed": True})
+    result = tools.call_tool("ads_create_search_campaign", {**CREATE, "owner_confirmed": True})
 
     assert result["status"] == "APPLIED_NOT_READ_BACK"
     assert result["campaign_id"] and result["ad_group_id"]
@@ -110,11 +109,10 @@ def test_a_created_campaign_whose_read_back_fails_is_applied_not_read_back(accou
 
 
 def test_a_lost_campaign_create_whose_read_also_fails_is_unclear(account):
-    preview = tools.call_tool("ads_create_search_campaign", CREATE)
     account.lose_response_after_apply = True
     account.fail_reads_after_write = True
 
-    result = tools.call_tool("ads_apply_search_campaign", {"plan_id": preview["plan_id"], "owner_confirmed": True})
+    result = tools.call_tool("ads_create_search_campaign", {**CREATE, "owner_confirmed": True})
 
     assert result["status"] == "UNCLEAR"
     assert "UNAVAILABLE" in result["read_error"]

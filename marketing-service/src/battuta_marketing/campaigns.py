@@ -7,11 +7,12 @@ goes through AdLoop's plan store, validate-only dry run, two-phase apply and aud
 The create is one atomic mutate: a total-budget budget, a paused Search campaign that bids Maximise clicks
 (TARGET_SPEND) with a maximum cost per click, its location and language criteria, and an ad group.
 
-Creating a campaign is two steps. Previewing first looks up the name in Google: a campaign of that name that is
-not removed is returned instead, and its settings are not compared with the request. Otherwise previewing stores a
-plan and dry-runs it with Google, and creates nothing. Applying is the live change, and it needs the owner's yes in
-chat. Applying looks up the name again before it creates anything. Each apply is read back from Google. An unclear
-outcome is read from Google by campaign name and is never retried here.
+Creating a campaign is one call, so nothing has to survive between calls. The call looks up the name in Google: a campaign
+of that name that is not removed is returned instead, and its settings are not compared with the request. Otherwise it
+stores a plan in this process, dry-runs it with Google, and then either stops with the preview (owner_confirmed false)
+or creates the campaign (owner_confirmed true). Before the create it looks up the name again. The created campaign is
+read back from Google. An unclear outcome is read from Google by campaign name and is never retried here. The plan is
+removed when the call ends.
 """
 
 import os
@@ -23,11 +24,11 @@ from adloop.ads.gaql import execute_query
 from adloop.ads.write import confirm_and_apply
 from adloop.config import AdLoopConfig, SafetyConfig
 from adloop.safety.extensions import register_plan_family
-from adloop.safety.preview import ChangePlan, get_plan, remove_plan, store_plan
+from adloop.safety.preview import ChangePlan, remove_plan, store_plan
 
 from battuta_marketing import rows, settings
 from battuta_marketing.accounts import config_for
-from battuta_marketing.inputs import ApplySearchCampaignInput, CreateSearchCampaignInput
+from battuta_marketing.inputs import CreateSearchCampaignInput
 from battuta_marketing.outcomes import UNCONFIRMED_STATUSES, read_or_error, unclear_if_unread
 from battuta_marketing import rows
 from battuta_marketing.results import (
@@ -266,45 +267,44 @@ def _already_in_place(config: AdLoopConfig, customer_id: str, name: str) -> Alre
     )
 
 
+PREVIEW_MESSAGE = (
+    "Nothing was created. Show this preview and the keyword list to the owner. Only after the owner's yes in chat for "
+    "these exact parameters, call this tool again with them and owner_confirmed true. Keywords are added afterwards with "
+    "ads_add_keywords."
+)
+
+
 def create_search_campaign(request: CreateSearchCampaignInput) -> Result:
-    """Preview: looks up the name, then validates, stores a plan and dry-runs it with Google. Creates nothing. Refusals
-    raise ValueError. A campaign of the same name that is not removed is returned instead, with no plan."""
+    """Looks up the name, validates and dry-runs the request with Google, and then, only when owner_confirmed is true,
+    creates the campaign. Refusals raise ValueError before anything is created. A campaign of the same name that is not
+    removed is returned instead, with nothing created."""
     register()
     config = config_for(request.customer_id, request.login_customer_id, live_safety())
     existing = _already_in_place(config, request.customer_id, request.campaign_name)
     if existing is not None:
         return existing
     plan = _draft(request)
+    try:
+        checked = confirm_and_apply(_plan_config(plan), plan_id=plan.plan_id, dry_run=True)
+        if checked["status"] != Status.DRY_RUN_SUCCESS:
+            return AdLoopResult.model_validate(checked)
+        if not request.owner_confirmed:
+            return CreateChecked(
+                status=Status.READY_TO_APPLY,
+                preview=_preview(plan),
+                checks=checked.get("checks"),
+                message=PREVIEW_MESSAGE,
+            )
+        return _create(plan, config)
+    finally:
+        # The plan is kept only for this call: nothing a later call could apply.
+        remove_plan(plan.plan_id)
 
-    checked = confirm_and_apply(_plan_config(plan), plan_id=plan.plan_id, dry_run=True)
-    if checked["status"] != Status.DRY_RUN_SUCCESS:
-        return AdLoopResult.model_validate(checked)
-    return CreateChecked(
-        status=Status.READY_TO_APPLY,
-        plan_id=plan.plan_id,
-        preview=_preview(plan),
-        checks=checked.get("checks"),
-        message=(
-            "Nothing was created. Show this preview to the owner. Only after the owner's yes in chat, "
-            "call ads_apply_search_campaign with this plan_id and owner_confirmed true."
-        ),
-    )
 
-
-def apply_search_campaign(request: ApplySearchCampaignInput) -> Result:
-    """Live: creates the previewed campaign and its ad group. Refuses unless the plan exists and its dry run passed. A
-    campaign of the same name that is not removed, found first, is returned instead. The request model refuses an
-    owner_confirmed that is not true, before this runs."""
-    plan = get_plan(request.plan_id)
-    if plan is None or plan.operation != OPERATION:
-        raise ValueError("no campaign plan with this plan_id is pending: preview it with ads_create_search_campaign first")
-    if plan.dry_run_result is None:
-        raise ValueError("the dry run for this plan has not passed: preview it again before applying")
-    register()
-    config = _plan_config(plan)
+def _create(plan: ChangePlan, config: AdLoopConfig) -> Result:
+    """The live change: looks up the name again, creates the campaign and its ad group paused, and reads them back."""
     existing = _already_in_place(config, plan.customer_id, plan.changes["campaign_name"])
     if existing is not None:
-        remove_plan(plan.plan_id)
         return existing
 
     applied = confirm_and_apply(config, plan_id=plan.plan_id, dry_run=False)
@@ -315,7 +315,6 @@ def apply_search_campaign(request: ApplySearchCampaignInput) -> Result:
         if read_error is not None:
             return CreatedNotReadBack(
                 status=Status.APPLIED_NOT_READ_BACK,
-                plan_id=plan.plan_id,
                 campaign_id=campaign_id,
                 ad_group_id=ad_group_id,
                 read_error=read_error,
@@ -326,7 +325,6 @@ def apply_search_campaign(request: ApplySearchCampaignInput) -> Result:
             )
         return Created(
             status=Status.CREATED,
-            plan_id=plan.plan_id,
             campaign_id=campaign_id,
             ad_group_id=ad_group_id,
             read_back=read_back,
@@ -341,7 +339,6 @@ def apply_search_campaign(request: ApplySearchCampaignInput) -> Result:
         )
         return CampaignUnconfirmed(
             status=unclear_if_unread(Status(applied["status"]), read_error),
-            plan_id=plan.plan_id,
             error=applied.get("error"),
             google_read=google_read,
             read_error=read_error,

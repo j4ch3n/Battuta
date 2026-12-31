@@ -1,7 +1,7 @@
 """Herald script drill that checks each configured campaign's budget with the marketing CLI.
 
-WARN warns once per campaign. PAUSE pauses the campaign, the one change allowed without the owner's yes. An unreadable
-Google read is reported and never pauses anything.
+WARN warns once per campaign. PAUSE pauses the campaign, the one change allowed without the owner's yes. A campaign that
+is already PAUSED is skipped, so it stays silent. An unreadable Google read is reported and never pauses anything.
 """
 
 from __future__ import annotations
@@ -61,6 +61,8 @@ async def _check_campaign(ctx: Any, customer_id: str, campaign_id: str) -> dict[
     """Judge one campaign's budget and act on the verdict. Returns the notice to send, or None for silence."""
     key = f"warned:{campaign_id}"
     check, failure = await _call(ctx, "ads_budget_check", {"customer_id": customer_id, "campaign_id": campaign_id})
+    if check is not None and check.get("status") == "PAUSED":
+        return None  # already paused: nothing is spending, so no verdict, no notice and no pause
     verdict = check.get("verdict") if check is not None else None
     if verdict not in ("OK", "WARN", "PAUSE"):
         reason = failure or check.get("read_error") or "no verdict"

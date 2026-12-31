@@ -1,0 +1,27 @@
+{
+  "fetchContent": {
+    "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
+  },
+  "youtube": {
+    "enabled": false
+  },
+  "fetchRouting": {
+    "providers": [
+      "http",
+      "caravan"
+    ],
+    "allowRemoteHostedProviders": true
+  },
+  "customFetchProviders": {
+    "caravan": {
+      "url": "http://127.0.0.1:8909/read",
+      "method": "POST",
+      "body": {
+        "url": "{url}"
+      },
+      "content": "text",
+      "title": "title",
+      "error": "error"
+    }
+  }
+}

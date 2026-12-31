@@ -1,4 +1,4 @@
 kind = "script"
 default_enabled = false
-description = "Daily report of each configured campaign's spend and clicks, with negative keyword drafts for owner review."
+description = "Daily report of each configured campaign's spend and clicks, the landing page's sign-ups, and negative keyword drafts for owner review."
 params_schema = {type = "object", required = ["customer_id", "campaign_ids"], properties = {customer_id = {type = "string", description = "Google Ads customer ID (ten digits)"}, campaign_ids = {type = "array", items = {type = "string"}, minItems = 1, description = "Campaign IDs to report on"}, date_range_start = {type = "string", description = "First day of the window, YYYY-MM-DD; default yesterday"}, date_range_end = {type = "string", description = "Last day of the window, YYYY-MM-DD; default the start day"}}}

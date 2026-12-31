@@ -86,6 +86,26 @@ def test_a_campaign_not_in_the_account_is_unreadable(fake_google):
     assert result["ratio"] is None
 
 
+@pytest.mark.parametrize("status", ["ENABLED", "PAUSED"])
+def test_the_campaigns_status_is_returned_with_the_verdict(fake_google, status):
+    fake_google.rows = [
+        campaign_row(CAMPAIGN_ID, "Water purifier - UK", status, total_amount_micros=TOTAL_MICROS, cost_micros=10_000_000)
+    ]
+
+    result = check()
+
+    assert result["status"] == status
+    assert result["verdict"] == BudgetVerdict.OK
+
+
+def test_a_check_that_cannot_read_the_campaign_has_no_status(fake_google):
+    fake_google.rows = []
+
+    result = check()
+
+    assert result["status"] is None
+
+
 def test_a_google_failure_is_unreadable_not_raised(fake_google):
     fake_google.error = RuntimeError("UNAVAILABLE")
 

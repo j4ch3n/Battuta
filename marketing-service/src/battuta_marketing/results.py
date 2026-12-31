@@ -240,10 +240,9 @@ class CampaignPreview(BaseModel):
 
 
 class CreateChecked(Result):
-    """A campaign preview that is ready to apply, with the checks Google ran in its dry run."""
+    """A campaign preview that Google's dry run passed, with the checks it ran. Nothing is created until the owner's yes."""
 
     status: Literal[Status.READY_TO_APPLY]
-    plan_id: str
     preview: CampaignPreview
     checks: Any
     message: str
@@ -251,7 +250,6 @@ class CreateChecked(Result):
 
 class Created(Result):
     status: Literal[Status.CREATED]
-    plan_id: str
     campaign_id: int
     ad_group_id: int
     read_back: Snapshot
@@ -260,7 +258,6 @@ class Created(Result):
 
 class CreatedNotReadBack(Result):
     status: Literal[Status.APPLIED_NOT_READ_BACK]
-    plan_id: str
     campaign_id: int
     ad_group_id: int
     read_error: str
@@ -271,7 +268,6 @@ class CampaignUnconfirmed(Result):
     """A campaign create that did not confirm. AdLoop's error for the apply is kept as it is."""
 
     status: Literal[Status.UNCLEAR, Status.UNKNOWN_OUTCOME, Status.PARTIAL_APPLY]
-    plan_id: str
     error: Any
     google_read: Snapshot
     read_error: str | None
@@ -377,12 +373,14 @@ class AdTestVerdict(StrEnum):
 
 class BudgetCheck(BaseModel):
     """A campaign's spend over its run so far, against its total budget. The ratio is null when there is no ratio: the
-    total is 0 or missing, or the campaign could not be read, and read_error then names the failure."""
+    total is 0 or missing, or the campaign could not be read, and read_error then names the failure. The status is
+    Google's status for the campaign (ENABLED, PAUSED, ...), null when the campaign could not be read."""
 
     model_config = ConfigDict(extra="forbid")
 
     customer_id: str
     campaign_id: str
+    status: str | None
     verdict: BudgetVerdict
     spend: float | None
     total_budget: float | None

@@ -37,21 +37,21 @@ def account(fake_google):
     return fake_google
 
 
+CREATE = {
+    "customer_id": ADS_ID,
+    "campaign_name": "Water filters - UK",
+    "total_budget": 300,
+    "start_date": "2027-01-10",
+    "end_date": "2027-02-09",
+    "max_cpc": 1.5,
+}
+
+
 def create_campaign(account) -> int:
-    """Campaign create: a preview, then the owner-confirmed apply. Returns the ad_group_id the apply result gives."""
-    preview = tools.call_tool(
-        "ads_create_search_campaign",
-        {
-            "customer_id": ADS_ID,
-            "campaign_name": "Water filters - UK",
-            "total_budget": 300,
-            "start_date": "2027-01-10",
-            "end_date": "2027-02-09",
-            "max_cpc": 1.5,
-        },
-    )
+    """Campaign create: a preview, then the owner-confirmed create in one call. Returns the ad_group_id it gives."""
+    preview = tools.call_tool("ads_create_search_campaign", {**CREATE, "owner_confirmed": False})
     assert preview["status"] == "READY_TO_APPLY"
-    applied = tools.call_tool("ads_apply_search_campaign", {"plan_id": preview["plan_id"], "owner_confirmed": True})
+    applied = tools.call_tool("ads_create_search_campaign", {**CREATE, "owner_confirmed": True})
     assert applied["status"] == "CREATED"
     return applied["ad_group_id"]
 

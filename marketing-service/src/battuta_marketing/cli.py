@@ -12,11 +12,13 @@ from typing import Any
 from pydantic import ValidationError
 
 from battuta_marketing import tools
+from battuta_marketing.env_file import SettingsFileError
 
 EXIT_FAILED = 1
 FAILED_MESSAGE = "tool call failed; see the service log"
-# Only these errors' text is shown. Any other exception may carry credential text from Google or AdLoop.
-SHOWN_ERRORS = (ValidationError, tools.UnknownToolError)
+# Only these errors' text is shown. Any other exception may carry credential text from Google or AdLoop. A settings file
+# error names its path only, never a value.
+SHOWN_ERRORS = (ValidationError, tools.UnknownToolError, SettingsFileError)
 
 
 def _arguments(text: str) -> dict[str, Any]:

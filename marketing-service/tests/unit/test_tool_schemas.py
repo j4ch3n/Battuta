@@ -39,8 +39,8 @@ EXAMPLES = {
         "max_cpc": 1.5,
         "location": ["2826"],
         "language_id": "1000",
+        "owner_confirmed": False,
     },
-    "ads_apply_search_campaign": {"plan_id": "plan-1", "owner_confirmed": True},
     "ads_spend": {"customer_id": ADS_ID, "login_customer_id": LOGIN_ID, **WINDOW},
     "ads_search_terms": {"customer_id": ADS_ID, "login_customer_id": LOGIN_ID, **WINDOW},
     "ads_sign_up_count": {
@@ -120,18 +120,16 @@ def test_example_arguments_validate_against_the_tool_schema(name):
 
 
 def test_a_campaign_is_created_and_enabled_through_schema_checked_calls(fake_google, reachable_landing_pages):
-    preview = call(
-        "ads_create_search_campaign",
-        {
-            "customer_id": ADS_ID,
-            "campaign_name": CAMPAIGN_NAME,
-            "total_budget": 300,
-            "start_date": "2027-01-10",
-            "end_date": "2027-02-09",
-            "max_cpc": 1.5,
-        },
-    )
-    applied = call("ads_apply_search_campaign", {"plan_id": preview["plan_id"], "owner_confirmed": True})
+    create_arguments = {
+        "customer_id": ADS_ID,
+        "campaign_name": CAMPAIGN_NAME,
+        "total_budget": 300,
+        "start_date": "2027-01-10",
+        "end_date": "2027-02-09",
+        "max_cpc": 1.5,
+    }
+    preview = call("ads_create_search_campaign", {**create_arguments, "owner_confirmed": False})
+    applied = call("ads_create_search_campaign", {**create_arguments, "owner_confirmed": True})
     ad = call(
         "ads_add_ads",
         {"customer_id": ADS_ID, "ad_group_id": applied["ad_group_id"], **AD, "owner_confirmed": True},
@@ -152,8 +150,9 @@ def test_a_campaign_is_created_and_enabled_through_schema_checked_calls(fake_goo
         "CHANGED",
         "CHANGED",
     ]
-    assert fake_google.calls[:7] == ["search", "validate", "search", "apply", "search", "search", "search"]
-    assert [call_name for call_name in fake_google.calls if call_name != "search"] == ["validate", "apply"] * 5
+    create_calls = ["search", "validate", "search", "apply", "search", "search", "search"]
+    assert fake_google.calls[:9] == ["search", "validate"] + create_calls
+    assert [call_name for call_name in fake_google.calls if call_name != "search"] == ["validate"] + ["validate", "apply"] * 5
     [campaign] = fake_google.campaigns
     assert campaign["status"] == "ENABLED"
     [ad_row] = [row for kind, row in fake_google.created if kind == "ad_group_ad"]

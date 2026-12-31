@@ -247,6 +247,7 @@ def budget_check(request: BudgetCheckInput) -> BudgetCheck:
         return BudgetCheck(
             customer_id=request.customer_id,
             campaign_id=request.campaign_id,
+            status=None,
             verdict=BudgetVerdict.UNREADABLE,
             spend=None,
             total_budget=None,
@@ -259,6 +260,7 @@ def budget_check(request: BudgetCheckInput) -> BudgetCheck:
     return BudgetCheck(
         customer_id=request.customer_id,
         campaign_id=request.campaign_id,
+        status=figures.campaign.status,
         verdict=checks.budget_verdict(ratio),
         spend=figures.spend,
         total_budget=total,
