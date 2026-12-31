@@ -1,0 +1,7 @@
+{% if ads %}
+Google Ads for project: {{ project }}
+Customer ID: {{ ads.customer_id }}
+Login customer ID: {{ ads.login_customer_id or "not set" }}
+{% else %}
+Google Ads not linked for project: {{ project }}
+{% endif %}

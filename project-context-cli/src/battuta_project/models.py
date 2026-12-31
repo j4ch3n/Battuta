@@ -103,6 +103,11 @@ class LinearResult(Model):
     remote: LinearProject | None = None
 
 
+class AdsResult(Model):
+    project: str
+    ads: AdsConfig | None = None
+
+
 class ObsidianNote(Model):
     path: str
     type: str | None = None
