@@ -79,6 +79,14 @@ def test_new_refuses_dates_that_are_not_calendar_dates(runner, invoke, bound, st
     assert not learnings_folder(bound).exists()
 
 
+def test_new_refuses_reversed_window_and_writes_no_file(runner, invoke, bound):
+    result = runner.invoke(main, ["ads", "learning", "new", "atlas", "--start", "2026-12-14", "--end", "2026-12-01"])
+    assert result.exit_code != 0
+    assert "must not be after" in result.output
+    assert "Traceback" not in result.output
+    assert not learnings_folder(bound).exists()
+
+
 def test_list_text_with_no_learnings_prints_no_paths(invoke, bound):
     output = invoke("ads", "learning", "list", "atlas")
     assert not any(line.endswith(".md") for line in output.splitlines())

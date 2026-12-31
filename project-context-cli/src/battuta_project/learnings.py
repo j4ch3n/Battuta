@@ -35,6 +35,8 @@ def folder(project: ProjectContext) -> Path:
 def create(project: ProjectContext, start: str, end: str) -> tuple[Path, bool]:
     """Create the learning file from the template. An existing file is left byte-identical; returns (path, created)."""
     start, end = _date(start, "start"), _date(end, "end")
+    if start > end:
+        raise click.ClickException(f"--start ({start}) must not be after --end ({end})")
     directory = folder(project)
     path = directory / f"{start}_to_{end}.md"
     text = render(TEMPLATE, AdsLearning(project=project.name, start=start, end=end)) + "\n"
