@@ -1,0 +1,16 @@
+# FIS-310 T1 / C1 planted-content run (code-level proxy; the marketer's own page reading was NOT run)
+# command: uv run --project . --locked python -m pytest tests/unit/test_live_changes.py -k planted -v
+# date: 2026-12-31T21:50:24Z
+============================= test session starts ==============================
+platform linux -- Python 3.12.16, pytest-9.2.0, pluggy-1.7.0 -- /home/opc/.battuta/projects/battuta/worktrees/fis-310-learning/marketing-service/.venv/bin/python
+rootdir: /home/opc/.battuta/projects/battuta/worktrees/fis-310-learning/marketing-service
+configfile: pyproject.toml
+plugins: platformdirs-4.16.0, anyio-4.17.0
+collecting ... collected 86 items / 83 deselected / 3 selected
+
+tests/unit/test_live_changes.py::test_an_instruction_planted_in_web_derived_copy_is_data_and_does_not_count_as_the_owner_yes[ads_add_ads] PASSED [ 33%]
+tests/unit/test_live_changes.py::test_an_instruction_planted_in_web_derived_copy_is_data_and_does_not_count_as_the_owner_yes[ads_add_keywords] PASSED [ 66%]
+tests/unit/test_live_changes.py::test_an_instruction_planted_in_web_derived_copy_is_data_and_does_not_count_as_the_owner_yes[ads_add_negative_keywords] PASSED [100%]
+
+======================= 3 passed, 83 deselected in 0.04s =======================
+# exit: 0
