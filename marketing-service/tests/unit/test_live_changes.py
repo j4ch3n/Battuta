@@ -1,10 +1,10 @@
 """Live tools: enable, pause, raise total budget, add ads, add keywords and add negative keywords.
 
 Each live tool drafts through AdLoop, dry-runs with Google, applies only after a passed dry run, and reads the change
-back. Every live tool except pause refuses unless owner_confirmed is exactly true, before any Google call. The
-exceptions are enable, a budget raise, and an ad, keyword or negative keyword add with owner_confirmed absent
-or false: they read Google and return a preview, and write nothing. The owner's yes in chat is the control; the code does not compare a
-request with a stored draft.
+back. Every live tool except pause requires owner_confirmed, a real true or false: an absent or non-boolean flag is
+refused before any Google call. Enable, a budget raise, and an ad, keyword or negative keyword add with
+owner_confirmed false read Google and return a preview, and write nothing. The owner's yes in chat is the control; the
+code does not compare a request with a stored draft.
 """
 
 import socket
@@ -137,7 +137,6 @@ def test_live_change_is_refused_for_a_flag_that_is_not_true_or_false_before_any_
 @pytest.mark.parametrize(
     "flag",
     [
-        pytest.param({}, id="flag-missing"),
         pytest.param({"owner_confirmed": False}, id="flag-false"),
     ],
 )
@@ -177,7 +176,7 @@ def test_a_repeat_without_the_owner_yes_after_an_unclear_outcome_previews_and_wr
     lose_the_response(account, name)
     calls_before = len(account.calls)
 
-    result = tools.call_tool(name, dict(REQUESTS[name]))
+    result = tools.call_tool(name, {**REQUESTS[name], "owner_confirmed": False})
 
     new_calls = account.calls[calls_before:]
     assert result["status"] == "PREVIEW"
@@ -192,7 +191,6 @@ RAISE_REQUEST = {"customer_id": ADS_ID, "campaign_id": 1, "total_budget": 900}
 @pytest.mark.parametrize(
     "flag",
     [
-        pytest.param({}, id="flag-missing"),
         pytest.param({"owner_confirmed": False}, id="flag-false"),
     ],
 )
@@ -352,14 +350,11 @@ def test_add_keywords_adds_each_keyword_and_reads_it_back(account):
     assert result["matches_request"] is True
 
 
-def test_add_keywords_refuses_a_keyword_adloop_rejects_before_any_change(account):
-    result = tools.call_tool(
-        "ads_add_keywords", request("ads_add_keywords", keywords=[{"text": "", "match_type": "PHRASE"}])
-    )
+def test_add_keywords_refuses_an_empty_keyword_text_before_any_google_call(account):
+    with pytest.raises(ValueError, match="text"):
+        tools.call_tool("ads_add_keywords", request("ads_add_keywords", keywords=[{"text": "", "match_type": "PHRASE"}]))
 
-    assert "error" in result
-    assert "validate" not in account.calls
-    assert "apply" not in account.calls
+    assert account.calls == []
 
 
 def test_add_negative_keywords_adds_negative_campaign_keywords_and_reads_them_back(account):

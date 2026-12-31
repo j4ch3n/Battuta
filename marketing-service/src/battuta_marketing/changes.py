@@ -41,19 +41,13 @@ from adloop.safety.outcomes import PartialApplyError
 from adloop.safety.preview import ChangePlan, remove_plan, store_plan
 from google.protobuf import field_mask_pb2
 
-from battuta_marketing.accounts import config_for, login_customer_id, reject_unknown_fields, require_fields
+from battuta_marketing.accounts import config_for, login_customer_id, require_fields
 from battuta_marketing.campaigns import live_safety, read_campaign
 from battuta_marketing.outcomes import UNCONFIRMED_STATUSES, read_or_error, unclear_if_unread
 from battuta_marketing.values import parse_account_id, parse_entity_id, parse_money
 
 _BUDGET_PREFIX = "battuta_budget_"
 _BUDGET_OPERATION = "battuta_budget_raise_total_budget"
-_CAMPAIGN_FIELDS = {"customer_id", "login_customer_id", "campaign_id"}
-_OWNER_FIELDS = _CAMPAIGN_FIELDS | {"owner_confirmed"}
-_BUDGET_FIELDS = _OWNER_FIELDS | {"total_budget"}
-_ADS_FIELDS = _OWNER_FIELDS | {"ad_group_id", "headlines", "descriptions", "final_url", "path1", "path2"}
-_KEYWORD_FIELDS = _OWNER_FIELDS | {"ad_group_id", "keywords"}
-_NEGATIVE_FIELDS = _OWNER_FIELDS | {"keywords", "match_type"}
 
 _READ_CAMPAIGN = "SELECT campaign.id, campaign.name, campaign.status FROM campaign WHERE campaign.id = {campaign_id}"
 _READ_BUDGET = (
@@ -186,15 +180,6 @@ def _drafted(
 def _with_read_and_content(before: Any, draft: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
     """Adds what Google held before the change and the content the draft holds to the add's result."""
     return {"google_before": before, "content": draft.get("changes"), **result}
-
-
-def _owner_yes(arguments: dict[str, Any]) -> bool:
-    """True with the owner's yes. False when the flag is absent or false: the add is then a preview that writes nothing.
-    Any other value is refused before any Google call."""
-    value = arguments.get("owner_confirmed", False)
-    if value is True or value is False:
-        return value
-    raise ValueError("owner_confirmed must be true or false: true only after the owner's yes in chat")
 
 
 def _previewed(before: Any, draft: dict[str, Any]) -> dict[str, Any]:
@@ -383,8 +368,7 @@ def _enable_all(
 
 def enable_campaign(arguments: dict[str, Any]) -> dict[str, Any]:
     """Enables the campaign and what it holds that is PAUSED. Without the owner's yes it only reads and previews."""
-    reject_unknown_fields(arguments, _OWNER_FIELDS)
-    owner_yes = _owner_yes(arguments)
+    owner_yes: bool = arguments["owner_confirmed"]
     customer_id, config = _context(arguments)
     campaign_id = parse_entity_id(arguments.get("campaign_id"), "campaign_id")
     before = _read_whole_campaign(config, customer_id, campaign_id)
@@ -414,7 +398,6 @@ def enable_campaign(arguments: dict[str, Any]) -> dict[str, Any]:
 
 
 def pause_campaign(arguments: dict[str, Any]) -> dict[str, Any]:
-    reject_unknown_fields(arguments, _CAMPAIGN_FIELDS)
     return _campaign_status(arguments, "PAUSED")
 
 
@@ -433,8 +416,7 @@ def _read_campaign_budget(config: AdLoopConfig, customer_id: str, campaign_id: s
 
 
 def raise_total_budget(arguments: dict[str, Any]) -> dict[str, Any]:
-    reject_unknown_fields(arguments, _BUDGET_FIELDS)
-    owner_yes = _owner_yes(arguments)
+    owner_yes: bool = arguments["owner_confirmed"]
     customer_id, config = _context(arguments)
     campaign_id = parse_entity_id(arguments.get("campaign_id"), "campaign_id")
     total = parse_money(arguments.get("total_budget"), "total_budget")
@@ -571,8 +553,7 @@ def _is_same_ad(ad: dict[str, Any], content: dict[str, Any]) -> bool:
 
 
 def add_ads(arguments: dict[str, Any]) -> dict[str, Any]:
-    reject_unknown_fields(arguments, _ADS_FIELDS)
-    owner_yes = _owner_yes(arguments)
+    owner_yes: bool = arguments["owner_confirmed"]
     require_fields(arguments, ["ad_group_id", "headlines", "descriptions", "final_url"])
     customer_id, config = _context(arguments)
     ad_group_id = parse_entity_id(arguments["ad_group_id"], "ad_group_id")
@@ -628,8 +609,7 @@ def _read_keywords(
 
 
 def add_keywords(arguments: dict[str, Any]) -> dict[str, Any]:
-    reject_unknown_fields(arguments, _KEYWORD_FIELDS)
-    owner_yes = _owner_yes(arguments)
+    owner_yes: bool = arguments["owner_confirmed"]
     require_fields(arguments, ["ad_group_id", "keywords"])
     customer_id, config = _context(arguments)
     ad_group_id = parse_entity_id(arguments["ad_group_id"], "ad_group_id")
@@ -638,10 +618,10 @@ def add_keywords(arguments: dict[str, Any]) -> dict[str, Any]:
     before = _not_removed(_read_keywords(config, customer_id, ad_group_id, None))
     present = {(row["text"], row["match_type"]) for row in before}
     missing_keywords = [
-        keyword for keyword in keywords if (keyword["text"], keyword["match_type"].upper()) not in present
+        keyword for keyword in keywords if (keyword["text"], keyword["match_type"]) not in present
     ]
     # The report: each requested keyword Google does not hold in this ad group. Only these are drafted.
-    report = [{"text": keyword["text"], "match_type": keyword["match_type"].upper()} for keyword in missing_keywords]
+    report = [{"text": keyword["text"], "match_type": keyword["match_type"]} for keyword in missing_keywords]
     if not missing_keywords:
         if owner_yes:
             return {**_already(before, _KEYWORDS_ALREADY_MESSAGE), "missing_keywords": []}
@@ -685,12 +665,11 @@ def _read_negatives(
 
 
 def add_negative_keywords(arguments: dict[str, Any]) -> dict[str, Any]:
-    reject_unknown_fields(arguments, _NEGATIVE_FIELDS)
-    owner_yes = _owner_yes(arguments)
+    owner_yes: bool = arguments["owner_confirmed"]
     require_fields(arguments, ["campaign_id", "keywords"])
     customer_id, config = _context(arguments)
     campaign_id = parse_entity_id(arguments["campaign_id"], "campaign_id")
-    match_type = str(arguments.get("match_type", "EXACT")).upper()
+    match_type = arguments.get("match_type", "EXACT")
     keywords = arguments["keywords"]
 
     # Read before drafting, every time: Google, not process memory, decides a repeat.

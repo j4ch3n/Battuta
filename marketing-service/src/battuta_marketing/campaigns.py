@@ -40,21 +40,6 @@ _BIDDING_STRATEGY = "TARGET_SPEND"  # Google's name for Maximise clicks, the onl
 _LOCATION_OPTION = "PRESENCE"  # people in the location, not people who only show interest in it
 _GEO_NAMES = {"2826": "United Kingdom"}
 _LANGUAGE_NAMES = {"1000": "English"}
-_FIELDS = frozenset(
-    {
-        "customer_id",
-        "login_customer_id",
-        "campaign_name",
-        "total_budget",
-        "start_date",
-        "end_date",
-        "max_cpc",
-        "location",
-        "language_id",
-    }
-)
-_REQUIRED = ("customer_id", "campaign_name", "total_budget", "start_date", "end_date", "max_cpc")
-_APPLY_FIELDS = frozenset({"plan_id", "owner_confirmed"})
 _READ_CAMPAIGN = (
     "SELECT campaign.id, campaign.name, campaign.status, campaign.start_date_time, "
     "campaign.end_date_time, campaign.bidding_strategy_type, campaign.target_spend.cpc_bid_ceiling_micros, "
@@ -89,12 +74,6 @@ def parse_create_request(arguments: dict[str, Any]) -> CreateRequest:
     """Refuses a request before any Google call: a missing budget, date or CPC limit, a budget or CPC limit that is
     not positive, a window outside 3 to 90 days, an empty or invalid location or language, or a field this service
     does not know (it would be dropped)."""
-    unknown = sorted(set(arguments) - _FIELDS)
-    if unknown:
-        raise ValueError(f"{', '.join(unknown)}: not a field of this request, refused rather than dropped")
-    missing = [field for field in _REQUIRED if arguments.get(field) in (None, "")]
-    if missing:
-        raise ValueError(f"{', '.join(missing)} required: a campaign needs a total budget, an end date and a CPC limit")
     name = arguments["campaign_name"]
     if not isinstance(name, str) or not name.strip():
         raise ValueError("campaign_name must be a non-empty name")
@@ -422,9 +401,6 @@ def create_search_campaign(arguments: dict[str, Any]) -> dict[str, Any]:
 def apply_search_campaign(arguments: dict[str, Any]) -> dict[str, Any]:
     """Live: creates the previewed campaign and its ad group. Refuses unless the owner confirmed, the plan exists and
     its dry run passed. A campaign of the same name that is not removed, found first, is returned instead."""
-    unknown = sorted(set(arguments) - _APPLY_FIELDS)
-    if unknown:
-        raise ValueError(f"{', '.join(unknown)}: not a field of this request, refused rather than dropped")
     if arguments.get("owner_confirmed") is not True:
         raise ValueError("owner_confirmed must be true: a campaign is created only after the owner's yes in chat")
     plan_id = arguments.get("plan_id")

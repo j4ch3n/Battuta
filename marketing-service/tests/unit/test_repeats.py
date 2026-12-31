@@ -103,7 +103,10 @@ def test_repeat_raise_total_budget_without_the_owner_yes_reads_the_total_and_app
     calls_before = len(enabled_campaign.calls)
 
     with pytest.raises(ValueError, match="higher than the current total"):
-        tools.call_tool("ads_raise_total_budget", {"customer_id": ADS_ID, "campaign_id": 1, "total_budget": 900})
+        tools.call_tool(
+            "ads_raise_total_budget",
+            {"customer_id": ADS_ID, "campaign_id": 1, "total_budget": 900, "owner_confirmed": False},
+        )
 
     assert enabled_campaign.calls[calls_before:] == ["search"]
     assert enabled_campaign.calls.count("apply") == 1

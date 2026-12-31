@@ -15,11 +15,6 @@ def login_customer_id(arguments: dict[str, Any]) -> str:
     return "" if login is None else parse_account_id(login, "login_customer_id")
 
 
-def reject_unknown_fields(arguments: dict[str, Any], allowed: Iterable[str]) -> None:
-    unknown = sorted(set(arguments) - set(allowed))
-    if unknown:
-        raise ValueError(f"{', '.join(unknown)}: not a field of this request, refused rather than dropped")
-
 
 def require_fields(arguments: dict[str, Any], names: Iterable[str]) -> None:
     missing = [name for name in names if arguments.get(name) in (None, "", [])]

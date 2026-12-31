@@ -10,30 +10,18 @@ from adloop.ads.forecast import discover_keywords, estimate_budget
 from adloop.ads.gaql import execute_query
 
 from battuta_marketing import landing
-from battuta_marketing.accounts import config_for, login_customer_id, reject_unknown_fields, require_fields
+from battuta_marketing.accounts import config_for, login_customer_id, require_fields
 from battuta_marketing.values import parse_account_id, parse_day
 
 _CAMPAIGN_METRICS = (
     "SELECT campaign.id, campaign.name, metrics.cost_micros, metrics.clicks, metrics.conversions FROM campaign "
     "WHERE segments.date BETWEEN '{start}' AND '{end}'"
 )
-_WINDOW_FIELDS = {"customer_id", "login_customer_id", "date_range_start", "date_range_end"}
-_SIGN_UP_FIELDS = _WINDOW_FIELDS | {"landing_page_start_date"}
 _SEARCH_TERMS = (
     "SELECT search_term_view.search_term, search_term_view.status, campaign.id, campaign.name, ad_group.id, "
     "ad_group.name, metrics.clicks, metrics.impressions, metrics.cost_micros, metrics.conversions "
     "FROM search_term_view WHERE segments.date BETWEEN '{start}' AND '{end}' ORDER BY metrics.cost_micros DESC"
 )
-_KEYWORD_IDEA_FIELDS = {"customer_id", "login_customer_id", "seed_keywords", "url", "geo_target_id", "language_id"}
-_ESTIMATE_FIELDS = {
-    "customer_id",
-    "login_customer_id",
-    "keywords",
-    "daily_budget",
-    "geo_target_id",
-    "language_id",
-    "forecast_days",
-}
 # Only given options are passed on, so AdLoop's own defaults apply to the rest.
 _IDEA_OPTIONS = ("geo_target_id", "language_id")
 _ESTIMATE_OPTIONS = ("daily_budget", "geo_target_id", "language_id", "forecast_days")
@@ -48,10 +36,9 @@ def _window(arguments: dict[str, Any]) -> tuple[str, str]:
 
 
 def _window_totals(
-    arguments: dict[str, Any], values: dict[str, Callable[[dict], float]], fields: set[str] = _WINDOW_FIELDS
+    arguments: dict[str, Any], values: dict[str, Callable[[dict], float]]
 ) -> dict[str, Any]:
     """Each campaign's total of each named value across the window's daily rows, and the account totals."""
-    reject_unknown_fields(arguments, fields)
     customer_id = parse_account_id(arguments.get("customer_id"), "customer_id")
     start, end = _window(arguments)
     config = config_for(customer_id, login_customer_id(arguments))
@@ -86,7 +73,6 @@ def spend(arguments: dict[str, Any]) -> dict[str, Any]:
 def search_terms(arguments: dict[str, Any]) -> dict[str, Any]:
     """The search terms that triggered a campaign's ads in the window, with Google's status for each term: one entry
     per term, ad group and campaign, totalled over the window's daily rows, costliest first."""
-    reject_unknown_fields(arguments, _WINDOW_FIELDS)
     customer_id = parse_account_id(arguments.get("customer_id"), "customer_id")
     start, end = _window(arguments)
     config = config_for(customer_id, login_customer_id(arguments))
@@ -139,13 +125,11 @@ def sign_up_count(arguments: dict[str, Any]) -> dict[str, Any]:
     totals = _window_totals(
         arguments,
         {"google_recorded_conversions": lambda row: float(row["metrics.conversions"])},
-        _SIGN_UP_FIELDS,
     )
     return {**totals, "landing_page_sign_ups": landing.read_sign_ups(landing_start)}
 
 
 def keyword_ideas(arguments: dict[str, Any]) -> dict[str, Any]:
-    reject_unknown_fields(arguments, _KEYWORD_IDEA_FIELDS)
     customer_id = parse_account_id(arguments.get("customer_id"), "customer_id")
     seeds = [text for text in (arguments.get("seed_keywords") or []) if isinstance(text, str) and text.strip()]
     url = arguments.get("url") or ""
@@ -165,7 +149,6 @@ def keyword_ideas(arguments: dict[str, Any]) -> dict[str, Any]:
 
 
 def estimate(arguments: dict[str, Any]) -> dict[str, Any]:
-    reject_unknown_fields(arguments, _ESTIMATE_FIELDS)
     customer_id = parse_account_id(arguments.get("customer_id"), "customer_id")
     require_fields(arguments, ["keywords"])
     options = {name: arguments[name] for name in _ESTIMATE_OPTIONS if name in arguments}

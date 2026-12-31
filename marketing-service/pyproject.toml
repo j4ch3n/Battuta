@@ -5,6 +5,7 @@ description = "Battuta marketing service: Google Ads tools around pinned, unmodi
 requires-python = ">=3.12,<3.13"
 dependencies = [
   "adloop",
+  "pydantic>=2,<3",
 ]
 
 [dependency-groups]

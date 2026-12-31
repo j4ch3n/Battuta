@@ -151,7 +151,6 @@ def test_preview_lists_exactly_what_the_enable_would_turn_on(account):
 @pytest.mark.parametrize(
     "flag",
     [
-        pytest.param({}, id="flag-missing"),
         pytest.param({"owner_confirmed": False}, id="flag-false"),
     ],
 )
