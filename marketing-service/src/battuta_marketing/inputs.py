@@ -16,6 +16,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    ValidationInfo,
     ValidatorFunctionWrapHandler,
     WrapValidator,
     field_validator,
@@ -103,11 +104,13 @@ class WindowRequest(AccountRequest):
     date_range_start: Day
     date_range_end: Day
 
-    @model_validator(mode="after")
-    def _ordered(self) -> Self:
-        if date.fromisoformat(self.date_range_end) < date.fromisoformat(self.date_range_start):
+    @field_validator("date_range_end")
+    @classmethod
+    def _ordered(cls, value: str, info: ValidationInfo) -> str:
+        start = info.data.get("date_range_start")
+        if start is not None and date.fromisoformat(value) < date.fromisoformat(start):
             raise ValueError("date_range_end must not be before date_range_start")
-        return self
+        return value
 
 
 class CampaignStatusInput(AccountRequest):
@@ -127,16 +130,20 @@ class CreateSearchCampaignInput(AccountRequest):
     ]
     language_id: CriterionId = Field(default_factory=lambda: settings.load().default_language_id)
 
-    @model_validator(mode="after")
-    def _campaign_length(self) -> Self:
+    @field_validator("end_date")
+    @classmethod
+    def _campaign_length(cls, value: str, info: ValidationInfo) -> str:
+        start = info.data.get("start_date")
+        if start is None:
+            return value
         limits = settings.load()
-        days = (date.fromisoformat(self.end_date) - date.fromisoformat(self.start_date)).days
+        days = (date.fromisoformat(value) - date.fromisoformat(start)).days
         if not limits.min_campaign_days <= days <= limits.max_campaign_days:
             raise ValueError(
                 f"end_date must be {limits.min_campaign_days} to {limits.max_campaign_days} days after start_date; "
                 f"it is {days} days after"
             )
-        return self
+        return value
 
 
 class ApplySearchCampaignInput(ContractModel):
