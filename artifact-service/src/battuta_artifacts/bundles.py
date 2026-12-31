@@ -163,7 +163,7 @@ def _overlay_files(name: str) -> dict[str, bytes]:
 
 
 def _app_files(project: str, vendors: tuple[Vendor, ...], gateways: tuple[str, ...],
-               database: bool = False, storage: bool = False) -> dict[str, bytes]:
+               database: bool = False, storage: bool = False, signups: bool = False) -> dict[str, bytes]:
     """The app starter with the project colour, shared theme and fonts, gateway types and vendor styles."""
     contents = {}
     for dirpath, dirnames, filenames in os.walk(APP_STARTER):
@@ -184,6 +184,8 @@ def _app_files(project: str, vendors: tuple[Vendor, ...], gateways: tuple[str, .
         contents.update(_overlay_files(gateway))
     if database:
         contents.update(_overlay_files("database"))
+    if signups:  # Adds migrations/0002_sign_ups.sql beside the database starter's 0001_init.sql.
+        contents.update(_overlay_files("signups"))
     if storage:
         contents.update(_overlay_files("storage"))
         if "auth" in gateways:  # Both overlays add a route; the combined route tree follows the storage tree.
@@ -215,7 +217,8 @@ def _install_app(directory: Path, vendors: tuple[Vendor, ...]) -> None:
 
 def initialize(store, *, project: str, name: str, slug: str, title: str, description: str, vendors: tuple[str, ...],
                starter: Path | None = None, kind: str = "static", gateways: tuple[str, ...] = (),
-               subdomain: str | None = None, database: bool = False, storage: bool = False) -> dict:
+               subdomain: str | None = None, database: bool = False, storage: bool = False,
+               signups: bool = False) -> dict:
     metadata = Metadata(slug=slug, title=title, description=description)
     Metadata(slug=name, title=title, description=description)
     worker_name = app_worker_name(slug) if kind == "app" else None
@@ -226,12 +229,14 @@ def initialize(store, *, project: str, name: str, slug: str, title: str, descrip
         raise ArtifactError("--database requires an app.")
     if storage and kind != "app":
         raise ArtifactError("--storage requires an app.")
+    if signups and (kind != "app" or not database):
+        raise ArtifactError("--signups requires an app with --database.")
     store.check_schema()
     owner = ProjectRegistry().load(project)
     resolved = select_vendors(vendors)
     if kind == "app":
         # App sources keep their dotfiles (.npmrc), which the served-file validator rejects, so they are not BundleFiles.
-        contents = _app_files(project, resolved, gateways, database, storage)
+        contents = _app_files(project, resolved, gateways, database, storage, signups)
         entry_path, paths = "package.json", sorted(contents)
         files = [{"path": path, "purpose": "App source file.", "serve": False} for path in paths]
     else:

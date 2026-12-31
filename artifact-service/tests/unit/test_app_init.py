@@ -1,4 +1,7 @@
+import sqlite3
 import subprocess
+from contextlib import closing
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, call, patch
@@ -13,6 +16,12 @@ from battuta_artifacts.vendors import select_vendors
 SOURCE = Path(__file__).parents[2] / "src/battuta_artifacts"
 APP_OPTIONS = ("--kind", "app")
 VENDOR_OPTIONS = ("--vendor", "mermaid", "--vendor", "chartjs")
+SIGN_UPS_SQL = """CREATE TABLE sign_ups (
+  id INTEGER PRIMARY KEY,
+  email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+"""
 
 
 @pytest.fixture
@@ -267,3 +276,56 @@ def test_apps_without_storage_have_no_file_api_files(bundle, install):
 
     assert result.exit_code == 0, result.output
     assert not any((bundle.directory / relative).exists() for relative in FILE_ROUTE_FILES)
+
+
+def test_signups_option_adds_the_sign_ups_migration_after_the_init_migration(bundle, install):
+    result = bundle.init(*APP_OPTIONS, "--database", "--signups")
+
+    assert result.exit_code == 0, result.output
+    migrations = bundle.directory / "migrations"
+    assert sorted(path.name for path in migrations.iterdir()) == ["0001_init.sql", "0002_sign_ups.sql"]
+    assert (migrations / "0002_sign_ups.sql").read_text() == SIGN_UPS_SQL
+    assert (migrations / "0001_init.sql").read_bytes() == (SOURCE / "starters/database/migrations/0001_init.sql").read_bytes()
+
+
+def test_signups_are_off_by_default_and_add_no_sign_ups_migration(bundle, install):
+    result = bundle.init(*APP_OPTIONS, "--database")
+
+    assert result.exit_code == 0, result.output
+    migrations = bundle.directory / "migrations"
+    assert sorted(path.name for path in migrations.iterdir()) == ["0001_init.sql"]
+    assert (migrations / "0001_init.sql").read_bytes() == (SOURCE / "starters/database/migrations/0001_init.sql").read_bytes()
+
+
+@pytest.mark.parametrize(
+    "args",
+    [("--vendor", "mermaid", "--signups"), ("--kind", "app", "--signups")],
+    ids=["static-page", "app-without-database"],
+)
+def test_signups_without_app_and_database_is_refused_and_writes_nothing(bundle, install, args):
+    result = bundle.init(*args)
+
+    assert result.exit_code == 2, result.output
+    assert "--signups requires" in result.output
+    assert not bundle.directory.exists()
+    assert bundle.store.list() == []
+    install.assert_not_called()
+
+
+def test_sign_ups_migration_rejects_case_variants_and_stores_utc_timestamps(bundle, install, tmp_path):
+    result = bundle.init(*APP_OPTIONS, "--database", "--signups")
+    assert result.exit_code == 0, result.output
+
+    with closing(sqlite3.connect(tmp_path / "d1.sqlite3")) as database:
+        for name in ("0001_init.sql", "0002_sign_ups.sql"):
+            database.executescript((bundle.directory / "migrations" / name).read_text())
+        database.execute("INSERT INTO sign_ups (email) VALUES (?)", ("Ann@Example.com",))
+        with pytest.raises(sqlite3.IntegrityError):
+            database.execute("INSERT INTO sign_ups (email) VALUES (?)", ("ann@example.com",))
+        database.commit()
+
+        assert database.execute("SELECT COUNT(*) FROM sign_ups").fetchone() == (1,)
+        email, created_at = database.execute("SELECT email, created_at FROM sign_ups").fetchone()
+    assert email == "Ann@Example.com"
+    stamped = datetime.strptime(created_at, "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
+    assert abs(datetime.now(timezone.utc) - stamped) < timedelta(minutes=1)
