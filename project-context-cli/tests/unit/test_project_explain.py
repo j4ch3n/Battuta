@@ -2,11 +2,12 @@
 
 import json
 import subprocess
+from unittest.mock import patch
 
 import pytest
 
 from battuta_project.explain import explain_project
-from battuta_project.models import GithubConfig
+from battuta_project.models import AdsConfig, GithubConfig
 from battuta_project.presentation import render
 
 
@@ -109,3 +110,35 @@ def _missing_binary(*args, **kwargs):
 def test_unavailable_artifact_registry_does_not_fail_explain(project, monkeypatch, behaviour):
     monkeypatch.setattr(subprocess, "run", behaviour)
     assert explain_project(project).artifacts is None
+
+
+def with_ads(project, **ads):
+    return project.model_copy(update={
+        "config": project.config.model_copy(update={"ads": AdsConfig(**ads)}),
+    })
+
+
+def test_explain_shows_linked_ads_customer_and_login_ids(project):
+    output = render("explain.md.j2", explain_project(with_ads(project, customer_id="1234567890", login_customer_id="9876543210")))
+    assert "Google Ads customer ID: 1234567890" in output
+    assert "Google Ads login customer ID: 9876543210" in output
+
+
+def test_explain_reports_unset_login_id_when_only_customer_is_linked(project):
+    output = render("explain.md.j2", explain_project(with_ads(project, customer_id="1234567890")))
+    assert "Google Ads customer ID: 1234567890" in output
+    assert "Google Ads login customer ID: not set" in output
+
+
+def test_explain_reports_ads_not_linked_without_ads_section(project):
+    output = render("explain.md.j2", explain_project(project))
+    assert "Google Ads customer ID: not linked" in output
+    assert "Google Ads login customer ID" not in output
+
+
+def test_explain_with_ads_makes_no_network_client_calls(project):
+    unlinked = with_ads(project, customer_id="1234567890", login_customer_id="9876543210")
+    with patch("httpx.Client") as http_client, patch("battuta_project.linear.LinearClient") as linear_client:
+        render("explain.md.j2", explain_project(unlinked))
+    http_client.assert_not_called()
+    linear_client.assert_not_called()

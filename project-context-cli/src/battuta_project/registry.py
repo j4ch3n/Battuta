@@ -12,7 +12,7 @@ import yaml
 
 from . import obsidian as vault
 from .git_repo import ensure_git_repo, set_origin_remote
-from .models import GithubConfig, LinearConfig, ObsidianConfig, ProjectConfig, ProjectContext, Repository, project_name
+from .models import AdsConfig, GithubConfig, LinearConfig, ObsidianConfig, ProjectConfig, ProjectContext, Repository, project_name
 from .discovery import ProjectDiscovery
 from .storage import atomic_write, check_registry_root, file_errors, regular_file
 
@@ -96,12 +96,20 @@ class ProjectRegistry:
 
     @staticmethod
     def _write_project(directory: Path, config: ProjectConfig) -> None:
-        atomic_write(directory / "project.yaml", yaml.safe_dump(config.model_dump(mode="json"), sort_keys=False))
+        exclude = {"ads"} if config.ads is None else None  # keep project files without ads unchanged
+        atomic_write(directory / "project.yaml", yaml.safe_dump(config.model_dump(mode="json", exclude=exclude), sort_keys=False))
 
     def link_linear(self, project: ProjectContext, linear: LinearConfig) -> ProjectContext:
         with file_errors():
             project = self.load(project.name)
             config = project.config.model_copy(update={"linear": linear})
+            self._write_project(project.root, config)
+            return project.model_copy(update={"config": config})
+
+    def link_ads(self, project: ProjectContext, ads: AdsConfig) -> ProjectContext:
+        with file_errors():
+            project = self.load(project.name)
+            config = project.config.model_copy(update={"ads": ads})
             self._write_project(project.root, config)
             return project.model_copy(update={"config": config})
 

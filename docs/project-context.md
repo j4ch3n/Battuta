@@ -27,9 +27,19 @@ linear:
   team_id: your-linear-team-id
 obsidian:
   folder: Projects/Atlas
+ads:
+  customer_id: 123-456-7890
+  login_customer_id: 987-654-3210
 ```
 
 Associations are optional; omitted GitHub/Linear/Obsidian sections default to null values.
+The optional `ads` section holds only two IDs: the Google Ads customer ID and the
+optional login (manager) customer ID. Each is written as 10 digits or as
+`123-456-7890`, and is stored as 10 digits. Google Ads holds everything else about
+the account. Because unknown fields are rejected, the installed `battuta-project`
+CLI must be updated before any project is linked with `battuta-project ads link`.
+When editing `project.yaml` by hand, quote a 10-digit customer ID (`"1234567890"`);
+unquoted, YAML reads it as a number and the strict model refuses it. The CLI writes a string.
 `obsidian.folder` is a POSIX path relative to the vault named by `OBSIDIAN_FOLDER`;
 `battuta-project obsidian bind` and `init --obsidian` reject hidden or escaping
 paths and any folder equal to, inside, or containing another project's folder.

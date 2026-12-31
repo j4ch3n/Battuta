@@ -5,12 +5,14 @@ import json
 from pathlib import Path
 import shlex
 
+from pydantic import ValidationError
+
 from . import memory, obsidian as vault, worktrees
 from . import checklist_items, checklist_review, checklist_unlock
 from .checklist_state import spec_folder
 from .explain import explain_project
 from .linear import LinearClient, require_linear_token
-from .models import LinearConfig, LinearResult, ObsidianResult, ProjectContext, ProjectList
+from .models import AdsConfig, AdsResult, LinearConfig, LinearResult, ObsidianResult, ProjectContext, ProjectList
 from .presentation import render
 from .registry import ProjectRegistry
 
@@ -226,6 +228,39 @@ def create(token: str, project_name: str, name: str, team_id: str):
             f"After fixing the local error, recover with:\n{recovery}"
         ) from error
     click.echo(render("linear.md.j2", LinearResult(operation="create", project=linked, remote=remote)))
+
+
+@main.group()
+def ads():
+    """Link a Google Ads customer account to a project; no Google API requests are made."""
+
+
+@ads.command("link")
+@click.argument("project_name")
+@click.argument("customer_id", callback=_trimmed)
+@click.option("--login-customer-id", callback=_trimmed, metavar="<id>", help="Manager (login) customer ID, if any.")
+def ads_link(project_name: str, customer_id: str, login_customer_id: str | None):
+    """Record the Google Ads customer ID (and optional login customer ID) in an explicit project."""
+    registry = ProjectRegistry()
+    try:
+        ads = AdsConfig(customer_id=customer_id, login_customer_id=login_customer_id)
+    except ValidationError as error:
+        raise click.ClickException("; ".join(item["msg"].removeprefix("Value error, ") for item in error.errors())) from error
+    project = registry.link_ads(registry.load(project_name), ads)
+    click.echo(render("ads.md.j2", AdsResult(project=project.name, ads=project.config.ads)))
+
+
+@ads.command("show")
+@click.argument("project_name")
+@click.option("--json", "as_json", is_flag=True, help="Return the link as JSON.")
+def ads_show(project_name: str, as_json: bool):
+    """Print the project's Google Ads link from local configuration."""
+    project = ProjectRegistry().load(project_name)
+    result = AdsResult(project=project.name, ads=project.config.ads)
+    if as_json:
+        click.echo(json.dumps(result.model_dump(mode="json"), ensure_ascii=False))
+        return
+    click.echo(render("ads.md.j2", result))
 
 
 @main.group()

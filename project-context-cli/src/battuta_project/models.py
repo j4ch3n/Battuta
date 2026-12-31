@@ -39,11 +39,31 @@ class ObsidianConfig(Model):
     folder: Text | None = None  # POSIX path relative to OBSIDIAN_FOLDER
 
 
+class AdsConfig(Model):
+    customer_id: Text
+    login_customer_id: Text | None = None
+
+    @field_validator("customer_id", "login_customer_id", mode="before")
+    @classmethod
+    def ads_customer_id(cls, value):
+        if not isinstance(value, str):
+            return value  # None (unset login ID) or a non-string left to strict validation
+        stripped = value.strip()
+        if re.fullmatch(r"[0-9]{3}-[0-9]{3}-[0-9]{4}", stripped):
+            return stripped.replace("-", "")
+        if re.fullmatch(r"[0-9]{10}", stripped):
+            return stripped
+        raise ValueError(
+            f"Google Ads customer ID must be 10 digits, optionally written as 123-456-7890 (got {value!r})"
+        )
+
+
 class ProjectConfig(Model):
     version: Literal[1] = 1
     linear: LinearConfig = Field(default_factory=LinearConfig)
     github: GithubConfig = Field(default_factory=GithubConfig)
     obsidian: ObsidianConfig = Field(default_factory=ObsidianConfig)
+    ads: AdsConfig | None = None
 
     @field_validator("version", mode="before")
     @classmethod
@@ -97,6 +117,11 @@ class LinearResult(Model):
     remote: LinearProject | None = None
 
 
+class AdsResult(Model):
+    project: str
+    ads: AdsConfig | None = None
+
+
 class ObsidianNote(Model):
     path: str
     type: str | None = None
@@ -131,6 +156,8 @@ class Explanation(Model):
     overview: str
     repository_url: str | None = None
     linear_project_url: str | None = None
+    ads_customer_id: str | None = None
+    ads_login_customer_id: str | None = None
     readme: str | None
     agents: str | None
     sub_readmes: list[str]
