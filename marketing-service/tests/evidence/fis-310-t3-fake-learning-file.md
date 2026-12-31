@@ -33,4 +33,4 @@ missing: no research was done in this fake run, so there are no source links.
 
 ## Owner's decision
 
-missing: no owner reply yet (fake run).
+Intentionally empty: the owner fills this in afterwards (fake run).
