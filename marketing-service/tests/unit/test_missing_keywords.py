@@ -7,7 +7,7 @@ does not hold. Fake client only: no account, network or spend.
 import pytest
 from fakes import campaign
 
-from battuta_marketing import changes, tools
+from battuta_marketing import tools
 
 pytestmark = pytest.mark.usefixtures("no_sockets")
 
@@ -166,19 +166,14 @@ def created_negative_texts(account) -> list[str]:
     return [row.campaign_criterion.keyword.text for kind, row in account.created if kind == "campaign_criterion"]
 
 
-def restart() -> None:
-    """A fresh process: the in-memory unclear record is empty. Google, the fake client, keeps what it holds."""
-    changes._UNCLEAR.clear()
-
-
-def test_a_repeat_in_a_fresh_process_adds_nothing_for_a_negative_keyword_google_already_holds(account):
+def test_a_repeat_in_a_fresh_process_adds_nothing_for_a_negative_keyword_google_already_holds(account, fresh_process):
     """A lost negative add reached Google. Its repeat in a fresh process reads the campaign first and finds the keyword,
     so nothing is drafted or applied again."""
     account.lose_response_after_apply = True
     first = tools.call_tool("ads_add_negative_keywords", negatives_request(["free"]))
     account.lose_response_after_apply = False
     assert first["status"] != "CHANGED"
-    restart()
+    fresh_process()
     calls_before = len(account.calls)
 
     second = tools.call_tool("ads_add_negative_keywords", negatives_request(["free"]))
@@ -191,9 +186,9 @@ def test_a_repeat_in_a_fresh_process_adds_nothing_for_a_negative_keyword_google_
     assert created_negative_texts(account) == ["free"]
 
 
-def test_a_fresh_process_adds_only_the_negative_keywords_google_does_not_hold(account):
+def test_a_fresh_process_adds_only_the_negative_keywords_google_does_not_hold(account, fresh_process):
     tools.call_tool("ads_add_negative_keywords", negatives_request(["free"]))
-    restart()
+    fresh_process()
 
     result = tools.call_tool("ads_add_negative_keywords", negatives_request(["free", "cheap"]))
 

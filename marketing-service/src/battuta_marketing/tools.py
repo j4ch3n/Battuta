@@ -76,7 +76,8 @@ _TOOLS = (
             "Preview a paused Google Ads Search campaign with a total budget and an end date 3 to 90 days after "
             "its start date. Validates the request, dry-runs it with Google, and creates nothing. Returns a "
             "plan_id and the preview for the owner. A request without a total budget, start date or end date "
-            "is refused."
+            "is refused. A campaign of that name that is not removed is already in the account: it is returned "
+            "instead, with its settings not compared with the request, and nothing is created."
         ),
         input_schema=_schema(
             {
@@ -96,8 +97,9 @@ _TOOLS = (
         description=(
             "Create the campaign previewed by ads_create_search_campaign, in Google Ads, paused. This is a live "
             "change that spends money: it needs the owner's yes in chat. Pass owner_confirmed true only after "
-            "that yes. Refused unless the plan_id is pending and its dry run passed. The result is read back from "
-            "Google."
+            "that yes. Refused unless the plan_id is pending and its dry run passed. A campaign of that name that is "
+            "not removed, if already in the account, is returned instead and nothing is created. The result is read "
+            "back from Google."
         ),
         input_schema=_schema(
             {"plan_id": {"type": "string", "minLength": 1}, "owner_confirmed": {"type": "boolean"}},

@@ -12,6 +12,8 @@ from pathlib import Path
 import pytest
 from adloop.ads.currency import to_micros
 from adloop.ads.write import confirm_and_apply
+from adloop.safety.preview import get_plan
+from fakes import campaign
 
 from battuta_marketing import campaigns, tools
 from battuta_marketing.accounts import config_for
@@ -114,7 +116,7 @@ def test_end_date_at_either_edge_of_the_window_is_previewed(days, fake_google):
     result = create(arguments(end_date=end_after(days)))
 
     assert result["status"] == "READY_TO_APPLY"
-    assert fake_google.calls == ["validate"]
+    assert fake_google.calls == ["search", "validate"]
 
 
 def test_create_previews_the_whole_campaign_and_creates_nothing(fake_google):
@@ -134,7 +136,7 @@ def test_create_previews_the_whole_campaign_and_creates_nothing(fake_google):
         "language": {"language_id": ENGLISH, "name": "English"},
         "ad_group_name": CAMPAIGN_NAME,
     }
-    assert fake_google.calls == ["validate"]
+    assert fake_google.calls == ["search", "validate"]
     assert fake_google.campaigns == []
     assert fake_google.created == []
 
@@ -152,7 +154,7 @@ def test_dry_run_rejection_stops_before_any_change(fake_google):
     result = create(arguments())
 
     assert result["status"] == "DRY_RUN_FAILED"
-    assert fake_google.calls == ["validate"]
+    assert fake_google.calls == ["search", "validate"]
     assert fake_google.campaigns == []
 
 
@@ -175,7 +177,7 @@ def test_apply_is_refused_without_the_owner_yes_or_a_pending_plan(refused, fake_
     with pytest.raises(ValueError):
         apply(refused(plan_id))
 
-    assert fake_google.calls == ["validate"]
+    assert fake_google.calls == ["search", "validate"]
     assert fake_google.campaigns == []
 
 
@@ -206,7 +208,7 @@ def test_apply_creates_reads_back_and_writes_the_audit_log_after_the_dry_run(fak
 
     result = apply({"plan_id": plan_id, "owner_confirmed": True})
 
-    assert fake_google.calls == ["validate", "apply", "search", "search", "search"]
+    assert fake_google.calls == ["search", "validate", "search", "apply", "search", "search", "search"]
     assert result["status"] == "CREATED"
     assert result["matches_request"] is True
     [campaign] = fake_google.campaigns
@@ -252,7 +254,7 @@ def test_apply_creates_the_ad_group_in_the_same_atomic_mutate_and_returns_its_id
 
     [campaign] = fake_google.campaigns
     [ad_group] = created(fake_google, "ad_group")
-    assert fake_google.calls[:2] == ["validate", "apply"]
+    assert fake_google.calls[:4] == ["search", "validate", "search", "apply"]
     assert result["ad_group_id"] == ad_group.ad_group.id
     assert ad_group.ad_group.campaign == campaign_resource(campaign["id"])
     assert ad_group.ad_group.name == CAMPAIGN_NAME
@@ -287,7 +289,7 @@ def test_a_plan_is_applied_once(fake_google):
     with pytest.raises(ValueError):
         apply({"plan_id": plan_id, "owner_confirmed": True})
 
-    assert fake_google.calls == ["validate", "apply", "search", "search", "search"]
+    assert fake_google.calls == ["search", "validate", "search", "apply", "search", "search", "search"]
     assert len(fake_google.campaigns) == 1
 
 
@@ -298,7 +300,7 @@ def test_unclear_outcome_is_read_from_google_by_name_and_not_retried(fake_google
     result = apply({"plan_id": plan_id, "owner_confirmed": True})
 
     assert result["status"] == "UNKNOWN_OUTCOME"
-    assert fake_google.calls == ["validate", "apply", "search"]
+    assert fake_google.calls == ["search", "validate", "search", "apply", "search"]
     [campaign] = fake_google.campaigns
     assert [found["id"] for found in result["google_read"]["campaigns"]] == [campaign["id"]]
     assert fake_google.searches[-1][1].endswith("campaign.name = 'Water purifier - UK'")
@@ -306,4 +308,57 @@ def test_unclear_outcome_is_read_from_google_by_name_and_not_retried(fake_google
     with pytest.raises(ValueError):
         apply({"plan_id": plan_id, "owner_confirmed": True})
 
-    assert fake_google.calls == ["validate", "apply", "search"]
+    assert fake_google.calls == ["search", "validate", "search", "apply", "search"]
+
+
+@pytest.mark.parametrize("status", ["ENABLED", "PAUSED"])
+def test_a_preview_returns_the_existing_campaign_of_the_same_name_and_creates_nothing(status, fake_google):
+    fake_google.campaigns = [campaign(7, CAMPAIGN_NAME, status)]
+
+    result = create(arguments())
+
+    assert result["status"] == "ALREADY_IN_PLACE"
+    assert result["google_read"] == {"campaigns": [{"id": 7, "name": CAMPAIGN_NAME, "status": status}]}
+    assert "plan_id" not in result
+    assert "matches_request" not in result
+    assert fake_google.calls == ["search"]
+    assert fake_google.campaigns == [campaign(7, CAMPAIGN_NAME, status)]
+
+
+def test_a_removed_campaign_of_the_same_name_does_not_block_the_create(fake_google):
+    fake_google.campaigns = [campaign(7, CAMPAIGN_NAME, "REMOVED")]
+
+    result = create_and_apply()
+
+    assert result["status"] == "CREATED"
+    assert [found["status"] for found in fake_google.campaigns] == ["REMOVED", "PAUSED"]
+
+
+def test_a_campaign_of_the_same_name_that_appears_after_the_preview_is_returned_and_not_created(fake_google):
+    plan_id = create(arguments())["plan_id"]
+    fake_google.campaigns = [campaign(7, CAMPAIGN_NAME, "ENABLED")]
+    calls_before = len(fake_google.calls)
+
+    result = apply({"plan_id": plan_id, "owner_confirmed": True})
+
+    assert result["status"] == "ALREADY_IN_PLACE"
+    assert result["google_read"] == {"campaigns": [{"id": 7, "name": CAMPAIGN_NAME, "status": "ENABLED"}]}
+    assert "matches_request" not in result
+    assert fake_google.calls[calls_before:] == ["search"]
+    assert get_plan(plan_id) is None
+
+
+@pytest.mark.parametrize("step", ["preview", "apply"])
+def test_a_name_lookup_that_fails_raises_before_anything_is_created(step, fake_google):
+    plan_id = create(arguments())["plan_id"] if step == "apply" else None
+    calls_before = len(fake_google.calls)
+    fake_google.error = RuntimeError("UNAVAILABLE: Google did not answer the search")
+
+    with pytest.raises(RuntimeError):
+        if step == "preview":
+            create(arguments())
+        else:
+            apply({"plan_id": plan_id, "owner_confirmed": True})
+
+    assert fake_google.calls[calls_before:] == ["search"]
+    assert fake_google.campaigns == []

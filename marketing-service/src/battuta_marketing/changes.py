@@ -9,12 +9,10 @@ An enable reads the whole campaign, and an ad or keyword add reads its ad group,
 is returned with the content the change would make. Without the owner's yes (owner_confirmed absent or false), that is
 all it does: a preview, with no dry run and no write. An enable applies each item in order (the campaign, its paused ad
 groups, its paused ads), each dry-run and read back on its own. Nothing is retried here. When an apply does not
-complete, its plan is retired, the request is recorded as unclear, and Google is read so the caller sees what Google
-holds. A repeat of an unclear enable, pause or budget request reads Google first and applies only when that read shows
-the change absent.
+complete, its plan is retired and Google is read so the caller sees what Google holds.
 
-An ad, keyword or negative keyword add keeps no record. Each add reads its ad group or campaign first, so a repeat reads
-Google and decides from that read: an identical ad already in the group, or every requested keyword already in it, is
+No call keeps state between requests. A repeat is decided by what Google holds, not by process memory. Each add reads
+its ad group or campaign first: an identical ad already in the group, or every requested keyword already in it, is
 reported as ALREADY_IN_PLACE. An add reports the requested keywords (or negative keywords) that are missing and drafts
 only those.
 
@@ -22,7 +20,6 @@ A read that fails after an apply is returned with its error, never as a bare exc
 apply completed, UNCLEAR when the apply did not confirm the change and the outcome is unknown.
 """
 
-import json
 from collections.abc import Callable
 from typing import Any
 
@@ -89,11 +86,6 @@ _READ_NEGATIVES = (
     "campaign_criterion.keyword.match_type FROM campaign_criterion WHERE campaign.id = {campaign_id}"
 )
 
-_UNCLEAR: set[str] = set()
-"""Keys of enable, pause and budget requests whose last apply did not complete. Kept in memory: a restart forgets them.
-Ad, keyword and negative keyword adds keep no record; each reads its ad group or campaign first."""
-
-_ALREADY_MESSAGE = "A read of Google ran first and shows the change is already in place. Nothing was applied."
 _NEGATIVES_ALREADY_MESSAGE = (
     "A read of Google ran first and shows every requested negative keyword in this campaign. Nothing was drafted or "
     "applied."
@@ -120,42 +112,8 @@ def _context(arguments: dict[str, Any]) -> tuple[str, AdLoopConfig]:
     return customer_id, config_for(customer_id, login_customer_id(arguments), live_safety())
 
 
-def _request_key(name: str, **values: Any) -> str:
-    """One request, identified by its tool and its normalised values. The caller passes validated values only."""
-    return json.dumps([name, values], sort_keys=True, default=str)
-
-
-def _already(found: Any, message: str = _ALREADY_MESSAGE) -> dict[str, Any]:
+def _already(found: Any, message: str) -> dict[str, Any]:
     return {"status": "ALREADY_IN_PLACE", "google_read": found, "message": message}
-
-
-def _recheck(
-    key: str, read_google: Callable[[], Any], present: Callable[[Any], bool | None] | None
-) -> dict[str, Any] | None:
-    """Before a repeat of a request whose last apply did not complete, read Google first.
-
-    Returns the result to hand back, or None when the change is absent and the caller may draft and apply it. Only a
-    read that shows the change present or absent clears the record. present is None when the read cannot show the
-    change at all; then the record stays and nothing is applied.
-    """
-    if key not in _UNCLEAR:
-        return None
-    found = read_google()
-    state = present(found) if present is not None else None
-    if state is False:
-        _UNCLEAR.discard(key)
-        return None
-    if state is True:
-        _UNCLEAR.discard(key)
-        return _already(found)
-    return {
-        "status": "UNCLEAR_READ",
-        "google_read": found,
-        "message": (
-            "A read of Google ran first. Nothing was drafted or applied. The earlier outcome is still unclear, so this "
-            "request stays blocked until a read shows the change present or absent."
-        ),
-    }
 
 
 def _unconfirmed_status(applied: dict[str, Any]) -> str:
@@ -179,7 +137,6 @@ def _unconfirmed_message(status: str, read_error: str | None) -> str:
 
 def _execute(
     config: AdLoopConfig,
-    key: str | None,
     plan_id: str,
     read_state: Callable[[dict[str, Any] | None], Any],
     matches: Callable[[Any], bool],
@@ -187,8 +144,7 @@ def _execute(
     """Dry-run the plan, apply it only if that dry run passed, then read the change back from Google.
 
     An apply that completes is read back, and a read that fails then is APPLIED_NOT_READ_BACK. If the apply does not
-    complete, the plan is retired, the request is recorded as unclear when it has a key, and Google is read before
-    anything else happens. read_state receives the applied result, or None when the apply did not complete, and then
+    complete, the plan is retired and Google is read before anything else happens. read_state receives the applied result, or None when the apply did not complete, and then
     reads everything the change could have touched.
     """
     checked = confirm_and_apply(config, plan_id=plan_id, dry_run=True)
@@ -213,8 +169,6 @@ def _execute(
             "matches_request": matches(found),
         }
     remove_plan(plan_id)
-    if key is not None:
-        _UNCLEAR.add(key)
     google_read, read_error = read_or_error(lambda: read_state(None))
     status = unclear_if_unread(_unconfirmed_status(applied), read_error)
     return {
@@ -229,7 +183,6 @@ def _execute(
 
 def _drafted(
     config: AdLoopConfig,
-    key: str | None,
     draft: dict[str, Any],
     read_back: Callable[[dict[str, Any] | None], Any],
     matches: Callable[[Any], bool],
@@ -237,7 +190,7 @@ def _drafted(
     """A draft AdLoop refused is returned as it is; an accepted draft goes on to execute."""
     if "plan_id" not in draft:
         return draft
-    return _execute(config, key, draft["plan_id"], read_back, matches)
+    return _execute(config, draft["plan_id"], read_back, matches)
 
 
 def _with_read_and_content(before: Any, draft: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
@@ -284,16 +237,9 @@ def _read_campaign(config: AdLoopConfig, customer_id: str, campaign_id: str) -> 
     return {"id": row["campaign.id"], "name": row["campaign.name"], "status": row["campaign.status"]}
 
 
-def _campaign_status(arguments: dict[str, Any], name: str, target: str) -> dict[str, Any]:
+def _campaign_status(arguments: dict[str, Any], target: str) -> dict[str, Any]:
     customer_id, config = _context(arguments)
     campaign_id = entity_id(arguments.get("campaign_id"), "campaign_id")
-    key = _request_key(
-        name,
-        customer_id=customer_id,
-        login_customer_id=login_customer_id(arguments),
-        campaign_id=campaign_id,
-        target=target,
-    )
 
     def read() -> dict[str, Any] | None:
         return _read_campaign(config, customer_id, campaign_id)
@@ -301,11 +247,8 @@ def _campaign_status(arguments: dict[str, Any], name: str, target: str) -> dict[
     def is_target(found: dict[str, Any] | None) -> bool:
         return found is not None and found["status"] == target
 
-    early = _recheck(key, read, is_target)
-    if early is not None:
-        return early
     draft = pause_entity(config, customer_id=customer_id, entity_type="campaign", entity_id=campaign_id)
-    return _drafted(config, key, draft, lambda _: read(), is_target)
+    return _drafted(config, draft, lambda _: read(), is_target)
 
 
 def _read_whole_campaign(config: AdLoopConfig, customer_id: str, campaign_id: str) -> dict[str, Any] | None:
@@ -357,15 +300,12 @@ def _last_part(resource: str) -> str:
     return resource.rsplit("/", 1)[-1]
 
 
-def _enable_complete(found: dict[str, Any] | None) -> bool | None:
-    """True when the campaign is ENABLED and nothing the enable turns on is still PAUSED. None when the read holds no
-    campaign, so the read cannot show it."""
-    if found is None:
-        return None
-    return found["status"] == "ENABLED" and not _enable_steps(found)
+def _enable_complete(found: dict[str, Any] | None) -> bool:
+    """True when the campaign is ENABLED and nothing the enable turns on is still PAUSED."""
+    return found is not None and found["status"] == "ENABLED" and not _enable_steps(found)
 
 
-def _enable_step(config: AdLoopConfig, customer_id: str, key: str, step: dict[str, Any]) -> dict[str, Any]:
+def _enable_step(config: AdLoopConfig, customer_id: str, step: dict[str, Any]) -> dict[str, Any]:
     """Dry-run, apply and read back one item of the enable. Its read back is the item's own status in Google."""
     kind, item = step["entity_type"], step["entity_id"]
     if kind == "ad":
@@ -387,7 +327,7 @@ def _enable_step(config: AdLoopConfig, customer_id: str, key: str, step: dict[st
             return found is not None and found["status"] == "ENABLED"
 
     draft = enable_entity(config, customer_id=customer_id, entity_type=kind, entity_id=item)
-    return _drafted(config, key, draft, read_state, matches)
+    return _drafted(config, draft, read_state, matches)
 
 
 def _stopped(
@@ -414,16 +354,15 @@ def _stopped(
 
 
 def _enable_all(
-    config: AdLoopConfig, customer_id: str, key: str, before: dict[str, Any], steps: list[dict[str, Any]]
+    config: AdLoopConfig, customer_id: str, before: dict[str, Any], steps: list[dict[str, Any]]
 ) -> dict[str, Any]:
     """Enables each step in order. The first step that does not complete stops the sequence."""
     done: list[dict[str, Any]] = []
     for step in steps:
-        result = _enable_step(config, customer_id, key, step)
+        result = _enable_step(config, customer_id, step)
         if result.get("status") != "CHANGED":
             return _stopped(config, customer_id, before, done, step, result)
         if result["matches_request"] is not True:
-            _UNCLEAR.add(key)
             unclear = {
                 **result,
                 "status": "UNCLEAR",
@@ -448,7 +387,7 @@ def _enable_all(
         "steps": done,
         "google_before": before,
         "read_back": after,
-        "matches_request": _enable_complete(after) is True,
+        "matches_request": _enable_complete(after),
     }
 
 
@@ -458,18 +397,7 @@ def enable_campaign(arguments: dict[str, Any]) -> dict[str, Any]:
     owner_yes = _owner_yes(arguments)
     customer_id, config = _context(arguments)
     campaign_id = entity_id(arguments.get("campaign_id"), "campaign_id")
-    key = _request_key(
-        "ads_enable_campaign",
-        customer_id=customer_id,
-        login_customer_id=login_customer_id(arguments),
-        campaign_id=campaign_id,
-        target="ENABLED",
-    )
     before = _read_whole_campaign(config, customer_id, campaign_id)
-    if owner_yes:
-        early = _recheck(key, lambda: before, _enable_complete)
-        if early is not None:
-            return early
     if before is None:
         raise ValueError("no campaign with this campaign_id in the account")
     if before["status"] == "REMOVED":
@@ -492,12 +420,12 @@ def enable_campaign(arguments: dict[str, Any]) -> dict[str, Any]:
             "read_back": before,
             "message": "Nothing is PAUSED in the campaign, so nothing was applied.",
         }
-    return _enable_all(config, customer_id, key, before, steps)
+    return _enable_all(config, customer_id, before, steps)
 
 
 def pause_campaign(arguments: dict[str, Any]) -> dict[str, Any]:
     reject_unknown_fields(arguments, _CAMPAIGN_FIELDS)
-    return _campaign_status(arguments, "ads_pause_campaign", "PAUSED")
+    return _campaign_status(arguments, "PAUSED")
 
 
 def _read_campaign_budget(config: AdLoopConfig, customer_id: str, campaign_id: str) -> dict[str, Any] | None:
@@ -520,13 +448,6 @@ def raise_total_budget(arguments: dict[str, Any]) -> dict[str, Any]:
     customer_id, config = _context(arguments)
     campaign_id = entity_id(arguments.get("campaign_id"), "campaign_id")
     total = parse_total_budget(arguments.get("total_budget"))
-    key = _request_key(
-        "ads_raise_total_budget",
-        customer_id=customer_id,
-        login_customer_id=login_customer_id(arguments),
-        campaign_id=campaign_id,
-        total_budget=total,
-    )
 
     def read() -> dict[str, Any] | None:
         return _read_campaign_budget(config, customer_id, campaign_id)
@@ -534,9 +455,6 @@ def raise_total_budget(arguments: dict[str, Any]) -> dict[str, Any]:
     def is_total(found: dict[str, Any] | None) -> bool:
         return found is not None and found["total_budget_micros"] == to_micros(total)
 
-    early = _recheck(key, read, is_total)
-    if early is not None:
-        return early
     current = read()
     if current is None:
         raise ValueError("no campaign with this campaign_id in the account")
@@ -560,7 +478,7 @@ def raise_total_budget(arguments: dict[str, Any]) -> dict[str, Any]:
         apply_only_payload={"login_customer_id": login_customer_id(arguments)},
     )
     store_plan(plan)
-    return _execute(config, key, plan.plan_id, lambda _: read(), is_total)
+    return _execute(config, plan.plan_id, lambda _: read(), is_total)
 
 
 def _update_budget(client: Any, plan: ChangePlan) -> str:
@@ -689,7 +607,7 @@ def add_ads(arguments: dict[str, Any]) -> dict[str, Any]:
     def matches(found: list[dict[str, Any]]) -> bool:
         return len(found) == 1 and found[0]["status"] == "PAUSED" and _is_same_ad(found[0], content)
 
-    return _with_read_and_content(before, draft, _drafted(config, None, draft, read_back, matches))
+    return _with_read_and_content(before, draft, _drafted(config, draft, read_back, matches))
 
 
 def _read_keywords(
@@ -746,7 +664,7 @@ def add_keywords(arguments: dict[str, Any]) -> dict[str, Any]:
     def matches(found: list[dict]) -> bool:
         return sorted((row["text"], row["match_type"]) for row in found) == requested
 
-    result = _drafted(config, None, draft, read_back, matches)
+    result = _drafted(config, draft, read_back, matches)
     return {**_with_read_and_content(before, draft, result), "missing_keywords": report}
 
 
@@ -775,7 +693,7 @@ def add_negative_keywords(arguments: dict[str, Any]) -> dict[str, Any]:
     match_type = str(arguments.get("match_type", "EXACT")).upper()
     keywords = arguments["keywords"]
 
-    # Read before drafting, every time: a repeat in a fresh process reads Google too, so no in-memory record decides.
+    # Read before drafting, every time: Google, not process memory, decides a repeat.
     before = _read_negatives(config, customer_id, campaign_id, None)
     present = {(row["text"], row["match_type"]) for row in before if row["negative"]}
     missing_keywords = [text for text in keywords if (text, match_type) not in present]
@@ -797,5 +715,5 @@ def add_negative_keywords(arguments: dict[str, Any]) -> dict[str, Any]:
             (row["text"], row["match_type"]) for row in found
         ) == requested
 
-    result = _drafted(config, None, draft, read_back, matches)
+    result = _drafted(config, draft, read_back, matches)
     return {**_with_read_and_content(before, draft, result), "missing_keywords": report}

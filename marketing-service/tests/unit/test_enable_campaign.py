@@ -76,13 +76,6 @@ def statuses(read: dict) -> dict:
     }
 
 
-@pytest.fixture(autouse=True)
-def no_unclear_records():
-    changes._UNCLEAR.clear()
-    yield
-    changes._UNCLEAR.clear()
-
-
 @pytest.fixture
 def account(fake_google):
     """A paused campaign with a location, a language and nothing else. Each test adds the ad groups and ads it needs."""
@@ -260,7 +253,6 @@ def test_a_lost_apply_stops_the_sequence_and_a_repeat_reads_first_then_enables_t
 
     assert first["status"] != "CHANGED"
     assert account.calls.count("apply") == 1
-    assert changes._UNCLEAR
     assert first["google_read"]["status"] == "ENABLED"
     assert first["google_read"]["ad_groups"][0]["status"] == "PAUSED"
 
@@ -271,17 +263,22 @@ def test_a_lost_apply_stops_the_sequence_and_a_repeat_reads_first_then_enables_t
     assert second["status"] == "CHANGED"
     assert second["matches_request"] is True
     assert account.calls.count("apply") == 3
-    assert changes._UNCLEAR == set()
 
 
-def test_a_read_after_an_apply_that_finds_nothing_is_unclear_and_stops(account, monkeypatch):
+def test_a_read_after_an_apply_that_finds_nothing_is_unclear_and_stops(account, drafted, monkeypatch):
     add_ad_group(account, 555, "PAUSED")
     add_ad(account, 555, 9001, "PAUSED")
+    real_read_ad_group = changes._read_ad_group
     monkeypatch.setattr(changes, "_read_ad_group", lambda *args: None)
 
     result = tools.call_tool("ads_enable_campaign", yes())
 
     assert result["status"] == "UNCLEAR"
     assert account.calls.count("apply") == 2
-    assert changes._UNCLEAR
     assert result["google_read"] is not None
+
+    monkeypatch.setattr(changes, "_read_ad_group", real_read_ad_group)
+    repeat = tools.call_tool("ads_enable_campaign", yes())
+
+    assert repeat["status"] == "CHANGED"
+    assert drafted == [("campaign", "1"), ("ad_group", "555"), ("ad", "555~9001")]

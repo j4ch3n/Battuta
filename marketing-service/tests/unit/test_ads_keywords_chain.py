@@ -43,7 +43,7 @@ def create_campaign(account) -> int:
         "ads_create_search_campaign",
         {
             "customer_id": ADS_ID,
-            "campaign_name": "Water purifier - UK",
+            "campaign_name": "Water filters - UK",
             "total_budget": 300,
             "start_date": "2027-01-10",
             "end_date": "2027-02-09",

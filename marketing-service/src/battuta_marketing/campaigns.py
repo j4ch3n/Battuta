@@ -7,9 +7,11 @@ goes through AdLoop's plan store, validate-only dry run, two-phase apply and aud
 The create is one atomic mutate: a total-budget budget, a paused Search campaign that bids Maximise clicks
 (TARGET_SPEND) with a maximum cost per click, its location and language criteria, and an ad group.
 
-Creating a campaign is two steps. Previewing stores a plan and dry-runs it with Google, and creates
-nothing. Applying is the live change, and it needs the owner's yes in chat. Each apply is read back from
-Google. An unclear outcome is read from Google by campaign name and is never retried here.
+Creating a campaign is two steps. Previewing first looks up the name in Google: a campaign of that name that is
+not removed is returned instead, and its settings are not compared with the request. Otherwise previewing stores a
+plan and dry-runs it with Google, and creates nothing. Applying is the live change, and it needs the owner's yes in
+chat. Applying looks up the name again before it creates anything. Each apply is read back from Google. An unclear
+outcome is read from Google by campaign name and is never retried here.
 """
 
 import math
@@ -25,7 +27,7 @@ from adloop.ads.gaql import execute_query
 from adloop.ads.write import confirm_and_apply
 from adloop.config import AdLoopConfig, SafetyConfig
 from adloop.safety.extensions import register_plan_family
-from adloop.safety.preview import ChangePlan, get_plan, store_plan
+from adloop.safety.preview import ChangePlan, get_plan, remove_plan, store_plan
 
 from battuta_marketing.accounts import account_id, config_for, login_customer_id
 from battuta_marketing.outcomes import read_or_error, unclear_if_unread
@@ -402,10 +404,33 @@ def _find_by_name(config: AdLoopConfig, customer_id: str, name: str) -> list[dic
     ]
 
 
+def _already_in_place(config: AdLoopConfig, customer_id: str, name: str) -> dict[str, Any] | None:
+    """A campaign of this name that is not removed is already in the account, so a create would duplicate it. Returns it
+    with its id, name and status. Its settings are not compared with the request. None when there is no such campaign.
+    A failed lookup raises, so nothing is created then."""
+    campaigns = [found for found in _find_by_name(config, customer_id, name) if found["status"] != "REMOVED"]
+    if not campaigns:
+        return None
+    return {
+        "status": "ALREADY_IN_PLACE",
+        "google_read": {"campaigns": campaigns},
+        "message": (
+            "A campaign with this name is already in the account, so nothing was created. Its settings were not "
+            "compared with this request, so they may differ from what was asked. Show it to the owner before any "
+            "create with this name."
+        ),
+    }
+
+
 def create_search_campaign(arguments: dict[str, Any]) -> dict[str, Any]:
-    """Preview: validate, store a plan and dry-run it with Google. Creates nothing. Refusals raise ValueError."""
+    """Preview: looks up the name, then validates, stores a plan and dry-runs it with Google. Creates nothing. Refusals
+    raise ValueError. A campaign of the same name that is not removed is returned instead, with no plan."""
     request = parse_create_request(arguments)
     register()
+    config = config_for(request.customer_id, request.login_customer_id, live_safety())
+    existing = _already_in_place(config, request.customer_id, request.campaign_name)
+    if existing is not None:
+        return existing
     plan = _draft(request)
 
     checked = confirm_and_apply(_plan_config(plan), plan_id=plan.plan_id, dry_run=True)
@@ -424,7 +449,8 @@ def create_search_campaign(arguments: dict[str, Any]) -> dict[str, Any]:
 
 
 def apply_search_campaign(arguments: dict[str, Any]) -> dict[str, Any]:
-    """Live: creates the previewed campaign and its ad group. Refuses unless the owner confirmed, the plan exists and its dry run passed."""
+    """Live: creates the previewed campaign and its ad group. Refuses unless the owner confirmed, the plan exists and
+    its dry run passed. A campaign of the same name that is not removed, found first, is returned instead."""
     unknown = sorted(set(arguments) - _APPLY_FIELDS)
     if unknown:
         raise ValueError(f"{', '.join(unknown)}: not a field of this request, refused rather than dropped")
@@ -438,6 +464,10 @@ def apply_search_campaign(arguments: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("the dry run for this plan has not passed: preview it again before applying")
     register()
     config = _plan_config(plan)
+    existing = _already_in_place(config, plan.customer_id, plan.changes["campaign_name"])
+    if existing is not None:
+        remove_plan(plan.plan_id)
+        return existing
 
     applied = confirm_and_apply(config, plan_id=plan.plan_id, dry_run=False)
     if applied["status"] == "APPLIED":

@@ -6,7 +6,7 @@ network or spend.
 import pytest
 from fakes import campaign
 
-from battuta_marketing import changes, tools
+from battuta_marketing import tools
 
 pytestmark = pytest.mark.usefixtures("no_sockets")
 
@@ -38,7 +38,7 @@ REQUESTS = {
 }
 CREATE = {
     "customer_id": ADS_ID,
-    "campaign_name": "Water purifier - UK",
+    "campaign_name": "Water filters - UK",
     "total_budget": 300,
     "start_date": "2027-01-10",
     "end_date": "2027-02-09",
@@ -50,15 +50,6 @@ CREATE = {
 def reachable_landing_pages(monkeypatch):
     """AdLoop checks landing pages over HTTP. No page is fetched in tests."""
     monkeypatch.setattr("adloop.ads.write._validate_urls", lambda urls: ({}, {}))
-
-
-@pytest.fixture(autouse=True)
-def no_unclear_records():
-    """The unclear-outcome record is kept in memory for enable, pause, budget and negative keywords. Each test starts
-    without one, so an exact check of the record is about this test alone."""
-    changes._UNCLEAR.clear()
-    yield
-    changes._UNCLEAR.clear()
 
 
 @pytest.fixture
@@ -130,14 +121,13 @@ def test_a_lost_campaign_create_whose_read_also_fails_is_unclear(account):
     assert account.calls.count("apply") == 1
 
 
-def test_a_lost_keyword_add_keeps_no_record_and_its_repeat_reads_google_first(account):
-    """An ad or keyword add has no in-memory record. Its repeat reads the ad group first and finds the keyword."""
+def test_a_lost_keyword_add_repeat_reads_google_first(account):
+    """Its repeat reads the ad group first and finds the keyword."""
     account.lose_response_after_apply = True
     first = tools.call_tool("ads_add_keywords", {**request("ads_add_keywords")})
     account.lose_response_after_apply = False
 
     assert first["status"] != "CHANGED"
-    assert changes._UNCLEAR == set()
     calls_before = len(account.calls)
 
     second = tools.call_tool("ads_add_keywords", request("ads_add_keywords"))
