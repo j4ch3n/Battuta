@@ -14,6 +14,7 @@ import urllib.request
 from datetime import date
 
 from battuta_marketing import settings
+from battuta_marketing.results import LandingSignUps, Status
 
 ALL_TIME = "all time (no start date given)"
 
@@ -35,21 +36,21 @@ class _SameHostRedirects(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def read_sign_ups(start_date: date | None) -> dict:
+def read_sign_ups(start_date: date | None) -> LandingSignUps:
     """The landing page's sign-up count, for all time or from start_date. A failed read is returned, not raised."""
     window = ALL_TIME if start_date is None else f"from {start_date.isoformat()}"
     limits = settings.load()
     address = limits.landing_page_address
     if not address:
-        return {
-            "status": "NOT_CONFIGURED",
-            "sign_ups": None,
-            "window": window,
-            "message": (
+        return LandingSignUps(
+            status=Status.NOT_CONFIGURED,
+            sign_ups=None,
+            window=window,
+            message=(
                 f"{settings.LANDING_PAGE_VARIABLE} is not set, so the landing page's sign-up count was not read. Google's "
                 "conversions are not used in its place."
             ),
-        }
+        )
     if urllib.parse.urlsplit(address).scheme != "https":
         return _unreadable(window, "the address is not HTTPS")
     if start_date is not None:
@@ -69,12 +70,12 @@ def read_sign_ups(start_date: date | None) -> dict:
         return _unreadable(window, type(error).__name__)
     except http.client.HTTPException as error:
         return _unreadable(window, type(error).__name__)
-    return {
-        "status": "READ",
-        "sign_ups": count,
-        "window": window,
-        "message": "The landing page's own count of sign-ups. It is not Google's conversions.",
-    }
+    return LandingSignUps(
+        status=Status.READ,
+        sign_ups=count,
+        window=window,
+        message="The landing page's own count of sign-ups. It is not Google's conversions.",
+    )
 
 
 def _count(body: bytes) -> int:
@@ -88,14 +89,14 @@ def _count(body: bytes) -> int:
     return count
 
 
-def _unreadable(window: str, read_error: str) -> dict:
-    return {
-        "status": "UNREADABLE",
-        "sign_ups": None,
-        "window": window,
-        "read_error": read_error,
-        "message": (
+def _unreadable(window: str, read_error: str) -> LandingSignUps:
+    return LandingSignUps(
+        status=Status.UNREADABLE,
+        sign_ups=None,
+        window=window,
+        read_error=read_error,
+        message=(
             "The landing page's sign-up count could not be read, so it is not known. Google's conversions are not used "
             "in its place."
         ),
-    }
+    )

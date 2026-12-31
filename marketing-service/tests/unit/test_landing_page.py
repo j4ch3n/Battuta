@@ -19,12 +19,17 @@ from battuta_marketing import landing
 pytestmark = pytest.mark.usefixtures("no_sockets")
 
 
+def _read_sign_ups(start_date):
+    """The JSON the tools return for the landing count, which is what these tests check."""
+    return landing.read_sign_ups(start_date).model_dump(mode="json", exclude_unset=True)
+
+
 @pytest.mark.parametrize("count", [7, 0])
 def test_a_count_is_read_from_the_configured_address_with_no_token(count, landing_address, landing_page, fake_google):
     landing_page.body = json.dumps({"count": count}).encode()
     fake_google.rows = [campaign_row(1, "Water purifier - UK", "ENABLED", conversions=9.0)]
 
-    result = landing.read_sign_ups(None)
+    result = _read_sign_ups(None)
 
     assert result["status"] == "READ"
     assert result["sign_ups"] == count
@@ -39,7 +44,7 @@ def test_an_unset_or_blank_address_is_not_read(address, landing_page, fake_googl
     if address is not None:
         monkeypatch.setenv("BATTUTA_MARKETING_SIGN_UP_COUNT_URL", address)
 
-    result = landing.read_sign_ups(None)
+    result = _read_sign_ups(None)
 
     assert result["status"] == "NOT_CONFIGURED"
     assert result["sign_ups"] is None
@@ -68,7 +73,7 @@ def test_a_count_that_cannot_be_read_is_unreadable_with_no_count_and_no_address(
     if "body" in case:
         landing_page.body = case["body"]
 
-    result = landing.read_sign_ups(None)
+    result = _read_sign_ups(None)
 
     assert result["status"] == "UNREADABLE"
     assert result["sign_ups"] is None
@@ -92,7 +97,7 @@ def test_a_body_cut_off_mid_read_is_unreadable_with_no_count(landing_address, la
 
     monkeypatch.setattr(landing_page, "open", lambda request, timeout=None: CutOffResponse())
 
-    result = landing.read_sign_ups(None)
+    result = _read_sign_ups(None)
 
     assert result["status"] == "UNREADABLE"
     assert result["sign_ups"] is None
@@ -102,27 +107,27 @@ def test_a_body_cut_off_mid_read_is_unreadable_with_no_count(landing_address, la
 def test_an_http_address_is_refused_before_anything_is_opened(landing_page, monkeypatch):
     monkeypatch.setenv("BATTUTA_MARKETING_SIGN_UP_COUNT_URL", "http://landing.example.test/sign-ups")
 
-    result = landing.read_sign_ups(None)
+    result = _read_sign_ups(None)
 
     assert result["status"] == "UNREADABLE"
     assert landing_page.requests == []
 
 
 def test_a_start_date_is_sent_as_a_query_parameter_and_named_in_the_window(landing_address, landing_page):
-    result = landing.read_sign_ups(date(2026, 12, 1))
+    result = _read_sign_ups(date(2026, 12, 1))
 
     assert [request.full_url for request in landing_page.requests] == [f"{landing_address}?start_date=2026-12-01"]
     assert result["window"] == "from 2026-12-01"
 
 
 def test_without_a_start_date_the_window_is_all_time(landing_address, landing_page):
-    result = landing.read_sign_ups(None)
+    result = _read_sign_ups(None)
 
     assert "all time" in result["window"]
 
 
 def test_a_redirect_is_followed_only_to_the_same_https_host(landing_address, landing_page):
-    landing.read_sign_ups(None)
+    _read_sign_ups(None)
     assert landing_page.handlers, "the landing page is read through an opener with a redirect rule"
     handler = landing_page.handlers[0]()
     request = urllib.request.Request(landing_address)

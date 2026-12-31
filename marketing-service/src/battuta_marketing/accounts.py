@@ -5,15 +5,12 @@ from typing import Any
 
 from adloop.config import AdLoopConfig, AdsConfig, SafetyConfig
 
-from battuta_marketing.values import ACCOUNT_ID_PATTERN, parse_account_id
-
-ACCOUNT_ID_SCHEMA: dict[str, Any] = {"type": "string", "pattern": ACCOUNT_ID_PATTERN}
+from battuta_marketing.values import parse_account_id
 
 
 def login_customer_id(arguments: dict[str, Any]) -> str:
     login = arguments.get("login_customer_id")
     return "" if login is None else parse_account_id(login, "login_customer_id")
-
 
 
 def require_fields(arguments: dict[str, Any], names: Iterable[str]) -> None:

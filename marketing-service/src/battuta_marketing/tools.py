@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from battuta_marketing import changes, inputs, reads, startup
 from battuta_marketing.accounts import config_for, login_customer_id
 from battuta_marketing.campaigns import apply_search_campaign, create_search_campaign
+from battuta_marketing.results import CampaignRow, CampaignStatusReport
 from battuta_marketing.values import parse_account_id
 
 # Google Ads is the only source of campaign state, so this reads it live and stores nothing.
@@ -25,22 +26,22 @@ class UnknownToolError(LookupError):
     """The name is not one of this service's tools."""
 
 
-def _campaign_status(arguments: dict[str, Any]) -> dict[str, Any]:
+def _campaign_status(arguments: dict[str, Any]) -> CampaignStatusReport:
     customer_id = parse_account_id(arguments.get("customer_id"), "customer_id")
     config = config_for(customer_id, login_customer_id(arguments))
     rows = execute_query(config, customer_id, CAMPAIGN_STATUS_QUERY)
     campaigns = [
-        {
-            "id": row["campaign.id"],
-            "name": row["campaign.name"],
-            "status": row["campaign.status"],
-            "start_date": str(row["campaign.start_date_time"])[:10],
-            "end_date": str(row["campaign.end_date_time"])[:10],
-            "total_budget": int(row["campaign_budget.total_amount_micros"]) / 1_000_000,
-        }
+        CampaignRow(
+            id=row["campaign.id"],
+            name=row["campaign.name"],
+            status=row["campaign.status"],
+            start_date=str(row["campaign.start_date_time"])[:10],
+            end_date=str(row["campaign.end_date_time"])[:10],
+            total_budget=int(row["campaign_budget.total_amount_micros"]) / 1_000_000,
+        )
         for row in rows
     ]
-    return {"customer_id": customer_id, "campaigns": campaigns}
+    return CampaignStatusReport(customer_id=customer_id, campaigns=campaigns)
 
 
 @dataclass(frozen=True)
@@ -48,7 +49,7 @@ class _Tool:
     name: str
     description: str
     request: type[BaseModel]
-    handler: Callable[[dict[str, Any]], dict[str, Any]]
+    handler: Callable[[dict[str, Any]], BaseModel]
 
 
 _TOOLS = (
@@ -219,4 +220,5 @@ def call_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[str, A
     arguments = arguments or {}
     # The contract is checked before any handler runs. The handler gets the arguments as they were given.
     tool.request.model_validate(arguments)
-    return tool.handler(arguments)
+    # The only place a result becomes JSON. Fields a result does not set are left out (see results.py).
+    return tool.handler(arguments).model_dump(mode="json", exclude_unset=True)

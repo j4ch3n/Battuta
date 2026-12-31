@@ -29,7 +29,17 @@ from adloop.safety.preview import ChangePlan, get_plan, remove_plan, store_plan
 
 from battuta_marketing import settings
 from battuta_marketing.accounts import config_for, login_customer_id
-from battuta_marketing.outcomes import read_or_error, unclear_if_unread
+from battuta_marketing.outcomes import UNCONFIRMED_STATUSES, read_or_error, unclear_if_unread
+from battuta_marketing.results import (
+    AdLoopResult,
+    AlreadyInPlace,
+    CampaignUnconfirmed,
+    Created,
+    CreatedNotReadBack,
+    CreateChecked,
+    Result,
+    Status,
+)
 from battuta_marketing.values import parse_account_id, parse_criterion_id, parse_day, parse_money
 
 OPERATION = "battuta_marketing_create_search_campaign"
@@ -354,25 +364,25 @@ def _find_by_name(config: AdLoopConfig, customer_id: str, name: str) -> list[dic
     ]
 
 
-def _already_in_place(config: AdLoopConfig, customer_id: str, name: str) -> dict[str, Any] | None:
+def _already_in_place(config: AdLoopConfig, customer_id: str, name: str) -> AlreadyInPlace | None:
     """A campaign of this name that is not removed is already in the account, so a create would duplicate it. Returns it
     with its id, name and status. Its settings are not compared with the request. None when there is no such campaign.
     A failed lookup raises, so nothing is created then."""
     campaigns = [found for found in _find_by_name(config, customer_id, name) if found["status"] != "REMOVED"]
     if not campaigns:
         return None
-    return {
-        "status": "ALREADY_IN_PLACE",
-        "google_read": {"campaigns": campaigns},
-        "message": (
+    return AlreadyInPlace(
+        status=Status.ALREADY_IN_PLACE,
+        google_read={"campaigns": campaigns},
+        message=(
             "A campaign with this name is already in the account, so nothing was created. Its settings were not "
             "compared with this request, so they may differ from what was asked. Show it to the owner before any "
             "create with this name."
         ),
-    }
+    )
 
 
-def create_search_campaign(arguments: dict[str, Any]) -> dict[str, Any]:
+def create_search_campaign(arguments: dict[str, Any]) -> Result:
     """Preview: looks up the name, then validates, stores a plan and dry-runs it with Google. Creates nothing. Refusals
     raise ValueError. A campaign of the same name that is not removed is returned instead, with no plan."""
     request = parse_create_request(arguments)
@@ -384,21 +394,21 @@ def create_search_campaign(arguments: dict[str, Any]) -> dict[str, Any]:
     plan = _draft(request)
 
     checked = confirm_and_apply(_plan_config(plan), plan_id=plan.plan_id, dry_run=True)
-    if checked["status"] != "DRY_RUN_SUCCESS":
-        return checked
-    return {
-        "status": "READY_TO_APPLY",
-        "plan_id": plan.plan_id,
-        "preview": _preview(plan),
-        "checks": checked.get("checks"),
-        "message": (
+    if checked["status"] != Status.DRY_RUN_SUCCESS:
+        return AdLoopResult.model_validate(checked)
+    return CreateChecked(
+        status=Status.READY_TO_APPLY,
+        plan_id=plan.plan_id,
+        preview=_preview(plan),
+        checks=checked.get("checks"),
+        message=(
             "Nothing was created. Show this preview to the owner. Only after the owner's yes in chat, "
             "call ads_apply_search_campaign with this plan_id and owner_confirmed true."
         ),
-    }
+    )
 
 
-def apply_search_campaign(arguments: dict[str, Any]) -> dict[str, Any]:
+def apply_search_campaign(arguments: dict[str, Any]) -> Result:
     """Live: creates the previewed campaign and its ad group. Refuses unless the owner confirmed, the plan exists and
     its dry run passed. A campaign of the same name that is not removed, found first, is returned instead."""
     if arguments.get("owner_confirmed") is not True:
@@ -417,48 +427,48 @@ def apply_search_campaign(arguments: dict[str, Any]) -> dict[str, Any]:
         return existing
 
     applied = confirm_and_apply(config, plan_id=plan.plan_id, dry_run=False)
-    if applied["status"] == "APPLIED":
+    if applied["status"] == Status.APPLIED:
         campaign_id = applied["result"]["campaign_id"]
         ad_group_id = applied["result"]["ad_group_id"]
         read_back, read_error = read_or_error(lambda: read_campaign(config, plan.customer_id, campaign_id))
         if read_error is not None:
-            return {
-                "status": "APPLIED_NOT_READ_BACK",
-                "plan_id": plan.plan_id,
-                "campaign_id": campaign_id,
-                "ad_group_id": ad_group_id,
-                "read_error": read_error,
-                "message": (
+            return CreatedNotReadBack(
+                status=Status.APPLIED_NOT_READ_BACK,
+                plan_id=plan.plan_id,
+                campaign_id=campaign_id,
+                ad_group_id=ad_group_id,
+                read_error=read_error,
+                message=(
                     "The campaign was created, but Google could not be read back, so it is not confirmed. Do not create "
                     "it again; read the account before any further change."
                 ),
-            }
-        return {
-            "status": "CREATED",
-            "plan_id": plan.plan_id,
-            "campaign_id": campaign_id,
-            "ad_group_id": ad_group_id,
-            "read_back": read_back,
-            "matches_request": _matches(plan.changes, read_back, ad_group_id),
-        }
-    if applied["status"] in ("UNKNOWN_OUTCOME", "PARTIAL_APPLY"):
+            )
+        return Created(
+            status=Status.CREATED,
+            plan_id=plan.plan_id,
+            campaign_id=campaign_id,
+            ad_group_id=ad_group_id,
+            read_back=read_back,
+            matches_request=_matches(plan.changes, read_back, ad_group_id),
+        )
+    if applied["status"] in UNCONFIRMED_STATUSES:
         # Google may already hold the campaign. Read it here, before anything is retried. Nothing is retried here.
         google_read, read_error = read_or_error(
             lambda: {"campaigns": _find_by_name(config, plan.customer_id, plan.changes["campaign_name"])}
         )
-        return {
-            "status": unclear_if_unread(applied["status"], read_error),
-            "plan_id": plan.plan_id,
-            "error": applied.get("error"),
-            "google_read": google_read,
-            "read_error": read_error,
-            "message": (
+        return CampaignUnconfirmed(
+            status=unclear_if_unread(Status(applied["status"]), read_error),
+            plan_id=plan.plan_id,
+            error=applied.get("error"),
+            google_read=google_read,
+            read_error=read_error,
+            message=(
                 _unread_message(read_error)
                 if read_error is not None
                 else "The change may already be in the account. Retry only when google_read lists no campaign with this name."
             ),
-        }
-    return applied
+        )
+    return AdLoopResult.model_validate(applied)
 
 
 def _unread_message(read_error: str) -> str:

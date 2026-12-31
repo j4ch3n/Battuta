@@ -44,6 +44,22 @@ from google.protobuf import field_mask_pb2
 from battuta_marketing.accounts import config_for, login_customer_id, require_fields
 from battuta_marketing.campaigns import live_safety, read_campaign
 from battuta_marketing.outcomes import UNCONFIRMED_STATUSES, read_or_error, unclear_if_unread
+from battuta_marketing.results import (
+    AdLoopResult,
+    AlreadyInPlace,
+    AppliedNotReadBack,
+    Changed,
+    EnableAppliedNotReadBack,
+    EnableChanged,
+    EnableStepChanged,
+    EnableStopped,
+    KeywordRef,
+    NothingToEnable,
+    Preview,
+    Result,
+    Status,
+    Unconfirmed,
+)
 from battuta_marketing.values import parse_account_id, parse_entity_id, parse_money
 
 _BUDGET_PREFIX = "battuta_budget_"
@@ -96,22 +112,22 @@ def _context(arguments: dict[str, Any]) -> tuple[str, AdLoopConfig]:
     return customer_id, config_for(customer_id, login_customer_id(arguments), live_safety())
 
 
-def _already(found: Any, message: str) -> dict[str, Any]:
-    return {"status": "ALREADY_IN_PLACE", "google_read": found, "message": message}
+def _already(found: Any, message: str) -> AlreadyInPlace:
+    return AlreadyInPlace(status=Status.ALREADY_IN_PLACE, google_read=found, message=message)
 
 
-def _unconfirmed_status(applied: dict[str, Any]) -> str:
+def _unconfirmed_status(applied: dict[str, Any]) -> Status:
     """An apply that did not confirm its change: AdLoop's own status when it gives one, else UNKNOWN_OUTCOME. AdLoop
     classifies a lost response only for some families, and a failed apply after a passed dry run may have changed
     Google, so an unclassified failure is reported as unknown."""
     status = applied.get("status")
-    return status if status in UNCONFIRMED_STATUSES else "UNKNOWN_OUTCOME"
+    return Status(status) if status in UNCONFIRMED_STATUSES else Status.UNKNOWN_OUTCOME
 
 
-def _unconfirmed_message(status: str, read_error: str | None) -> str:
+def _unconfirmed_message(status: Status, read_error: str | None) -> str:
     if read_error is None:
         return "Nothing was retried. Read google_read before making this change again."
-    if status == "UNCLEAR":
+    if status == Status.UNCLEAR:
         return (
             f"The outcome is unknown: the apply did not confirm the change, and Google could not be read ({read_error}). "
             "Nothing was retried. Do not make this change again until a read of Google shows it absent."
@@ -124,45 +140,47 @@ def _execute(
     plan_id: str,
     read_state: Callable[[dict[str, Any] | None], Any],
     matches: Callable[[Any], bool],
-) -> dict[str, Any]:
+) -> Result:
     """Dry-run the plan, apply it only if that dry run passed, then read the change back from Google.
 
     An apply that completes is read back, and a read that fails then is APPLIED_NOT_READ_BACK. If the apply does not
-    complete, the plan is retired and Google is read before anything else happens. read_state receives the applied result, or None when the apply did not complete, and then
-    reads everything the change could have touched.
+    complete, the plan is retired and Google is read before anything else happens. read_state receives the applied
+    result, or None when the apply did not complete, and then reads everything the change could have touched.
     """
     checked = confirm_and_apply(config, plan_id=plan_id, dry_run=True)
-    if checked.get("status") != "DRY_RUN_SUCCESS":
-        return checked
+    if checked.get("status") != Status.DRY_RUN_SUCCESS:
+        return AdLoopResult.model_validate(checked)
     applied = confirm_and_apply(config, plan_id=plan_id, dry_run=False)
-    if applied.get("status") == "APPLIED":
+    if applied.get("status") == Status.APPLIED:
         found, read_error = read_or_error(lambda: read_state(applied["result"]))
         if read_error is not None:
-            return {
-                "status": "APPLIED_NOT_READ_BACK",
-                "plan_id": plan_id,
-                "result": applied["result"],
-                "read_error": read_error,
-                "message": _APPLIED_NOT_READ_BACK_MESSAGE,
-            }
-        return {
-            "status": "CHANGED",
-            "plan_id": plan_id,
-            "result": applied["result"],
-            "read_back": found,
-            "matches_request": matches(found),
-        }
+            return AppliedNotReadBack(
+                status=Status.APPLIED_NOT_READ_BACK,
+                plan_id=plan_id,
+                result=applied["result"],
+                read_error=read_error,
+                message=_APPLIED_NOT_READ_BACK_MESSAGE,
+            )
+        return Changed(
+            status=Status.CHANGED,
+            plan_id=plan_id,
+            result=applied["result"],
+            read_back=found,
+            matches_request=matches(found),
+        )
     remove_plan(plan_id)
     google_read, read_error = read_or_error(lambda: read_state(None))
     status = unclear_if_unread(_unconfirmed_status(applied), read_error)
-    return {
-        **applied,
-        "status": status,
-        "plan_id": plan_id,
-        "google_read": google_read,
-        "read_error": read_error,
-        "message": _unconfirmed_message(status, read_error),
-    }
+    return Unconfirmed.model_validate(
+        {
+            **applied,
+            "status": status,
+            "plan_id": plan_id,
+            "google_read": google_read,
+            "read_error": read_error,
+            "message": _unconfirmed_message(status, read_error),
+        }
+    )
 
 
 def _drafted(
@@ -170,33 +188,33 @@ def _drafted(
     draft: dict[str, Any],
     read_back: Callable[[dict[str, Any] | None], Any],
     matches: Callable[[Any], bool],
-) -> dict[str, Any]:
+) -> Result:
     """A draft AdLoop refused is returned as it is; an accepted draft goes on to execute."""
     if "plan_id" not in draft:
-        return draft
+        return AdLoopResult.model_validate(draft)
     return _execute(config, draft["plan_id"], read_back, matches)
 
 
-def _with_read_and_content(before: Any, draft: dict[str, Any], result: dict[str, Any]) -> dict[str, Any]:
+def _with_read_and_content(before: Any, draft: dict[str, Any], result: Result) -> Result:
     """Adds what Google held before the change and the content the draft holds to the add's result."""
-    return {"google_before": before, "content": draft.get("changes"), **result}
+    return result.model_copy(update={"google_before": before, "content": draft.get("changes")})
 
 
-def _previewed(before: Any, draft: dict[str, Any]) -> dict[str, Any]:
+def _previewed(before: Any, draft: dict[str, Any]) -> Result:
     """An add drafted without the owner's yes. Nothing is written. The draft's plan is retired, so nothing applies it."""
     if "plan_id" not in draft:
-        return {"google_before": before, **draft}
+        return AdLoopResult.model_validate({"google_before": before, **draft})
     remove_plan(draft["plan_id"])
     return _with_read_and_content(
         before,
         draft,
-        {
-            "status": "PREVIEW",
-            "message": (
+        Preview(
+            status=Status.PREVIEW,
+            message=(
                 "Nothing was created. Show this content to the owner. Only after the owner's yes in chat, call this "
                 "tool again with owner_confirmed true."
             ),
-        },
+        ),
     )
 
 
@@ -212,7 +230,7 @@ def _read_campaign(config: AdLoopConfig, customer_id: str, campaign_id: str) -> 
     return {"id": row["campaign.id"], "name": row["campaign.name"], "status": row["campaign.status"]}
 
 
-def _campaign_status(arguments: dict[str, Any], target: str) -> dict[str, Any]:
+def _campaign_status(arguments: dict[str, Any], target: str) -> Result:
     customer_id, config = _context(arguments)
     campaign_id = parse_entity_id(arguments.get("campaign_id"), "campaign_id")
 
@@ -280,7 +298,7 @@ def _enable_complete(found: dict[str, Any] | None) -> bool:
     return found is not None and found["status"] == "ENABLED" and not _enable_steps(found)
 
 
-def _enable_step(config: AdLoopConfig, customer_id: str, step: dict[str, Any]) -> dict[str, Any]:
+def _enable_step(config: AdLoopConfig, customer_id: str, step: dict[str, Any]) -> Result:
     """Dry-run, apply and read back one item of the enable. Its read back is the item's own status in Google."""
     kind, item = step["entity_type"], step["entity_id"]
     if kind == "ad":
@@ -309,64 +327,66 @@ def _stopped(
     config: AdLoopConfig,
     customer_id: str,
     before: dict[str, Any],
-    done: list[dict[str, Any]],
+    done: list[EnableStepChanged],
     step: dict[str, Any],
-    result: dict[str, Any],
-) -> dict[str, Any]:
+    outcome: dict[str, Any],
+) -> EnableStopped:
     """The enable stopped at this step. Google is read so the caller sees the whole campaign as it stands now."""
     google_read, read_error = read_or_error(
         lambda: _read_whole_campaign(config, customer_id, str(before["campaign_id"]))
     )
-    return {
-        **result,
-        "status": result.get("status", "REFUSED"),
-        "failed_step": step,
-        "steps_done": done,
-        "google_before": before,
-        "google_read": google_read,
-        "read_error": read_error,
-    }
+    return EnableStopped.model_validate(
+        {
+            **outcome,
+            "status": outcome.get("status", Status.REFUSED),
+            "failed_step": step,
+            "steps_done": done,
+            "google_before": before,
+            "google_read": google_read,
+            "read_error": read_error,
+        }
+    )
 
 
 def _enable_all(
     config: AdLoopConfig, customer_id: str, before: dict[str, Any], steps: list[dict[str, Any]]
-) -> dict[str, Any]:
+) -> Result:
     """Enables each step in order. The first step that does not complete stops the sequence."""
-    done: list[dict[str, Any]] = []
+    done: list[EnableStepChanged] = []
     for step in steps:
         result = _enable_step(config, customer_id, step)
-        if result.get("status") != "CHANGED":
-            return _stopped(config, customer_id, before, done, step, result)
-        if result["matches_request"] is not True:
+        if not isinstance(result, Changed):
+            return _stopped(config, customer_id, before, done, step, result.model_dump(exclude_unset=True))
+        if result.matches_request is not True:
             unclear = {
-                **result,
-                "status": "UNCLEAR",
+                **result.model_dump(exclude_unset=True),
+                "status": Status.UNCLEAR,
                 "message": (
                     "Google's read after the apply does not show this item ENABLED. Nothing was retried. Read "
                     "google_read before enabling again."
                 ),
             }
             return _stopped(config, customer_id, before, done, step, unclear)
-        done.append({"step": step, **result})
+        done.append(EnableStepChanged(step=step, **result.model_dump(exclude_unset=True)))
     after, read_error = read_or_error(lambda: _read_whole_campaign(config, customer_id, str(before["campaign_id"])))
     if read_error is not None:
-        return {
-            "status": "APPLIED_NOT_READ_BACK",
-            "steps": done,
-            "google_before": before,
-            "read_error": read_error,
-            "message": _APPLIED_NOT_READ_BACK_MESSAGE,
-        }
-    return {
-        "status": "CHANGED",
-        "steps": done,
-        "google_before": before,
-        "read_back": after,
-        "matches_request": _enable_complete(after),
-    }
+        return EnableAppliedNotReadBack(
+            status=Status.APPLIED_NOT_READ_BACK,
+            steps=done,
+            google_before=before,
+            read_error=read_error,
+            message=_APPLIED_NOT_READ_BACK_MESSAGE,
+        )
+    return EnableChanged(
+        status=Status.CHANGED,
+        steps=done,
+        google_before=before,
+        read_back=after,
+        matches_request=_enable_complete(after),
+    )
 
 
-def enable_campaign(arguments: dict[str, Any]) -> dict[str, Any]:
+def enable_campaign(arguments: dict[str, Any]) -> Result:
     """Enables the campaign and what it holds that is PAUSED. Without the owner's yes it only reads and previews."""
     owner_yes: bool = arguments["owner_confirmed"]
     customer_id, config = _context(arguments)
@@ -378,26 +398,26 @@ def enable_campaign(arguments: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("this campaign is REMOVED, so it cannot be enabled")
     steps = _enable_steps(before)
     if not owner_yes:
-        return {
-            "status": "PREVIEW",
-            "google_before": before,
-            "content": steps,
-            "message": (
+        return Preview(
+            status=Status.PREVIEW,
+            google_before=before,
+            content=steps,
+            message=(
                 "Nothing was enabled. Show this content to the owner. Only after the owner's yes in chat, call this "
                 "tool again with owner_confirmed true."
             ),
-        }
+        )
     if not steps:
-        return {
-            "status": "NOTHING_TO_ENABLE",
-            "google_before": before,
-            "read_back": before,
-            "message": "Nothing is PAUSED in the campaign, so nothing was applied.",
-        }
+        return NothingToEnable(
+            status=Status.NOTHING_TO_ENABLE,
+            google_before=before,
+            read_back=before,
+            message="Nothing is PAUSED in the campaign, so nothing was applied.",
+        )
     return _enable_all(config, customer_id, before, steps)
 
 
-def pause_campaign(arguments: dict[str, Any]) -> dict[str, Any]:
+def pause_campaign(arguments: dict[str, Any]) -> Result:
     return _campaign_status(arguments, "PAUSED")
 
 
@@ -415,7 +435,7 @@ def _read_campaign_budget(config: AdLoopConfig, customer_id: str, campaign_id: s
     }
 
 
-def raise_total_budget(arguments: dict[str, Any]) -> dict[str, Any]:
+def raise_total_budget(arguments: dict[str, Any]) -> Result:
     owner_yes: bool = arguments["owner_confirmed"]
     customer_id, config = _context(arguments)
     campaign_id = parse_entity_id(arguments.get("campaign_id"), "campaign_id")
@@ -435,15 +455,15 @@ def raise_total_budget(arguments: dict[str, Any]) -> dict[str, Any]:
             f"total_budget must be higher than the current total of {current['total_budget_micros'] / 1_000_000:g}"
         )
     if not owner_yes:
-        return {
-            "status": "PREVIEW",
-            "google_before": current,
-            "content": {"current_total_budget": current["total_budget_micros"] / 1_000_000, "new_total_budget": total},
-            "message": (
+        return Preview(
+            status=Status.PREVIEW,
+            google_before=current,
+            content={"current_total_budget": current["total_budget_micros"] / 1_000_000, "new_total_budget": total},
+            message=(
                 "Nothing was changed. Show this to the owner. Only after the owner's yes in chat, call this tool again "
                 "with owner_confirmed true."
             ),
-        }
+        )
 
     register_budget_family()
     plan = ChangePlan(
@@ -552,9 +572,10 @@ def _is_same_ad(ad: dict[str, Any], content: dict[str, Any]) -> bool:
     )
 
 
-def add_ads(arguments: dict[str, Any]) -> dict[str, Any]:
+def add_ads(arguments: dict[str, Any]) -> Result:
     owner_yes: bool = arguments["owner_confirmed"]
-    require_fields(arguments, ["ad_group_id", "headlines", "descriptions", "final_url"])
+    # The schema sets no minimum on the ID or on the headlines and descriptions arrays, so an empty one is refused here.
+    require_fields(arguments, ["ad_group_id", "headlines", "descriptions"])
     customer_id, config = _context(arguments)
     ad_group_id = parse_entity_id(arguments["ad_group_id"], "ad_group_id")
     content = {
@@ -608,9 +629,10 @@ def _read_keywords(
     ]
 
 
-def add_keywords(arguments: dict[str, Any]) -> dict[str, Any]:
+def add_keywords(arguments: dict[str, Any]) -> Result:
     owner_yes: bool = arguments["owner_confirmed"]
-    require_fields(arguments, ["ad_group_id", "keywords"])
+    # The schema sets no minimum on the ID, so an empty one is refused here.
+    require_fields(arguments, ["ad_group_id"])
     customer_id, config = _context(arguments)
     ad_group_id = parse_entity_id(arguments["ad_group_id"], "ad_group_id")
     keywords = arguments["keywords"]
@@ -621,21 +643,21 @@ def add_keywords(arguments: dict[str, Any]) -> dict[str, Any]:
         keyword for keyword in keywords if (keyword["text"], keyword["match_type"]) not in present
     ]
     # The report: each requested keyword Google does not hold in this ad group. Only these are drafted.
-    report = [{"text": keyword["text"], "match_type": keyword["match_type"]} for keyword in missing_keywords]
+    report = [KeywordRef(text=keyword["text"], match_type=keyword["match_type"]) for keyword in missing_keywords]
     if not missing_keywords:
         if owner_yes:
-            return {**_already(before, _KEYWORDS_ALREADY_MESSAGE), "missing_keywords": []}
-        return {
-            "status": "PREVIEW",
-            "google_before": before,
-            "content": {"keywords": []},
-            "missing_keywords": [],
-            "message": "Nothing would be added: every requested keyword is already in this ad group. Nothing was created.",
-        }
-    requested = sorted((item["text"], item["match_type"]) for item in report)
+            return _already(before, _KEYWORDS_ALREADY_MESSAGE).model_copy(update={"missing_keywords": []})
+        return Preview(
+            status=Status.PREVIEW,
+            google_before=before,
+            content={"keywords": []},
+            missing_keywords=[],
+            message="Nothing would be added: every requested keyword is already in this ad group. Nothing was created.",
+        )
+    requested = sorted((item.text, item.match_type) for item in report)
     draft = draft_keywords(config, customer_id=customer_id, ad_group_id=ad_group_id, keywords=missing_keywords)
     if not owner_yes:
-        return {**_previewed(before, draft), "missing_keywords": report}
+        return _previewed(before, draft).model_copy(update={"missing_keywords": report})
 
     def read_back(result: dict[str, Any] | None) -> list[dict]:
         names = None if result is None else result["resource_names"]
@@ -645,7 +667,7 @@ def add_keywords(arguments: dict[str, Any]) -> dict[str, Any]:
         return sorted((row["text"], row["match_type"]) for row in found) == requested
 
     result = _drafted(config, draft, read_back, matches)
-    return {**_with_read_and_content(before, draft, result), "missing_keywords": report}
+    return _with_read_and_content(before, draft, result).model_copy(update={"missing_keywords": report})
 
 
 def _read_negatives(
@@ -664,9 +686,10 @@ def _read_negatives(
     ]
 
 
-def add_negative_keywords(arguments: dict[str, Any]) -> dict[str, Any]:
+def add_negative_keywords(arguments: dict[str, Any]) -> Result:
     owner_yes: bool = arguments["owner_confirmed"]
-    require_fields(arguments, ["campaign_id", "keywords"])
+    # The schema sets no minimum on the ID, so an empty one is refused here.
+    require_fields(arguments, ["campaign_id"])
     customer_id, config = _context(arguments)
     campaign_id = parse_entity_id(arguments["campaign_id"], "campaign_id")
     match_type = arguments.get("match_type", "EXACT")
@@ -677,26 +700,26 @@ def add_negative_keywords(arguments: dict[str, Any]) -> dict[str, Any]:
     present = {(row["text"], row["match_type"]) for row in before if row["negative"]}
     missing_keywords = [text for text in keywords if (text, match_type) not in present]
     # The report: each requested negative keyword the campaign does not hold. Only these are drafted.
-    report = [{"text": text, "match_type": match_type} for text in missing_keywords]
+    report = [KeywordRef(text=text, match_type=match_type) for text in missing_keywords]
     if not missing_keywords:
         if owner_yes:
-            return {**_already(before, _NEGATIVES_ALREADY_MESSAGE), "missing_keywords": []}
-        return {
-            "status": "PREVIEW",
-            "google_before": before,
-            "content": {"keywords": []},
-            "missing_keywords": [],
-            "message": (
+            return _already(before, _NEGATIVES_ALREADY_MESSAGE).model_copy(update={"missing_keywords": []})
+        return Preview(
+            status=Status.PREVIEW,
+            google_before=before,
+            content={"keywords": []},
+            missing_keywords=[],
+            message=(
                 "Nothing would be added: every requested negative keyword is already in this campaign. Nothing was "
                 "created."
             ),
-        }
+        )
     requested = sorted((text, match_type) for text in missing_keywords)
     draft = draft_negative_keywords(
         config, customer_id=customer_id, campaign_id=campaign_id, keywords=missing_keywords, match_type=match_type
     )
     if not owner_yes:
-        return {**_previewed(before, draft), "missing_keywords": report}
+        return _previewed(before, draft).model_copy(update={"missing_keywords": report})
 
     def read_back(result: dict[str, Any] | None) -> list[dict]:
         names = None if result is None else result["resource_names"]
@@ -708,4 +731,4 @@ def add_negative_keywords(arguments: dict[str, Any]) -> dict[str, Any]:
         ) == requested
 
     result = _drafted(config, draft, read_back, matches)
-    return {**_with_read_and_content(before, draft, result), "missing_keywords": report}
+    return _with_read_and_content(before, draft, result).model_copy(update={"missing_keywords": report})
