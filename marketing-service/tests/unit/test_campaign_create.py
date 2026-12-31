@@ -138,7 +138,7 @@ def test_apply_is_refused_for_a_plan_whose_dry_run_has_not_passed(fake_google):
 def test_live_apply_is_refused_by_adloop_until_a_dry_run_has_passed(fake_google):
     campaigns.register()
     plan = campaigns._draft(campaigns.parse_create_request(arguments()))
-    config = config_for(CUSTOMER_ID, safety=campaigns._safety())
+    config = config_for(CUSTOMER_ID, safety=campaigns.live_safety())
 
     refused = confirm_and_apply(config, plan_id=plan.plan_id, dry_run=False)
 

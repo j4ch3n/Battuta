@@ -1,0 +1,485 @@
+"""Live changes to Google Ads: enable and pause a campaign, raise a campaign's total budget, add ads and keywords.
+
+Each live call refuses before any Google call when its arguments are wrong. Enable, raise total budget, add ads, add
+keywords and add negative keywords take owner_confirmed, which the agent passes only as true after the owner's yes in
+chat. Pause takes no such flag.
+
+A change is drafted, then dry-run with Google, then applied only if the dry run passed, then read back from Google.
+Nothing is retried here. When an apply does not complete, its plan is retired, the request is recorded as unclear, and
+Google is read so the caller sees what Google holds. A repeat of an unclear request reads Google first and applies
+only when that read shows the change absent.
+"""
+
+import json
+from collections.abc import Callable
+from typing import Any
+
+from adloop.ads.currency import to_micros
+from adloop.ads.gaql import execute_query
+from adloop.ads.validate_only import ValidateOnlyClient
+from adloop.ads.write import (
+    confirm_and_apply,
+    draft_keywords,
+    draft_responsive_search_ad,
+    enable_entity,
+    pause_entity,
+)
+from adloop.ads.write import add_negative_keywords as draft_negative_keywords
+from adloop.config import AdLoopConfig
+from adloop.safety.extensions import register_plan_family
+from adloop.safety.outcomes import PartialApplyError
+from adloop.safety.preview import ChangePlan, remove_plan, store_plan
+from google.protobuf import field_mask_pb2
+
+from battuta_marketing.accounts import (
+    account_id,
+    config_for,
+    entity_id,
+    login_customer_id,
+    reject_unknown_fields,
+    require_fields,
+)
+from battuta_marketing.campaigns import live_safety, parse_total_budget
+
+_BUDGET_PREFIX = "battuta_budget_"
+_BUDGET_OPERATION = "battuta_budget_raise_total_budget"
+_CAMPAIGN_FIELDS = {"customer_id", "login_customer_id", "campaign_id"}
+_OWNER_FIELDS = _CAMPAIGN_FIELDS | {"owner_confirmed"}
+_BUDGET_FIELDS = _OWNER_FIELDS | {"total_budget"}
+_ADS_FIELDS = _OWNER_FIELDS | {"ad_group_id", "headlines", "descriptions", "final_url", "path1", "path2"}
+_KEYWORD_FIELDS = _OWNER_FIELDS | {"ad_group_id", "keywords"}
+_NEGATIVE_FIELDS = _OWNER_FIELDS | {"keywords", "match_type"}
+
+_READ_CAMPAIGN = "SELECT campaign.id, campaign.name, campaign.status FROM campaign WHERE campaign.id = {campaign_id}"
+_READ_BUDGET = (
+    "SELECT campaign.id, campaign.campaign_budget, campaign_budget.total_amount_micros "
+    "FROM campaign WHERE campaign.id = {campaign_id}"
+)
+_READ_ADS = (
+    "SELECT ad_group_ad.resource_name, ad_group_ad.status FROM ad_group_ad WHERE ad_group.id = {ad_group_id}"
+)
+_READ_KEYWORDS = (
+    "SELECT ad_group_criterion.resource_name, ad_group_criterion.keyword.text, "
+    "ad_group_criterion.keyword.match_type FROM ad_group_criterion WHERE ad_group.id = {ad_group_id}"
+)
+_READ_NEGATIVES = (
+    "SELECT campaign_criterion.resource_name, campaign_criterion.negative, campaign_criterion.keyword.text, "
+    "campaign_criterion.keyword.match_type FROM campaign_criterion WHERE campaign.id = {campaign_id}"
+)
+
+_UNCLEAR: set[str] = set()
+"""Keys of requests whose last apply did not complete. Kept in memory: a restart forgets them."""
+
+
+def _refuse_without_owner_yes(arguments: dict[str, Any]) -> None:
+    if arguments.get("owner_confirmed") is not True:
+        raise ValueError("owner_confirmed must be true: this change needs the owner's yes in chat")
+
+
+def _context(arguments: dict[str, Any]) -> tuple[str, AdLoopConfig]:
+    customer_id = account_id(arguments.get("customer_id"), "customer_id")
+    return customer_id, config_for(customer_id, login_customer_id(arguments), live_safety())
+
+
+def _request_key(name: str, **values: Any) -> str:
+    """One request, identified by its tool and its normalised values. The caller passes validated values only."""
+    return json.dumps([name, values], sort_keys=True, default=str)
+
+
+def _recheck(
+    key: str, read_google: Callable[[], Any], present: Callable[[Any], bool | None] | None
+) -> dict[str, Any] | None:
+    """Before a repeat of a request whose last apply did not complete, read Google first.
+
+    Returns the result to hand back, or None when the change is absent and the caller may draft and apply it. Only a
+    read that shows the change present or absent clears the record. present is None when the read cannot show the
+    change at all; then the record stays and nothing is applied.
+    """
+    if key not in _UNCLEAR:
+        return None
+    found = read_google()
+    state = present(found) if present is not None else None
+    if state is False:
+        _UNCLEAR.discard(key)
+        return None
+    if state is True:
+        _UNCLEAR.discard(key)
+        return {
+            "status": "ALREADY_IN_PLACE",
+            "google_read": found,
+            "message": "A read of Google ran first and shows the change is already in place. Nothing was applied.",
+        }
+    return {
+        "status": "UNCLEAR_READ",
+        "google_read": found,
+        "message": (
+            "A read of Google ran first. Nothing was drafted or applied. The earlier outcome is still unclear, so this "
+            "request stays blocked until a read shows the change present or absent."
+        ),
+    }
+
+
+def _execute(
+    config: AdLoopConfig,
+    key: str,
+    plan_id: str,
+    read_state: Callable[[dict[str, Any] | None], Any],
+    matches: Callable[[Any], bool],
+) -> dict[str, Any]:
+    """Dry-run the plan, apply it only if that dry run passed, then read the change back from Google.
+
+    If the apply does not complete, the outcome may be unknown: the plan is retired so it cannot be applied again,
+    the request is recorded as unclear, and Google is read before anything else happens. read_state receives the
+    applied result, or None when the apply did not complete, and then reads everything the change could have touched.
+    """
+    checked = confirm_and_apply(config, plan_id=plan_id, dry_run=True)
+    if checked.get("status") != "DRY_RUN_SUCCESS":
+        return checked
+    applied = confirm_and_apply(config, plan_id=plan_id, dry_run=False)
+    if applied.get("status") == "APPLIED":
+        found = read_state(applied["result"])
+        return {
+            "status": "CHANGED",
+            "plan_id": plan_id,
+            "result": applied["result"],
+            "read_back": found,
+            "matches_request": matches(found),
+        }
+    remove_plan(plan_id)
+    _UNCLEAR.add(key)
+    return {
+        **applied,
+        "status": applied.get("status", "APPLY_FAILED"),
+        "plan_id": plan_id,
+        "google_read": read_state(None),
+        "message": "Nothing was retried. Read google_read before making this change again.",
+    }
+
+
+def _drafted(
+    config: AdLoopConfig,
+    key: str,
+    draft: dict[str, Any],
+    read_back: Callable[[dict[str, Any] | None], Any],
+    matches: Callable[[Any], bool],
+) -> dict[str, Any]:
+    """A draft AdLoop refused is returned as it is; an accepted draft goes on to execute."""
+    if "plan_id" not in draft:
+        return draft
+    return _execute(config, key, draft["plan_id"], read_back, matches)
+
+
+def _presence(requested: list[tuple], rows: list[tuple]) -> bool | None:
+    """True when every requested item is among the rows, False when none is, None when only some are."""
+    found = [item in rows for item in requested]
+    if all(found):
+        return True
+    if not any(found):
+        return False
+    return None
+
+
+def _read_campaign(config: AdLoopConfig, customer_id: str, campaign_id: str) -> dict[str, Any] | None:
+    rows = execute_query(config, customer_id, _READ_CAMPAIGN.format(campaign_id=campaign_id))
+    if not rows:
+        return None
+    row = rows[0]
+    return {"id": row["campaign.id"], "name": row["campaign.name"], "status": row["campaign.status"]}
+
+
+def _campaign_status(arguments: dict[str, Any], name: str, target: str) -> dict[str, Any]:
+    customer_id, config = _context(arguments)
+    campaign_id = entity_id(arguments.get("campaign_id"), "campaign_id")
+    key = _request_key(
+        name,
+        customer_id=customer_id,
+        login_customer_id=login_customer_id(arguments),
+        campaign_id=campaign_id,
+        target=target,
+    )
+
+    def read() -> dict[str, Any] | None:
+        return _read_campaign(config, customer_id, campaign_id)
+
+    def is_target(found: dict[str, Any] | None) -> bool:
+        return found is not None and found["status"] == target
+
+    early = _recheck(key, read, is_target)
+    if early is not None:
+        return early
+    change = enable_entity if target == "ENABLED" else pause_entity
+    draft = change(config, customer_id=customer_id, entity_type="campaign", entity_id=campaign_id)
+    return _drafted(config, key, draft, lambda _: read(), is_target)
+
+
+def enable_campaign(arguments: dict[str, Any]) -> dict[str, Any]:
+    reject_unknown_fields(arguments, _OWNER_FIELDS)
+    _refuse_without_owner_yes(arguments)
+    return _campaign_status(arguments, "ads_enable_campaign", "ENABLED")
+
+
+def pause_campaign(arguments: dict[str, Any]) -> dict[str, Any]:
+    reject_unknown_fields(arguments, _CAMPAIGN_FIELDS)
+    return _campaign_status(arguments, "ads_pause_campaign", "PAUSED")
+
+
+def _read_campaign_budget(config: AdLoopConfig, customer_id: str, campaign_id: str) -> dict[str, Any] | None:
+    rows = execute_query(config, customer_id, _READ_BUDGET.format(campaign_id=campaign_id))
+    if not rows:
+        return None
+    row = rows[0]
+    total_micros = int(row["campaign_budget.total_amount_micros"])
+    return {
+        "campaign_id": row["campaign.id"],
+        "campaign_budget": row["campaign.campaign_budget"],
+        "total_budget": total_micros / 1_000_000,
+        "total_budget_micros": total_micros,
+    }
+
+
+def raise_total_budget(arguments: dict[str, Any]) -> dict[str, Any]:
+    reject_unknown_fields(arguments, _BUDGET_FIELDS)
+    _refuse_without_owner_yes(arguments)
+    customer_id, config = _context(arguments)
+    campaign_id = entity_id(arguments.get("campaign_id"), "campaign_id")
+    total = parse_total_budget(arguments.get("total_budget"))
+    key = _request_key(
+        "ads_raise_total_budget",
+        customer_id=customer_id,
+        login_customer_id=login_customer_id(arguments),
+        campaign_id=campaign_id,
+        total_budget=total,
+    )
+
+    def read() -> dict[str, Any] | None:
+        return _read_campaign_budget(config, customer_id, campaign_id)
+
+    def is_total(found: dict[str, Any] | None) -> bool:
+        return found is not None and found["total_budget_micros"] == to_micros(total)
+
+    early = _recheck(key, read, is_total)
+    if early is not None:
+        return early
+    current = read()
+    if current is None:
+        raise ValueError("no campaign with this campaign_id in the account")
+    if to_micros(total) <= current["total_budget_micros"]:
+        raise ValueError(
+            f"total_budget must be higher than the current total of {current['total_budget_micros'] / 1_000_000:g}"
+        )
+
+    register_budget_family()
+    plan = ChangePlan(
+        operation=_BUDGET_OPERATION,
+        entity_type="campaign_budget",
+        entity_id=campaign_id,
+        customer_id=customer_id,
+        changes={
+            "campaign_id": campaign_id,
+            "campaign_budget": current["campaign_budget"],
+            "total_budget": total,
+            "current_total_budget_micros": current["total_budget_micros"],
+        },
+        apply_only_payload={"login_customer_id": login_customer_id(arguments)},
+    )
+    store_plan(plan)
+    return _execute(config, key, plan.plan_id, lambda _: read(), is_total)
+
+
+def _update_budget(client: Any, plan: ChangePlan) -> str:
+    operation = client.get_type("CampaignBudgetOperation")
+    operation.update.resource_name = plan.changes["campaign_budget"]
+    operation.update.total_amount_micros = to_micros(plan.changes["total_budget"])
+    operation.update_mask = field_mask_pb2.FieldMask(paths=["total_amount_micros"])
+    response = client.get_service("CampaignBudgetService").mutate_campaign_budgets(
+        customer_id=plan.customer_id, operations=[operation]
+    )
+    return response.results[0].resource_name
+
+
+def _budget_preflight(config: AdLoopConfig, plan: ChangePlan) -> dict[str, Any]:
+    """Dry run: Google checks the exact budget update with validate_only and changes nothing."""
+    from adloop.ads.client import get_ads_client
+
+    client = ValidateOnlyClient(get_ads_client(config))
+    _update_budget(client, plan)
+    return {"validated_calls": client.validated_calls}
+
+
+def _budget_apply(config: AdLoopConfig, plan: ChangePlan) -> dict[str, Any]:
+    from adloop.ads.client import get_ads_client
+
+    try:
+        resource = _update_budget(get_ads_client(config), plan)
+    except Exception as exc:
+        # The request may have reached Google before the call failed, so the outcome is unknown.
+        raise PartialApplyError(f"Google Ads did not confirm the budget change: {exc}", unknown=True) from exc
+    return {"resource_name": resource}
+
+
+def register_budget_family() -> None:
+    register_plan_family(_BUDGET_PREFIX, label="Google Ads", preflight=_budget_preflight, apply=_budget_apply)
+
+
+def _read_ads(
+    config: AdLoopConfig, customer_id: str, ad_group_id: str, names: list[str] | None
+) -> list[dict[str, Any]]:
+    rows = execute_query(config, customer_id, _READ_ADS.format(ad_group_id=ad_group_id))
+    return [
+        {"resource_name": row["ad_group_ad.resource_name"], "status": row["ad_group_ad.status"]}
+        for row in rows
+        if names is None or row["ad_group_ad.resource_name"] in names
+    ]
+
+
+def add_ads(arguments: dict[str, Any]) -> dict[str, Any]:
+    reject_unknown_fields(arguments, _ADS_FIELDS)
+    _refuse_without_owner_yes(arguments)
+    require_fields(arguments, ["ad_group_id", "headlines", "descriptions", "final_url"])
+    customer_id, config = _context(arguments)
+    ad_group_id = entity_id(arguments["ad_group_id"], "ad_group_id")
+    path1 = arguments.get("path1", "")
+    path2 = arguments.get("path2", "")
+    key = _request_key(
+        "ads_add_ads",
+        customer_id=customer_id,
+        login_customer_id=login_customer_id(arguments),
+        ad_group_id=ad_group_id,
+        headlines=arguments["headlines"],
+        descriptions=arguments["descriptions"],
+        final_url=arguments["final_url"],
+        path1=path1,
+        path2=path2,
+    )
+    # A new ad's headlines are not in the read, so a read cannot show whether a lost ad was created.
+    early = _recheck(key, lambda: _read_ads(config, customer_id, ad_group_id, None), None)
+    if early is not None:
+        return early
+    draft = draft_responsive_search_ad(
+        config,
+        customer_id=customer_id,
+        ad_group_id=ad_group_id,
+        headlines=arguments["headlines"],
+        descriptions=arguments["descriptions"],
+        final_url=arguments["final_url"],
+        path1=path1,
+        path2=path2,
+    )
+    return _drafted(
+        config,
+        key,
+        draft,
+        lambda result: _read_ads(
+            config, customer_id, ad_group_id, None if result is None else [result["resource_name"]]
+        ),
+        lambda read: len(read) == 1 and read[0]["status"] == "PAUSED",
+    )
+
+
+def _read_keywords(
+    config: AdLoopConfig, customer_id: str, ad_group_id: str, names: list[str] | None
+) -> list[dict]:
+    rows = execute_query(config, customer_id, _READ_KEYWORDS.format(ad_group_id=ad_group_id))
+    return [
+        {
+            "resource_name": row["ad_group_criterion.resource_name"],
+            "text": row["ad_group_criterion.keyword.text"],
+            "match_type": row["ad_group_criterion.keyword.match_type"],
+        }
+        for row in rows
+        if names is None or row["ad_group_criterion.resource_name"] in names
+    ]
+
+
+def add_keywords(arguments: dict[str, Any]) -> dict[str, Any]:
+    reject_unknown_fields(arguments, _KEYWORD_FIELDS)
+    _refuse_without_owner_yes(arguments)
+    require_fields(arguments, ["ad_group_id", "keywords"])
+    customer_id, config = _context(arguments)
+    ad_group_id = entity_id(arguments["ad_group_id"], "ad_group_id")
+    keywords = arguments["keywords"]
+    requested = sorted((keyword["text"], keyword["match_type"].upper()) for keyword in keywords)
+    key = _request_key(
+        "ads_add_keywords",
+        customer_id=customer_id,
+        login_customer_id=login_customer_id(arguments),
+        ad_group_id=ad_group_id,
+        keywords=requested,
+    )
+
+    def read(names: list[str] | None = None) -> list[dict]:
+        return _read_keywords(config, customer_id, ad_group_id, names)
+
+    early = _recheck(
+        key,
+        read,
+        lambda found: _presence(requested, [(row["text"], row["match_type"]) for row in found]),
+    )
+    if early is not None:
+        return early
+    draft = draft_keywords(config, customer_id=customer_id, ad_group_id=ad_group_id, keywords=keywords)
+    return _drafted(
+        config,
+        key,
+        draft,
+        lambda result: read(None if result is None else result["resource_names"]),
+        lambda found: sorted((row["text"], row["match_type"]) for row in found) == requested,
+    )
+
+
+def _read_negatives(
+    config: AdLoopConfig, customer_id: str, campaign_id: str, names: list[str] | None
+) -> list[dict]:
+    rows = execute_query(config, customer_id, _READ_NEGATIVES.format(campaign_id=campaign_id))
+    return [
+        {
+            "resource_name": row["campaign_criterion.resource_name"],
+            "text": row["campaign_criterion.keyword.text"],
+            "match_type": row["campaign_criterion.keyword.match_type"],
+            "negative": row["campaign_criterion.negative"],
+        }
+        for row in rows
+        if names is None or row["campaign_criterion.resource_name"] in names
+    ]
+
+
+def add_negative_keywords(arguments: dict[str, Any]) -> dict[str, Any]:
+    reject_unknown_fields(arguments, _NEGATIVE_FIELDS)
+    _refuse_without_owner_yes(arguments)
+    require_fields(arguments, ["campaign_id", "keywords"])
+    customer_id, config = _context(arguments)
+    campaign_id = entity_id(arguments["campaign_id"], "campaign_id")
+    match_type = str(arguments.get("match_type", "EXACT")).upper()
+    keywords = arguments["keywords"]
+    requested = sorted((text, match_type) for text in keywords)
+    key = _request_key(
+        "ads_add_negative_keywords",
+        customer_id=customer_id,
+        login_customer_id=login_customer_id(arguments),
+        campaign_id=campaign_id,
+        keywords=requested,
+    )
+
+    def read(names: list[str] | None = None) -> list[dict]:
+        return _read_negatives(config, customer_id, campaign_id, names)
+
+    early = _recheck(
+        key,
+        read,
+        lambda found: _presence(
+            requested, [(row["text"], row["match_type"]) for row in found if row["negative"]]
+        ),
+    )
+    if early is not None:
+        return early
+    draft = draft_negative_keywords(
+        config, customer_id=customer_id, campaign_id=campaign_id, keywords=keywords, match_type=match_type
+    )
+    return _drafted(
+        config,
+        key,
+        draft,
+        lambda result: read(None if result is None else result["resource_names"]),
+        lambda found: all(row["negative"] for row in found)
+        and sorted((row["text"], row["match_type"]) for row in found) == requested,
+    )

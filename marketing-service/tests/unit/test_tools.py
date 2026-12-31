@@ -31,16 +31,65 @@ def test_adloop_tool_names_cannot_be_called(name, fake_google):
     assert fake_google.searches == []
 
 
+EXPECTED_TOOLS = {
+    "ads_campaign_status",
+    "ads_create_search_campaign",
+    "ads_apply_search_campaign",
+    "ads_spend",
+    "ads_sign_up_count",
+    "ads_keyword_ideas",
+    "ads_estimate",
+    "ads_enable_campaign",
+    "ads_pause_campaign",
+    "ads_raise_total_budget",
+    "ads_add_ads",
+    "ads_add_keywords",
+    "ads_add_negative_keywords",
+}
+
+
+def test_exposed_tools_are_exactly_the_service_tools():
+    assert {tool["name"] for tool in tools.list_tools()} == EXPECTED_TOOLS
+
+
+def test_campaign_status_is_the_only_status_tool():
+    assert [name for name in EXPECTED_TOOLS if "status" in name] == ["ads_campaign_status"]
+
+
 def test_campaign_status_reads_live_campaigns_from_google(fake_google):
-    fake_google.rows = [campaign_row(1, "Water purifier - UK", "ENABLED"), campaign_row(2, "Old test", "PAUSED")]
+    fake_google.rows = [
+        campaign_row(
+            1,
+            "Water purifier - UK",
+            "ENABLED",
+            start_date_time="2027-01-10 00:00:00",
+            end_date_time="2027-02-09 23:59:59",
+            total_amount_micros=300_000_000,
+        ),
+        campaign_row(2, "Old test", "PAUSED"),
+    ]
 
     result = tools.call_tool("ads_campaign_status", {"customer_id": ADS_ID})
 
     assert result == {
         "customer_id": "1234567890",
         "campaigns": [
-            {"id": 1, "name": "Water purifier - UK", "status": "ENABLED"},
-            {"id": 2, "name": "Old test", "status": "PAUSED"},
+            {
+                "id": 1,
+                "name": "Water purifier - UK",
+                "status": "ENABLED",
+                "start_date": "2027-01-10",
+                "end_date": "2027-02-09",
+                "total_budget": 300.0,
+            },
+            {
+                "id": 2,
+                "name": "Old test",
+                "status": "PAUSED",
+                "start_date": "2027-01-10",
+                "end_date": "2027-02-09",
+                "total_budget": 0.0,
+            },
         ],
     }
     assert [customer for customer, _ in fake_google.searches] == ["1234567890"]

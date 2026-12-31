@@ -2,30 +2,75 @@
 
 No account, network call or credential is involved. Requests and rows use the google-ads v25 proto
 types AdLoop pins, so a field the real client would reject is rejected here too. Of a query's WHERE
-clause, only campaign.id and campaign.name equality are evaluated; the rest is returned unfiltered.
+clause, only campaign.id and campaign.name equality are evaluated; the rest is returned unfiltered, so
+a caller that needs one resource matches it itself.
 """
 
 import itertools
 import re
 from types import SimpleNamespace
 
+from google.ads.googleads.v25.common import types as common_types
+from google.ads.googleads.v25.enums import types as enum_types
+from google.ads.googleads.v25.services import types as service_types
 from google.ads.googleads.v25.services.types import google_ads_service as gas
 
 _ID_CLAUSE = re.compile(r"campaign\.id = (\d+)")
 _NAME_CLAUSE = re.compile(r"campaign\.name = '((?:[^'\\]|\\.)*)'")
+_FROM = re.compile(r"\bFROM (\w+)")
+# The resource each mutate service creates: its row field and the noun in its resource name.
+_CREATED = {
+    "AdGroupCriterionService": ("ad_group_criterion", "adGroupCriteria"),
+    "CampaignCriterionService": ("campaign_criterion", "campaignCriteria"),
+    "AdGroupAdService": ("ad_group_ad", "adGroupAds"),
+}
+_PATH_NOUNS = {"campaign_path": "campaigns", "ad_group_path": "adGroups"}
+
+
+class SocketBlocked(OSError):
+    """A test tried to open a socket. No network is allowed in these tests."""
 
 
 def _unescape(text: str) -> str:
     return re.sub(r"\\(.)", r"\1", text)
 
 
-def _row(campaign: dict) -> gas.GoogleAdsRow:
+def _proto_type(name: str):
+    for module in (gas, service_types, common_types):
+        if hasattr(module, name):
+            return getattr(module, name)()
+    raise AttributeError(name)
+
+
+class _EnumValues:
+    """One enum's values, as the google-ads client's enums object gives them."""
+
+    def __init__(self, enum_cls):
+        self._enum = enum_cls
+
+    def _values(self):
+        return getattr(self._enum, self._enum.__name__[: -len("Enum")])
+
+    def __getattr__(self, name):
+        return getattr(self._values(), name)
+
+    def __getitem__(self, name):
+        return getattr(self._values(), name)
+
+
+_ENUMS = SimpleNamespace(
+    **{name: _EnumValues(getattr(enum_types, name)) for name in dir(enum_types) if name.endswith("Enum")}
+)
+
+
+def _campaign_row(campaign: dict) -> gas.GoogleAdsRow:
     row = gas.GoogleAdsRow()
     row.campaign.id = campaign["id"]
     row.campaign.name = campaign["name"]
     row.campaign.status = campaign["status"]
     row.campaign.start_date_time = campaign["start_date_time"]
     row.campaign.end_date_time = campaign["end_date_time"]
+    row.campaign.campaign_budget = campaign["budget"]
     row.campaign_budget.total_amount_micros = campaign["total_amount_micros"]
     return row
 
@@ -41,6 +86,12 @@ class _GoogleAdsService:
             raise self._owner.error
         return iter(list(self._owner.rows) + self._owner.matching_rows(query))
 
+    def geo_target_constant_path(self, geo_target_id: str) -> str:
+        return f"geoTargetConstants/{geo_target_id}"
+
+    def language_constant_path(self, language_id: str) -> str:
+        return f"languageConstants/{language_id}"
+
     def mutate(self, request=None, **kwargs):
         owner = self._owner
         if request.validate_only:
@@ -55,36 +106,66 @@ class _GoogleAdsService:
         return response
 
 
+class _Service:
+    """Any other service. Its mutates are recorded and applied to the fake's campaigns and created rows."""
+
+    def __init__(self, owner: "FakeGoogleAds", name: str):
+        self._owner = owner
+        self._name = name
+
+    def __getattr__(self, attr: str):
+        if attr in _PATH_NOUNS:
+            noun = _PATH_NOUNS[attr]
+            return lambda customer_id, entity_id: f"customers/{customer_id}/{noun}/{entity_id}"
+        if attr.startswith("mutate_"):
+            return lambda request=None, **kwargs: self._owner.mutate_service(self._name, request, kwargs)
+        if attr == "generate_keyword_forecast_metrics":
+            return lambda request=None, **kwargs: self._owner.forecast_response()
+        raise AttributeError(attr)
+
+
 class FakeGoogleAds:
     def __init__(self):
         self.rows: list = []
         self.error: Exception | None = None
         self.searches: list[tuple[str, str]] = []
         self.configs: list = []
-        # Ordered Google calls: "search" (a read), "validate" (a dry run), "apply" (a live mutate).
+        # Ordered Google calls: "search" (a read), "validate" (a dry run), "apply" (a live change), "forecast".
         self.calls: list[str] = []
-        # Campaigns the live mutates created, as Google would hold them.
+        # Campaigns as Google holds them: dicts keyed by id, status, dates, budget resource and total micros.
         self.campaigns: list[dict] = []
+        # Rows created by live mutates of ad groups, campaigns and ads, as (row field, row).
+        self.created: list[tuple[str, gas.GoogleAdsRow]] = []
+        # Metrics the keyword forecast returns, by KeywordForecastMetrics field name.
+        self.forecast: dict = {}
         self.reject_validation: Exception | None = None
         self.lose_response_after_apply = False
         self._ids = itertools.count(1001)
-        self._budgets: dict[str, int] = {}
 
     def client_factory(self, config):
         self.configs.append(config)
         return self
 
     def get_service(self, name: str):
-        assert name == "GoogleAdsService"
-        return _GoogleAdsService(self)
+        if name == "GoogleAdsService":
+            return _GoogleAdsService(self)
+        return _Service(self, name)
 
     def get_type(self, name: str):
-        return getattr(gas, name)()
+        return _proto_type(name)
 
-    def matching_rows(self, query: str) -> list[gas.GoogleAdsRow]:
+    @property
+    def enums(self):
+        return _ENUMS
+
+    def matching_rows(self, query: str) -> list:
+        source = _FROM.search(query)
+        if source is None or source.group(1) != "campaign":
+            resource = source.group(1) if source else ""
+            return [row for field, row in self.created if field == resource]
         id_clause, name_clause = _ID_CLAUSE.search(query), _NAME_CLAUSE.search(query)
         return [
-            _row(campaign)
+            _campaign_row(campaign)
             for campaign in self.campaigns
             if (id_clause is None or str(campaign["id"]) == id_clause.group(1))
             and (name_clause is None or campaign["name"] == _unescape(name_clause.group(1)))
@@ -93,20 +174,22 @@ class FakeGoogleAds:
     def create_from_request(self, request) -> gas.MutateGoogleAdsResponse:
         """Creates what a live mutate asks for; a budget must come before the campaign that uses it."""
         customer_id = request.customer_id
-        budgets: dict[str, str] = {}
+        budgets: dict[str, tuple[str, int]] = {}
         responses = []
         for operation in request.mutate_operations:
             kind = type(operation).pb(operation).WhichOneof("operation")
             if kind == "campaign_budget_operation":
                 budget = operation.campaign_budget_operation.create
                 resource = f"customers/{customer_id}/campaignBudgets/{next(self._ids)}"
-                budgets[budget.resource_name] = resource
-                self._budgets[resource] = budget.total_amount_micros
+                budgets[budget.resource_name] = (resource, budget.total_amount_micros)
                 responses.append(("campaign_budget_result", resource))
             elif kind == "campaign_operation":
                 campaign = operation.campaign_operation.create
                 if campaign.campaign_budget not in budgets:
-                    raise ValueError(f"campaign_budget {campaign.campaign_budget} is not created earlier in the request")
+                    raise ValueError(
+                        f"campaign_budget {campaign.campaign_budget} is not created earlier in the request"
+                    )
+                budget_resource, total = budgets[campaign.campaign_budget]
                 campaign_id = next(self._ids)
                 resource = f"customers/{customer_id}/campaigns/{campaign_id}"
                 self.campaigns.append(
@@ -116,7 +199,8 @@ class FakeGoogleAds:
                         "status": campaign.status.name,
                         "start_date_time": campaign.start_date_time,
                         "end_date_time": campaign.end_date_time,
-                        "total_amount_micros": self._budgets[budgets[campaign.campaign_budget]],
+                        "budget": budget_resource,
+                        "total_amount_micros": total,
                     }
                 )
                 responses.append(("campaign_result", resource))
@@ -129,6 +213,88 @@ class FakeGoogleAds:
             response.mutate_operation_responses.append(result)
         return response
 
+    def mutate_service(self, service: str, request, kwargs: dict):
+        if request is None:
+            request = SimpleNamespace(
+                customer_id=kwargs["customer_id"], operations=kwargs["operations"], validate_only=False
+            )
+        if request.validate_only:
+            self.calls.append("validate")
+            if self.reject_validation is not None:
+                raise self.reject_validation
+            return SimpleNamespace(results=[])
+        self.calls.append("apply")
+        names = [self._apply_operation(service, request.customer_id, operation) for operation in request.operations]
+        if self.lose_response_after_apply:
+            raise RuntimeError("DEADLINE_EXCEEDED: the response was lost after the change was applied")
+        return SimpleNamespace(results=[SimpleNamespace(resource_name=name) for name in names])
 
-def campaign_row(campaign_id: int, name: str, status: str) -> SimpleNamespace:
-    return SimpleNamespace(campaign=SimpleNamespace(id=campaign_id, name=name, status=status))
+    def _apply_operation(self, service: str, customer_id: str, operation) -> str:
+        if service == "CampaignService":
+            resource = operation.update.resource_name
+            campaign = self._campaign(resource)
+            campaign["status"] = enum_types.CampaignStatusEnum.CampaignStatus(operation.update.status).name
+            return resource
+        if service == "CampaignBudgetService":
+            resource = operation.update.resource_name
+            for campaign in self.campaigns:
+                if campaign["budget"] == resource:
+                    campaign["total_amount_micros"] = operation.update.total_amount_micros
+            return resource
+        if service in _CREATED:
+            field, noun = _CREATED[service]
+            resource = f"customers/{customer_id}/{noun}/{next(self._ids)}"
+            row = gas.GoogleAdsRow()
+            getattr(gas.GoogleAdsRow.pb(row), field).CopyFrom(type(operation.create).pb(operation.create))
+            getattr(row, field).resource_name = resource
+            self.created.append((field, row))
+            return resource
+        raise ValueError(f"the fake does not mutate {service}")
+
+    def _campaign(self, resource: str) -> dict:
+        campaign_id = int(resource.rsplit("/", 1)[-1])
+        for campaign in self.campaigns:
+            if campaign["id"] == campaign_id:
+                return campaign
+        raise ValueError(f"no campaign {resource} in the fake account")
+
+    def forecast_response(self):
+        self.calls.append("forecast")
+        response = service_types.GenerateKeywordForecastMetricsResponse()
+        for key, value in self.forecast.items():
+            setattr(response.campaign_forecast_metrics, key, value)
+        return response
+
+
+def campaign_row(
+    campaign_id: int,
+    name: str,
+    status: str,
+    *,
+    start_date_time: str = "2027-01-10 00:00:00",
+    end_date_time: str = "2027-02-09 23:59:59",
+    total_amount_micros: int = 0,
+    cost_micros: int = 0,
+    conversions: float = 0.0,
+) -> SimpleNamespace:
+    """A GAQL row as a test supplies it: one day's or one campaign's values, read by the query's field names."""
+    return SimpleNamespace(
+        campaign=SimpleNamespace(
+            id=campaign_id, name=name, status=status, start_date_time=start_date_time, end_date_time=end_date_time
+        ),
+        campaign_budget=SimpleNamespace(total_amount_micros=total_amount_micros),
+        metrics=SimpleNamespace(cost_micros=cost_micros, conversions=conversions),
+    )
+
+
+def campaign(campaign_id: int, name: str, status: str, *, total_micros: int = 0) -> dict:
+    """A campaign the fake account holds, with its own budget."""
+    return {
+        "id": campaign_id,
+        "name": name,
+        "status": status,
+        "start_date_time": "2027-01-10 00:00:00",
+        "end_date_time": "2027-02-09 23:59:59",
+        "budget": f"customers/1234567890/campaignBudgets/{campaign_id}",
+        "total_amount_micros": total_micros,
+    }

@@ -65,8 +65,8 @@ def parse_create_request(arguments: dict[str, Any]) -> CreateRequest:
     name = arguments["campaign_name"]
     if not isinstance(name, str) or not name.strip():
         raise ValueError("campaign_name must be a non-empty name")
-    start = _day(arguments["start_date"], "start_date")
-    end = _day(arguments["end_date"], "end_date")
+    start = parse_day(arguments["start_date"], "start_date")
+    end = parse_day(arguments["end_date"], "end_date")
     days = (end - start).days
     if not MIN_DAYS <= days <= MAX_DAYS:
         raise ValueError(f"end_date must be {MIN_DAYS} to {MAX_DAYS} days after start_date; it is {days} days after")
@@ -74,19 +74,19 @@ def parse_create_request(arguments: dict[str, Any]) -> CreateRequest:
         customer_id=account_id(arguments["customer_id"], "customer_id"),
         login_customer_id=login_customer_id(arguments),
         campaign_name=name.strip(),
-        total_budget=_total_budget(arguments["total_budget"]),
+        total_budget=parse_total_budget(arguments["total_budget"]),
         start_date=start,
         end_date=end,
     )
 
 
-def _total_budget(value: object) -> float:
+def parse_total_budget(value: object) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
         raise ValueError("total_budget must be a positive amount in the account currency")
     return float(value)
 
 
-def _day(value: object, field: str) -> date:
+def parse_day(value: object, field: str) -> date:
     if not isinstance(value, str) or not _DAY.fullmatch(value):
         raise ValueError(f"{field} must be a date, YYYY-MM-DD")
     try:
@@ -95,14 +95,14 @@ def _day(value: object, field: str) -> date:
         raise ValueError(f"{field} must be a date, YYYY-MM-DD") from exc
 
 
-def _safety() -> SafetyConfig:
+def live_safety() -> SafetyConfig:
     # require_dry_run is off so the live apply can run at all; the owner's yes is an instruction-level rule.
     # two_phase_apply makes AdLoop refuse any apply that has no passed dry run for the same plan.
     return SafetyConfig(require_dry_run=False, two_phase_apply=True, log_file=AUDIT_LOG_FILE)
 
 
 def _plan_config(plan: ChangePlan) -> AdLoopConfig:
-    return config_for(plan.customer_id, plan.apply_only_payload.get("login_customer_id", ""), _safety())
+    return config_for(plan.customer_id, plan.apply_only_payload.get("login_customer_id", ""), live_safety())
 
 
 def _create_request(client: Any, plan: ChangePlan) -> Any:
