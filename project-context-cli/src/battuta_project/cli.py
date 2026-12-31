@@ -5,6 +5,8 @@ import json
 from pathlib import Path
 import shlex
 
+from pydantic import ValidationError
+
 from . import memory, obsidian as vault, worktrees
 from . import checklist_items, checklist_review, checklist_unlock
 from .checklist_state import spec_folder
@@ -240,7 +242,11 @@ def ads():
 def ads_link(project_name: str, customer_id: str, login_customer_id: str | None):
     """Record the Google Ads customer ID (and optional login customer ID) in an explicit project."""
     registry = ProjectRegistry()
-    project = registry.link_ads(registry.load(project_name), AdsConfig(customer_id=customer_id, login_customer_id=login_customer_id))
+    try:
+        ads = AdsConfig(customer_id=customer_id, login_customer_id=login_customer_id)
+    except ValidationError as error:
+        raise click.ClickException("; ".join(item["msg"].removeprefix("Value error, ") for item in error.errors())) from error
+    project = registry.link_ads(registry.load(project_name), ads)
     click.echo(render("ads.md.j2", AdsResult(project=project.name, ads=project.config.ads)))
 
 

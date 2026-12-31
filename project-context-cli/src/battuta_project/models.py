@@ -43,6 +43,20 @@ class AdsConfig(Model):
     customer_id: Text
     login_customer_id: Text | None = None
 
+    @field_validator("customer_id", "login_customer_id", mode="before")
+    @classmethod
+    def ads_customer_id(cls, value):
+        if not isinstance(value, str):
+            return value  # None (unset login ID) or a non-string left to strict validation
+        stripped = value.strip()
+        if re.fullmatch(r"[0-9]{3}-[0-9]{3}-[0-9]{4}", stripped):
+            return stripped.replace("-", "")
+        if re.fullmatch(r"[0-9]{10}", stripped):
+            return stripped
+        raise ValueError(
+            f"Google Ads customer ID must be 10 digits, optionally written as 123-456-7890 (got {value!r})"
+        )
+
 
 class ProjectConfig(Model):
     version: Literal[1] = 1

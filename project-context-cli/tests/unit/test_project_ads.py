@@ -51,6 +51,47 @@ def test_blank_ids_are_refused_and_leave_project_unlinked(runner, invoke, root, 
     no_network.assert_not_called()
 
 
+@pytest.mark.parametrize("args, stored", [
+    (["atlas", "123-456-7890"], {"customer_id": "1234567890", "login_customer_id": None}),
+    (["atlas", "1234567890", "--login-customer-id", "987-654-3210"], {"customer_id": "1234567890", "login_customer_id": "9876543210"}),
+], ids=["hyphenated-customer", "hyphenated-login"])
+def test_hyphenated_ids_are_stored_as_ten_digits(invoke, root, no_network, args, stored):
+    invoke("init", "atlas")
+    invoke("ads", "link", *args)
+    assert config(root, "atlas")["ads"] == stored
+    no_network.assert_not_called()
+
+
+@pytest.mark.parametrize("args, message", [
+    (["atlas", "12345"], "Google Ads customer ID must be 10 digits"),
+    (["atlas", "123-456-789"], "Google Ads customer ID must be 10 digits"),
+    (["atlas", "1234-567-890"], "Google Ads customer ID must be 10 digits"),
+    (["atlas", "12345678901"], "Google Ads customer ID must be 10 digits"),
+    (["atlas", "abc-def-ghij"], "Google Ads customer ID must be 10 digits"),
+    (["atlas", "123 456 7890"], "Google Ads customer ID must be 10 digits"),
+    (["atlas", "1234567890", "--login-customer-id", "12345"], "Google Ads customer ID must be 10 digits"),
+    (["atlas", "1234567890", "--login-customer-id", "123-456-789"], "Google Ads customer ID must be 10 digits"),
+    (["atlas", "1234567890", "--login-customer-id", "abc-def-ghij"], "Google Ads customer ID must be 10 digits"),
+    (["atlas", "1234567890", "--login-customer-id", "123 456 7890"], "Google Ads customer ID must be 10 digits"),
+    (["atlas", ""], "must not be blank"),
+    (["atlas", "   "], "must not be blank"),
+    (["atlas", "1234567890", "--login-customer-id", ""], "must not be blank"),
+], ids=[
+    "short", "short-hyphenated", "wrong-grouping", "eleven-digits", "letters", "spaces",
+    "login-short", "login-short-hyphenated", "login-letters", "login-spaces",
+    "empty", "blank", "login-empty",
+])
+def test_invalid_ids_exit_with_clear_error_and_leave_project_unchanged(runner, invoke, root, no_network, args, message):
+    invoke("init", "atlas")
+    before = (root / "atlas" / "project.yaml").read_text()
+    result = runner.invoke(main, ["ads", "link", *args])
+    assert result.exit_code != 0
+    assert message in result.output
+    assert "Traceback" not in result.output
+    assert (root / "atlas" / "project.yaml").read_text() == before
+    no_network.assert_not_called()
+
+
 def test_link_trims_ids(invoke, root):
     invoke("init", "atlas")
     invoke("ads", "link", "atlas", "  1234567890 ", "--login-customer-id", " 9876543210\t")
