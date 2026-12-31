@@ -7,20 +7,18 @@ from typing import Any
 from pydantic import BaseModel
 
 from battuta_marketing import ads, budget, inputs, keywords, reads, rows, startup, status
-from battuta_marketing.accounts import config_for, login_customer_id
+from battuta_marketing.accounts import config_for
 from battuta_marketing.campaigns import apply_search_campaign, create_search_campaign
 from battuta_marketing.results import CampaignStatusReport
-from battuta_marketing.values import parse_account_id
 
-# Google Ads is the only source of campaign state, so this reads it live and stores nothing.
+
 class UnknownToolError(LookupError):
     """The name is not one of this service's tools."""
 
 
-def _campaign_status(arguments: dict[str, Any]) -> CampaignStatusReport:
-    customer_id = parse_account_id(arguments.get("customer_id"), "customer_id")
-    config = config_for(customer_id, login_customer_id(arguments))
-    return CampaignStatusReport(customer_id=customer_id, campaigns=rows.campaign_status(config, customer_id))
+def _campaign_status(request: inputs.CampaignStatusInput) -> CampaignStatusReport:
+    config = config_for(request.customer_id, request.login_customer_id)
+    return CampaignStatusReport(customer_id=request.customer_id, campaigns=rows.campaign_status(config, request.customer_id))
 
 
 @dataclass(frozen=True)
@@ -28,7 +26,7 @@ class _Tool:
     name: str
     description: str
     request: type[BaseModel]
-    handler: Callable[[dict[str, Any]], BaseModel]
+    handler: Callable[[Any], BaseModel]
 
 
 _TOOLS = (
@@ -196,8 +194,7 @@ def call_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[str, A
     if tool is None:
         raise UnknownToolError(name)
     startup.start()
-    arguments = arguments or {}
-    # The contract is checked before any handler runs. The handler gets the arguments as they were given.
-    tool.request.model_validate(arguments)
+    # The contract is checked before any handler runs. The handler gets the validated model.
+    request = tool.request.model_validate(arguments or {})
     # The only place a result becomes JSON. Fields a result does not set are left out (see results.py).
-    return tool.handler(arguments).model_dump(mode="json", exclude_unset=True)
+    return tool.handler(request).model_dump(mode="json", exclude_unset=True)

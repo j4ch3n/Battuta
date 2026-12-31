@@ -1,45 +1,40 @@
-"""One request model per tool. Each model is the tool's input contract: call_tool validates through it, and the tool's
-advertised input schema is generated from it (tools.py).
+"""One request model per tool. Each model is the tool's input contract: call_tool validates through it, hands the validated
+model to the tool, and the tool's advertised input schema is generated from it (tools.py).
 
 The contract is the schema the tools have always declared. Extra fields are refused, a required field must be present,
-an optional field may be left out, and null is refused. Types are strict: a number is never read from a string, a
-boolean is never read as a number, and a date is YYYY-MM-DD text. A whole number may be given as a float with no
-fraction, as JSON Schema's integer allows; that is checked here and nowhere else, and the tool still receives the
-arguments as they were given.
+and an optional field may be left out. Types are strict: a number is never read from a string, a boolean is never read as
+a number, and a null is refused by pydantic for any field that is given. The rules for IDs, dates, money and names are in
+values.py. A whole number may be given as a float with no fraction, as JSON Schema's integer allows; it is checked here
+and passed on as it was given.
 """
 
-from typing import Annotated, Any
+from datetime import date
+from typing import Annotated, Any, Self
 
-from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidatorFunctionWrapHandler,
+    WrapValidator,
+    field_validator,
+    model_validator,
+)
 from pydantic.json_schema import GenerateJsonSchema
 
-from battuta_marketing.values import ACCOUNT_ID_PATTERN, MatchType
+from battuta_marketing import settings
+from battuta_marketing.values import AccountId, Amount, CampaignName, CriterionId, Day, EntityId, MatchType, Money
 
 CONTRACT = ConfigDict(extra="forbid", strict=True)
-# An optional field is declared with a default and no None in its type, so a null given for it is refused: pydantic does
-# not validate a default, so the default covers only the field being left out.
 
 
-def _whole(value: object) -> object:
-    """A float with no fraction counts as a whole number, as JSON Schema's integer does. Only the check uses the
-    converted value; the request is handled with the value as it was given."""
+def _whole_as_given(value: object, handler: ValidatorFunctionWrapHandler) -> Any:
+    """A float with no fraction counts as a whole number, as JSON Schema's integer does. It is passed on as it was given,
+    so the check is the only thing that uses it as a whole number."""
     if isinstance(value, float) and value.is_integer():
-        return int(value)
-    return value
-
-
-AccountIdInput = Annotated[str, Field(pattern=ACCOUNT_ID_PATTERN)]
-DayInput = Annotated[str, Field(pattern=r"^\d{4}-\d{2}-\d{2}$")]
-TextInput = Annotated[str, Field(min_length=1)]
-WholeNumberInput = Annotated[int, BeforeValidator(_whole)]
-EntityIdInput = Annotated[WholeNumberInput | str, Field()]
-
-
-def _above_zero(value: float) -> float:
-    """JSON Schema's exclusiveMinimum 0: refuses only a value that is not above 0, so NaN is not refused by it."""
-    if value <= 0:
-        raise ValueError("must be above 0")
-    return value
+        return value
+    return handler(value)
 
 
 def _at_least_one(value: int) -> int:
@@ -48,23 +43,25 @@ def _at_least_one(value: int) -> int:
     return value
 
 
-def _not_below_zero(value: float) -> float:
-    """JSON Schema's minimum 0: refuses only a value below 0, so NaN is not refused by it."""
-    if value < 0:
-        raise ValueError("must be 0 or more")
-    return value
+def _has_items(values: list[str]) -> list[str]:
+    if not values:
+        raise ValueError("must have at least one item")
+    return values
 
 
-MoneyInput = Annotated[
-    float, Field(json_schema_extra={"exclusiveMinimum": 0}), AfterValidator(_above_zero)
+def _unique(values: list[str]) -> list[str]:
+    return list(dict.fromkeys(values))
+
+
+TextInput = Annotated[str, Field(min_length=1)]
+DayCountInput = Annotated[
+    int, WrapValidator(_whole_as_given), Field(json_schema_extra={"minimum": 1}), AfterValidator(_at_least_one)
 ]
-AmountInput = Annotated[float, Field(json_schema_extra={"minimum": 0}), AfterValidator(_not_below_zero)]
-DayCountInput = Annotated[WholeNumberInput, Field(json_schema_extra={"minimum": 1}), AfterValidator(_at_least_one)]
 
 
 class _ContractSchema(GenerateJsonSchema):
     """Titles and defaults are not part of the contract, so they are not emitted. An optional field is one that may be
-    left out; a null is refused for it, as for any other field, because the default is not validated."""
+    left out; a null is refused for it, as for any other field."""
 
     def default_schema(self, schema: Any) -> Any:
         return self.generate_inner(schema["schema"])
@@ -79,141 +76,156 @@ def tool_schema(model: type[BaseModel]) -> dict[str, Any]:
     return schema
 
 
-class CampaignStatusInput(BaseModel):
+class ContractModel(BaseModel):
+    """The base of every request model: strict types and no extra fields. An optional field is typed without None, with
+    a default of None, so pydantic refuses an explicit null for it and the default covers only the field being left out."""
+
     model_config = CONTRACT
-    customer_id: AccountIdInput
-    login_customer_id: AccountIdInput = None
 
 
-class CreateSearchCampaignInput(BaseModel):
-    model_config = CONTRACT
-    customer_id: AccountIdInput
-    login_customer_id: AccountIdInput = None
-    campaign_name: TextInput
-    total_budget: MoneyInput
-    start_date: DayInput
-    end_date: DayInput
-    max_cpc: MoneyInput
-    location: Annotated[list[EntityIdInput], Field(min_length=1)] = None
-    language_id: EntityIdInput = None
+class AccountRequest(ContractModel):
+    """The account a tool names: its customer ID, and the login account when the call goes through one. Omitted, the
+    login account is the empty string, which is how AdLoop is told there is none."""
+
+    customer_id: AccountId
+    login_customer_id: AccountId = ""
 
 
-class ApplySearchCampaignInput(BaseModel):
-    model_config = CONTRACT
+class CampaignRequest(AccountRequest):
+    """A tool that names one campaign of the account."""
+
+    campaign_id: EntityId
+
+
+class WindowRequest(AccountRequest):
+    """A tool that reads an account over a window of days, both ends included."""
+
+    date_range_start: Day
+    date_range_end: Day
+
+    @model_validator(mode="after")
+    def _ordered(self) -> Self:
+        if date.fromisoformat(self.date_range_end) < date.fromisoformat(self.date_range_start):
+            raise ValueError("date_range_end must not be before date_range_start")
+        return self
+
+
+class CampaignStatusInput(AccountRequest):
+    pass
+
+
+class CreateSearchCampaignInput(AccountRequest):
+    campaign_name: CampaignName
+    total_budget: Money
+    start_date: Day
+    end_date: Day
+    max_cpc: Money
+    location: Annotated[
+        list[CriterionId],
+        Field(min_length=1, default_factory=lambda: list(settings.load().default_location)),
+        AfterValidator(_unique),
+    ]
+    language_id: CriterionId = Field(default_factory=lambda: settings.load().default_language_id)
+
+    @model_validator(mode="after")
+    def _campaign_length(self) -> Self:
+        limits = settings.load()
+        days = (date.fromisoformat(self.end_date) - date.fromisoformat(self.start_date)).days
+        if not limits.min_campaign_days <= days <= limits.max_campaign_days:
+            raise ValueError(
+                f"end_date must be {limits.min_campaign_days} to {limits.max_campaign_days} days after start_date; "
+                f"it is {days} days after"
+            )
+        return self
+
+
+class ApplySearchCampaignInput(ContractModel):
     plan_id: TextInput
     owner_confirmed: bool
 
-
-class SpendInput(BaseModel):
-    model_config = CONTRACT
-    customer_id: AccountIdInput
-    login_customer_id: AccountIdInput = None
-    date_range_start: DayInput
-    date_range_end: DayInput
-
-
-class SearchTermsInput(BaseModel):
-    model_config = CONTRACT
-    customer_id: AccountIdInput
-    login_customer_id: AccountIdInput = None
-    date_range_start: DayInput
-    date_range_end: DayInput
+    @field_validator("owner_confirmed")
+    @classmethod
+    def _owner_said_yes(cls, value: bool) -> bool:
+        if not value:
+            raise ValueError("must be true: a campaign is created only after the owner's yes in chat")
+        return value
 
 
-class SignUpCountInput(BaseModel):
-    model_config = CONTRACT
-    customer_id: AccountIdInput
-    login_customer_id: AccountIdInput = None
-    date_range_start: DayInput
-    date_range_end: DayInput
-    landing_page_start_date: DayInput = None
+class SpendInput(WindowRequest):
+    pass
 
 
-class KeywordIdeasInput(BaseModel):
-    model_config = CONTRACT
-    customer_id: AccountIdInput
-    login_customer_id: AccountIdInput = None
-    seed_keywords: list[TextInput] = None
-    url: str = None
+class SearchTermsInput(WindowRequest):
+    pass
+
+
+class SignUpCountInput(WindowRequest):
+    landing_page_start_date: Day = None
+
+
+class KeywordIdeasInput(AccountRequest):
+    seed_keywords: list[TextInput] = []
+    url: str = ""
     geo_target_id: str = None
     language_id: str = None
 
+    @model_validator(mode="after")
+    def _seed_or_url(self) -> Self:
+        if not any(text.strip() for text in self.seed_keywords) and not self.url:
+            raise ValueError("seed_keywords or url required: keyword ideas start from keywords, a web address, or both")
+        return self
 
-class EstimateKeyword(BaseModel):
-    model_config = CONTRACT
+
+class EstimateKeyword(ContractModel):
     text: TextInput
     match_type: MatchType = None
-    max_cpc: AmountInput = None
+    max_cpc: Amount = None
 
 
-class EstimateInput(BaseModel):
-    model_config = CONTRACT
-    customer_id: AccountIdInput
-    login_customer_id: AccountIdInput = None
+class EstimateInput(AccountRequest):
     keywords: Annotated[list[EstimateKeyword], Field(min_length=1)]
-    daily_budget: AmountInput = None
+    daily_budget: Amount = None
     geo_target_id: str = None
     language_id: str = None
     forecast_days: DayCountInput = None
 
 
-class EnableCampaignInput(BaseModel):
-    model_config = CONTRACT
-    customer_id: AccountIdInput
-    login_customer_id: AccountIdInput = None
-    campaign_id: EntityIdInput
+class EnableCampaignInput(CampaignRequest):
     owner_confirmed: bool
 
 
-class PauseCampaignInput(BaseModel):
-    model_config = CONTRACT
-    customer_id: AccountIdInput
-    login_customer_id: AccountIdInput = None
-    campaign_id: EntityIdInput
+class PauseCampaignInput(CampaignRequest):
+    pass
 
 
-class RaiseTotalBudgetInput(BaseModel):
-    model_config = CONTRACT
-    customer_id: AccountIdInput
-    login_customer_id: AccountIdInput = None
-    campaign_id: EntityIdInput
-    total_budget: MoneyInput
+class RaiseTotalBudgetInput(CampaignRequest):
+    total_budget: Money
     owner_confirmed: bool
 
 
-class AddAdsInput(BaseModel):
-    model_config = CONTRACT
-    customer_id: AccountIdInput
-    login_customer_id: AccountIdInput = None
-    ad_group_id: EntityIdInput
-    headlines: list[TextInput]
-    descriptions: list[TextInput]
+class AddAdsInput(AccountRequest):
+    ad_group_id: EntityId
+    headlines: Annotated[list[TextInput], AfterValidator(_has_items)]
+    descriptions: Annotated[list[TextInput], AfterValidator(_has_items)]
     final_url: TextInput
-    path1: str = None
-    path2: str = None
+    path1: str = ""
+    path2: str = ""
     owner_confirmed: bool
 
 
-class AddKeyword(BaseModel):
-    model_config = CONTRACT
+class AddKeyword(ContractModel):
     text: TextInput
     match_type: MatchType
 
 
-class AddKeywordsInput(BaseModel):
-    model_config = CONTRACT
-    customer_id: AccountIdInput
-    login_customer_id: AccountIdInput = None
-    ad_group_id: EntityIdInput
+class AddKeywordsInput(AccountRequest):
+    ad_group_id: EntityId
     keywords: Annotated[list[AddKeyword], Field(min_length=1)]
     owner_confirmed: bool
 
 
-class AddNegativeKeywordsInput(BaseModel):
-    model_config = CONTRACT
-    customer_id: AccountIdInput
-    login_customer_id: AccountIdInput = None
-    campaign_id: EntityIdInput
+class AddNegativeKeywordsInput(AccountRequest):
+    campaign_id: EntityId
     keywords: Annotated[list[TextInput], Field(min_length=1)]
-    match_type: MatchType = None
+    match_type: MatchType = "EXACT"
     owner_confirmed: bool

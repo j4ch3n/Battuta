@@ -119,6 +119,12 @@ class CampaignState(_Row):
     ad_groups: list[AdGroupState]
 
 
+class CampaignsByName(_Row):
+    """The campaigns of one name, as a campaign-name lookup returns them."""
+
+    campaigns: list[CampaignRef]
+
+
 _CAMPAIGN_STATUS = """
     SELECT campaign.id, campaign.name, campaign.status, campaign.start_date_time, campaign.end_date_time,
            campaign_budget.total_amount_micros

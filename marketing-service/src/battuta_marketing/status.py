@@ -11,6 +11,7 @@ from adloop.ads.write import enable_entity, pause_entity
 from adloop.config import AdLoopConfig
 
 from battuta_marketing import rows
+from battuta_marketing.inputs import EnableCampaignInput, PauseCampaignInput
 from battuta_marketing.outcomes import read_or_error
 from battuta_marketing.plans import (
     APPLIED_NOT_READ_BACK_MESSAGE,
@@ -29,7 +30,6 @@ from battuta_marketing.results import (
     Status,
 )
 from battuta_marketing.rows import CampaignState
-from battuta_marketing.values import parse_entity_id
 
 
 def _read_whole_campaign(config: AdLoopConfig, customer_id: str, campaign_id: str) -> CampaignState | None:
@@ -173,11 +173,11 @@ def _enable_all(
     )
 
 
-def enable_campaign(arguments: dict[str, Any]) -> Result:
+def enable_campaign(request: EnableCampaignInput) -> Result:
     """Enables the campaign and what it holds that is PAUSED. Without the owner's yes it only reads and previews."""
-    owner_yes: bool = arguments["owner_confirmed"]
-    customer_id, config = live_context(arguments)
-    campaign_id = parse_entity_id(arguments.get("campaign_id"), "campaign_id")
+    owner_yes: bool = request.owner_confirmed
+    customer_id, config = live_context(request)
+    campaign_id = request.campaign_id
     before = _read_whole_campaign(config, customer_id, campaign_id)
     if before is None:
         raise ValueError("no campaign with this campaign_id in the account")
@@ -204,10 +204,10 @@ def enable_campaign(arguments: dict[str, Any]) -> Result:
     return _enable_all(config, customer_id, before, steps)
 
 
-def pause_campaign(arguments: dict[str, Any]) -> Result:
+def pause_campaign(request: PauseCampaignInput) -> Result:
     """Pauses the campaign: dry-run, apply and read back, with the campaign's status as Google holds it."""
-    customer_id, config = live_context(arguments)
-    campaign_id = parse_entity_id(arguments.get("campaign_id"), "campaign_id")
+    customer_id, config = live_context(request)
+    campaign_id = request.campaign_id
 
     def read() -> rows.CampaignRef | None:
         return rows.campaign_ref(config, customer_id, campaign_id)

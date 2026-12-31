@@ -15,7 +15,7 @@ from adloop.ads.write import confirm_and_apply
 from adloop.safety.preview import get_plan
 from fakes import campaign
 
-from battuta_marketing import campaigns, settings, tools
+from battuta_marketing import campaigns, inputs, settings, tools
 from battuta_marketing.accounts import config_for
 
 ADS_ID = "123-456-7890"
@@ -183,7 +183,7 @@ def test_apply_is_refused_without_the_owner_yes_or_a_pending_plan(refused, fake_
 
 def test_apply_is_refused_for_a_plan_whose_dry_run_has_not_passed(fake_google):
     campaigns.register()
-    plan = campaigns._draft(campaigns.parse_create_request(arguments()))
+    plan = campaigns._draft(inputs.CreateSearchCampaignInput.model_validate(arguments()))
 
     with pytest.raises(ValueError):
         apply({"plan_id": plan.plan_id, "owner_confirmed": True})
@@ -194,7 +194,7 @@ def test_apply_is_refused_for_a_plan_whose_dry_run_has_not_passed(fake_google):
 
 def test_live_apply_is_refused_by_adloop_until_a_dry_run_has_passed(fake_google):
     campaigns.register()
-    plan = campaigns._draft(campaigns.parse_create_request(arguments()))
+    plan = campaigns._draft(inputs.CreateSearchCampaignInput.model_validate(arguments()))
     config = config_for(CUSTOMER_ID, safety=campaigns.live_safety())
 
     refused = confirm_and_apply(config, plan_id=plan.plan_id, dry_run=False)

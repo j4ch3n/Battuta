@@ -16,20 +16,19 @@ from adloop.safety.preview import ChangePlan, store_plan
 from google.protobuf import field_mask_pb2
 
 from battuta_marketing import rows
-from battuta_marketing.accounts import login_customer_id
+from battuta_marketing.inputs import RaiseTotalBudgetInput
 from battuta_marketing.plans import execute, live_context
 from battuta_marketing.results import Preview, Result, Status
-from battuta_marketing.values import parse_entity_id, parse_money
 
 _BUDGET_PREFIX = "battuta_budget_"
 _BUDGET_OPERATION = "battuta_budget_raise_total_budget"
 
 
-def raise_total_budget(arguments: dict[str, Any]) -> Result:
-    owner_yes: bool = arguments["owner_confirmed"]
-    customer_id, config = live_context(arguments)
-    campaign_id = parse_entity_id(arguments.get("campaign_id"), "campaign_id")
-    total = parse_money(arguments.get("total_budget"), "total_budget")
+def raise_total_budget(request: RaiseTotalBudgetInput) -> Result:
+    owner_yes: bool = request.owner_confirmed
+    customer_id, config = live_context(request)
+    campaign_id = request.campaign_id
+    total = request.total_budget
 
     def read() -> rows.BudgetRow | None:
         return rows.campaign_budget(config, customer_id, campaign_id)
@@ -67,7 +66,7 @@ def raise_total_budget(arguments: dict[str, Any]) -> Result:
             "total_budget": total,
             "current_total_budget_micros": current.total_budget_micros,
         },
-        apply_only_payload={"login_customer_id": login_customer_id(arguments)},
+        apply_only_payload={"login_customer_id": request.login_customer_id},
     )
     store_plan(plan)
     return execute(config, plan.plan_id, lambda _: read(), is_total)

@@ -13,7 +13,32 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from battuta_marketing.rows import CampaignStatusRow
+from battuta_marketing.rows import (
+    AdContentRow,
+    AdGroupRef,
+    AdRow,
+    BudgetRow,
+    CampaignRef,
+    CampaignState,
+    CampaignStatusRow,
+    CampaignsByName,
+    KeywordRow,
+    NegativeRow,
+)
+
+# What Google held, as the service read it: the row models the reads build, or None when nothing was read.
+Snapshot = (
+    CampaignState
+    | BudgetRow
+    | CampaignRef
+    | AdGroupRef
+    | CampaignsByName
+    | list[AdRow]
+    | list[AdContentRow]
+    | list[KeywordRow]
+    | list[NegativeRow]
+    | None
+)
 
 
 class Status(StrEnum):
@@ -53,7 +78,7 @@ class Result(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    google_before: Any = None
+    google_before: Snapshot = None
     content: Any = None
     missing_keywords: list[KeywordRef] = []
 
@@ -72,7 +97,7 @@ class AdLoopReport(BaseModel):
 
 class AlreadyInPlace(Result):
     status: Literal[Status.ALREADY_IN_PLACE]
-    google_read: Any
+    google_read: Snapshot
     message: str
 
 
@@ -83,7 +108,7 @@ class Preview(Result):
 
 class NothingToEnable(Result):
     status: Literal[Status.NOTHING_TO_ENABLE]
-    read_back: Any
+    read_back: Snapshot
     message: str
 
 
@@ -91,7 +116,7 @@ class Changed(Result):
     status: Literal[Status.CHANGED]
     plan_id: str
     result: Any
-    read_back: Any
+    read_back: Snapshot
     matches_request: bool
 
 
@@ -110,7 +135,7 @@ class Unconfirmed(Result):
 
     status: Literal[Status.UNCLEAR, Status.UNKNOWN_OUTCOME, Status.PARTIAL_APPLY]
     plan_id: str
-    google_read: Any
+    google_read: Snapshot
     read_error: str | None
     message: str
 
@@ -124,7 +149,7 @@ class EnableStepChanged(Changed):
 class EnableChanged(Result):
     status: Literal[Status.CHANGED]
     steps: list[EnableStepChanged]
-    read_back: Any
+    read_back: Snapshot
     matches_request: bool
 
 
@@ -144,7 +169,7 @@ class EnableStopped(Result):
     status: str
     failed_step: dict[str, Any]
     steps_done: list[EnableStepChanged]
-    google_read: Any
+    google_read: Snapshot
     read_error: str | None
 
 
@@ -163,7 +188,7 @@ class Created(Result):
     plan_id: str
     campaign_id: int
     ad_group_id: int
-    read_back: Any
+    read_back: Snapshot
     matches_request: bool
 
 
@@ -182,7 +207,7 @@ class CampaignUnconfirmed(Result):
     status: Literal[Status.UNCLEAR, Status.UNKNOWN_OUTCOME, Status.PARTIAL_APPLY]
     plan_id: str
     error: Any
-    google_read: Any
+    google_read: Snapshot
     read_error: str | None
     message: str
 

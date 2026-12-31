@@ -11,8 +11,9 @@ from adloop.ads.write import confirm_and_apply
 from adloop.config import AdLoopConfig
 from adloop.safety.preview import remove_plan
 
-from battuta_marketing.accounts import config_for, login_customer_id
+from battuta_marketing.accounts import config_for
 from battuta_marketing.campaigns import live_safety
+from battuta_marketing.inputs import AccountRequest
 from battuta_marketing.outcomes import UNCONFIRMED_STATUSES, read_or_error, unclear_if_unread
 from battuta_marketing.results import (
     AdLoopResult,
@@ -24,7 +25,6 @@ from battuta_marketing.results import (
     Status,
     Unconfirmed,
 )
-from battuta_marketing.values import parse_account_id
 
 APPLIED_NOT_READ_BACK_MESSAGE = (
     "The change was applied, but Google could not be read back, so it is not confirmed. Nothing was retried. Read "
@@ -32,9 +32,9 @@ APPLIED_NOT_READ_BACK_MESSAGE = (
 )
 
 
-def live_context(arguments: dict[str, Any]) -> tuple[str, AdLoopConfig]:
-    customer_id = parse_account_id(arguments.get("customer_id"), "customer_id")
-    return customer_id, config_for(customer_id, login_customer_id(arguments), live_safety())
+def live_context(request: AccountRequest) -> tuple[str, AdLoopConfig]:
+    """The account and the live config for it, for a call that may write."""
+    return request.customer_id, config_for(request.customer_id, request.login_customer_id, live_safety())
 
 
 def already_in_place(found: Any, message: str) -> AlreadyInPlace:

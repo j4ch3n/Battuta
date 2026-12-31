@@ -15,8 +15,6 @@ outcome is read from Google by campaign name and is never retried here.
 """
 
 import os
-from dataclasses import dataclass
-from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -27,8 +25,9 @@ from adloop.config import AdLoopConfig, SafetyConfig
 from adloop.safety.extensions import register_plan_family
 from adloop.safety.preview import ChangePlan, get_plan, remove_plan, store_plan
 
-from battuta_marketing import settings
-from battuta_marketing.accounts import config_for, login_customer_id
+from battuta_marketing import rows, settings
+from battuta_marketing.accounts import config_for
+from battuta_marketing.inputs import ApplySearchCampaignInput, CreateSearchCampaignInput
 from battuta_marketing.outcomes import UNCONFIRMED_STATUSES, read_or_error, unclear_if_unread
 from battuta_marketing import rows
 from battuta_marketing.results import (
@@ -41,8 +40,7 @@ from battuta_marketing.results import (
     Result,
     Status,
 )
-from battuta_marketing.rows import CampaignRef, CampaignState
-from battuta_marketing.values import parse_account_id, parse_criterion_id, parse_day, parse_money
+from battuta_marketing.rows import CampaignRef, CampaignsByName, CampaignState
 
 OPERATION = "battuta_marketing_create_search_campaign"
 _FAMILY_PREFIX = "battuta_marketing_"
@@ -52,64 +50,6 @@ _BIDDING_STRATEGY = "TARGET_SPEND"  # Google's name for Maximise clicks, the onl
 _LOCATION_OPTION = "PRESENCE"  # people in the location, not people who only show interest in it
 _GEO_NAMES = {"2826": "United Kingdom"}
 _LANGUAGE_NAMES = {"1000": "English"}
-@dataclass(frozen=True)
-class CreateRequest:
-    customer_id: str
-    login_customer_id: str
-    campaign_name: str
-    total_budget: float
-    start_date: date
-    end_date: date
-    max_cpc: float
-    location: tuple[str, ...]
-    language_id: str
-
-
-def parse_create_request(arguments: dict[str, Any]) -> CreateRequest:
-    """Refuses a request before any Google call: a missing budget, date or CPC limit, a budget or CPC limit that is
-    not positive, a window outside 3 to 90 days, an empty or invalid location or language, or a field this service
-    does not know (it would be dropped)."""
-    name = arguments["campaign_name"]
-    if not isinstance(name, str) or not name.strip():
-        raise ValueError("campaign_name must be a non-empty name")
-    start = parse_day(arguments["start_date"], "start_date")
-    end = parse_day(arguments["end_date"], "end_date")
-    days = (end - start).days
-    limits = settings.load()
-    if not limits.min_campaign_days <= days <= limits.max_campaign_days:
-        raise ValueError(
-            f"end_date must be {limits.min_campaign_days} to {limits.max_campaign_days} days after start_date; "
-            f"it is {days} days after"
-        )
-    return CreateRequest(
-        customer_id=parse_account_id(arguments["customer_id"], "customer_id"),
-        login_customer_id=login_customer_id(arguments),
-        campaign_name=name.strip(),
-        total_budget=parse_money(arguments["total_budget"], "total_budget"),
-        start_date=start,
-        end_date=end,
-        max_cpc=parse_money(arguments["max_cpc"], "max_cpc"),
-        location=parse_location(arguments),
-        language_id=parse_language_id(arguments),
-    )
-
-
-def parse_location(arguments: dict[str, Any]) -> tuple[str, ...]:
-    """Omitted means the United Kingdom. Given, it must be a non-empty list of geo target IDs, so an empty one is refused."""
-    if "location" not in arguments:
-        return settings.load().default_location
-    value = arguments["location"]
-    if not isinstance(value, list) or not value:
-        raise ValueError("location must be a non-empty list of geo target IDs; leave it out for the United Kingdom")
-    return tuple(dict.fromkeys(parse_criterion_id(item, "location") for item in value))
-
-
-def parse_language_id(arguments: dict[str, Any]) -> str:
-    if "language_id" not in arguments:
-        return settings.load().default_language_id
-    return parse_criterion_id(arguments["language_id"], "language_id")
-
-
 def ensure_audit_log(log_file: str) -> None:
     """Creates the audit log before AdLoop writes to it: its folder owner-only (0700), and the file (0600).
 
@@ -232,7 +172,7 @@ def register() -> None:
     register_plan_family(_FAMILY_PREFIX, label="Google Ads", preflight=_preflight, apply=_apply)
 
 
-def _draft(request: CreateRequest) -> ChangePlan:
+def _draft(request: CreateSearchCampaignInput) -> ChangePlan:
     plan = ChangePlan(
         operation=OPERATION,
         entity_type="campaign",
@@ -240,8 +180,8 @@ def _draft(request: CreateRequest) -> ChangePlan:
         changes={
             "campaign_name": request.campaign_name,
             "total_budget": request.total_budget,
-            "start_date": request.start_date.isoformat(),
-            "end_date": request.end_date.isoformat(),
+            "start_date": request.start_date,
+            "end_date": request.end_date,
             "max_cpc": request.max_cpc,
             "location": list(request.location),
             "language_id": request.language_id,
@@ -311,7 +251,7 @@ def _already_in_place(config: AdLoopConfig, customer_id: str, name: str) -> Alre
         return None
     return AlreadyInPlace(
         status=Status.ALREADY_IN_PLACE,
-        google_read={"campaigns": campaigns},
+        google_read=CampaignsByName(campaigns=campaigns),
         message=(
             "A campaign with this name is already in the account, so nothing was created. Its settings were not "
             "compared with this request, so they may differ from what was asked. Show it to the owner before any "
@@ -320,10 +260,9 @@ def _already_in_place(config: AdLoopConfig, customer_id: str, name: str) -> Alre
     )
 
 
-def create_search_campaign(arguments: dict[str, Any]) -> Result:
+def create_search_campaign(request: CreateSearchCampaignInput) -> Result:
     """Preview: looks up the name, then validates, stores a plan and dry-runs it with Google. Creates nothing. Refusals
     raise ValueError. A campaign of the same name that is not removed is returned instead, with no plan."""
-    request = parse_create_request(arguments)
     register()
     config = config_for(request.customer_id, request.login_customer_id, live_safety())
     existing = _already_in_place(config, request.customer_id, request.campaign_name)
@@ -346,13 +285,11 @@ def create_search_campaign(arguments: dict[str, Any]) -> Result:
     )
 
 
-def apply_search_campaign(arguments: dict[str, Any]) -> Result:
-    """Live: creates the previewed campaign and its ad group. Refuses unless the owner confirmed, the plan exists and
-    its dry run passed. A campaign of the same name that is not removed, found first, is returned instead."""
-    if arguments.get("owner_confirmed") is not True:
-        raise ValueError("owner_confirmed must be true: a campaign is created only after the owner's yes in chat")
-    plan_id = arguments.get("plan_id")
-    plan = get_plan(plan_id) if isinstance(plan_id, str) and plan_id else None
+def apply_search_campaign(request: ApplySearchCampaignInput) -> Result:
+    """Live: creates the previewed campaign and its ad group. Refuses unless the plan exists and its dry run passed. A
+    campaign of the same name that is not removed, found first, is returned instead. The request model refuses an
+    owner_confirmed that is not true, before this runs."""
+    plan = get_plan(request.plan_id)
     if plan is None or plan.operation != OPERATION:
         raise ValueError("no campaign plan with this plan_id is pending: preview it with ads_create_search_campaign first")
     if plan.dry_run_result is None:
@@ -392,7 +329,9 @@ def apply_search_campaign(arguments: dict[str, Any]) -> Result:
     if applied["status"] in UNCONFIRMED_STATUSES:
         # Google may already hold the campaign. Read it here, before anything is retried. Nothing is retried here.
         google_read, read_error = read_or_error(
-            lambda: {"campaigns": rows.find_campaigns_by_name(config, plan.customer_id, plan.changes["campaign_name"])}
+            lambda: CampaignsByName(
+                campaigns=rows.find_campaigns_by_name(config, plan.customer_id, plan.changes["campaign_name"])
+            )
         )
         return CampaignUnconfirmed(
             status=unclear_if_unread(Status(applied["status"]), read_error),

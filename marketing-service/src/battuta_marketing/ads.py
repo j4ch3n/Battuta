@@ -10,11 +10,10 @@ from typing import Any
 from adloop.ads.write import draft_responsive_search_ad
 
 from battuta_marketing import rows
-from battuta_marketing.accounts import require_fields
+from battuta_marketing.inputs import AddAdsInput
 from battuta_marketing.plans import already_in_place, drafted, live_context, previewed, with_read_and_content
 from battuta_marketing.results import Result
 from battuta_marketing.rows import AdContentRow
-from battuta_marketing.values import parse_entity_id
 
 _AD_ALREADY_MESSAGE = (
     "A read of Google ran first and shows an identical ad in this ad group. Nothing was drafted or applied."
@@ -31,18 +30,16 @@ def _is_same_ad(ad: AdContentRow, content: dict[str, Any]) -> bool:
     )
 
 
-def add_ads(arguments: dict[str, Any]) -> Result:
-    owner_yes: bool = arguments["owner_confirmed"]
-    # The schema sets no minimum on the ID or on the headlines and descriptions arrays, so an empty one is refused here.
-    require_fields(arguments, ["ad_group_id", "headlines", "descriptions"])
-    customer_id, config = live_context(arguments)
-    ad_group_id = parse_entity_id(arguments["ad_group_id"], "ad_group_id")
+def add_ads(request: AddAdsInput) -> Result:
+    owner_yes: bool = request.owner_confirmed
+    customer_id, config = live_context(request)
+    ad_group_id = request.ad_group_id
     content = {
-        "headlines": arguments["headlines"],
-        "descriptions": arguments["descriptions"],
-        "final_url": arguments["final_url"],
-        "path1": arguments.get("path1", ""),
-        "path2": arguments.get("path2", ""),
+        "headlines": request.headlines,
+        "descriptions": request.descriptions,
+        "final_url": request.final_url,
+        "path1": request.path1,
+        "path2": request.path2,
     }
     # Read before drafting. A new ad's headlines are not in the read, so an identical ad is what the read can show.
     before = rows.ad_contents(config, customer_id, ad_group_id, None)

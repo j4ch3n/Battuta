@@ -12,11 +12,10 @@ from adloop.ads.write import add_negative_keywords as draft_negative_keywords
 from adloop.ads.write import draft_keywords
 
 from battuta_marketing import rows
-from battuta_marketing.accounts import require_fields
+from battuta_marketing.inputs import AddKeywordsInput, AddNegativeKeywordsInput
 from battuta_marketing.plans import already_in_place, drafted, live_context, previewed, with_read_and_content
 from battuta_marketing.results import KeywordRef, Preview, Result, Status
 from battuta_marketing.rows import KeywordRow, NegativeRow
-from battuta_marketing.values import parse_entity_id
 
 _NEGATIVES_ALREADY_MESSAGE = (
     "A read of Google ran first and shows every requested negative keyword in this campaign. Nothing was drafted or "
@@ -31,13 +30,11 @@ def _not_removed(keyword_rows: list[KeywordRow]) -> list[KeywordRow]:
     return [row for row in keyword_rows if row.status != "REMOVED"]
 
 
-def add_keywords(arguments: dict[str, Any]) -> Result:
-    owner_yes: bool = arguments["owner_confirmed"]
-    # The schema sets no minimum on the ID, so an empty one is refused here.
-    require_fields(arguments, ["ad_group_id"])
-    customer_id, config = live_context(arguments)
-    ad_group_id = parse_entity_id(arguments["ad_group_id"], "ad_group_id")
-    keywords = arguments["keywords"]
+def add_keywords(request: AddKeywordsInput) -> Result:
+    owner_yes: bool = request.owner_confirmed
+    customer_id, config = live_context(request)
+    ad_group_id = request.ad_group_id
+    keywords = [keyword.model_dump() for keyword in request.keywords]
 
     before = _not_removed(rows.keywords(config, customer_id, ad_group_id, None))
     present = {(row.text, row.match_type) for row in before}
@@ -72,14 +69,12 @@ def add_keywords(arguments: dict[str, Any]) -> Result:
     return with_read_and_content(before, draft, result).model_copy(update={"missing_keywords": report})
 
 
-def add_negative_keywords(arguments: dict[str, Any]) -> Result:
-    owner_yes: bool = arguments["owner_confirmed"]
-    # The schema sets no minimum on the ID, so an empty one is refused here.
-    require_fields(arguments, ["campaign_id"])
-    customer_id, config = live_context(arguments)
-    campaign_id = parse_entity_id(arguments["campaign_id"], "campaign_id")
-    match_type = arguments.get("match_type", "EXACT")
-    keywords = arguments["keywords"]
+def add_negative_keywords(request: AddNegativeKeywordsInput) -> Result:
+    owner_yes: bool = request.owner_confirmed
+    customer_id, config = live_context(request)
+    campaign_id = request.campaign_id
+    match_type = request.match_type
+    keywords = request.keywords
 
     # Read before drafting, every time: Google, not process memory, decides a repeat.
     before = rows.negatives(config, customer_id, campaign_id, None)
