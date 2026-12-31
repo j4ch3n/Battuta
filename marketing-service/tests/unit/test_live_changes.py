@@ -209,9 +209,11 @@ def test_a_repeat_without_the_owner_yes_after_an_unclear_outcome_previews_and_wr
 
     new_calls = account.calls[calls_before:]
     assert result["status"] == "PREVIEW"
+    assert "search" in new_calls  # Google is read before the preview, whatever the record says
     assert "validate" not in new_calls
     assert "apply" not in new_calls
-    assert changes._UNCLEAR
+    if name == "ads_enable_campaign":  # enable still uses the in-memory record; the add tools keep none
+        assert changes._UNCLEAR
 
 
 def test_pause_needs_no_owner_yes_and_reads_the_status_back(account):
@@ -401,16 +403,16 @@ def test_a_repeat_after_an_unclear_outcome_reads_google_before_anything_else(nam
     assert result["google_read"] is not None
 
 
-def test_a_repeat_after_an_ad_outcome_stays_unclear_and_does_not_apply(account):
-    """The read cannot show whether the lost ad was created, so the record stays and nothing is applied."""
+def test_a_repeat_after_a_lost_ad_reads_google_finds_the_ad_in_place_and_does_not_apply(account):
+    """The lost ad was created in Google. An ad add keeps no record: its read finds the identical ad, so nothing is
+    applied again. This replaces the earlier UNCLEAR_READ, which relied on the in-memory record."""
     lose_the_response(account, "ads_add_ads")
 
     first = tools.call_tool("ads_add_ads", request("ads_add_ads"))
     second = tools.call_tool("ads_add_ads", request("ads_add_ads"))
 
-    assert first["status"] == second["status"] == "UNCLEAR_READ"
+    assert first["status"] == second["status"] == "ALREADY_IN_PLACE"
     assert account.calls.count("apply") == 1
-    assert changes._UNCLEAR
 
 
 @pytest.mark.parametrize("name", REFUSE_WITHOUT_YES_TOOLS)

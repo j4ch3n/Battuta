@@ -6,7 +6,7 @@ from typing import Any
 
 from adloop.ads.gaql import execute_query
 
-from battuta_marketing import changes, reads
+from battuta_marketing import changes, reads, startup
 from battuta_marketing.accounts import ACCOUNT_ID_SCHEMA, account_id, config_for, login_customer_id
 from battuta_marketing.campaigns import apply_search_campaign, create_search_campaign
 
@@ -311,4 +311,5 @@ def call_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[str, A
     tool = _BY_NAME.get(name)
     if tool is None:
         raise UnknownToolError(name)
+    startup.start()
     return tool.handler(arguments or {})

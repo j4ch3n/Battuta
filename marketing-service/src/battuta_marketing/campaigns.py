@@ -13,9 +13,11 @@ Google. An unclear outcome is read from Google by campaign name and is never ret
 """
 
 import math
+import os
 import re
 from dataclasses import dataclass
 from datetime import date
+from pathlib import Path
 from typing import Any
 
 from adloop.ads.currency import to_micros
@@ -26,6 +28,7 @@ from adloop.safety.extensions import register_plan_family
 from adloop.safety.preview import ChangePlan, get_plan, store_plan
 
 from battuta_marketing.accounts import account_id, config_for, login_customer_id
+from battuta_marketing.outcomes import read_or_error, unclear_if_unread
 
 OPERATION = "battuta_marketing_create_search_campaign"
 _FAMILY_PREFIX = "battuta_marketing_"
@@ -161,9 +164,21 @@ def parse_day(value: object, field: str) -> date:
         raise ValueError(f"{field} must be a date, YYYY-MM-DD") from exc
 
 
+def ensure_audit_log(log_file: str) -> None:
+    """Creates the audit log before AdLoop writes to it: its folder owner-only (0700), and the file (0600).
+
+    AdLoop opens the file in append mode with the default umask, so a file created there would be readable by others.
+    An existing file or folder keeps its mode; this creates, it does not change.
+    """
+    path = Path(log_file).expanduser()
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.close(os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600))
+
+
 def live_safety() -> SafetyConfig:
     # require_dry_run is off so the live apply can run at all; the owner's yes is an instruction-level rule.
     # two_phase_apply makes AdLoop refuse any apply that has no passed dry run for the same plan.
+    ensure_audit_log(AUDIT_LOG_FILE)
     return SafetyConfig(require_dry_run=False, two_phase_apply=True, log_file=AUDIT_LOG_FILE)
 
 
@@ -428,7 +443,19 @@ def apply_search_campaign(arguments: dict[str, Any]) -> dict[str, Any]:
     if applied["status"] == "APPLIED":
         campaign_id = applied["result"]["campaign_id"]
         ad_group_id = applied["result"]["ad_group_id"]
-        read_back = read_campaign(config, plan.customer_id, campaign_id)
+        read_back, read_error = read_or_error(lambda: read_campaign(config, plan.customer_id, campaign_id))
+        if read_error is not None:
+            return {
+                "status": "APPLIED_NOT_READ_BACK",
+                "plan_id": plan.plan_id,
+                "campaign_id": campaign_id,
+                "ad_group_id": ad_group_id,
+                "read_error": read_error,
+                "message": (
+                    "The campaign was created, but Google could not be read back, so it is not confirmed. Do not create "
+                    "it again; read the account before any further change."
+                ),
+            }
         return {
             "status": "CREATED",
             "plan_id": plan.plan_id,
@@ -439,13 +466,26 @@ def apply_search_campaign(arguments: dict[str, Any]) -> dict[str, Any]:
         }
     if applied["status"] in ("UNKNOWN_OUTCOME", "PARTIAL_APPLY"):
         # Google may already hold the campaign. Read it here, before anything is retried. Nothing is retried here.
+        google_read, read_error = read_or_error(
+            lambda: {"campaigns": _find_by_name(config, plan.customer_id, plan.changes["campaign_name"])}
+        )
         return {
-            "status": "UNKNOWN_OUTCOME",
+            "status": unclear_if_unread(applied["status"], read_error),
             "plan_id": plan.plan_id,
             "error": applied.get("error"),
-            "google_read": {
-                "campaigns": _find_by_name(config, plan.customer_id, plan.changes["campaign_name"]),
-            },
-            "message": "The change may already be in the account. Retry only when google_read lists no campaign with this name.",
+            "google_read": google_read,
+            "read_error": read_error,
+            "message": (
+                _unread_message(read_error)
+                if read_error is not None
+                else "The change may already be in the account. Retry only when google_read lists no campaign with this name."
+            ),
         }
     return applied
+
+
+def _unread_message(read_error: str) -> str:
+    return (
+        f"The outcome is unknown: Google did not confirm the campaign, and Google could not be read ({read_error}). "
+        "Nothing was retried. Do not create the campaign again until a read of Google shows no campaign with this name."
+    )

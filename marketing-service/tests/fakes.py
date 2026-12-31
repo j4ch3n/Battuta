@@ -110,6 +110,8 @@ class _GoogleAdsService:
         self._owner.calls.append("search")
         if self._owner.error is not None:
             raise self._owner.error
+        if self._owner.fail_reads_after_write and "apply" in self._owner.calls:
+            raise RuntimeError("UNAVAILABLE: Google did not answer the read")
         return iter(list(self._owner.rows) + self._owner.matching_rows(query))
 
     def geo_target_constant_path(self, geo_target_id: str) -> str:
@@ -166,6 +168,8 @@ class FakeGoogleAds:
         self.forecast: dict = {}
         self.reject_validation: Exception | None = None
         self.lose_response_after_apply = False
+        # Reads fail once any live write has been sent, so a read-back after an apply fails and earlier reads do not.
+        self.fail_reads_after_write = False
         self._ids = itertools.count(1001)
 
     def client_factory(self, config):

@@ -16,6 +16,7 @@ pytestmark = pytest.mark.usefixtures("no_sockets")
 ADS_ID = "123-456-7890"
 CUSTOMER_ID = "1234567890"
 HEADLINES = ["Clean water", "Filter today", "Free delivery"]
+OTHER_HEADLINES = ["Water filters", "Same day", "Trusted brand"]
 DESCRIPTIONS = ["Certified filters for the whole home", "Order before 3pm"]
 FINAL_URL = "https://example.com/filters"
 PATH1 = "water"
@@ -28,14 +29,6 @@ MORE_KEYWORDS = [{"text": "rain water filter", "match_type": "BROAD"}]
 def reachable_landing_pages(monkeypatch):
     """AdLoop checks landing pages over HTTP. No page is fetched in tests."""
     monkeypatch.setattr("adloop.ads.write._validate_urls", lambda urls: ({}, {}))
-
-
-@pytest.fixture(autouse=True)
-def no_unclear_records():
-    """The unclear-outcome record is kept in memory, so each test starts without one."""
-    changes._UNCLEAR.clear()
-    yield
-    changes._UNCLEAR.clear()
 
 
 @pytest.fixture
@@ -179,7 +172,8 @@ def test_ad_add_reads_back_the_ads_google_held_before_it(account):
     first = tools.call_tool("ads_add_ads", ads_request(ad_group_id))
     assert first["status"] == "CHANGED"
 
-    second = tools.call_tool("ads_add_ads", ads_request(ad_group_id))
+    # Different headlines: an identical ad already in the group is reported in place, not added again.
+    second = tools.call_tool("ads_add_ads", ads_request(ad_group_id, headlines=OTHER_HEADLINES))
 
     assert second["status"] == "CHANGED"
     assert [ad["resource_name"] for ad in second["google_before"]] == [first["result"]["resource_name"]]
