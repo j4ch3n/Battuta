@@ -1,0 +1,95 @@
+import importlib
+import socket
+
+import pytest
+from fakes import FakeGoogleAds, FakeLandingPage, SocketBlocked
+
+from battuta_marketing import (
+    ads,
+    budget,
+    campaigns,
+    keywords,
+    landing,
+    outcomes,
+    plans,
+    reads,
+    results,
+    rows,
+    status,
+    tools,
+)
+
+
+@pytest.fixture
+def fake_google(monkeypatch, tmp_path) -> FakeGoogleAds:
+    """Replaces AdLoop's Google Ads client factory, so AdLoop's own query code runs against the fake.
+
+    The audit log goes to a temporary file, so a test never writes to the user's home directory.
+    """
+    fake = FakeGoogleAds()
+    monkeypatch.setattr("adloop.ads.client.get_ads_client", fake.client_factory)
+    monkeypatch.setattr("battuta_marketing.settings.DEFAULT_AUDIT_LOG_FILE", str(tmp_path / "audit.log"))
+    return fake
+
+
+LANDING_ADDRESS = "https://landing.example.test/sign-ups"
+LANDING_ADDRESS_VARIABLE = "BATTUTA_MARKETING_SIGN_UP_COUNT_URL"
+
+
+@pytest.fixture(autouse=True)
+def no_landing_address(monkeypatch):
+    """No test reads the landing page address from the environment it runs in."""
+    monkeypatch.delenv(LANDING_ADDRESS_VARIABLE, raising=False)
+
+
+@pytest.fixture
+def landing_address(monkeypatch) -> str:
+    monkeypatch.setenv(LANDING_ADDRESS_VARIABLE, LANDING_ADDRESS)
+    return LANDING_ADDRESS
+
+
+@pytest.fixture
+def landing_page(monkeypatch) -> FakeLandingPage:
+    """Replaces urllib's opener factory, so the landing page is never reached over a real socket."""
+    page = FakeLandingPage()
+    monkeypatch.setattr("urllib.request.build_opener", page.build_opener)
+    return page
+
+
+@pytest.fixture
+def fresh_process(monkeypatch):
+    """Returns restart(), which makes the next call run as a fresh process: the campaign, change and tool modules are
+    reloaded, so any in-process state is gone. Google, the fake client, keeps what it holds.
+
+    Reload order matters: each module is reloaded after the modules it imports from, so the model classes that results
+    and rows define are the same ones every later module holds, and tools holds the handler references last.
+    """
+
+    def restart() -> None:
+        for module in (rows, results, outcomes, landing, campaigns, plans, status, budget, ads, keywords, reads, tools):
+            importlib.reload(module)
+
+    return restart
+
+
+@pytest.fixture
+def no_sockets(monkeypatch):
+    """Blocks socket creation and connection for the test. Each attempt is recorded and raised.
+
+    The teardown fails the test if any attempt was made, so code that catches the error still fails the test.
+    """
+    attempts: list[str] = []
+
+    def blocked(name: str):
+        def attempt(*args, **kwargs):
+            attempts.append(name)
+            raise SocketBlocked(f"{name} is blocked in tests: no socket may be opened")
+
+        return attempt
+
+    monkeypatch.setattr(socket.socket, "__init__", blocked("socket.socket"))
+    monkeypatch.setattr(socket.socket, "connect", blocked("socket.connect"))
+    monkeypatch.setattr(socket.socket, "connect_ex", blocked("socket.connect_ex"))
+    monkeypatch.setattr(socket, "create_connection", blocked("socket.create_connection"))
+    yield attempts
+    assert attempts == [], f"a test opened a socket: {attempts}"

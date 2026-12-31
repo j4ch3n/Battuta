@@ -1,0 +1,361 @@
+"""Search campaigns with a Google total budget and an end date 3 to 90 days after the start.
+
+AdLoop's draft_campaign has no total budget, and it refuses an end date for a Search campaign, so this
+module builds the create itself. It registers the create as a plan family with AdLoop, so the create
+goes through AdLoop's plan store, validate-only dry run, two-phase apply and audit log.
+
+The create is one atomic mutate: a total-budget budget, a paused Search campaign that bids Maximise clicks
+(TARGET_SPEND) with a maximum cost per click, its location and language criteria, and an ad group.
+
+Creating a campaign is two steps. Previewing first looks up the name in Google: a campaign of that name that is
+not removed is returned instead, and its settings are not compared with the request. Otherwise previewing stores a
+plan and dry-runs it with Google, and creates nothing. Applying is the live change, and it needs the owner's yes in
+chat. Applying looks up the name again before it creates anything. Each apply is read back from Google. An unclear
+outcome is read from Google by campaign name and is never retried here.
+"""
+
+import os
+from pathlib import Path
+from typing import Any
+
+from adloop.ads.currency import to_micros
+from adloop.ads.gaql import execute_query
+from adloop.ads.write import confirm_and_apply
+from adloop.config import AdLoopConfig, SafetyConfig
+from adloop.safety.extensions import register_plan_family
+from adloop.safety.preview import ChangePlan, get_plan, remove_plan, store_plan
+
+from battuta_marketing import rows, settings
+from battuta_marketing.accounts import config_for
+from battuta_marketing.inputs import ApplySearchCampaignInput, CreateSearchCampaignInput
+from battuta_marketing.outcomes import UNCONFIRMED_STATUSES, read_or_error, unclear_if_unread
+from battuta_marketing import rows
+from battuta_marketing.results import (
+    AdLoopResult,
+    AlreadyInPlace,
+    CampaignPreview,
+    CampaignUnconfirmed,
+    Created,
+    CreatedNotReadBack,
+    CreateChecked,
+    PreviewBidding,
+    PreviewLanguage,
+    PreviewLocation,
+    Result,
+    Status,
+)
+from battuta_marketing.rows import CampaignRef, CampaignsByName, CampaignState
+
+OPERATION = "battuta_marketing_create_search_campaign"
+_FAMILY_PREFIX = "battuta_marketing_"
+_CREATED_STATUS = "PAUSED"
+_CAMPAIGN_TYPE = "SEARCH"
+_BIDDING_STRATEGY = "TARGET_SPEND"  # Google's name for Maximise clicks, the only strategy a create uses
+_LOCATION_OPTION = "PRESENCE"  # people in the location, not people who only show interest in it
+_GEO_NAMES = {"2826": "United Kingdom"}
+_LANGUAGE_NAMES = {"1000": "English"}
+def ensure_audit_log(log_file: str) -> None:
+    """Creates the audit log before AdLoop writes to it: its folder owner-only (0700), and the file (0600).
+
+    AdLoop opens the file in append mode with the default umask, so a file created there would be readable by others.
+    An existing file or folder keeps its mode; this creates, it does not change.
+    """
+    path = Path(log_file).expanduser()
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.close(os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600))
+
+
+def live_safety() -> SafetyConfig:
+    # require_dry_run is off so the live apply can run at all; the owner's yes is an instruction-level rule.
+    # two_phase_apply makes AdLoop refuse any apply that has no passed dry run for the same plan.
+    audit_log = settings.load().audit_log_file
+    ensure_audit_log(audit_log)
+    return SafetyConfig(require_dry_run=False, two_phase_apply=True, log_file=audit_log)
+
+
+def _plan_config(plan: ChangePlan) -> AdLoopConfig:
+    return config_for(plan.customer_id, plan.apply_only_payload.get("login_customer_id", ""), live_safety())
+
+
+def _create_request(client: Any, plan: ChangePlan) -> Any:
+    """One atomic mutate: a budget, a paused Search campaign on it, its ad group and its location and language criteria."""
+    customer = plan.customer_id
+    changes = plan.changes
+    budget_resource = f"customers/{customer}/campaignBudgets/-1"
+    campaign_resource = f"customers/{customer}/campaigns/-2"
+
+    budget_op = client.get_type("MutateOperation")
+    budget = budget_op.campaign_budget_operation.create
+    budget.resource_name = budget_resource
+    budget.name = f"Budget - {changes['campaign_name']}"
+    budget.total_amount_micros = to_micros(changes["total_budget"])
+    budget.period = "CUSTOM_PERIOD"
+    budget.delivery_method = "STANDARD"
+    budget.explicitly_shared = False
+
+    campaign_op = client.get_type("MutateOperation")
+    campaign = campaign_op.campaign_operation.create
+    campaign.resource_name = campaign_resource
+    campaign.name = changes["campaign_name"]
+    campaign.campaign_budget = budget_resource
+    campaign.status = _CREATED_STATUS
+    campaign.advertising_channel_type = _CAMPAIGN_TYPE
+    campaign.target_spend.cpc_bid_ceiling_micros = to_micros(changes["max_cpc"])
+    campaign.geo_target_type_setting.positive_geo_target_type = _LOCATION_OPTION
+    campaign.network_settings.target_google_search = True
+    campaign.network_settings.target_search_network = False
+    campaign.network_settings.target_content_network = False
+    campaign.start_date_time = f"{changes['start_date']} 00:00:00"
+    campaign.end_date_time = f"{changes['end_date']} 23:59:59"
+    campaign.contains_eu_political_advertising = "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING"
+
+    ad_group_op = client.get_type("MutateOperation")
+    ad_group = ad_group_op.ad_group_operation.create
+    ad_group.resource_name = f"customers/{customer}/adGroups/-3"
+    ad_group.name = changes["ad_group_name"]
+    ad_group.campaign = campaign_resource
+    ad_group.status = "ENABLED"
+    ad_group.type_ = "SEARCH_STANDARD"
+
+    operations = [budget_op, campaign_op, ad_group_op]
+    for geo_id in changes["location"]:
+        geo_op = client.get_type("MutateOperation")
+        geo = geo_op.campaign_criterion_operation.create
+        geo.campaign = campaign_resource
+        geo.location.geo_target_constant = f"geoTargetConstants/{geo_id}"
+        operations.append(geo_op)
+    language_op = client.get_type("MutateOperation")
+    language = language_op.campaign_criterion_operation.create
+    language.campaign = campaign_resource
+    language.language.language_constant = f"languageConstants/{changes['language_id']}"
+    operations.append(language_op)
+
+    request = client.get_type("MutateGoogleAdsRequest")
+    request.customer_id = customer
+    request.mutate_operations.extend(operations)
+    return request
+
+
+def _preflight(config: AdLoopConfig, plan: ChangePlan) -> dict[str, Any]:
+    """Dry run: Google checks the exact mutate with validate_only and executes nothing."""
+    from adloop.ads.client import get_ads_client
+    from adloop.ads.validate_only import ValidateOnlyClient
+
+    client = ValidateOnlyClient(get_ads_client(config))
+    client.get_service("GoogleAdsService").mutate(request=_create_request(client, plan))
+    return {"validated_calls": client.validated_calls}
+
+
+def _apply(config: AdLoopConfig, plan: ChangePlan) -> dict[str, Any]:
+    from adloop.ads.client import get_ads_client
+    from adloop.safety.outcomes import PartialApplyError
+
+    client = get_ads_client(config)
+    request = _create_request(client, plan)
+    try:
+        response = client.get_service("GoogleAdsService").mutate(request=request)
+    except Exception as exc:
+        # The request may have reached Google before the call failed, so the outcome is unknown.
+        raise PartialApplyError(f"Google Ads did not confirm the campaign: {exc}", unknown=True) from exc
+    campaign_id = _created_id(response, "campaign_result")
+    ad_group_id = _created_id(response, "ad_group_result")
+    if campaign_id is None or ad_group_id is None:
+        raise PartialApplyError("Google Ads answered without the campaign or ad group ID", unknown=True)
+    return {"campaign_id": campaign_id, "ad_group_id": ad_group_id}
+
+
+def _created_id(response: Any, field: str) -> int | None:
+    for result in response.mutate_operation_responses:
+        resource = getattr(result, field).resource_name
+        if resource:
+            return int(resource.rsplit("/", 1)[-1])
+    return None
+
+
+def register() -> None:
+    register_plan_family(_FAMILY_PREFIX, label="Google Ads", preflight=_preflight, apply=_apply)
+
+
+def _draft(request: CreateSearchCampaignInput) -> ChangePlan:
+    plan = ChangePlan(
+        operation=OPERATION,
+        entity_type="campaign",
+        customer_id=request.customer_id,
+        changes={
+            "campaign_name": request.campaign_name,
+            "total_budget": request.total_budget,
+            "start_date": request.start_date,
+            "end_date": request.end_date,
+            "max_cpc": request.max_cpc,
+            "location": list(request.location),
+            "language_id": request.language_id,
+            # AdLoop's default for an ad group too: the ad group takes the campaign's name.
+            "ad_group_name": request.campaign_name,
+        },
+        # The login account is needed to apply, but it is not part of what the preview shows.
+        apply_only_payload={"login_customer_id": request.login_customer_id},
+    )
+    store_plan(plan)
+    return plan
+
+
+def _preview(plan: ChangePlan) -> CampaignPreview:
+    changes = plan.changes
+    return CampaignPreview(
+        customer_id=plan.customer_id,
+        campaign_name=changes["campaign_name"],
+        campaign_type=_CAMPAIGN_TYPE,
+        total_budget=changes["total_budget"],
+        start_date=changes["start_date"],
+        end_date=changes["end_date"],
+        bidding=PreviewBidding(strategy=_BIDDING_STRATEGY, max_cpc=changes["max_cpc"]),
+        locations=[
+            PreviewLocation(geo_target_id=geo_id, name=_GEO_NAMES.get(geo_id)) for geo_id in changes["location"]
+        ],
+        location_option=_LOCATION_OPTION,
+        language=PreviewLanguage(language_id=changes["language_id"], name=_LANGUAGE_NAMES.get(changes["language_id"])),
+        ad_group_name=changes["ad_group_name"],
+    )
+
+
+def _matches(changes: dict[str, Any], read: CampaignState | None, ad_group_id: int) -> bool:
+    if read is None:
+        return False
+    return (
+        read.name,
+        read.status,
+        read.start_date,
+        read.end_date,
+        read.total_budget_micros,
+        read.bidding_strategy,
+        read.max_cpc_micros,
+        read.location_option,
+        sorted(read.location_ids),
+        read.language_ids,
+        [(group.ad_group_id, group.name) for group in read.ad_groups],
+    ) == (
+        changes["campaign_name"],
+        _CREATED_STATUS,
+        changes["start_date"],
+        changes["end_date"],
+        to_micros(changes["total_budget"]),
+        _BIDDING_STRATEGY,
+        to_micros(changes["max_cpc"]),
+        _LOCATION_OPTION,
+        sorted(changes["location"]),
+        [changes["language_id"]],
+        [(ad_group_id, changes["ad_group_name"])],
+    )
+
+
+def _already_in_place(config: AdLoopConfig, customer_id: str, name: str) -> AlreadyInPlace | None:
+    """A campaign of this name that is not removed is already in the account, so a create would duplicate it. Returns it
+    with its id, name and status. Its settings are not compared with the request. None when there is no such campaign.
+    A failed lookup raises, so nothing is created then."""
+    campaigns = [found for found in rows.find_campaigns_by_name(config, customer_id, name) if found.status != "REMOVED"]
+    if not campaigns:
+        return None
+    return AlreadyInPlace(
+        status=Status.ALREADY_IN_PLACE,
+        google_read=CampaignsByName(campaigns=campaigns),
+        message=(
+            "A campaign with this name is already in the account, so nothing was created. Its settings were not "
+            "compared with this request, so they may differ from what was asked. Show it to the owner before any "
+            "create with this name."
+        ),
+    )
+
+
+def create_search_campaign(request: CreateSearchCampaignInput) -> Result:
+    """Preview: looks up the name, then validates, stores a plan and dry-runs it with Google. Creates nothing. Refusals
+    raise ValueError. A campaign of the same name that is not removed is returned instead, with no plan."""
+    register()
+    config = config_for(request.customer_id, request.login_customer_id, live_safety())
+    existing = _already_in_place(config, request.customer_id, request.campaign_name)
+    if existing is not None:
+        return existing
+    plan = _draft(request)
+
+    checked = confirm_and_apply(_plan_config(plan), plan_id=plan.plan_id, dry_run=True)
+    if checked["status"] != Status.DRY_RUN_SUCCESS:
+        return AdLoopResult.model_validate(checked)
+    return CreateChecked(
+        status=Status.READY_TO_APPLY,
+        plan_id=plan.plan_id,
+        preview=_preview(plan),
+        checks=checked.get("checks"),
+        message=(
+            "Nothing was created. Show this preview to the owner. Only after the owner's yes in chat, "
+            "call ads_apply_search_campaign with this plan_id and owner_confirmed true."
+        ),
+    )
+
+
+def apply_search_campaign(request: ApplySearchCampaignInput) -> Result:
+    """Live: creates the previewed campaign and its ad group. Refuses unless the plan exists and its dry run passed. A
+    campaign of the same name that is not removed, found first, is returned instead. The request model refuses an
+    owner_confirmed that is not true, before this runs."""
+    plan = get_plan(request.plan_id)
+    if plan is None or plan.operation != OPERATION:
+        raise ValueError("no campaign plan with this plan_id is pending: preview it with ads_create_search_campaign first")
+    if plan.dry_run_result is None:
+        raise ValueError("the dry run for this plan has not passed: preview it again before applying")
+    register()
+    config = _plan_config(plan)
+    existing = _already_in_place(config, plan.customer_id, plan.changes["campaign_name"])
+    if existing is not None:
+        remove_plan(plan.plan_id)
+        return existing
+
+    applied = confirm_and_apply(config, plan_id=plan.plan_id, dry_run=False)
+    if applied["status"] == Status.APPLIED:
+        campaign_id = applied["result"]["campaign_id"]
+        ad_group_id = applied["result"]["ad_group_id"]
+        read_back, read_error = read_or_error(lambda: rows.campaign_state(config, plan.customer_id, campaign_id))
+        if read_error is not None:
+            return CreatedNotReadBack(
+                status=Status.APPLIED_NOT_READ_BACK,
+                plan_id=plan.plan_id,
+                campaign_id=campaign_id,
+                ad_group_id=ad_group_id,
+                read_error=read_error,
+                message=(
+                    "The campaign was created, but Google could not be read back, so it is not confirmed. Do not create "
+                    "it again; read the account before any further change."
+                ),
+            )
+        return Created(
+            status=Status.CREATED,
+            plan_id=plan.plan_id,
+            campaign_id=campaign_id,
+            ad_group_id=ad_group_id,
+            read_back=read_back,
+            matches_request=_matches(plan.changes, read_back, ad_group_id),
+        )
+    if applied["status"] in UNCONFIRMED_STATUSES:
+        # Google may already hold the campaign. Read it here, before anything is retried. Nothing is retried here.
+        google_read, read_error = read_or_error(
+            lambda: CampaignsByName(
+                campaigns=rows.find_campaigns_by_name(config, plan.customer_id, plan.changes["campaign_name"])
+            )
+        )
+        return CampaignUnconfirmed(
+            status=unclear_if_unread(Status(applied["status"]), read_error),
+            plan_id=plan.plan_id,
+            error=applied.get("error"),
+            google_read=google_read,
+            read_error=read_error,
+            message=(
+                _unread_message(read_error)
+                if read_error is not None
+                else "The change may already be in the account. Retry only when google_read lists no campaign with this name."
+            ),
+        )
+    return AdLoopResult.model_validate(applied)
+
+
+def _unread_message(read_error: str) -> str:
+    return (
+        f"The outcome is unknown: Google did not confirm the campaign, and Google could not be read ({read_error}). "
+        "Nothing was retried. Do not create the campaign again until a read of Google shows no campaign with this name."
+    )
