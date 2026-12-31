@@ -33,10 +33,14 @@ from battuta_marketing import rows
 from battuta_marketing.results import (
     AdLoopResult,
     AlreadyInPlace,
+    CampaignPreview,
     CampaignUnconfirmed,
     Created,
     CreatedNotReadBack,
     CreateChecked,
+    PreviewBidding,
+    PreviewLanguage,
+    PreviewLocation,
     Result,
     Status,
 )
@@ -195,21 +199,23 @@ def _draft(request: CreateSearchCampaignInput) -> ChangePlan:
     return plan
 
 
-def _preview(plan: ChangePlan) -> dict[str, Any]:
+def _preview(plan: ChangePlan) -> CampaignPreview:
     changes = plan.changes
-    return {
-        "customer_id": plan.customer_id,
-        "campaign_name": changes["campaign_name"],
-        "campaign_type": _CAMPAIGN_TYPE,
-        "total_budget": changes["total_budget"],
-        "start_date": changes["start_date"],
-        "end_date": changes["end_date"],
-        "bidding": {"strategy": _BIDDING_STRATEGY, "max_cpc": changes["max_cpc"]},
-        "locations": [{"geo_target_id": geo_id, "name": _GEO_NAMES.get(geo_id)} for geo_id in changes["location"]],
-        "location_option": _LOCATION_OPTION,
-        "language": {"language_id": changes["language_id"], "name": _LANGUAGE_NAMES.get(changes["language_id"])},
-        "ad_group_name": changes["ad_group_name"],
-    }
+    return CampaignPreview(
+        customer_id=plan.customer_id,
+        campaign_name=changes["campaign_name"],
+        campaign_type=_CAMPAIGN_TYPE,
+        total_budget=changes["total_budget"],
+        start_date=changes["start_date"],
+        end_date=changes["end_date"],
+        bidding=PreviewBidding(strategy=_BIDDING_STRATEGY, max_cpc=changes["max_cpc"]),
+        locations=[
+            PreviewLocation(geo_target_id=geo_id, name=_GEO_NAMES.get(geo_id)) for geo_id in changes["location"]
+        ],
+        location_option=_LOCATION_OPTION,
+        language=PreviewLanguage(language_id=changes["language_id"], name=_LANGUAGE_NAMES.get(changes["language_id"])),
+        ad_group_name=changes["ad_group_name"],
+    )
 
 
 def _matches(changes: dict[str, Any], read: CampaignState | None, ad_group_id: int) -> bool:

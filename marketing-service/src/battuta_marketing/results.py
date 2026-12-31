@@ -140,10 +140,33 @@ class Unconfirmed(Result):
     message: str
 
 
+class EnableItemStep(BaseModel):
+    """An enable step for the campaign or one of its ad groups."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    entity_type: Literal["campaign", "ad_group"]
+    entity_id: str
+    name: str
+
+
+class EnableAdStep(BaseModel):
+    """An enable step for one ad, with the ad group it is in."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    entity_type: Literal["ad"]
+    entity_id: str
+    ad_group_id: str
+
+
+EnableStep = EnableItemStep | EnableAdStep
+
+
 class EnableStepChanged(Changed):
     """One item of an enable that changed: the campaign, an ad group or an ad."""
 
-    step: dict[str, Any]
+    step: EnableStep
 
 
 class EnableChanged(Result):
@@ -167,10 +190,53 @@ class EnableStopped(Result):
     model_config = ConfigDict(extra="allow")
 
     status: str
-    failed_step: dict[str, Any]
+    failed_step: EnableStep
     steps_done: list[EnableStepChanged]
     google_read: Snapshot
     read_error: str | None
+
+
+class PreviewBidding(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    strategy: str
+    max_cpc: float
+
+
+class PreviewLocation(BaseModel):
+    """A location the campaign targets. The name is null for a geo target ID the service does not name."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    geo_target_id: str
+    name: str | None
+
+
+class PreviewLanguage(BaseModel):
+    """The campaign's language. The name is null for a language ID the service does not name."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    language_id: str
+    name: str | None
+
+
+class CampaignPreview(BaseModel):
+    """The campaign a create would make, as the owner is shown it before the apply."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    customer_id: str
+    campaign_name: str
+    campaign_type: str
+    total_budget: float
+    start_date: str
+    end_date: str
+    bidding: PreviewBidding
+    locations: list[PreviewLocation]
+    location_option: str
+    language: PreviewLanguage
+    ad_group_name: str
 
 
 class CreateChecked(Result):
@@ -178,7 +244,7 @@ class CreateChecked(Result):
 
     status: Literal[Status.READY_TO_APPLY]
     plan_id: str
-    preview: dict[str, Any]
+    preview: CampaignPreview
     checks: Any
     message: str
 

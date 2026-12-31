@@ -20,8 +20,11 @@ from battuta_marketing.plans import (
 )
 from battuta_marketing.results import (
     Changed,
+    EnableAdStep,
     EnableAppliedNotReadBack,
     EnableChanged,
+    EnableItemStep,
+    EnableStep,
     EnableStepChanged,
     EnableStopped,
     NothingToEnable,
@@ -49,7 +52,7 @@ def _read_whole_campaign(config: AdLoopConfig, customer_id: str, campaign_id: st
     return campaign.model_copy(update={"ad_groups": groups})
 
 
-def _enable_steps(campaign: CampaignState) -> list[dict[str, Any]]:
+def _enable_steps(campaign: CampaignState) -> list[EnableStep]:
     """What enabling the campaign turns on, in order: the campaign, its PAUSED ad groups, then its PAUSED ads.
 
     Nothing already ENABLED is listed, and nothing REMOVED. An ad group that is REMOVED takes its ads with it, so none
@@ -57,17 +60,17 @@ def _enable_steps(campaign: CampaignState) -> list[dict[str, Any]]:
     """
     if campaign.status == "REMOVED":
         return []
-    steps: list[dict[str, Any]] = []
+    steps: list[EnableStep] = []
     if campaign.status == "PAUSED":
-        steps.append({"entity_type": "campaign", "entity_id": str(campaign.campaign_id), "name": campaign.name})
+        steps.append(EnableItemStep(entity_type="campaign", entity_id=str(campaign.campaign_id), name=campaign.name))
     live_groups = [group for group in campaign.ad_groups if group.status != "REMOVED"]
     steps.extend(
-        {"entity_type": "ad_group", "entity_id": str(group.ad_group_id), "name": group.name}
+        EnableItemStep(entity_type="ad_group", entity_id=str(group.ad_group_id), name=group.name)
         for group in live_groups
         if group.status == "PAUSED"
     )
     steps.extend(
-        {"entity_type": "ad", "entity_id": _last_part(ad.resource_name), "ad_group_id": str(group.ad_group_id)}
+        EnableAdStep(entity_type="ad", entity_id=_last_part(ad.resource_name), ad_group_id=str(group.ad_group_id))
         for group in live_groups
         for ad in group.ads or []
         if ad.status == "PAUSED"
@@ -84,11 +87,11 @@ def _enable_complete(found: CampaignState | None) -> bool:
     return found is not None and found.status == "ENABLED" and not _enable_steps(found)
 
 
-def _enable_step(config: AdLoopConfig, customer_id: str, step: dict[str, Any]) -> Result:
+def _enable_step(config: AdLoopConfig, customer_id: str, step: EnableStep) -> Result:
     """Dry-run, apply and read back one item of the enable. Its read back is the item's own status in Google."""
-    kind, item = step["entity_type"], step["entity_id"]
-    if kind == "ad":
-        ad_group_id = step["ad_group_id"]
+    kind, item = step.entity_type, step.entity_id
+    if isinstance(step, EnableAdStep):
+        ad_group_id = step.ad_group_id
 
         def read_state(result: dict[str, Any] | None) -> list[rows.AdRow]:
             names = None if result is None else [result["resource_name"]]
@@ -115,7 +118,7 @@ def _stopped(
     customer_id: str,
     before: CampaignState,
     done: list[EnableStepChanged],
-    step: dict[str, Any],
+    step: EnableStep,
     outcome: dict[str, Any],
 ) -> EnableStopped:
     """The enable stopped at this step. Google is read so the caller sees the whole campaign as it stands now."""
@@ -136,7 +139,7 @@ def _stopped(
 
 
 def _enable_all(
-    config: AdLoopConfig, customer_id: str, before: CampaignState, steps: list[dict[str, Any]]
+    config: AdLoopConfig, customer_id: str, before: CampaignState, steps: list[EnableStep]
 ) -> Result:
     """Enables each step in order. The first step that does not complete stops the sequence."""
     done: list[EnableStepChanged] = []
