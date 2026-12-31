@@ -1,16 +1,13 @@
 """The service's own tools. Each one calls AdLoop's query path; AdLoop's tool registry is never exposed."""
 
-import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
 from adloop.ads.gaql import execute_query
-from adloop.config import AdLoopConfig, AdsConfig
 
-# Google Ads customer IDs are ten digits, written with or without dashes.
-_ACCOUNT_ID = re.compile(r"\d{3}-?\d{3}-?\d{4}")
-_ACCOUNT_ID_SCHEMA = {"type": "string", "pattern": _ACCOUNT_ID.pattern}
+from battuta_marketing.accounts import ACCOUNT_ID_SCHEMA, account_id, config_for, login_customer_id
+from battuta_marketing.campaigns import apply_search_campaign, create_search_campaign
 
 # Google Ads is the only source of campaign state, so this reads it live and stores nothing.
 CAMPAIGN_STATUS_QUERY = """
@@ -24,17 +21,9 @@ class UnknownToolError(LookupError):
     """The name is not one of this service's tools."""
 
 
-def _account_id(value: object, field: str) -> str:
-    if not isinstance(value, str) or not _ACCOUNT_ID.fullmatch(value):
-        raise ValueError(f"{field} must be a ten-digit Google Ads account ID")
-    return value.replace("-", "")
-
-
 def _campaign_status(arguments: dict[str, Any]) -> dict[str, Any]:
-    customer_id = _account_id(arguments.get("customer_id"), "customer_id")
-    login = arguments.get("login_customer_id")
-    login_customer_id = "" if login is None else _account_id(login, "login_customer_id")
-    config = AdLoopConfig(ads=AdsConfig(customer_id=customer_id, login_customer_id=login_customer_id))
+    customer_id = account_id(arguments.get("customer_id"), "customer_id")
+    config = config_for(customer_id, login_customer_id(arguments))
     rows = execute_query(config, customer_id, CAMPAIGN_STATUS_QUERY)
     campaigns = [
         {"id": row["campaign.id"], "name": row["campaign.name"], "status": row["campaign.status"]}
@@ -58,13 +47,54 @@ _TOOLS = (
         input_schema={
             "type": "object",
             "properties": {
-                "customer_id": _ACCOUNT_ID_SCHEMA,
-                "login_customer_id": _ACCOUNT_ID_SCHEMA,
+                "customer_id": ACCOUNT_ID_SCHEMA,
+                "login_customer_id": ACCOUNT_ID_SCHEMA,
             },
             "required": ["customer_id"],
             "additionalProperties": False,
         },
         handler=_campaign_status,
+    ),
+    _Tool(
+        name="ads_create_search_campaign",
+        description=(
+            "Preview a paused Google Ads Search campaign with a total budget and an end date 3 to 90 days after "
+            "its start date. Validates the request, dry-runs it with Google, and creates nothing. Returns a "
+            "plan_id and the preview for the owner. A request without a total budget, start date or end date "
+            "is refused."
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {
+                "customer_id": ACCOUNT_ID_SCHEMA,
+                "login_customer_id": ACCOUNT_ID_SCHEMA,
+                "campaign_name": {"type": "string", "minLength": 1},
+                "total_budget": {"type": "number", "exclusiveMinimum": 0},
+                "start_date": {"type": "string", "pattern": r"^\d{4}-\d{2}-\d{2}$"},
+                "end_date": {"type": "string", "pattern": r"^\d{4}-\d{2}-\d{2}$"},
+            },
+            "required": ["customer_id", "campaign_name", "total_budget", "start_date", "end_date"],
+            "additionalProperties": False,
+        },
+        handler=create_search_campaign,
+    ),
+    _Tool(
+        name="ads_apply_search_campaign",
+        description=(
+            "Create the campaign previewed by ads_create_search_campaign, in Google Ads, paused. This is a live "
+            "change that spends money: it needs the owner's yes in chat. Pass owner_confirmed true only after "
+            "that yes. Refused unless the plan_id is pending and its dry run passed. The result is read back from Google."
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {
+                "plan_id": {"type": "string", "minLength": 1},
+                "owner_confirmed": {"type": "boolean"},
+            },
+            "required": ["plan_id", "owner_confirmed"],
+            "additionalProperties": False,
+        },
+        handler=apply_search_campaign,
     ),
 )
 _BY_NAME = {tool.name: tool for tool in _TOOLS}
