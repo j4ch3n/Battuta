@@ -268,7 +268,9 @@ def ads_show(project_name: str, as_json: bool):
     project = ProjectRegistry().load(project_name)
     result = AdsResult(project=project.name, ads=project.config.ads)
     if as_json:
-        click.echo(json.dumps(result.model_dump(mode="json"), ensure_ascii=False))
+        # Projects without a landing page keep the pre-landing JSON shape: no landing_slug key until one is set.
+        exclude = {"ads": {"landing_slug"}} if result.ads is not None and result.ads.landing_slug is None else None
+        click.echo(json.dumps(result.model_dump(mode="json", exclude=exclude), ensure_ascii=False))
         return
     click.echo(render("ads.md.j2", result))
 

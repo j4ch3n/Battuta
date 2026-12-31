@@ -125,7 +125,27 @@ def test_show_json_reports_linked_ids(invoke, no_network):
     invoke("ads", "link", "atlas", "1234567890", "--login-customer-id", "9876543210")
     assert json.loads(invoke("ads", "show", "atlas", "--json")) == {
         "project": "atlas",
-        "ads": {"customer_id": "1234567890", "login_customer_id": "9876543210", "landing_slug": None},
+        "ads": {"customer_id": "1234567890", "login_customer_id": "9876543210"},
+    }
+    no_network.assert_not_called()
+
+
+def test_show_json_linked_project_without_landing_prints_pre_change_json(invoke, no_network):
+    invoke("init", "atlas")
+    invoke("ads", "link", "atlas", "1234567890", "--login-customer-id", "9876543210")
+    assert invoke("ads", "show", "atlas", "--json") == (
+        '{"project": "atlas", "ads": {"customer_id": "1234567890", "login_customer_id": "9876543210"}}\n'
+    )
+    no_network.assert_not_called()
+
+
+def test_show_json_linked_project_with_landing_includes_slug(invoke, no_network):
+    invoke("init", "atlas")
+    invoke("ads", "link", "atlas", "1234567890")
+    invoke("ads", "landing", "atlas", "atlas-landing")
+    assert json.loads(invoke("ads", "show", "atlas", "--json")) == {
+        "project": "atlas",
+        "ads": {"customer_id": "1234567890", "login_customer_id": None, "landing_slug": "atlas-landing"},
     }
     no_network.assert_not_called()
 
