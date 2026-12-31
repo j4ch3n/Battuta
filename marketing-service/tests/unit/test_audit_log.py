@@ -9,7 +9,7 @@ import pytest
 from adloop.safety.audit import FileAuditSink
 from fakes import campaign
 
-from battuta_marketing import campaigns, tools
+from battuta_marketing import campaigns, settings, tools
 
 pytestmark = pytest.mark.usefixtures("no_sockets")
 
@@ -22,7 +22,7 @@ def mode(path) -> int:
 def private_log(tmp_path, monkeypatch):
     """An audit log path in a folder that does not exist yet, in the temporary folder."""
     log = tmp_path / "private" / "audit.log"
-    monkeypatch.setattr(campaigns, "AUDIT_LOG_FILE", str(log))
+    monkeypatch.setattr(settings, "DEFAULT_AUDIT_LOG_FILE", str(log))
     return log
 
 

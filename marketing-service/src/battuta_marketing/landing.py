@@ -8,14 +8,13 @@ conversions.
 
 import http.client
 import json
-import os
 import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import date
 
-ADDRESS_VARIABLE = "BATTUTA_MARKETING_SIGN_UP_COUNT_URL"
-TIMEOUT_SECONDS = 10
+from battuta_marketing import settings
+
 ALL_TIME = "all time (no start date given)"
 
 
@@ -39,14 +38,15 @@ class _SameHostRedirects(urllib.request.HTTPRedirectHandler):
 def read_sign_ups(start_date: date | None) -> dict:
     """The landing page's sign-up count, for all time or from start_date. A failed read is returned, not raised."""
     window = ALL_TIME if start_date is None else f"from {start_date.isoformat()}"
-    address = os.environ.get(ADDRESS_VARIABLE, "").strip()
+    limits = settings.load()
+    address = limits.landing_page_address
     if not address:
         return {
             "status": "NOT_CONFIGURED",
             "sign_ups": None,
             "window": window,
             "message": (
-                f"{ADDRESS_VARIABLE} is not set, so the landing page's sign-up count was not read. Google's "
+                f"{settings.LANDING_PAGE_VARIABLE} is not set, so the landing page's sign-up count was not read. Google's "
                 "conversions are not used in its place."
             ),
         }
@@ -57,7 +57,9 @@ def read_sign_ups(start_date: date | None) -> dict:
         address += separator + urllib.parse.urlencode({"start_date": start_date.isoformat()})
     try:
         opener = urllib.request.build_opener(_SameHostRedirects)
-        with opener.open(urllib.request.Request(address), timeout=TIMEOUT_SECONDS) as response:
+        with opener.open(
+            urllib.request.Request(address), timeout=limits.landing_page_timeout_seconds
+        ) as response:
             count = _count(response.read())
     except urllib.error.HTTPError as error:
         return _unreadable(window, f"HTTP {error.code}")

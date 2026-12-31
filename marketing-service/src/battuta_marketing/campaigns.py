@@ -14,9 +14,7 @@ chat. Applying looks up the name again before it creates anything. Each apply is
 outcome is read from Google by campaign name and is never retried here.
 """
 
-import math
 import os
-import re
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -29,25 +27,19 @@ from adloop.config import AdLoopConfig, SafetyConfig
 from adloop.safety.extensions import register_plan_family
 from adloop.safety.preview import ChangePlan, get_plan, remove_plan, store_plan
 
-from battuta_marketing.accounts import account_id, config_for, login_customer_id
+from battuta_marketing import settings
+from battuta_marketing.accounts import config_for, login_customer_id
 from battuta_marketing.outcomes import read_or_error, unclear_if_unread
+from battuta_marketing.values import parse_account_id, parse_criterion_id, parse_day, parse_money
 
 OPERATION = "battuta_marketing_create_search_campaign"
 _FAMILY_PREFIX = "battuta_marketing_"
-MIN_DAYS = 3
-MAX_DAYS = 90
-# AdLoop's default audit log. Tests point this at a temporary file.
-AUDIT_LOG_FILE = SafetyConfig().log_file
 _CREATED_STATUS = "PAUSED"
 _CAMPAIGN_TYPE = "SEARCH"
 _BIDDING_STRATEGY = "TARGET_SPEND"  # Google's name for Maximise clicks, the only strategy a create uses
 _LOCATION_OPTION = "PRESENCE"  # people in the location, not people who only show interest in it
-DEFAULT_LOCATION = ("2826",)  # United Kingdom
-DEFAULT_LANGUAGE = "1000"  # English
 _GEO_NAMES = {"2826": "United Kingdom"}
 _LANGUAGE_NAMES = {"1000": "English"}
-_NUMERIC_ID = re.compile(r"\d+")
-_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 _FIELDS = frozenset(
     {
         "customer_id",
@@ -109,35 +101,29 @@ def parse_create_request(arguments: dict[str, Any]) -> CreateRequest:
     start = parse_day(arguments["start_date"], "start_date")
     end = parse_day(arguments["end_date"], "end_date")
     days = (end - start).days
-    if not MIN_DAYS <= days <= MAX_DAYS:
-        raise ValueError(f"end_date must be {MIN_DAYS} to {MAX_DAYS} days after start_date; it is {days} days after")
+    limits = settings.load()
+    if not limits.min_campaign_days <= days <= limits.max_campaign_days:
+        raise ValueError(
+            f"end_date must be {limits.min_campaign_days} to {limits.max_campaign_days} days after start_date; "
+            f"it is {days} days after"
+        )
     return CreateRequest(
-        customer_id=account_id(arguments["customer_id"], "customer_id"),
+        customer_id=parse_account_id(arguments["customer_id"], "customer_id"),
         login_customer_id=login_customer_id(arguments),
         campaign_name=name.strip(),
-        total_budget=parse_total_budget(arguments["total_budget"]),
+        total_budget=parse_money(arguments["total_budget"], "total_budget"),
         start_date=start,
         end_date=end,
-        max_cpc=parse_amount(arguments["max_cpc"], "max_cpc"),
+        max_cpc=parse_money(arguments["max_cpc"], "max_cpc"),
         location=parse_location(arguments),
         language_id=parse_language_id(arguments),
     )
 
 
-def parse_amount(value: object, field: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
-        raise ValueError(f"{field} must be a positive amount in the account currency")
-    return float(value)
-
-
-def parse_total_budget(value: object) -> float:
-    return parse_amount(value, "total_budget")
-
-
 def parse_location(arguments: dict[str, Any]) -> tuple[str, ...]:
     """Omitted means the United Kingdom. Given, it must be a non-empty list of geo target IDs, so an empty one is refused."""
     if "location" not in arguments:
-        return DEFAULT_LOCATION
+        return settings.load().default_location
     value = arguments["location"]
     if not isinstance(value, list) or not value:
         raise ValueError("location must be a non-empty list of geo target IDs; leave it out for the United Kingdom")
@@ -146,24 +132,8 @@ def parse_location(arguments: dict[str, Any]) -> tuple[str, ...]:
 
 def parse_language_id(arguments: dict[str, Any]) -> str:
     if "language_id" not in arguments:
-        return DEFAULT_LANGUAGE
+        return settings.load().default_language_id
     return parse_criterion_id(arguments["language_id"], "language_id")
-
-
-def parse_criterion_id(value: object, field: str) -> str:
-    """A Google criterion ID, given as digits in a string or as a whole number."""
-    if isinstance(value, bool) or not isinstance(value, (int, str)) or not _NUMERIC_ID.fullmatch(str(value)):
-        raise ValueError(f"{field} must be a numeric ID")
-    return str(value)
-
-
-def parse_day(value: object, field: str) -> date:
-    if not isinstance(value, str) or not _DAY.fullmatch(value):
-        raise ValueError(f"{field} must be a date, YYYY-MM-DD")
-    try:
-        return date.fromisoformat(value)
-    except ValueError as exc:
-        raise ValueError(f"{field} must be a date, YYYY-MM-DD") from exc
 
 
 def ensure_audit_log(log_file: str) -> None:
@@ -180,8 +150,9 @@ def ensure_audit_log(log_file: str) -> None:
 def live_safety() -> SafetyConfig:
     # require_dry_run is off so the live apply can run at all; the owner's yes is an instruction-level rule.
     # two_phase_apply makes AdLoop refuse any apply that has no passed dry run for the same plan.
-    ensure_audit_log(AUDIT_LOG_FILE)
-    return SafetyConfig(require_dry_run=False, two_phase_apply=True, log_file=AUDIT_LOG_FILE)
+    audit_log = settings.load().audit_log_file
+    ensure_audit_log(audit_log)
+    return SafetyConfig(require_dry_run=False, two_phase_apply=True, log_file=audit_log)
 
 
 def _plan_config(plan: ChangePlan) -> AdLoopConfig:

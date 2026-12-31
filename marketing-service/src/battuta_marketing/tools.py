@@ -7,7 +7,8 @@ from typing import Any
 from adloop.ads.gaql import execute_query
 
 from battuta_marketing import changes, reads, startup
-from battuta_marketing.accounts import ACCOUNT_ID_SCHEMA, account_id, config_for, login_customer_id
+from battuta_marketing.accounts import ACCOUNT_ID_SCHEMA, config_for, login_customer_id
+from battuta_marketing.values import parse_account_id
 from battuta_marketing.campaigns import apply_search_campaign, create_search_campaign
 
 # Google Ads is the only source of campaign state, so this reads it live and stores nothing.
@@ -29,7 +30,7 @@ class UnknownToolError(LookupError):
 
 
 def _campaign_status(arguments: dict[str, Any]) -> dict[str, Any]:
-    customer_id = account_id(arguments.get("customer_id"), "customer_id")
+    customer_id = parse_account_id(arguments.get("customer_id"), "customer_id")
     config = config_for(customer_id, login_customer_id(arguments))
     rows = execute_query(config, customer_id, CAMPAIGN_STATUS_QUERY)
     campaigns = [

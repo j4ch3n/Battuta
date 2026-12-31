@@ -41,16 +41,10 @@ from adloop.safety.outcomes import PartialApplyError
 from adloop.safety.preview import ChangePlan, remove_plan, store_plan
 from google.protobuf import field_mask_pb2
 
-from battuta_marketing.accounts import (
-    account_id,
-    config_for,
-    entity_id,
-    login_customer_id,
-    reject_unknown_fields,
-    require_fields,
-)
-from battuta_marketing.campaigns import live_safety, parse_total_budget, read_campaign
+from battuta_marketing.accounts import config_for, login_customer_id, reject_unknown_fields, require_fields
+from battuta_marketing.campaigns import live_safety, read_campaign
 from battuta_marketing.outcomes import UNCONFIRMED_STATUSES, read_or_error, unclear_if_unread
+from battuta_marketing.values import parse_account_id, parse_entity_id, parse_money
 
 _BUDGET_PREFIX = "battuta_budget_"
 _BUDGET_OPERATION = "battuta_budget_raise_total_budget"
@@ -104,7 +98,7 @@ _APPLIED_NOT_READ_BACK_MESSAGE = (
 
 
 def _context(arguments: dict[str, Any]) -> tuple[str, AdLoopConfig]:
-    customer_id = account_id(arguments.get("customer_id"), "customer_id")
+    customer_id = parse_account_id(arguments.get("customer_id"), "customer_id")
     return customer_id, config_for(customer_id, login_customer_id(arguments), live_safety())
 
 
@@ -235,7 +229,7 @@ def _read_campaign(config: AdLoopConfig, customer_id: str, campaign_id: str) -> 
 
 def _campaign_status(arguments: dict[str, Any], target: str) -> dict[str, Any]:
     customer_id, config = _context(arguments)
-    campaign_id = entity_id(arguments.get("campaign_id"), "campaign_id")
+    campaign_id = parse_entity_id(arguments.get("campaign_id"), "campaign_id")
 
     def read() -> dict[str, Any] | None:
         return _read_campaign(config, customer_id, campaign_id)
@@ -392,7 +386,7 @@ def enable_campaign(arguments: dict[str, Any]) -> dict[str, Any]:
     reject_unknown_fields(arguments, _OWNER_FIELDS)
     owner_yes = _owner_yes(arguments)
     customer_id, config = _context(arguments)
-    campaign_id = entity_id(arguments.get("campaign_id"), "campaign_id")
+    campaign_id = parse_entity_id(arguments.get("campaign_id"), "campaign_id")
     before = _read_whole_campaign(config, customer_id, campaign_id)
     if before is None:
         raise ValueError("no campaign with this campaign_id in the account")
@@ -442,8 +436,8 @@ def raise_total_budget(arguments: dict[str, Any]) -> dict[str, Any]:
     reject_unknown_fields(arguments, _BUDGET_FIELDS)
     owner_yes = _owner_yes(arguments)
     customer_id, config = _context(arguments)
-    campaign_id = entity_id(arguments.get("campaign_id"), "campaign_id")
-    total = parse_total_budget(arguments.get("total_budget"))
+    campaign_id = parse_entity_id(arguments.get("campaign_id"), "campaign_id")
+    total = parse_money(arguments.get("total_budget"), "total_budget")
 
     def read() -> dict[str, Any] | None:
         return _read_campaign_budget(config, customer_id, campaign_id)
@@ -581,7 +575,7 @@ def add_ads(arguments: dict[str, Any]) -> dict[str, Any]:
     owner_yes = _owner_yes(arguments)
     require_fields(arguments, ["ad_group_id", "headlines", "descriptions", "final_url"])
     customer_id, config = _context(arguments)
-    ad_group_id = entity_id(arguments["ad_group_id"], "ad_group_id")
+    ad_group_id = parse_entity_id(arguments["ad_group_id"], "ad_group_id")
     content = {
         "headlines": arguments["headlines"],
         "descriptions": arguments["descriptions"],
@@ -638,7 +632,7 @@ def add_keywords(arguments: dict[str, Any]) -> dict[str, Any]:
     owner_yes = _owner_yes(arguments)
     require_fields(arguments, ["ad_group_id", "keywords"])
     customer_id, config = _context(arguments)
-    ad_group_id = entity_id(arguments["ad_group_id"], "ad_group_id")
+    ad_group_id = parse_entity_id(arguments["ad_group_id"], "ad_group_id")
     keywords = arguments["keywords"]
 
     before = _not_removed(_read_keywords(config, customer_id, ad_group_id, None))
@@ -695,7 +689,7 @@ def add_negative_keywords(arguments: dict[str, Any]) -> dict[str, Any]:
     owner_yes = _owner_yes(arguments)
     require_fields(arguments, ["campaign_id", "keywords"])
     customer_id, config = _context(arguments)
-    campaign_id = entity_id(arguments["campaign_id"], "campaign_id")
+    campaign_id = parse_entity_id(arguments["campaign_id"], "campaign_id")
     match_type = str(arguments.get("match_type", "EXACT")).upper()
     keywords = arguments["keywords"]
 

@@ -15,7 +15,7 @@ def fake_google(monkeypatch, tmp_path) -> FakeGoogleAds:
     """
     fake = FakeGoogleAds()
     monkeypatch.setattr("adloop.ads.client.get_ads_client", fake.client_factory)
-    monkeypatch.setattr("battuta_marketing.campaigns.AUDIT_LOG_FILE", str(tmp_path / "audit.log"))
+    monkeypatch.setattr("battuta_marketing.settings.DEFAULT_AUDIT_LOG_FILE", str(tmp_path / "audit.log"))
     return fake
 
 
@@ -48,16 +48,13 @@ def fresh_process(monkeypatch):
     """Returns restart(), which makes the next call run as a fresh process: the campaign, change and tool modules are
     reloaded, so any in-process state is gone. Google, the fake client, keeps what it holds.
 
-    The reload resets the audit log path to AdLoop's default, so the path the test set is put back straight after it.
     Reload order matters: changes and tools import from campaigns, and tools holds handler references from changes.
     """
 
     def restart() -> None:
-        audit_log = campaigns.AUDIT_LOG_FILE
         importlib.reload(campaigns)
         importlib.reload(changes)
         importlib.reload(tools)
-        monkeypatch.setattr(campaigns, "AUDIT_LOG_FILE", audit_log)
 
     return restart
 

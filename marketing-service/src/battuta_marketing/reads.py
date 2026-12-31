@@ -10,8 +10,8 @@ from adloop.ads.forecast import discover_keywords, estimate_budget
 from adloop.ads.gaql import execute_query
 
 from battuta_marketing import landing
-from battuta_marketing.accounts import account_id, config_for, login_customer_id, reject_unknown_fields, require_fields
-from battuta_marketing.campaigns import parse_day
+from battuta_marketing.accounts import config_for, login_customer_id, reject_unknown_fields, require_fields
+from battuta_marketing.values import parse_account_id, parse_day
 
 _CAMPAIGN_METRICS = (
     "SELECT campaign.id, campaign.name, metrics.cost_micros, metrics.clicks, metrics.conversions FROM campaign "
@@ -52,7 +52,7 @@ def _window_totals(
 ) -> dict[str, Any]:
     """Each campaign's total of each named value across the window's daily rows, and the account totals."""
     reject_unknown_fields(arguments, fields)
-    customer_id = account_id(arguments.get("customer_id"), "customer_id")
+    customer_id = parse_account_id(arguments.get("customer_id"), "customer_id")
     start, end = _window(arguments)
     config = config_for(customer_id, login_customer_id(arguments))
     rows = execute_query(config, customer_id, _CAMPAIGN_METRICS.format(start=start, end=end))
@@ -87,7 +87,7 @@ def search_terms(arguments: dict[str, Any]) -> dict[str, Any]:
     """The search terms that triggered a campaign's ads in the window, with Google's status for each term: one entry
     per term, ad group and campaign, totalled over the window's daily rows, costliest first."""
     reject_unknown_fields(arguments, _WINDOW_FIELDS)
-    customer_id = account_id(arguments.get("customer_id"), "customer_id")
+    customer_id = parse_account_id(arguments.get("customer_id"), "customer_id")
     start, end = _window(arguments)
     config = config_for(customer_id, login_customer_id(arguments))
     rows = execute_query(config, customer_id, _SEARCH_TERMS.format(start=start, end=end))
@@ -146,7 +146,7 @@ def sign_up_count(arguments: dict[str, Any]) -> dict[str, Any]:
 
 def keyword_ideas(arguments: dict[str, Any]) -> dict[str, Any]:
     reject_unknown_fields(arguments, _KEYWORD_IDEA_FIELDS)
-    customer_id = account_id(arguments.get("customer_id"), "customer_id")
+    customer_id = parse_account_id(arguments.get("customer_id"), "customer_id")
     seeds = [text for text in (arguments.get("seed_keywords") or []) if isinstance(text, str) and text.strip()]
     url = arguments.get("url") or ""
     if not seeds and not url:
@@ -166,7 +166,7 @@ def keyword_ideas(arguments: dict[str, Any]) -> dict[str, Any]:
 
 def estimate(arguments: dict[str, Any]) -> dict[str, Any]:
     reject_unknown_fields(arguments, _ESTIMATE_FIELDS)
-    customer_id = account_id(arguments.get("customer_id"), "customer_id")
+    customer_id = parse_account_id(arguments.get("customer_id"), "customer_id")
     require_fields(arguments, ["keywords"])
     options = {name: arguments[name] for name in _ESTIMATE_OPTIONS if name in arguments}
     result = estimate_budget(

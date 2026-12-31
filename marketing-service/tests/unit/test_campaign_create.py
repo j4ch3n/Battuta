@@ -15,7 +15,7 @@ from adloop.ads.write import confirm_and_apply
 from adloop.safety.preview import get_plan
 from fakes import campaign
 
-from battuta_marketing import campaigns, tools
+from battuta_marketing import campaigns, settings, tools
 from battuta_marketing.accounts import config_for
 
 ADS_ID = "123-456-7890"
@@ -216,7 +216,7 @@ def test_apply_creates_reads_back_and_writes_the_audit_log_after_the_dry_run(fak
     assert campaign["total_amount_micros"] == TOTAL_BUDGET * 1_000_000
     assert campaign["start_date_time"] == f"{START} 00:00:00"
     assert campaign["end_date_time"] == f"{end_after(30)} 23:59:59"
-    entries = [json.loads(line) for line in Path(campaigns.AUDIT_LOG_FILE).read_text().splitlines()]
+    entries = [json.loads(line) for line in Path(settings.load().audit_log_file).read_text().splitlines()]
     assert [entry["result"] for entry in entries] == ["dry_run_success", "success"]
 
 
