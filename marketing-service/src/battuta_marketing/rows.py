@@ -10,6 +10,23 @@ from adloop.ads.gaql import execute_query
 from adloop.config import AdLoopConfig
 from pydantic import BaseModel, ConfigDict
 
+from battuta_marketing.gaql_queries import (
+    AD_CONTENTS,
+    AD_GROUP_REF,
+    ADS,
+    CAMPAIGN_BUDGET,
+    CAMPAIGN_METRICS,
+    CAMPAIGN_REF,
+    CAMPAIGN_STATUS,
+    FIND_BY_NAME,
+    KEYWORDS,
+    NEGATIVES,
+    SEARCH_TERMS,
+    STATE_AD_GROUPS,
+    STATE_CAMPAIGN,
+    STATE_CRITERIA,
+)
+
 
 class _Row(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -125,63 +142,6 @@ class CampaignsByName(_Row):
     campaigns: list[CampaignRef]
 
 
-_CAMPAIGN_STATUS = """
-    SELECT campaign.id, campaign.name, campaign.status, campaign.start_date_time, campaign.end_date_time,
-           campaign_budget.total_amount_micros
-    FROM campaign
-    WHERE campaign.status != 'REMOVED'
-"""
-_CAMPAIGN_METRICS = (
-    "SELECT campaign.id, campaign.name, metrics.cost_micros, metrics.clicks, metrics.conversions FROM campaign "
-    "WHERE segments.date BETWEEN '{start}' AND '{end}'"
-)
-_SEARCH_TERMS = (
-    "SELECT search_term_view.search_term, search_term_view.status, campaign.id, campaign.name, ad_group.id, "
-    "ad_group.name, metrics.clicks, metrics.impressions, metrics.cost_micros, metrics.conversions "
-    "FROM search_term_view WHERE segments.date BETWEEN '{start}' AND '{end}' ORDER BY metrics.cost_micros DESC"
-)
-_CAMPAIGN_REF = "SELECT campaign.id, campaign.name, campaign.status FROM campaign WHERE campaign.id = {campaign_id}"
-_CAMPAIGN_BUDGET = (
-    "SELECT campaign.id, campaign.campaign_budget, campaign_budget.total_amount_micros "
-    "FROM campaign WHERE campaign.id = {campaign_id}"
-)
-_AD_GROUP_REF = "SELECT ad_group.id, ad_group.status FROM ad_group WHERE ad_group.id = {ad_group_id}"
-_ADS = (
-    "SELECT ad_group_ad.resource_name, ad_group_ad.ad.id, ad_group_ad.status, ad_group_ad.ad_group "
-    "FROM ad_group_ad WHERE ad_group.id = {ad_group_id}"
-)
-_AD_CONTENTS = (
-    "SELECT ad_group_ad.resource_name, ad_group_ad.ad.id, ad_group_ad.status, ad_group_ad.ad_group, "
-    "ad_group_ad.ad.final_urls, ad_group_ad.ad.responsive_search_ad.headlines, "
-    "ad_group_ad.ad.responsive_search_ad.descriptions, ad_group_ad.ad.responsive_search_ad.path1, "
-    "ad_group_ad.ad.responsive_search_ad.path2 FROM ad_group_ad WHERE ad_group.id = {ad_group_id}"
-)
-_KEYWORDS = (
-    "SELECT ad_group_criterion.resource_name, ad_group_criterion.keyword.text, "
-    "ad_group_criterion.keyword.match_type, ad_group_criterion.status, ad_group_criterion.ad_group "
-    "FROM ad_group_criterion WHERE ad_group.id = {ad_group_id}"
-)
-_NEGATIVES = (
-    "SELECT campaign_criterion.resource_name, campaign_criterion.negative, campaign_criterion.keyword.text, "
-    "campaign_criterion.keyword.match_type FROM campaign_criterion WHERE campaign.id = {campaign_id}"
-)
-_STATE_CAMPAIGN = (
-    "SELECT campaign.id, campaign.name, campaign.status, campaign.start_date_time, "
-    "campaign.end_date_time, campaign.bidding_strategy_type, campaign.target_spend.cpc_bid_ceiling_micros, "
-    "campaign.geo_target_type_setting.positive_geo_target_type, campaign_budget.total_amount_micros "
-    "FROM campaign WHERE campaign.id = {campaign_id}"
-)
-_STATE_AD_GROUPS = (
-    "SELECT ad_group.id, ad_group.name, ad_group.status, ad_group.campaign FROM ad_group "
-    "WHERE campaign.id = {campaign_id}"
-)
-_STATE_CRITERIA = (
-    "SELECT campaign_criterion.campaign, campaign_criterion.location.geo_target_constant, "
-    "campaign_criterion.language.language_constant FROM campaign_criterion WHERE campaign.id = {campaign_id}"
-)
-_FIND_BY_NAME = "SELECT campaign.id, campaign.name, campaign.status FROM campaign WHERE campaign.name = '{name}'"
-
-
 def _last_part(resource: str) -> str:
     return resource.rsplit("/", 1)[-1]
 
@@ -201,7 +161,7 @@ def campaign_status(config: AdLoopConfig, customer_id: str) -> list[CampaignStat
             end_date=str(row["campaign.end_date_time"])[:10],
             total_budget=int(row["campaign_budget.total_amount_micros"]) / 1_000_000,
         )
-        for row in execute_query(config, customer_id, _CAMPAIGN_STATUS)
+        for row in execute_query(config, customer_id, CAMPAIGN_STATUS)
     ]
 
 
@@ -214,7 +174,7 @@ def campaign_metrics(config: AdLoopConfig, customer_id: str, start: str, end: st
             clicks=row["metrics.clicks"],
             conversions=row["metrics.conversions"],
         )
-        for row in execute_query(config, customer_id, _CAMPAIGN_METRICS.format(start=start, end=end))
+        for row in execute_query(config, customer_id, CAMPAIGN_METRICS.format(start=start, end=end))
     ]
 
 
@@ -232,12 +192,12 @@ def search_terms(config: AdLoopConfig, customer_id: str, start: str, end: str) -
             cost_micros=row["metrics.cost_micros"],
             conversions=row["metrics.conversions"],
         )
-        for row in execute_query(config, customer_id, _SEARCH_TERMS.format(start=start, end=end))
+        for row in execute_query(config, customer_id, SEARCH_TERMS.format(start=start, end=end))
     ]
 
 
 def campaign_ref(config: AdLoopConfig, customer_id: str, campaign_id: str) -> CampaignRef | None:
-    rows = execute_query(config, customer_id, _CAMPAIGN_REF.format(campaign_id=campaign_id))
+    rows = execute_query(config, customer_id, CAMPAIGN_REF.format(campaign_id=campaign_id))
     if not rows:
         return None
     row = rows[0]
@@ -245,7 +205,7 @@ def campaign_ref(config: AdLoopConfig, customer_id: str, campaign_id: str) -> Ca
 
 
 def campaign_budget(config: AdLoopConfig, customer_id: str, campaign_id: str) -> BudgetRow | None:
-    rows = execute_query(config, customer_id, _CAMPAIGN_BUDGET.format(campaign_id=campaign_id))
+    rows = execute_query(config, customer_id, CAMPAIGN_BUDGET.format(campaign_id=campaign_id))
     if not rows:
         return None
     row = rows[0]
@@ -259,7 +219,7 @@ def campaign_budget(config: AdLoopConfig, customer_id: str, campaign_id: str) ->
 
 
 def ad_group_ref(config: AdLoopConfig, customer_id: str, ad_group_id: str) -> AdGroupRef | None:
-    rows = execute_query(config, customer_id, _AD_GROUP_REF.format(ad_group_id=ad_group_id))
+    rows = execute_query(config, customer_id, AD_GROUP_REF.format(ad_group_id=ad_group_id))
     found = [row for row in rows if str(row["ad_group.id"]) == ad_group_id]
     if not found:
         return None
@@ -267,7 +227,7 @@ def ad_group_ref(config: AdLoopConfig, customer_id: str, ad_group_id: str) -> Ad
 
 
 def ads(config: AdLoopConfig, customer_id: str, ad_group_id: str, names: list[str] | None) -> list[AdRow]:
-    rows = execute_query(config, customer_id, _ADS.format(ad_group_id=ad_group_id))
+    rows = execute_query(config, customer_id, ADS.format(ad_group_id=ad_group_id))
     return [
         AdRow(id=row["ad_group_ad.ad.id"], resource_name=row["ad_group_ad.resource_name"], status=row["ad_group_ad.status"])
         for row in rows
@@ -280,7 +240,7 @@ def ad_contents(
     config: AdLoopConfig, customer_id: str, ad_group_id: str, names: list[str] | None
 ) -> list[AdContentRow]:
     """The ads of the group with their content, as an add compares them. REMOVED ads are left out."""
-    rows = execute_query(config, customer_id, _AD_CONTENTS.format(ad_group_id=ad_group_id))
+    rows = execute_query(config, customer_id, AD_CONTENTS.format(ad_group_id=ad_group_id))
     return [
         AdContentRow(
             id=row["ad_group_ad.ad.id"],
@@ -300,7 +260,7 @@ def ad_contents(
 
 
 def keywords(config: AdLoopConfig, customer_id: str, ad_group_id: str, names: list[str] | None) -> list[KeywordRow]:
-    rows = execute_query(config, customer_id, _KEYWORDS.format(ad_group_id=ad_group_id))
+    rows = execute_query(config, customer_id, KEYWORDS.format(ad_group_id=ad_group_id))
     return [
         KeywordRow(
             resource_name=row["ad_group_criterion.resource_name"],
@@ -315,7 +275,7 @@ def keywords(config: AdLoopConfig, customer_id: str, ad_group_id: str, names: li
 
 
 def negatives(config: AdLoopConfig, customer_id: str, campaign_id: str, names: list[str] | None) -> list[NegativeRow]:
-    rows = execute_query(config, customer_id, _NEGATIVES.format(campaign_id=campaign_id))
+    rows = execute_query(config, customer_id, NEGATIVES.format(campaign_id=campaign_id))
     return [
         NegativeRow(
             resource_name=row["campaign_criterion.resource_name"],
@@ -330,15 +290,15 @@ def negatives(config: AdLoopConfig, customer_id: str, campaign_id: str, names: l
 
 def campaign_state(config: AdLoopConfig, customer_id: str, campaign_id: int) -> CampaignState | None:
     """The campaign's settings, and its ad groups by name and status, as the campaign's own read sees them."""
-    rows = execute_query(config, customer_id, _STATE_CAMPAIGN.format(campaign_id=campaign_id))
+    rows = execute_query(config, customer_id, STATE_CAMPAIGN.format(campaign_id=campaign_id))
     if not rows:
         return None
     row = rows[0]
     # Each query's WHERE clause already names this campaign for Google. The check here keeps the read correct
     # for any rows the query returns, and it is what matches the ad group and criteria to this campaign.
     resource = f"customers/{customer_id}/campaigns/{campaign_id}"
-    groups = execute_query(config, customer_id, _STATE_AD_GROUPS.format(campaign_id=campaign_id))
-    criteria = execute_query(config, customer_id, _STATE_CRITERIA.format(campaign_id=campaign_id))
+    groups = execute_query(config, customer_id, STATE_AD_GROUPS.format(campaign_id=campaign_id))
+    criteria = execute_query(config, customer_id, STATE_CRITERIA.format(campaign_id=campaign_id))
     criteria = [criterion for criterion in criteria if criterion["campaign_criterion.campaign"] == resource]
     return CampaignState(
         campaign_id=row["campaign.id"],
@@ -372,5 +332,5 @@ def find_campaigns_by_name(config: AdLoopConfig, customer_id: str, name: str) ->
     escaped = name.replace("\\", "\\\\").replace("'", "\\'")
     return [
         CampaignRef(id=row["campaign.id"], name=row["campaign.name"], status=row["campaign.status"])
-        for row in execute_query(config, customer_id, _FIND_BY_NAME.format(name=escaped))
+        for row in execute_query(config, customer_id, FIND_BY_NAME.format(name=escaped))
     ]
