@@ -25,6 +25,8 @@ _CREATED = {
     "AdGroupAdService": ("ad_group_ad", "adGroupAds"),
 }
 _PATH_NOUNS = {"campaign_path": "campaigns", "ad_group_path": "adGroups"}
+# The bidding strategy Google reports for each campaign bidding oneof the fake campaigns can hold.
+_BIDDING_NAMES = {"target_spend": "TARGET_SPEND"}
 
 
 class SocketBlocked(OSError):
@@ -71,7 +73,21 @@ def _campaign_row(campaign: dict) -> gas.GoogleAdsRow:
     row.campaign.start_date_time = campaign["start_date_time"]
     row.campaign.end_date_time = campaign["end_date_time"]
     row.campaign.campaign_budget = campaign["budget"]
+    row.campaign.bidding_strategy_type = campaign["bidding_strategy_type"]
+    row.campaign.target_spend.cpc_bid_ceiling_micros = campaign["cpc_bid_ceiling_micros"]
+    row.campaign.geo_target_type_setting.positive_geo_target_type = campaign["location_option"]
     row.campaign_budget.total_amount_micros = campaign["total_amount_micros"]
+    return row
+
+
+def _created_row(field: str, message, resource: str, **fixes) -> gas.GoogleAdsRow:
+    """The row Google returns for a created resource: the create's fields, its resource name and any fixed fields."""
+    row = gas.GoogleAdsRow()
+    getattr(gas.GoogleAdsRow.pb(row), field).CopyFrom(type(message).pb(message))
+    target = getattr(row, field)
+    target.resource_name = resource
+    for name, value in fixes.items():
+        setattr(target, name, value)
     return row
 
 
@@ -172,26 +188,33 @@ class FakeGoogleAds:
         ]
 
     def create_from_request(self, request) -> gas.MutateGoogleAdsResponse:
-        """Creates what a live mutate asks for; a budget must come before the campaign that uses it."""
+        """Creates what a live atomic mutate asks for. Each temporary resource (budget -1, campaign -2, ad group -3)
+        must be created by an earlier operation in the same request, as Google requires."""
         customer_id = request.customer_id
-        budgets: dict[str, tuple[str, int]] = {}
+        made: dict[str, str] = {}  # temporary resource name -> the resource Google created
+        totals: dict[str, int] = {}  # budget resource -> total micros
         responses = []
+
+        def resolve(temporary: str) -> str:
+            if temporary not in made:
+                raise ValueError(f"{temporary} is not created earlier in the request")
+            return made[temporary]
+
         for operation in request.mutate_operations:
             kind = type(operation).pb(operation).WhichOneof("operation")
             if kind == "campaign_budget_operation":
                 budget = operation.campaign_budget_operation.create
                 resource = f"customers/{customer_id}/campaignBudgets/{next(self._ids)}"
-                budgets[budget.resource_name] = (resource, budget.total_amount_micros)
+                made[budget.resource_name] = resource
+                totals[resource] = budget.total_amount_micros
                 responses.append(("campaign_budget_result", resource))
             elif kind == "campaign_operation":
                 campaign = operation.campaign_operation.create
-                if campaign.campaign_budget not in budgets:
-                    raise ValueError(
-                        f"campaign_budget {campaign.campaign_budget} is not created earlier in the request"
-                    )
-                budget_resource, total = budgets[campaign.campaign_budget]
+                budget_resource = resolve(campaign.campaign_budget)
                 campaign_id = next(self._ids)
                 resource = f"customers/{customer_id}/campaigns/{campaign_id}"
+                made[campaign.resource_name] = resource
+                bidding = type(campaign).pb(campaign).WhichOneof("campaign_bidding_strategy")
                 self.campaigns.append(
                     {
                         "id": campaign_id,
@@ -200,10 +223,29 @@ class FakeGoogleAds:
                         "start_date_time": campaign.start_date_time,
                         "end_date_time": campaign.end_date_time,
                         "budget": budget_resource,
-                        "total_amount_micros": total,
+                        "total_amount_micros": totals[budget_resource],
+                        "bidding_strategy_type": _BIDDING_NAMES.get(bidding, "UNSPECIFIED"),
+                        "cpc_bid_ceiling_micros": campaign.target_spend.cpc_bid_ceiling_micros,
+                        "location_option": campaign.geo_target_type_setting.positive_geo_target_type.name,
                     }
                 )
                 responses.append(("campaign_result", resource))
+            elif kind == "ad_group_operation":
+                ad_group = operation.ad_group_operation.create
+                campaign_resource = resolve(ad_group.campaign)
+                ad_group_id = next(self._ids)
+                resource = f"customers/{customer_id}/adGroups/{ad_group_id}"
+                made[ad_group.resource_name] = resource
+                row = _created_row("ad_group", ad_group, resource, id=ad_group_id, campaign=campaign_resource)
+                self.created.append(("ad_group", row))
+                responses.append(("ad_group_result", resource))
+            elif kind == "campaign_criterion_operation":
+                criterion = operation.campaign_criterion_operation.create
+                campaign_resource = resolve(criterion.campaign)
+                resource = f"customers/{customer_id}/campaignCriteria/{next(self._ids)}"
+                row = _created_row("campaign_criterion", criterion, resource, campaign=campaign_resource)
+                self.created.append(("campaign_criterion", row))
+                responses.append(("campaign_criterion_result", resource))
             else:
                 raise ValueError(f"the fake does not create {kind}")
         response = gas.MutateGoogleAdsResponse()
@@ -244,10 +286,7 @@ class FakeGoogleAds:
         if service in _CREATED:
             field, noun = _CREATED[service]
             resource = f"customers/{customer_id}/{noun}/{next(self._ids)}"
-            row = gas.GoogleAdsRow()
-            getattr(gas.GoogleAdsRow.pb(row), field).CopyFrom(type(operation.create).pb(operation.create))
-            getattr(row, field).resource_name = resource
-            self.created.append((field, row))
+            self.created.append((field, _created_row(field, operation.create, resource)))
             return resource
         raise ValueError(f"the fake does not mutate {service}")
 
@@ -297,4 +336,7 @@ def campaign(campaign_id: int, name: str, status: str, *, total_micros: int = 0)
         "end_date_time": "2027-02-09 23:59:59",
         "budget": f"customers/1234567890/campaignBudgets/{campaign_id}",
         "total_amount_micros": total_micros,
+        "bidding_strategy_type": "UNSPECIFIED",
+        "cpc_bid_ceiling_micros": 0,
+        "location_option": "UNSPECIFIED",
     }

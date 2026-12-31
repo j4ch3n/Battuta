@@ -4,6 +4,9 @@ AdLoop's draft_campaign has no total budget, and it refuses an end date for a Se
 module builds the create itself. It registers the create as a plan family with AdLoop, so the create
 goes through AdLoop's plan store, validate-only dry run, two-phase apply and audit log.
 
+The create is one atomic mutate: a total-budget budget, a paused Search campaign that bids Maximise clicks
+(TARGET_SPEND) with a maximum cost per click, its location and language criteria, and an ad group.
+
 Creating a campaign is two steps. Previewing stores a plan and dry-runs it with Google, and creates
 nothing. Applying is the live change, and it needs the owner's yes in chat. Each apply is read back from
 Google. An unclear outcome is read from Google by campaign name and is never retried here.
@@ -31,14 +34,43 @@ MAX_DAYS = 90
 # AdLoop's default audit log. Tests point this at a temporary file.
 AUDIT_LOG_FILE = SafetyConfig().log_file
 _CREATED_STATUS = "PAUSED"
+_CAMPAIGN_TYPE = "SEARCH"
+_BIDDING_STRATEGY = "TARGET_SPEND"  # Google's name for Maximise clicks, the only strategy a create uses
+_LOCATION_OPTION = "PRESENCE"  # people in the location, not people who only show interest in it
+DEFAULT_LOCATION = ("2826",)  # United Kingdom
+DEFAULT_LANGUAGE = "1000"  # English
+_GEO_NAMES = {"2826": "United Kingdom"}
+_LANGUAGE_NAMES = {"1000": "English"}
+_NUMERIC_ID = re.compile(r"\d+")
 _DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
-_FIELDS = frozenset({"customer_id", "login_customer_id", "campaign_name", "total_budget", "start_date", "end_date"})
-_REQUIRED = ("customer_id", "campaign_name", "total_budget", "start_date", "end_date")
+_FIELDS = frozenset(
+    {
+        "customer_id",
+        "login_customer_id",
+        "campaign_name",
+        "total_budget",
+        "start_date",
+        "end_date",
+        "max_cpc",
+        "location",
+        "language_id",
+    }
+)
+_REQUIRED = ("customer_id", "campaign_name", "total_budget", "start_date", "end_date", "max_cpc")
 _APPLY_FIELDS = frozenset({"plan_id", "owner_confirmed"})
 _READ_CAMPAIGN = (
     "SELECT campaign.id, campaign.name, campaign.status, campaign.start_date_time, "
-    "campaign.end_date_time, campaign_budget.total_amount_micros "
+    "campaign.end_date_time, campaign.bidding_strategy_type, campaign.target_spend.cpc_bid_ceiling_micros, "
+    "campaign.geo_target_type_setting.positive_geo_target_type, campaign_budget.total_amount_micros "
     "FROM campaign WHERE campaign.id = {campaign_id}"
+)
+_READ_AD_GROUPS = (
+    "SELECT ad_group.id, ad_group.name, ad_group.status, ad_group.campaign FROM ad_group "
+    "WHERE campaign.id = {campaign_id}"
+)
+_READ_CRITERIA = (
+    "SELECT campaign_criterion.campaign, campaign_criterion.location.geo_target_constant, "
+    "campaign_criterion.language.language_constant FROM campaign_criterion WHERE campaign.id = {campaign_id}"
 )
 _FIND_BY_NAME = "SELECT campaign.id, campaign.name, campaign.status FROM campaign WHERE campaign.name = '{name}'"
 
@@ -51,17 +83,21 @@ class CreateRequest:
     total_budget: float
     start_date: date
     end_date: date
+    max_cpc: float
+    location: tuple[str, ...]
+    language_id: str
 
 
 def parse_create_request(arguments: dict[str, Any]) -> CreateRequest:
-    """Refuses a request before any Google call: a missing budget or date, a budget that is not positive,
-    a window outside 3 to 90 days, or a field this service does not know (it would be dropped)."""
+    """Refuses a request before any Google call: a missing budget, date or CPC limit, a budget or CPC limit that is
+    not positive, a window outside 3 to 90 days, an empty or invalid location or language, or a field this service
+    does not know (it would be dropped)."""
     unknown = sorted(set(arguments) - _FIELDS)
     if unknown:
         raise ValueError(f"{', '.join(unknown)}: not a field of this request, refused rather than dropped")
     missing = [field for field in _REQUIRED if arguments.get(field) in (None, "")]
     if missing:
-        raise ValueError(f"{', '.join(missing)} required: a campaign needs a total budget and an end date")
+        raise ValueError(f"{', '.join(missing)} required: a campaign needs a total budget, an end date and a CPC limit")
     name = arguments["campaign_name"]
     if not isinstance(name, str) or not name.strip():
         raise ValueError("campaign_name must be a non-empty name")
@@ -77,13 +113,43 @@ def parse_create_request(arguments: dict[str, Any]) -> CreateRequest:
         total_budget=parse_total_budget(arguments["total_budget"]),
         start_date=start,
         end_date=end,
+        max_cpc=parse_amount(arguments["max_cpc"], "max_cpc"),
+        location=parse_location(arguments),
+        language_id=parse_language_id(arguments),
     )
 
 
-def parse_total_budget(value: object) -> float:
+def parse_amount(value: object, field: str) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
-        raise ValueError("total_budget must be a positive amount in the account currency")
+        raise ValueError(f"{field} must be a positive amount in the account currency")
     return float(value)
+
+
+def parse_total_budget(value: object) -> float:
+    return parse_amount(value, "total_budget")
+
+
+def parse_location(arguments: dict[str, Any]) -> tuple[str, ...]:
+    """Omitted means the United Kingdom. Given, it must be a non-empty list of geo target IDs, so an empty one is refused."""
+    if "location" not in arguments:
+        return DEFAULT_LOCATION
+    value = arguments["location"]
+    if not isinstance(value, list) or not value:
+        raise ValueError("location must be a non-empty list of geo target IDs; leave it out for the United Kingdom")
+    return tuple(dict.fromkeys(parse_criterion_id(item, "location") for item in value))
+
+
+def parse_language_id(arguments: dict[str, Any]) -> str:
+    if "language_id" not in arguments:
+        return DEFAULT_LANGUAGE
+    return parse_criterion_id(arguments["language_id"], "language_id")
+
+
+def parse_criterion_id(value: object, field: str) -> str:
+    """A Google criterion ID, given as digits in a string or as a whole number."""
+    if isinstance(value, bool) or not isinstance(value, (int, str)) or not _NUMERIC_ID.fullmatch(str(value)):
+        raise ValueError(f"{field} must be a numeric ID")
+    return str(value)
 
 
 def parse_day(value: object, field: str) -> date:
@@ -106,10 +172,11 @@ def _plan_config(plan: ChangePlan) -> AdLoopConfig:
 
 
 def _create_request(client: Any, plan: ChangePlan) -> Any:
-    """One atomic mutate: a budget with a total amount and a custom period, then a paused Search campaign on it."""
+    """One atomic mutate: a budget, a paused Search campaign on it, its ad group and its location and language criteria."""
     customer = plan.customer_id
     changes = plan.changes
     budget_resource = f"customers/{customer}/campaignBudgets/-1"
+    campaign_resource = f"customers/{customer}/campaigns/-2"
 
     budget_op = client.get_type("MutateOperation")
     budget = budget_op.campaign_budget_operation.create
@@ -122,11 +189,13 @@ def _create_request(client: Any, plan: ChangePlan) -> Any:
 
     campaign_op = client.get_type("MutateOperation")
     campaign = campaign_op.campaign_operation.create
-    campaign.resource_name = f"customers/{customer}/campaigns/-2"
+    campaign.resource_name = campaign_resource
     campaign.name = changes["campaign_name"]
     campaign.campaign_budget = budget_resource
     campaign.status = _CREATED_STATUS
-    campaign.advertising_channel_type = "SEARCH"
+    campaign.advertising_channel_type = _CAMPAIGN_TYPE
+    campaign.target_spend.cpc_bid_ceiling_micros = to_micros(changes["max_cpc"])
+    campaign.geo_target_type_setting.positive_geo_target_type = _LOCATION_OPTION
     campaign.network_settings.target_google_search = True
     campaign.network_settings.target_search_network = False
     campaign.network_settings.target_content_network = False
@@ -134,9 +203,30 @@ def _create_request(client: Any, plan: ChangePlan) -> Any:
     campaign.end_date_time = f"{changes['end_date']} 23:59:59"
     campaign.contains_eu_political_advertising = "DOES_NOT_CONTAIN_EU_POLITICAL_ADVERTISING"
 
+    ad_group_op = client.get_type("MutateOperation")
+    ad_group = ad_group_op.ad_group_operation.create
+    ad_group.resource_name = f"customers/{customer}/adGroups/-3"
+    ad_group.name = changes["ad_group_name"]
+    ad_group.campaign = campaign_resource
+    ad_group.status = "ENABLED"
+    ad_group.type_ = "SEARCH_STANDARD"
+
+    operations = [budget_op, campaign_op, ad_group_op]
+    for geo_id in changes["location"]:
+        geo_op = client.get_type("MutateOperation")
+        geo = geo_op.campaign_criterion_operation.create
+        geo.campaign = campaign_resource
+        geo.location.geo_target_constant = f"geoTargetConstants/{geo_id}"
+        operations.append(geo_op)
+    language_op = client.get_type("MutateOperation")
+    language = language_op.campaign_criterion_operation.create
+    language.campaign = campaign_resource
+    language.language.language_constant = f"languageConstants/{changes['language_id']}"
+    operations.append(language_op)
+
     request = client.get_type("MutateGoogleAdsRequest")
     request.customer_id = customer
-    request.mutate_operations.extend([budget_op, campaign_op])
+    request.mutate_operations.extend(operations)
     return request
 
 
@@ -162,9 +252,10 @@ def _apply(config: AdLoopConfig, plan: ChangePlan) -> dict[str, Any]:
         # The request may have reached Google before the call failed, so the outcome is unknown.
         raise PartialApplyError(f"Google Ads did not confirm the campaign: {exc}", unknown=True) from exc
     campaign_id = _created_id(response, "campaign_result")
-    if campaign_id is None:
-        raise PartialApplyError("Google Ads answered without the campaign ID", unknown=True)
-    return {"campaign_id": campaign_id}
+    ad_group_id = _created_id(response, "ad_group_result")
+    if campaign_id is None or ad_group_id is None:
+        raise PartialApplyError("Google Ads answered without the campaign or ad group ID", unknown=True)
+    return {"campaign_id": campaign_id, "ad_group_id": ad_group_id}
 
 
 def _created_id(response: Any, field: str) -> int | None:
@@ -189,6 +280,11 @@ def _draft(request: CreateRequest) -> ChangePlan:
             "total_budget": request.total_budget,
             "start_date": request.start_date.isoformat(),
             "end_date": request.end_date.isoformat(),
+            "max_cpc": request.max_cpc,
+            "location": list(request.location),
+            "language_id": request.language_id,
+            # AdLoop's default for an ad group too: the ad group takes the campaign's name.
+            "ad_group_name": request.campaign_name,
         },
         # The login account is needed to apply, but it is not part of what the preview shows.
         apply_only_payload={"login_customer_id": request.login_customer_id},
@@ -197,11 +293,34 @@ def _draft(request: CreateRequest) -> ChangePlan:
     return plan
 
 
+def _preview(plan: ChangePlan) -> dict[str, Any]:
+    changes = plan.changes
+    return {
+        "customer_id": plan.customer_id,
+        "campaign_name": changes["campaign_name"],
+        "campaign_type": _CAMPAIGN_TYPE,
+        "total_budget": changes["total_budget"],
+        "start_date": changes["start_date"],
+        "end_date": changes["end_date"],
+        "bidding": {"strategy": _BIDDING_STRATEGY, "max_cpc": changes["max_cpc"]},
+        "locations": [{"geo_target_id": geo_id, "name": _GEO_NAMES.get(geo_id)} for geo_id in changes["location"]],
+        "location_option": _LOCATION_OPTION,
+        "language": {"language_id": changes["language_id"], "name": _LANGUAGE_NAMES.get(changes["language_id"])},
+        "ad_group_name": changes["ad_group_name"],
+    }
+
+
 def _read_campaign(config: AdLoopConfig, customer_id: str, campaign_id: int) -> dict[str, Any] | None:
     rows = execute_query(config, customer_id, _READ_CAMPAIGN.format(campaign_id=campaign_id))
     if not rows:
         return None
     row = rows[0]
+    # Each query's WHERE clause already names this campaign for Google. The check here keeps the read correct
+    # for any rows the query returns, and it is what matches the ad group and criteria to this campaign.
+    resource = f"customers/{customer_id}/campaigns/{campaign_id}"
+    ad_groups = execute_query(config, customer_id, _READ_AD_GROUPS.format(campaign_id=campaign_id))
+    criteria = execute_query(config, customer_id, _READ_CRITERIA.format(campaign_id=campaign_id))
+    criteria = [criterion for criterion in criteria if criterion["campaign_criterion.campaign"] == resource]
     return {
         "campaign_id": row["campaign.id"],
         "name": row["campaign.name"],
@@ -209,22 +328,54 @@ def _read_campaign(config: AdLoopConfig, customer_id: str, campaign_id: int) -> 
         "start_date": str(row["campaign.start_date_time"])[:10],
         "end_date": str(row["campaign.end_date_time"])[:10],
         "total_budget_micros": row["campaign_budget.total_amount_micros"],
+        "bidding_strategy": row["campaign.bidding_strategy_type"],
+        "max_cpc_micros": row["campaign.target_spend.cpc_bid_ceiling_micros"],
+        "location_option": row["campaign.geo_target_type_setting.positive_geo_target_type"],
+        "location_ids": [
+            criterion["campaign_criterion.location.geo_target_constant"].rsplit("/", 1)[-1]
+            for criterion in criteria
+            if criterion["campaign_criterion.location.geo_target_constant"]
+        ],
+        "language_ids": [
+            criterion["campaign_criterion.language.language_constant"].rsplit("/", 1)[-1]
+            for criterion in criteria
+            if criterion["campaign_criterion.language.language_constant"]
+        ],
+        "ad_groups": [
+            {"ad_group_id": group["ad_group.id"], "name": group["ad_group.name"], "status": group["ad_group.status"]}
+            for group in ad_groups
+            if group["ad_group.campaign"] == resource
+        ],
     }
 
 
-def _matches(changes: dict[str, Any], read: dict[str, Any] | None) -> bool:
-    return read is not None and (
+def _matches(changes: dict[str, Any], read: dict[str, Any] | None, ad_group_id: int) -> bool:
+    if read is None:
+        return False
+    return (
         read["name"],
         read["status"],
         read["start_date"],
         read["end_date"],
         read["total_budget_micros"],
+        read["bidding_strategy"],
+        read["max_cpc_micros"],
+        read["location_option"],
+        sorted(read["location_ids"]),
+        read["language_ids"],
+        [(group["ad_group_id"], group["name"]) for group in read["ad_groups"]],
     ) == (
         changes["campaign_name"],
         _CREATED_STATUS,
         changes["start_date"],
         changes["end_date"],
         to_micros(changes["total_budget"]),
+        _BIDDING_STRATEGY,
+        to_micros(changes["max_cpc"]),
+        _LOCATION_OPTION,
+        sorted(changes["location"]),
+        [changes["language_id"]],
+        [(ad_group_id, changes["ad_group_name"])],
     )
 
 
@@ -248,7 +399,7 @@ def create_search_campaign(arguments: dict[str, Any]) -> dict[str, Any]:
     return {
         "status": "READY_TO_APPLY",
         "plan_id": plan.plan_id,
-        "preview": {"customer_id": plan.customer_id, **plan.changes},
+        "preview": _preview(plan),
         "checks": checked.get("checks"),
         "message": (
             "Nothing was created. Show this preview to the owner. Only after the owner's yes in chat, "
@@ -258,7 +409,7 @@ def create_search_campaign(arguments: dict[str, Any]) -> dict[str, Any]:
 
 
 def apply_search_campaign(arguments: dict[str, Any]) -> dict[str, Any]:
-    """Live: creates the previewed campaign. Refuses unless the owner confirmed, the plan exists and its dry run passed."""
+    """Live: creates the previewed campaign and its ad group. Refuses unless the owner confirmed, the plan exists and its dry run passed."""
     unknown = sorted(set(arguments) - _APPLY_FIELDS)
     if unknown:
         raise ValueError(f"{', '.join(unknown)}: not a field of this request, refused rather than dropped")
@@ -276,13 +427,15 @@ def apply_search_campaign(arguments: dict[str, Any]) -> dict[str, Any]:
     applied = confirm_and_apply(config, plan_id=plan.plan_id, dry_run=False)
     if applied["status"] == "APPLIED":
         campaign_id = applied["result"]["campaign_id"]
+        ad_group_id = applied["result"]["ad_group_id"]
         read_back = _read_campaign(config, plan.customer_id, campaign_id)
         return {
             "status": "CREATED",
             "plan_id": plan.plan_id,
             "campaign_id": campaign_id,
+            "ad_group_id": ad_group_id,
             "read_back": read_back,
-            "matches_request": _matches(plan.changes, read_back),
+            "matches_request": _matches(plan.changes, read_back, ad_group_id),
         }
     if applied["status"] in ("UNKNOWN_OUTCOME", "PARTIAL_APPLY"):
         # Google may already hold the campaign. Read it here, before anything is retried. Nothing is retried here.
