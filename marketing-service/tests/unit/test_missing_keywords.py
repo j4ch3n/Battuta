@@ -1,12 +1,13 @@
 """Each ad and keyword add reads its ad group first. A keyword add reports the requested keywords missing from the group and
 drafts only those. An identical ad already in the group is reported in place. REMOVED ads and keywords count as absent.
-Fake client only: no account, network or spend.
+A negative keyword add reads its campaign first, in every process, and drafts only the negative keywords the campaign
+does not hold. Fake client only: no account, network or spend.
 """
 
 import pytest
 from fakes import campaign
 
-from battuta_marketing import tools
+from battuta_marketing import changes, tools
 
 pytestmark = pytest.mark.usefixtures("no_sockets")
 
@@ -144,4 +145,59 @@ def test_a_removed_ad_is_not_counted_as_present_so_the_same_ad_is_added_again(ac
     result = tools.call_tool("ads_add_ads", ad_request())
 
     assert result["status"] == "CHANGED"
+    assert account.calls.count("apply") == 2
+
+
+NEGATIVE_FREE = {"text": "free", "match_type": "PHRASE"}
+NEGATIVE_CHEAP = {"text": "cheap", "match_type": "PHRASE"}
+
+
+def negatives_request(keywords: list[str]) -> dict:
+    return {
+        "customer_id": ADS_ID,
+        "campaign_id": 1,
+        "keywords": keywords,
+        "match_type": "PHRASE",
+        "owner_confirmed": True,
+    }
+
+
+def created_negative_texts(account) -> list[str]:
+    return [row.campaign_criterion.keyword.text for kind, row in account.created if kind == "campaign_criterion"]
+
+
+def restart() -> None:
+    """A fresh process: the in-memory unclear record is empty. Google, the fake client, keeps what it holds."""
+    changes._UNCLEAR.clear()
+
+
+def test_a_repeat_in_a_fresh_process_adds_nothing_for_a_negative_keyword_google_already_holds(account):
+    """A lost negative add reached Google. Its repeat in a fresh process reads the campaign first and finds the keyword,
+    so nothing is drafted or applied again."""
+    account.lose_response_after_apply = True
+    first = tools.call_tool("ads_add_negative_keywords", negatives_request(["free"]))
+    account.lose_response_after_apply = False
+    assert first["status"] != "CHANGED"
+    restart()
+    calls_before = len(account.calls)
+
+    second = tools.call_tool("ads_add_negative_keywords", negatives_request(["free"]))
+
+    assert account.calls[calls_before] == "search"
+    assert "validate" not in account.calls[calls_before:]
+    assert "apply" not in account.calls[calls_before:]
+    assert second["status"] == "ALREADY_IN_PLACE"
+    assert second["missing_keywords"] == []
+    assert created_negative_texts(account) == ["free"]
+
+
+def test_a_fresh_process_adds_only_the_negative_keywords_google_does_not_hold(account):
+    tools.call_tool("ads_add_negative_keywords", negatives_request(["free"]))
+    restart()
+
+    result = tools.call_tool("ads_add_negative_keywords", negatives_request(["free", "cheap"]))
+
+    assert result["status"] == "CHANGED"
+    assert result["missing_keywords"] == [NEGATIVE_CHEAP]
+    assert created_negative_texts(account) == ["free", "cheap"]
     assert account.calls.count("apply") == 2

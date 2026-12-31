@@ -10,12 +10,13 @@ is returned with the content the change would make. Without the owner's yes (own
 all it does: a preview, with no dry run and no write. An enable applies each item in order (the campaign, its paused ad
 groups, its paused ads), each dry-run and read back on its own. Nothing is retried here. When an apply does not
 complete, its plan is retired, the request is recorded as unclear, and Google is read so the caller sees what Google
-holds. A repeat of an unclear enable, pause, budget or negative keyword request reads Google first and applies only when
-that read shows the change absent.
+holds. A repeat of an unclear enable, pause or budget request reads Google first and applies only when that read shows
+the change absent.
 
-An ad or keyword add keeps no record. Each add reads its ad group first, so a repeat reads Google and decides from that
-read: an identical ad already in the group, or every requested keyword already in it, is reported as ALREADY_IN_PLACE.
-An add reports the requested keywords that are missing from the group and drafts only those.
+An ad, keyword or negative keyword add keeps no record. Each add reads its ad group or campaign first, so a repeat reads
+Google and decides from that read: an identical ad already in the group, or every requested keyword already in it, is
+reported as ALREADY_IN_PLACE. An add reports the requested keywords (or negative keywords) that are missing and drafts
+only those.
 
 A read that fails after an apply is returned with its error, never as a bare exception: APPLIED_NOT_READ_BACK when the
 apply completed, UNCLEAR when the apply did not confirm the change and the outcome is unknown.
@@ -89,10 +90,14 @@ _READ_NEGATIVES = (
 )
 
 _UNCLEAR: set[str] = set()
-"""Keys of enable, pause, budget and negative keyword requests whose last apply did not complete. Kept in memory: a
-restart forgets them. Ad and keyword adds keep no record; each reads its ad group first."""
+"""Keys of enable, pause and budget requests whose last apply did not complete. Kept in memory: a restart forgets them.
+Ad, keyword and negative keyword adds keep no record; each reads its ad group or campaign first."""
 
 _ALREADY_MESSAGE = "A read of Google ran first and shows the change is already in place. Nothing was applied."
+_NEGATIVES_ALREADY_MESSAGE = (
+    "A read of Google ran first and shows every requested negative keyword in this campaign. Nothing was drafted or "
+    "applied."
+)
 _AD_ALREADY_MESSAGE = (
     "A read of Google ran first and shows an identical ad in this ad group. Nothing was drafted or applied."
 )
@@ -265,16 +270,6 @@ def _previewed(before: Any, draft: dict[str, Any]) -> dict[str, Any]:
             ),
         },
     )
-
-
-def _presence(requested: list[tuple], rows: list[tuple]) -> bool | None:
-    """True when every requested item is among the rows, False when none is, None when only some are."""
-    found = [item in rows for item in requested]
-    if all(found):
-        return True
-    if not any(found):
-        return False
-    return None
 
 
 def _not_removed(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -779,35 +774,28 @@ def add_negative_keywords(arguments: dict[str, Any]) -> dict[str, Any]:
     campaign_id = entity_id(arguments["campaign_id"], "campaign_id")
     match_type = str(arguments.get("match_type", "EXACT")).upper()
     keywords = arguments["keywords"]
-    requested = sorted((text, match_type) for text in keywords)
-    key = _request_key(
-        "ads_add_negative_keywords",
-        customer_id=customer_id,
-        login_customer_id=login_customer_id(arguments),
-        campaign_id=campaign_id,
-        keywords=requested,
+
+    # Read before drafting, every time: a repeat in a fresh process reads Google too, so no in-memory record decides.
+    before = _read_negatives(config, customer_id, campaign_id, None)
+    present = {(row["text"], row["match_type"]) for row in before if row["negative"]}
+    missing_keywords = [text for text in keywords if (text, match_type) not in present]
+    # The report: each requested negative keyword the campaign does not hold. Only these are drafted.
+    report = [{"text": text, "match_type": match_type} for text in missing_keywords]
+    if not missing_keywords:
+        return {**_already(before, _NEGATIVES_ALREADY_MESSAGE), "missing_keywords": []}
+    requested = sorted((text, match_type) for text in missing_keywords)
+    draft = draft_negative_keywords(
+        config, customer_id=customer_id, campaign_id=campaign_id, keywords=missing_keywords, match_type=match_type
     )
 
-    def read(names: list[str] | None = None) -> list[dict]:
+    def read_back(result: dict[str, Any] | None) -> list[dict]:
+        names = None if result is None else result["resource_names"]
         return _read_negatives(config, customer_id, campaign_id, names)
 
-    early = _recheck(
-        key,
-        read,
-        lambda found: _presence(
-            requested, [(row["text"], row["match_type"]) for row in found if row["negative"]]
-        ),
-    )
-    if early is not None:
-        return early
-    draft = draft_negative_keywords(
-        config, customer_id=customer_id, campaign_id=campaign_id, keywords=keywords, match_type=match_type
-    )
-    return _drafted(
-        config,
-        key,
-        draft,
-        lambda result: read(None if result is None else result["resource_names"]),
-        lambda found: all(row["negative"] for row in found)
-        and sorted((row["text"], row["match_type"]) for row in found) == requested,
-    )
+    def matches(found: list[dict]) -> bool:
+        return all(row["negative"] for row in found) and sorted(
+            (row["text"], row["match_type"]) for row in found
+        ) == requested
+
+    result = _drafted(config, None, draft, read_back, matches)
+    return {**_with_read_and_content(before, draft, result), "missing_keywords": report}
