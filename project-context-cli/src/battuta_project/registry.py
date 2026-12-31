@@ -96,7 +96,8 @@ class ProjectRegistry:
 
     @staticmethod
     def _write_project(directory: Path, config: ProjectConfig) -> None:
-        atomic_write(directory / "project.yaml", yaml.safe_dump(config.model_dump(mode="json"), sort_keys=False))
+        exclude = {"ads"} if config.ads is None else None  # keep project files without ads unchanged
+        atomic_write(directory / "project.yaml", yaml.safe_dump(config.model_dump(mode="json", exclude=exclude), sort_keys=False))
 
     def link_linear(self, project: ProjectContext, linear: LinearConfig) -> ProjectContext:
         with file_errors():

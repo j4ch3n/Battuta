@@ -1,0 +1,43 @@
+"""Project config model contracts: optional ads section and its strict fields."""
+
+import pytest
+from pydantic import ValidationError
+
+from battuta_project.models import ProjectConfig
+
+
+def test_project_without_ads_section_loads():
+    config = ProjectConfig.model_validate({"version": 1})
+    assert config.ads is None
+
+
+def test_ads_section_with_customer_id_only_loads():
+    config = ProjectConfig.model_validate({"version": 1, "ads": {"customer_id": "1234567890"}})
+    assert config.ads.customer_id == "1234567890"
+    assert config.ads.login_customer_id is None
+
+
+def test_ads_section_with_login_customer_id_loads():
+    config = ProjectConfig.model_validate(
+        {"version": 1, "ads": {"customer_id": "1234567890", "login_customer_id": "0987654321"}}
+    )
+    assert config.ads.login_customer_id == "0987654321"
+
+
+@pytest.mark.parametrize(
+    "ads",
+    [
+        {"login_customer_id": "0987654321"},
+        {"customer_id": ""},
+        {"customer_id": "   "},
+    ],
+    ids=["missing-customer-id", "empty-customer-id", "blank-customer-id"],
+)
+def test_ads_section_requires_customer_id(ads):
+    with pytest.raises(ValidationError):
+        ProjectConfig.model_validate({"version": 1, "ads": ads})
+
+
+def test_ads_section_rejects_unknown_key():
+    with pytest.raises(ValidationError):
+        ProjectConfig.model_validate({"version": 1, "ads": {"customer_id": "1234567890", "budget": 10}})

@@ -39,11 +39,17 @@ class ObsidianConfig(Model):
     folder: Text | None = None  # POSIX path relative to OBSIDIAN_FOLDER
 
 
+class AdsConfig(Model):
+    customer_id: Text
+    login_customer_id: Text | None = None
+
+
 class ProjectConfig(Model):
     version: Literal[1] = 1
     linear: LinearConfig = Field(default_factory=LinearConfig)
     github: GithubConfig = Field(default_factory=GithubConfig)
     obsidian: ObsidianConfig = Field(default_factory=ObsidianConfig)
+    ads: AdsConfig | None = None
 
     @field_validator("version", mode="before")
     @classmethod
