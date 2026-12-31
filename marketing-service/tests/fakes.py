@@ -148,7 +148,7 @@ class _Service:
         if attr.startswith("mutate_"):
             return lambda request=None, **kwargs: self._owner.mutate_service(self._name, request, kwargs)
         if attr == "generate_keyword_forecast_metrics":
-            return lambda request=None, **kwargs: self._owner.forecast_response()
+            return lambda request=None, **kwargs: self._owner.forecast_response(request)
         raise AttributeError(attr)
 
 
@@ -166,6 +166,8 @@ class FakeGoogleAds:
         self.created: list[tuple[str, gas.GoogleAdsRow]] = []
         # Metrics the keyword forecast returns, by KeywordForecastMetrics field name.
         self.forecast: dict = {}
+        # The forecast requests sent, in order.
+        self.forecast_requests: list = []
         self.reject_validation: Exception | None = None
         self.lose_response_after_apply = False
         # Reads fail once any live write has been sent, so a read-back after an apply fails and earlier reads do not.
@@ -331,8 +333,9 @@ class FakeGoogleAds:
                 return campaign
         raise ValueError(f"no campaign {resource} in the fake account")
 
-    def forecast_response(self):
+    def forecast_response(self, request=None):
         self.calls.append("forecast")
+        self.forecast_requests.append(request)
         response = service_types.GenerateKeywordForecastMetricsResponse()
         for key, value in self.forecast.items():
             setattr(response.campaign_forecast_metrics, key, value)

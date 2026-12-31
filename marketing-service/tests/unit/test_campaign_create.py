@@ -325,6 +325,22 @@ def test_a_preview_returns_the_existing_campaign_of_the_same_name_and_creates_no
     assert fake_google.campaigns == [campaign(7, CAMPAIGN_NAME, status)]
 
 
+def test_a_preview_after_a_lost_create_returns_the_campaign_it_made_and_creates_nothing(fake_google):
+    plan_id = create(arguments())["plan_id"]
+    fake_google.lose_response_after_apply = True
+    apply({"plan_id": plan_id, "owner_confirmed": True})
+    [lost] = fake_google.campaigns
+    calls_before = len(fake_google.calls)
+
+    result = create(arguments())
+
+    assert result["status"] == "ALREADY_IN_PLACE"
+    assert result["google_read"] == {"campaigns": [{"id": lost["id"], "name": CAMPAIGN_NAME, "status": "PAUSED"}]}
+    assert "plan_id" not in result
+    assert fake_google.calls[calls_before:] == ["search"]
+    assert fake_google.campaigns == [lost]
+
+
 def test_a_removed_campaign_of_the_same_name_does_not_block_the_create(fake_google):
     fake_google.campaigns = [campaign(7, CAMPAIGN_NAME, "REMOVED")]
 

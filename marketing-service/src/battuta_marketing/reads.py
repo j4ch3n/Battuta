@@ -8,7 +8,7 @@ from typing import Any
 
 from adloop.ads.forecast import discover_keywords, estimate_budget
 
-from battuta_marketing import landing, rows
+from battuta_marketing import landing, rows, settings
 from battuta_marketing.accounts import config_for
 from battuta_marketing.inputs import (
     EstimateInput,
@@ -28,9 +28,9 @@ from battuta_marketing.results import (
     SpendReport,
 )
 
-# Only options the caller gave are passed on, so AdLoop's own defaults apply to the rest.
-_IDEA_OPTIONS = ("geo_target_id", "language_id")
-_ESTIMATE_OPTIONS = ("daily_budget", "geo_target_id", "language_id", "forecast_days")
+# Only options the caller gave are passed on, so AdLoop's own defaults apply to the rest. The geo target and language
+# are never left to AdLoop's defaults: see _geo_and_language.
+_ESTIMATE_OPTIONS = ("daily_budget", "forecast_days")
 
 
 def _window(request: WindowRequest) -> tuple[str, str]:
@@ -45,6 +45,16 @@ def _total(values: list[int | float]) -> int | float:
 def _given(request: Any, names: tuple[str, ...]) -> dict[str, Any]:
     """The options the caller gave, with the values as they were given."""
     return {name: getattr(request, name) for name in names if name in request.model_fields_set}
+
+
+def _geo_and_language(request: Any) -> dict[str, str]:
+    """The geo target and language sent to AdLoop: the caller's, or the service's defaults, the same ones campaign
+    create uses."""
+    defaults = settings.load()
+    return {
+        "geo_target_id": defaults.default_location[0] if request.geo_target_id is None else request.geo_target_id,
+        "language_id": defaults.default_language_id if request.language_id is None else request.language_id,
+    }
 
 
 def spend(request: SpendInput) -> SpendReport:
@@ -148,7 +158,7 @@ def keyword_ideas(request: KeywordIdeasInput) -> AdLoopReport:
         seed_keywords=seeds,
         url=request.url,
         customer_id=request.customer_id,
-        **_given(request, _IDEA_OPTIONS),
+        **_geo_and_language(request),
     )
     if "error" in result:
         raise ValueError(result["error"])
@@ -161,6 +171,7 @@ def estimate(request: EstimateInput) -> AdLoopReport:
         keywords=[keyword.model_dump(exclude_unset=True) for keyword in request.keywords],
         customer_id=request.customer_id,
         **_given(request, _ESTIMATE_OPTIONS),
+        **_geo_and_language(request),
     )
     if "error" in result:
         raise ValueError(result["error"])

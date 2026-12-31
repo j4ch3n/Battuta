@@ -229,3 +229,47 @@ def test_estimate_needs_a_keyword(keywords, fake_google):
         tools.call_tool("ads_estimate", arguments)
 
     assert fake_google.calls == []
+
+
+UK_GEO = "geoTargetConstants/2826"
+ENGLISH = "languageConstants/1000"
+
+
+def test_keyword_ideas_uses_the_united_kingdom_and_english_when_geo_and_language_are_omitted(keyword_ideas_api):
+    tools.call_tool("ads_keyword_ideas", {"customer_id": ADS_ID, "seed_keywords": ["water filter"]})
+
+    [body] = keyword_ideas_api
+    assert body["geoTargetConstants"] == [UK_GEO]
+    assert body["language"] == ENGLISH
+
+
+def test_estimate_uses_the_united_kingdom_and_english_when_geo_and_language_are_omitted(fake_google):
+    tools.call_tool("ads_estimate", {"customer_id": ADS_ID, "keywords": [{"text": "water filter"}]})
+
+    [request] = fake_google.forecast_requests
+    assert list(request.campaign.geo_target_constants) == [UK_GEO]
+    assert list(request.campaign.language_constants) == [ENGLISH]
+
+
+@pytest.mark.parametrize("geo, language", [("2840", "1002"), ("2250", "1001")], ids=["usa-french", "france-german"])
+def test_keyword_ideas_sends_an_explicit_geo_and_language_unchanged(geo, language, keyword_ideas_api):
+    tools.call_tool(
+        "ads_keyword_ideas",
+        {"customer_id": ADS_ID, "seed_keywords": ["water filter"], "geo_target_id": geo, "language_id": language},
+    )
+
+    [body] = keyword_ideas_api
+    assert body["geoTargetConstants"] == [f"geoTargetConstants/{geo}"]
+    assert body["language"] == f"languageConstants/{language}"
+
+
+@pytest.mark.parametrize("geo, language", [("2840", "1002"), ("2250", "1001")], ids=["usa-french", "france-german"])
+def test_estimate_sends_an_explicit_geo_and_language_unchanged(geo, language, fake_google):
+    tools.call_tool(
+        "ads_estimate",
+        {"customer_id": ADS_ID, "keywords": [{"text": "water filter"}], "geo_target_id": geo, "language_id": language},
+    )
+
+    [request] = fake_google.forecast_requests
+    assert list(request.campaign.geo_target_constants) == [f"geoTargetConstants/{geo}"]
+    assert list(request.campaign.language_constants) == [f"languageConstants/{language}"]

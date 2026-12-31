@@ -6,7 +6,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from battuta_marketing import ads, budget, inputs, keywords, reads, rows, startup, status
+from battuta_marketing import ads, budget, inputs, keywords, reads, rows, settings, startup, status
 from battuta_marketing.accounts import config_for
 from battuta_marketing.campaigns import apply_search_campaign, create_search_campaign
 from battuta_marketing.results import CampaignStatusReport
@@ -98,7 +98,9 @@ _TOOLS = (
         name="ads_keyword_ideas",
         description=(
             "Keyword ideas from Google Keyword Planner, from seed keywords, a web address, or both, with monthly "
-            "searches and competition. Read-only."
+            "searches and competition. Geo target defaults to United Kingdom ("
+            f"{settings.DEFAULT_LOCATION[0]}) and language to English ({settings.DEFAULT_LANGUAGE_ID}) when omitted. "
+            "Read-only."
         ),
         request=inputs.KeywordIdeasInput,
         handler=reads.keyword_ideas,
@@ -107,6 +109,8 @@ _TOOLS = (
         name="ads_estimate",
         description=(
             "Forecast clicks, cost and conversions for a set of keywords over a period, from Google's forecast. "
+            "Geo target defaults to United Kingdom ("
+            f"{settings.DEFAULT_LOCATION[0]}) and language to English ({settings.DEFAULT_LANGUAGE_ID}) when omitted. "
             "Creates nothing. Read-only."
         ),
         request=inputs.EstimateInput,
