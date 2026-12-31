@@ -11,6 +11,7 @@ const prefixes = {
   "project-context-cli": "project-context-cli/",
   "doc-service": "doc-service/",
   "location-service": "location-service/",
+  "marketing-service": "marketing-service/",
   "herald-service": "herald-service/",
   "colab-service": "colab-service/",
   toolkit: "toolkit/",

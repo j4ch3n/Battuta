@@ -23,6 +23,7 @@ const groups = {
   "studio-service": ["studio-service"],
   "doc-service": ["doc-service"],
   "location-service": ["location-service"],
+  "marketing-service": ["marketing-service"],
   "herald-service": ["herald-service"],
   "colab-service": ["colab-service"],
   "artifact-service": ["artifact-service"],

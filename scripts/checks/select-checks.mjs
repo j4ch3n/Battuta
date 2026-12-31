@@ -55,6 +55,7 @@ const python = [
   "project-context-cli",
   "doc-service",
   "location-service",
+  "marketing-service",
   "herald-service",
   "colab-service",
 ];
