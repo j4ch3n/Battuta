@@ -348,6 +348,7 @@ def campaign_row(
     end_date_time: str = "2027-02-09 23:59:59",
     total_amount_micros: int = 0,
     cost_micros: int = 0,
+    clicks: int = 0,
     conversions: float = 0.0,
 ) -> SimpleNamespace:
     """A GAQL row as a test supplies it: one day's or one campaign's values, read by the query's field names."""
@@ -356,8 +357,36 @@ def campaign_row(
             id=campaign_id, name=name, status=status, start_date_time=start_date_time, end_date_time=end_date_time
         ),
         campaign_budget=SimpleNamespace(total_amount_micros=total_amount_micros),
-        metrics=SimpleNamespace(cost_micros=cost_micros, conversions=conversions),
+        metrics=SimpleNamespace(cost_micros=cost_micros, clicks=clicks, conversions=conversions),
     )
+
+
+def search_term_row(
+    term: str,
+    *,
+    status: str = "ADDED",
+    campaign_id: int = 1,
+    campaign_name: str = "Water purifier - UK",
+    ad_group_id: int = 555,
+    ad_group_name: str = "Water filters",
+    clicks: int = 0,
+    impressions: int = 0,
+    cost_micros: int = 0,
+    conversions: float = 0.0,
+) -> gas.GoogleAdsRow:
+    """A search_term_view row for one day, on the google-ads v25 proto, so a field name the client would reject fails."""
+    row = gas.GoogleAdsRow()
+    row.search_term_view.search_term = term
+    row.search_term_view.status = enum_types.SearchTermTargetingStatusEnum.SearchTermTargetingStatus[status]
+    row.campaign.id = campaign_id
+    row.campaign.name = campaign_name
+    row.ad_group.id = ad_group_id
+    row.ad_group.name = ad_group_name
+    row.metrics.clicks = clicks
+    row.metrics.impressions = impressions
+    row.metrics.cost_micros = cost_micros
+    row.metrics.conversions = conversions
+    return row
 
 
 def campaign(campaign_id: int, name: str, status: str, *, total_micros: int = 0) -> dict:
@@ -374,3 +403,41 @@ def campaign(campaign_id: int, name: str, status: str, *, total_micros: int = 0)
         "cpc_bid_ceiling_micros": 0,
         "location_option": "UNSPECIFIED",
     }
+
+
+class _Body:
+    """A response body: read() gives the bytes, and it works as a context manager."""
+
+    def __init__(self, body: bytes):
+        self._body = body
+
+    def read(self) -> bytes:
+        return self._body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc) -> None:
+        return None
+
+
+class FakeLandingPage:
+    """The landing page's HTTPS opener, as urllib.request.build_opener gives it. Records each handler class given to
+    build_opener and each request opened. It serves a canned body, or raises a canned error. No socket is opened."""
+
+    def __init__(self):
+        self.handlers: list = []
+        self.requests: list = []
+        self.body: bytes = b'{"count": 7}'
+        self.error: Exception | None = None
+
+    def build_opener(self, *handlers):
+        self.handlers.extend(handlers)
+        return self
+
+    def open(self, request, timeout=None):
+        self.requests.append(request)
+        if self.error is not None:
+            raise self.error
+        return _Body(self.body)
+

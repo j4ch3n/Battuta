@@ -36,6 +36,7 @@ EXPECTED_TOOLS = {
     "ads_create_search_campaign",
     "ads_apply_search_campaign",
     "ads_spend",
+    "ads_search_terms",
     "ads_sign_up_count",
     "ads_keyword_ideas",
     "ads_estimate",

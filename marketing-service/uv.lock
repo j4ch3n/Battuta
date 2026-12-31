@@ -72,6 +72,7 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "jsonschema" },
     { name = "pytest" },
 ]
 
@@ -79,7 +80,10 @@ dev = [
 requires-dist = [{ name = "adloop", git = "https://github.com/kLOsk/adloop?rev=4b28b20a37d59079885aa37cd806625578b40b4d" }]
 
 [package.metadata.requires-dev]
-dev = [{ name = "pytest", specifier = ">=8,<10" }]
+dev = [
+    { name = "jsonschema", specifier = ">=4.26,<5" },
+    { name = "pytest", specifier = ">=8,<10" },
+]
 
 [[package]]
 name = "beartype"

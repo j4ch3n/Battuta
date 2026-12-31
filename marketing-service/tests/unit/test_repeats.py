@@ -93,6 +93,23 @@ def test_repeat_enable_turns_on_only_the_ad_group_still_paused(fresh, fresh_proc
 
 
 @PROCESS
+def test_repeat_raise_total_budget_without_the_owner_yes_reads_the_total_and_applies_nothing(
+    fresh, fresh_process, enabled_campaign
+):
+    """The lost raise to 900 reached Google. Its repeat without the yes reads the total first and sees it is not higher."""
+    lose_the_response(enabled_campaign, "ads_raise_total_budget", yes_for(total_budget=900))
+    if fresh:
+        fresh_process()
+    calls_before = len(enabled_campaign.calls)
+
+    with pytest.raises(ValueError, match="higher than the current total"):
+        tools.call_tool("ads_raise_total_budget", {"customer_id": ADS_ID, "campaign_id": 1, "total_budget": 900})
+
+    assert enabled_campaign.calls[calls_before:] == ["search"]
+    assert enabled_campaign.calls.count("apply") == 1
+
+
+@PROCESS
 def test_repeat_raise_total_budget_to_the_same_total_refuses_and_applies_once(
     fresh, fresh_process, enabled_campaign
 ):

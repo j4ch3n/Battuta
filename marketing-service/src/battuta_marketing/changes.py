@@ -5,11 +5,12 @@ keywords and add negative keywords take owner_confirmed, which the agent passes 
 chat. Pause takes no such flag.
 
 A change is drafted, then dry-run with Google, then applied only if the dry run passed, then read back from Google.
-An enable reads the whole campaign, and an ad or keyword add reads its ad group, before anything is drafted; the read
-is returned with the content the change would make. Without the owner's yes (owner_confirmed absent or false), that is
-all it does: a preview, with no dry run and no write. An enable applies each item in order (the campaign, its paused ad
-groups, its paused ads), each dry-run and read back on its own. Nothing is retried here. When an apply does not
-complete, its plan is retired and Google is read so the caller sees what Google holds.
+An enable reads the whole campaign, an ad or keyword add reads its ad group, and a budget raise reads the campaign's
+total, before anything is drafted; the read is returned with the content the change would make. Without the owner's
+yes (owner_confirmed absent or false), that is all it does: a preview, with no dry run and no write. An enable applies
+each item in order (the campaign, its paused ad groups, its paused ads), each dry-run and read back on its own. Nothing
+is retried here. When an apply does not complete, its plan is retired and Google is read so the caller sees what
+Google holds.
 
 No call keeps state between requests. A repeat is decided by what Google holds, not by process memory. Each add reads
 its ad group or campaign first: an identical ad already in the group, or every requested keyword already in it, is
@@ -100,11 +101,6 @@ _APPLIED_NOT_READ_BACK_MESSAGE = (
     "The change was applied, but Google could not be read back, so it is not confirmed. Nothing was retried. Read "
     "Google before any further change to this item."
 )
-
-
-def _refuse_without_owner_yes(arguments: dict[str, Any]) -> None:
-    if arguments.get("owner_confirmed") is not True:
-        raise ValueError("owner_confirmed must be true: this change needs the owner's yes in chat")
 
 
 def _context(arguments: dict[str, Any]) -> tuple[str, AdLoopConfig]:
@@ -444,7 +440,7 @@ def _read_campaign_budget(config: AdLoopConfig, customer_id: str, campaign_id: s
 
 def raise_total_budget(arguments: dict[str, Any]) -> dict[str, Any]:
     reject_unknown_fields(arguments, _BUDGET_FIELDS)
-    _refuse_without_owner_yes(arguments)
+    owner_yes = _owner_yes(arguments)
     customer_id, config = _context(arguments)
     campaign_id = entity_id(arguments.get("campaign_id"), "campaign_id")
     total = parse_total_budget(arguments.get("total_budget"))
@@ -462,6 +458,16 @@ def raise_total_budget(arguments: dict[str, Any]) -> dict[str, Any]:
         raise ValueError(
             f"total_budget must be higher than the current total of {current['total_budget_micros'] / 1_000_000:g}"
         )
+    if not owner_yes:
+        return {
+            "status": "PREVIEW",
+            "google_before": current,
+            "content": {"current_total_budget": current["total_budget_micros"] / 1_000_000, "new_total_budget": total},
+            "message": (
+                "Nothing was changed. Show this to the owner. Only after the owner's yes in chat, call this tool again "
+                "with owner_confirmed true."
+            ),
+        }
 
     register_budget_family()
     plan = ChangePlan(
@@ -686,7 +692,7 @@ def _read_negatives(
 
 def add_negative_keywords(arguments: dict[str, Any]) -> dict[str, Any]:
     reject_unknown_fields(arguments, _NEGATIVE_FIELDS)
-    _refuse_without_owner_yes(arguments)
+    owner_yes = _owner_yes(arguments)
     require_fields(arguments, ["campaign_id", "keywords"])
     customer_id, config = _context(arguments)
     campaign_id = entity_id(arguments["campaign_id"], "campaign_id")
@@ -700,11 +706,24 @@ def add_negative_keywords(arguments: dict[str, Any]) -> dict[str, Any]:
     # The report: each requested negative keyword the campaign does not hold. Only these are drafted.
     report = [{"text": text, "match_type": match_type} for text in missing_keywords]
     if not missing_keywords:
-        return {**_already(before, _NEGATIVES_ALREADY_MESSAGE), "missing_keywords": []}
+        if owner_yes:
+            return {**_already(before, _NEGATIVES_ALREADY_MESSAGE), "missing_keywords": []}
+        return {
+            "status": "PREVIEW",
+            "google_before": before,
+            "content": {"keywords": []},
+            "missing_keywords": [],
+            "message": (
+                "Nothing would be added: every requested negative keyword is already in this campaign. Nothing was "
+                "created."
+            ),
+        }
     requested = sorted((text, match_type) for text in missing_keywords)
     draft = draft_negative_keywords(
         config, customer_id=customer_id, campaign_id=campaign_id, keywords=missing_keywords, match_type=match_type
     )
+    if not owner_yes:
+        return {**_previewed(before, draft), "missing_keywords": report}
 
     def read_back(result: dict[str, Any] | None) -> list[dict]:
         names = None if result is None else result["resource_names"]

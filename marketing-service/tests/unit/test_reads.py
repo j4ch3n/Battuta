@@ -1,7 +1,9 @@
 """Read tools: spend, sign-up count, keyword ideas and budget estimate. Each reads Google Ads and changes nothing."""
 
+import urllib.error
+
 import pytest
-from fakes import campaign_row
+from fakes import campaign_row, search_term_row
 
 from battuta_marketing import tools
 
@@ -14,9 +16,9 @@ WINDOW = {"date_range_start": "2026-12-01", "date_range_end": "2026-12-31"}
 
 def test_spend_adds_each_campaigns_daily_cost_for_the_window(fake_google):
     fake_google.rows = [
-        campaign_row(1, "Water purifier - UK", "ENABLED", cost_micros=2_000_000),
-        campaign_row(1, "Water purifier - UK", "ENABLED", cost_micros=2_500_000),
-        campaign_row(2, "Old test", "PAUSED", cost_micros=0),
+        campaign_row(1, "Water purifier - UK", "ENABLED", cost_micros=2_000_000, clicks=3),
+        campaign_row(1, "Water purifier - UK", "ENABLED", cost_micros=2_500_000, clicks=4),
+        campaign_row(2, "Old test", "PAUSED", cost_micros=0, clicks=0),
     ]
 
     result = tools.call_tool("ads_spend", {"customer_id": ADS_ID, **WINDOW})
@@ -24,12 +26,58 @@ def test_spend_adds_each_campaigns_daily_cost_for_the_window(fake_google):
     assert result == {
         "customer_id": CUSTOMER_ID,
         "campaigns": [
-            {"id": 1, "name": "Water purifier - UK", "spend": 4.5},
-            {"id": 2, "name": "Old test", "spend": 0},
+            {"id": 1, "name": "Water purifier - UK", "spend": 4.5, "clicks": 7},
+            {"id": 2, "name": "Old test", "spend": 0, "clicks": 0},
         ],
         "total_spend": 4.5,
+        "total_clicks": 7,
     }
+    assert fake_google.calls == ["search"]
     assert "BETWEEN '2026-12-01' AND '2026-12-31'" in fake_google.searches[-1][1]
+
+
+def test_search_terms_adds_each_terms_daily_rows_and_lists_the_costliest_first(fake_google):
+    fake_google.rows = [
+        search_term_row("cheap water", status="EXCLUDED", clicks=0, impressions=4),
+        search_term_row("water filter", clicks=2, impressions=10, cost_micros=1_000_000, conversions=1.0),
+        search_term_row("water filter", clicks=3, impressions=20, cost_micros=2_000_000),
+    ]
+
+    result = tools.call_tool("ads_search_terms", {"customer_id": ADS_ID, **WINDOW})
+
+    assert result == {
+        "customer_id": CUSTOMER_ID,
+        "search_terms": [
+            {
+                "search_term": "water filter",
+                "status": "ADDED",
+                "campaign_id": 1,
+                "campaign_name": "Water purifier - UK",
+                "ad_group_id": 555,
+                "ad_group_name": "Water filters",
+                "clicks": 5,
+                "impressions": 30,
+                "spend": 3.0,
+                "google_recorded_conversions": 1.0,
+            },
+            {
+                "search_term": "cheap water",
+                "status": "EXCLUDED",
+                "campaign_id": 1,
+                "campaign_name": "Water purifier - UK",
+                "ad_group_id": 555,
+                "ad_group_name": "Water filters",
+                "clicks": 0,
+                "impressions": 4,
+                "spend": 0.0,
+                "google_recorded_conversions": 0.0,
+            },
+        ],
+    }
+    assert fake_google.calls == ["search"]
+    query = fake_google.searches[-1][1]
+    assert "FROM search_term_view" in query
+    assert "BETWEEN '2026-12-01' AND '2026-12-31'" in query
 
 
 def test_sign_up_count_adds_each_campaigns_conversions_for_the_window(fake_google):
@@ -40,8 +88,61 @@ def test_sign_up_count_adds_each_campaigns_conversions_for_the_window(fake_googl
 
     result = tools.call_tool("ads_sign_up_count", {"customer_id": ADS_ID, **WINDOW})
 
-    assert result["campaigns"] == [{"id": 1, "name": "Water purifier - UK", "conversions": 5.0}]
-    assert result["total_conversions"] == 5.0
+    assert result["campaigns"] == [{"id": 1, "name": "Water purifier - UK", "google_recorded_conversions": 5.0}]
+    assert result["total_google_recorded_conversions"] == 5.0
+
+
+def test_sign_up_count_reports_the_landing_page_count_next_to_googles_conversions(
+    fake_google, landing_address, landing_page
+):
+    fake_google.rows = [campaign_row(1, "Water purifier - UK", "ENABLED", conversions=5.0)]
+    landing_page.body = b'{"count": 7}'
+
+    result = tools.call_tool("ads_sign_up_count", {"customer_id": ADS_ID, **WINDOW})
+
+    assert "landing_page_sign_ups" in result
+    assert result["total_google_recorded_conversions"] == 5.0
+    assert result["landing_page_sign_ups"]["status"] == "READ"
+    assert result["landing_page_sign_ups"]["sign_ups"] == 7
+
+
+def test_an_unconfigured_landing_page_is_not_replaced_by_googles_conversions(fake_google, landing_page):
+    fake_google.rows = [campaign_row(1, "Water purifier - UK", "ENABLED", conversions=5.0)]
+
+    result = tools.call_tool("ads_sign_up_count", {"customer_id": ADS_ID, **WINDOW})
+
+    assert "landing_page_sign_ups" in result
+    assert result["landing_page_sign_ups"]["status"] == "NOT_CONFIGURED"
+    assert result["landing_page_sign_ups"]["sign_ups"] is None
+    assert result["total_google_recorded_conversions"] == 5.0
+    assert fake_google.calls == ["search"]
+    assert landing_page.requests == []
+
+
+def test_an_unreadable_landing_page_is_not_replaced_by_googles_conversions(
+    fake_google, landing_address, landing_page
+):
+    fake_google.rows = [campaign_row(1, "Water purifier - UK", "ENABLED", conversions=5.0)]
+    landing_page.error = urllib.error.HTTPError(landing_address, 500, "Server Error", {}, None)
+
+    result = tools.call_tool("ads_sign_up_count", {"customer_id": ADS_ID, **WINDOW})
+
+    assert "landing_page_sign_ups" in result
+    assert result["landing_page_sign_ups"]["status"] == "UNREADABLE"
+    assert result["landing_page_sign_ups"]["sign_ups"] is None
+    assert result["total_google_recorded_conversions"] == 5.0
+
+
+def test_a_bad_landing_page_start_date_is_refused_before_google_or_the_landing_page_is_called(
+    fake_google, landing_address, landing_page
+):
+    with pytest.raises(ValueError):
+        tools.call_tool(
+            "ads_sign_up_count", {"customer_id": ADS_ID, **WINDOW, "landing_page_start_date": "2026/12/01"}
+        )
+
+    assert fake_google.calls == []
+    assert landing_page.requests == []
 
 
 @pytest.mark.parametrize(
@@ -52,7 +153,7 @@ def test_sign_up_count_adds_each_campaigns_conversions_for_the_window(fake_googl
         pytest.param({"date_range_end": "2026-12-31"}, id="no-start"),
     ],
 )
-@pytest.mark.parametrize("name", ["ads_spend", "ads_sign_up_count"])
+@pytest.mark.parametrize("name", ["ads_spend", "ads_search_terms", "ads_sign_up_count"])
 def test_bad_window_is_refused_before_google_is_called(name, window, fake_google):
     with pytest.raises(ValueError):
         tools.call_tool(name, {"customer_id": ADS_ID, **window})

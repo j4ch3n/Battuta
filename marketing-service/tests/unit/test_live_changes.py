@@ -2,9 +2,9 @@
 
 Each live tool drafts through AdLoop, dry-runs with Google, applies only after a passed dry run, and reads the change
 back. Every live tool except pause refuses unless owner_confirmed is exactly true, before any Google call. The
-exceptions are enable and an ad or keyword add with owner_confirmed absent or false: they read Google and return a
-preview, and write nothing. The owner's yes in chat is the control; the code does not compare a request with a stored
-draft.
+exceptions are enable, a budget raise, and an ad, keyword or negative keyword add with owner_confirmed absent
+or false: they read Google and return a preview, and write nothing. The owner's yes in chat is the control; the code does not compare a
+request with a stored draft.
 """
 
 import socket
@@ -28,11 +28,10 @@ OWNER_YES_TOOLS = [
     "ads_add_negative_keywords",
 ]
 LIVE_TOOLS = [*OWNER_YES_TOOLS, "ads_pause_campaign"]
-# Without the yes these only read Google and return a preview. Every other owner-yes tool refuses without it.
-# Enable previews too, but from a read of the whole campaign, not from a draft: it is not in PREVIEW_TOOLS.
-PREVIEW_TOOLS = ["ads_add_ads", "ads_add_keywords"]
+# Without the yes these only read Google and return a preview, from a draft.
+# Enable and a budget raise preview from a read of the campaign, not from a draft, so they are not in PREVIEW_TOOLS.
+PREVIEW_TOOLS = ["ads_add_ads", "ads_add_keywords", "ads_add_negative_keywords"]
 NO_YES_PREVIEW_TOOLS = [*PREVIEW_TOOLS, "ads_enable_campaign"]
-REFUSE_WITHOUT_YES_TOOLS = [name for name in OWNER_YES_TOOLS if name not in NO_YES_PREVIEW_TOOLS]
 
 REQUESTS = {
     "ads_enable_campaign": {"customer_id": ADS_ID, "campaign_id": 1},
@@ -134,26 +133,7 @@ def test_live_change_is_refused_for_a_flag_that_is_not_true_or_false_before_any_
     assert account.configs == []
 
 
-@pytest.mark.parametrize("name", REFUSE_WITHOUT_YES_TOOLS)
-@pytest.mark.parametrize(
-    "refusal",
-    [
-        pytest.param({}, id="flag-missing"),
-        pytest.param({"owner_confirmed": False}, id="flag-false"),
-    ],
-)
-def test_live_change_is_refused_without_the_owner_yes_before_any_google_call(name, refusal, account):
-    values = {key: value for key, value in REQUESTS[name].items()}
-
-    with pytest.raises(ValueError):
-        tools.call_tool(name, {**values, **refusal})
-
-    assert account.calls == []
-    assert account.searches == []
-    assert account.configs == []
-
-
-@pytest.mark.parametrize("name", NO_YES_PREVIEW_TOOLS)
+@pytest.mark.parametrize("name", OWNER_YES_TOOLS)
 @pytest.mark.parametrize(
     "flag",
     [
@@ -204,6 +184,49 @@ def test_a_repeat_without_the_owner_yes_after_an_unclear_outcome_previews_and_wr
     assert "search" in new_calls  # Google is read before the preview, whatever the earlier outcome
     assert "validate" not in new_calls
     assert "apply" not in new_calls
+
+
+RAISE_REQUEST = {"customer_id": ADS_ID, "campaign_id": 1, "total_budget": 900}
+
+
+@pytest.mark.parametrize(
+    "flag",
+    [
+        pytest.param({}, id="flag-missing"),
+        pytest.param({"owner_confirmed": False}, id="flag-false"),
+    ],
+)
+def test_raise_total_budget_without_the_owner_yes_previews_both_totals_and_writes_nothing(flag, account):
+    result = tools.call_tool("ads_raise_total_budget", {**RAISE_REQUEST, **flag})
+
+    assert result["status"] == "PREVIEW"
+    assert result["content"] == {"current_total_budget": 500.0, "new_total_budget": 900.0}
+    assert result["google_before"] is not None
+    assert account.calls == ["search"]
+    assert account.campaigns[0]["total_amount_micros"] == 500_000_000
+
+
+@pytest.mark.parametrize("total_budget", [500, 300], ids=["equal", "lower"])
+def test_raise_total_budget_preview_refuses_a_total_that_is_not_higher(total_budget, account):
+    with pytest.raises(ValueError):
+        tools.call_tool("ads_raise_total_budget", {**RAISE_REQUEST, "total_budget": total_budget, "owner_confirmed": False})
+
+    assert account.calls == ["search"]
+
+
+def test_the_owner_yes_after_a_raise_total_budget_preview_applies_the_previewed_total(account):
+    preview = tools.call_tool("ads_raise_total_budget", {**RAISE_REQUEST, "owner_confirmed": False})
+    calls_before = len(account.calls)
+
+    result = tools.call_tool("ads_raise_total_budget", {**RAISE_REQUEST, "owner_confirmed": True})
+
+    assert preview["status"] == "PREVIEW"
+    assert result["status"] == "CHANGED"
+    # The two searches before validate and the one between validate and apply are AdLoop's own reads inside its dry run
+    # and apply. Our code makes only the first and last search. They are pinned here so they stay visible.
+    assert account.calls[calls_before:] == ["search", "search", "validate", "search", "apply", "search"]
+    assert account.calls.count("apply") == 1
+    assert account.campaigns[0]["total_amount_micros"] == 900_000_000
 
 
 def test_pause_needs_no_owner_yes_and_reads_the_status_back(account):
@@ -403,21 +426,6 @@ def test_a_repeat_after_a_lost_ad_reads_google_finds_the_ad_in_place_and_does_no
 
     assert first["status"] == second["status"] == "ALREADY_IN_PLACE"
     assert account.calls.count("apply") == 1
-
-
-@pytest.mark.parametrize("name", REFUSE_WITHOUT_YES_TOOLS)
-def test_a_repeat_without_owner_yes_is_refused_before_any_google_call(name, account):
-    lose_the_response(account, name)
-    account.calls.clear()
-    account.searches.clear()
-    account.configs.clear()
-
-    with pytest.raises(ValueError):
-        tools.call_tool(name, dict(REQUESTS[name]))
-
-    assert account.calls == []
-    assert account.searches == []
-    assert account.configs == []
 
 
 @pytest.mark.parametrize("name", ["ads_enable_campaign", "ads_raise_total_budget"])

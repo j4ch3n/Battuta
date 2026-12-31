@@ -196,3 +196,54 @@ def test_a_fresh_process_adds_only_the_negative_keywords_google_does_not_hold(ac
     assert result["missing_keywords"] == [NEGATIVE_CHEAP]
     assert created_negative_texts(account) == ["free", "cheap"]
     assert account.calls.count("apply") == 2
+
+
+def negatives_preview(keywords: list[str]) -> dict:
+    return {**negatives_request(keywords), "owner_confirmed": False}
+
+
+def test_a_negative_keyword_preview_reports_the_missing_keywords_and_writes_nothing(account):
+    result = tools.call_tool("ads_add_negative_keywords", negatives_preview(["free", "cheap"]))
+
+    assert result["status"] == "PREVIEW"
+    assert result["missing_keywords"] == [NEGATIVE_FREE, NEGATIVE_CHEAP]
+    assert account.calls[0] == "search"
+    assert set(account.calls) == {"search"}
+    assert account.created == []
+
+
+def test_a_negative_keyword_preview_reports_only_the_keywords_the_campaign_does_not_hold(account):
+    tools.call_tool("ads_add_negative_keywords", negatives_request(["free"]))
+    calls_before = len(account.calls)
+
+    result = tools.call_tool("ads_add_negative_keywords", negatives_preview(["free", "cheap"]))
+
+    assert result["status"] == "PREVIEW"
+    assert result["missing_keywords"] == [NEGATIVE_CHEAP]
+    assert "apply" not in account.calls[calls_before:]
+    assert account.calls.count("apply") == 1
+    assert created_negative_texts(account) == ["free"]
+
+
+def test_a_negative_keyword_preview_with_every_keyword_held_previews_nothing_to_add(account):
+    tools.call_tool("ads_add_negative_keywords", negatives_request(["free"]))
+
+    result = tools.call_tool("ads_add_negative_keywords", negatives_preview(["free"]))
+
+    assert result["status"] == "PREVIEW"
+    assert result["content"] == {"keywords": []}
+    assert result["missing_keywords"] == []
+    assert account.calls.count("apply") == 1
+
+
+def test_the_owner_yes_after_a_negative_keyword_preview_adds_what_the_preview_reported(account):
+    preview = tools.call_tool("ads_add_negative_keywords", negatives_preview(["free", "cheap"]))
+    calls_before = len(account.calls)
+
+    result = tools.call_tool("ads_add_negative_keywords", negatives_request(["free", "cheap"]))
+
+    assert preview["status"] == "PREVIEW"
+    assert result["status"] == "CHANGED"
+    assert result["missing_keywords"] == [NEGATIVE_FREE, NEGATIVE_CHEAP]
+    assert [call for call in account.calls[calls_before:] if call != "search"] == ["validate", "apply"]
+    assert created_negative_texts(account) == ["free", "cheap"]

@@ -2,7 +2,7 @@ import importlib
 import socket
 
 import pytest
-from fakes import FakeGoogleAds, SocketBlocked
+from fakes import FakeGoogleAds, FakeLandingPage, SocketBlocked
 
 from battuta_marketing import campaigns, changes, tools
 
@@ -17,6 +17,30 @@ def fake_google(monkeypatch, tmp_path) -> FakeGoogleAds:
     monkeypatch.setattr("adloop.ads.client.get_ads_client", fake.client_factory)
     monkeypatch.setattr("battuta_marketing.campaigns.AUDIT_LOG_FILE", str(tmp_path / "audit.log"))
     return fake
+
+
+LANDING_ADDRESS = "https://landing.example.test/sign-ups"
+LANDING_ADDRESS_VARIABLE = "BATTUTA_MARKETING_SIGN_UP_COUNT_URL"
+
+
+@pytest.fixture(autouse=True)
+def no_landing_address(monkeypatch):
+    """No test reads the landing page address from the environment it runs in."""
+    monkeypatch.delenv(LANDING_ADDRESS_VARIABLE, raising=False)
+
+
+@pytest.fixture
+def landing_address(monkeypatch) -> str:
+    monkeypatch.setenv(LANDING_ADDRESS_VARIABLE, LANDING_ADDRESS)
+    return LANDING_ADDRESS
+
+
+@pytest.fixture
+def landing_page(monkeypatch) -> FakeLandingPage:
+    """Replaces urllib's opener factory, so the landing page is never reached over a real socket."""
+    page = FakeLandingPage()
+    monkeypatch.setattr("urllib.request.build_opener", page.build_opener)
+    return page
 
 
 @pytest.fixture

@@ -74,10 +74,12 @@ _TOOLS = (
         name="ads_create_search_campaign",
         description=(
             "Preview a paused Google Ads Search campaign with a total budget and an end date 3 to 90 days after "
-            "its start date. Validates the request, dry-runs it with Google, and creates nothing. Returns a "
-            "plan_id and the preview for the owner. A request without a total budget, start date or end date "
-            "is refused. A campaign of that name that is not removed is already in the account: it is returned "
-            "instead, with its settings not compared with the request, and nothing is created."
+            "its start date. The campaign bids Maximise clicks up to max_cpc, which is required. Location is a list "
+            "of geo target IDs (default United Kingdom); language defaults to English. Validates the request, "
+            "dry-runs it with Google, and creates nothing. Returns a plan_id and the preview for the owner. A request "
+            "without a total budget, start date, end date or max CPC is refused. A campaign of that name that is not "
+            "removed is already in the account: it is returned instead, with its settings not compared with the "
+            "request, and nothing is created."
         ),
         input_schema=_schema(
             {
@@ -87,8 +89,11 @@ _TOOLS = (
                 "total_budget": {"type": "number", "exclusiveMinimum": 0},
                 "start_date": _DAY_SCHEMA,
                 "end_date": _DAY_SCHEMA,
+                "max_cpc": {"type": "number", "exclusiveMinimum": 0},
+                "location": {"type": "array", "minItems": 1, "items": _ENTITY_ID_SCHEMA},
+                "language_id": _ENTITY_ID_SCHEMA,
             },
-            ["customer_id", "campaign_name", "total_budget", "start_date", "end_date"],
+            ["customer_id", "campaign_name", "total_budget", "start_date", "end_date", "max_cpc"],
         ),
         handler=create_search_campaign,
     ),
@@ -109,7 +114,10 @@ _TOOLS = (
     ),
     _Tool(
         name="ads_spend",
-        description="Spend per campaign for a date window, in the account currency, read live from Google. Read-only.",
+        description=(
+            "Spend and clicks per campaign for a date window; spend is in the account currency. Read live from "
+            "Google. Read-only."
+        ),
         input_schema=_schema(
             {
                 "customer_id": ACCOUNT_ID_SCHEMA,
@@ -122,10 +130,10 @@ _TOOLS = (
         handler=reads.spend,
     ),
     _Tool(
-        name="ads_sign_up_count",
+        name="ads_search_terms",
         description=(
-            "Conversions per campaign for a date window, read live from Google. These are the sign-ups when the "
-            "account tracks sign-ups as its conversion. Read-only."
+            "Search terms that triggered a campaign's ads for a date window, each with Google's status for it "
+            "(added or excluded), clicks, impressions, spend and conversions, read live from Google. Read-only."
         ),
         input_schema=_schema(
             {
@@ -133,6 +141,26 @@ _TOOLS = (
                 "login_customer_id": ACCOUNT_ID_SCHEMA,
                 "date_range_start": _DAY_SCHEMA,
                 "date_range_end": _DAY_SCHEMA,
+            },
+            ["customer_id", "date_range_start", "date_range_end"],
+        ),
+        handler=reads.search_terms,
+    ),
+    _Tool(
+        name="ads_sign_up_count",
+        description=(
+            "Conversions per campaign for a date window that Google records, read live from Google. These are "
+            "Google's conversions, not the landing page's sign-ups. Also returns the landing page's own sign-up "
+            "count as landing_page_sign_ups, read over HTTPS: all time unless landing_page_start_date is given. The "
+            "two are never substituted for each other. Read-only."
+        ),
+        input_schema=_schema(
+            {
+                "customer_id": ACCOUNT_ID_SCHEMA,
+                "login_customer_id": ACCOUNT_ID_SCHEMA,
+                "date_range_start": _DAY_SCHEMA,
+                "date_range_end": _DAY_SCHEMA,
+                "landing_page_start_date": _DAY_SCHEMA,
             },
             ["customer_id", "date_range_start", "date_range_end"],
         ),
@@ -219,7 +247,8 @@ _TOOLS = (
             "It does NOT check whether the campaign uses a shared budget. A campaign total budget is not shared "
             "across campaigns. "
             "Dry-run with Google first, then applied and read back. Needs the owner's yes in chat before calling. "
-            "Pass owner_confirmed true only after that yes."
+            "Pass owner_confirmed true only after that yes. With owner_confirmed false it only reads the campaign's "
+            "current total and returns the current and new totals, and changes nothing."
         ),
         input_schema=_schema(
             {**_CAMPAIGN, "total_budget": {"type": "number", "exclusiveMinimum": 0}, "owner_confirmed": _OWNER_FLAG},
@@ -285,7 +314,8 @@ _TOOLS = (
         description=(
             "Add negative keywords to a campaign, with one match type for all of them. Dry-run with Google first, "
             "then added and read back. Needs the owner's yes in chat before calling. Pass owner_confirmed true only "
-            "after that yes."
+            "after that yes. With owner_confirmed false it only reads the campaign and returns the negative keywords "
+            "it would add, and changes nothing."
         ),
         input_schema=_schema(
             {
