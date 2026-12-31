@@ -6,6 +6,7 @@ same host over HTTPS. Nothing here reads Google, and a count that cannot be read
 conversions.
 """
 
+import http.client
 import json
 import os
 import urllib.error
@@ -63,6 +64,8 @@ def read_sign_ups(start_date: date | None) -> dict:
     except (_UnexpectedResponse, RedirectRefused) as error:
         return _unreadable(window, str(error))
     except (OSError, ValueError) as error:
+        return _unreadable(window, type(error).__name__)
+    except http.client.HTTPException as error:
         return _unreadable(window, type(error).__name__)
     return {
         "status": "READ",

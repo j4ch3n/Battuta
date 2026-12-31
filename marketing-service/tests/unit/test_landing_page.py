@@ -5,6 +5,7 @@ tests use a fake opener: no socket opens and no real site is called. They read t
 Google call and return no conversions key.
 """
 
+import http.client
 import json
 import urllib.error
 import urllib.request
@@ -76,6 +77,26 @@ def test_a_count_that_cannot_be_read_is_unreadable_with_no_count_and_no_address(
     assert len(landing_page.requests) == 1
     assert fake_google.calls == []
     assert "google_recorded_conversions" not in result
+
+
+def test_a_body_cut_off_mid_read_is_unreadable_with_no_count(landing_address, landing_page, monkeypatch):
+    class CutOffResponse:
+        def read(self):
+            raise http.client.IncompleteRead(b"partial", 10)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return None
+
+    monkeypatch.setattr(landing_page, "open", lambda request, timeout=None: CutOffResponse())
+
+    result = landing.read_sign_ups(None)
+
+    assert result["status"] == "UNREADABLE"
+    assert result["sign_ups"] is None
+    assert result["read_error"] == "IncompleteRead"
 
 
 def test_an_http_address_is_refused_before_anything_is_opened(landing_page, monkeypatch):
