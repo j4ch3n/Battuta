@@ -125,7 +125,7 @@ def test_show_json_reports_linked_ids(invoke, no_network):
     invoke("ads", "link", "atlas", "1234567890", "--login-customer-id", "9876543210")
     assert json.loads(invoke("ads", "show", "atlas", "--json")) == {
         "project": "atlas",
-        "ads": {"customer_id": "1234567890", "login_customer_id": "9876543210"},
+        "ads": {"customer_id": "1234567890", "login_customer_id": "9876543210", "landing_slug": None},
     }
     no_network.assert_not_called()
 
@@ -133,4 +133,77 @@ def test_show_json_reports_linked_ids(invoke, no_network):
 def test_show_json_reports_unlinked_project_as_null(invoke, no_network):
     invoke("init", "atlas")
     assert json.loads(invoke("ads", "show", "atlas", "--json")) == {"project": "atlas", "ads": None}
+    no_network.assert_not_called()
+
+
+def test_landing_sets_slug_on_unlinked_project_without_account(invoke, root, no_network):
+    invoke("init", "atlas")
+    output = invoke("ads", "landing", "atlas", "atlas-landing")
+    assert config(root, "atlas")["ads"] == {"customer_id": None, "login_customer_id": None, "landing_slug": "atlas-landing"}
+    assert "atlas-landing" in output
+    assert "Traceback" not in output
+    no_network.assert_not_called()
+
+
+def test_landing_keeps_linked_account(invoke, root, no_network):
+    invoke("init", "atlas")
+    invoke("ads", "link", "atlas", "1234567890", "--login-customer-id", "9876543210")
+    invoke("ads", "landing", "atlas", "atlas-landing")
+    assert config(root, "atlas")["ads"] == {
+        "customer_id": "1234567890", "login_customer_id": "9876543210", "landing_slug": "atlas-landing",
+    }
+    no_network.assert_not_called()
+
+
+def test_link_keeps_existing_landing_slug(invoke, root, no_network):
+    invoke("init", "atlas")
+    invoke("ads", "landing", "atlas", "atlas-landing")
+    invoke("ads", "link", "atlas", "1234567890")
+    assert config(root, "atlas")["ads"] == {
+        "customer_id": "1234567890", "login_customer_id": None, "landing_slug": "atlas-landing",
+    }
+    no_network.assert_not_called()
+
+
+def test_changing_customer_id_keeps_landing_slug(invoke, root, no_network):
+    invoke("init", "atlas")
+    invoke("ads", "link", "atlas", "1234567890")
+    invoke("ads", "landing", "atlas", "atlas-landing")
+    invoke("ads", "link", "atlas", "2222222222")
+    assert config(root, "atlas")["ads"]["landing_slug"] == "atlas-landing"
+    assert config(root, "atlas")["ads"]["customer_id"] == "2222222222"
+    no_network.assert_not_called()
+
+
+def test_show_landing_only_project_says_not_linked_without_traceback(runner, invoke, no_network):
+    invoke("init", "atlas")
+    invoke("ads", "landing", "atlas", "atlas-landing")
+    result = runner.invoke(main, ["ads", "show", "atlas"])
+    assert result.exit_code == 0, result.output
+    assert "not linked" in result.output
+    assert "atlas-landing" in result.output
+    assert "Traceback" not in result.output
+    assert "None" not in result.output
+    no_network.assert_not_called()
+
+
+def test_show_json_landing_only_project_reports_null_account(invoke, no_network):
+    invoke("init", "atlas")
+    invoke("ads", "landing", "atlas", "atlas-landing")
+    assert json.loads(invoke("ads", "show", "atlas", "--json")) == {
+        "project": "atlas",
+        "ads": {"customer_id": None, "login_customer_id": None, "landing_slug": "atlas-landing"},
+    }
+    no_network.assert_not_called()
+
+
+@pytest.mark.parametrize("slug", ["", "   "], ids=["empty", "blank"])
+def test_blank_landing_slug_is_refused_and_leaves_project_unchanged(runner, invoke, root, no_network, slug):
+    invoke("init", "atlas")
+    before = (root / "atlas" / "project.yaml").read_text()
+    result = runner.invoke(main, ["ads", "landing", "atlas", slug])
+    assert result.exit_code != 0
+    assert "must not be blank" in result.output
+    assert "Traceback" not in result.output
+    assert (root / "atlas" / "project.yaml").read_text() == before
     no_network.assert_not_called()

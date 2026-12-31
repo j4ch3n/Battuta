@@ -129,3 +129,67 @@ def test_link_ads_and_show_make_no_network_call_on_old_file(invoke, write_projec
     assert "1234567890" in invoke("ads", "show", "atlas-api")
     no_network[0].assert_not_called()
     no_network[1].assert_not_called()
+
+
+LANDING_ONLY_PROJECT = OLD_PROJECT + """\
+ads:
+  landing_slug: atlas-landing
+"""
+
+
+def test_landing_only_project_file_loads_and_is_not_rewritten_on_read(registry, root, write_project, no_network):
+    write_project(LANDING_ONLY_PROJECT)
+    before = project_file(root).read_bytes()
+    project = registry.load("atlas-api")
+    assert project.config.ads == AdsConfig(landing_slug="atlas-landing")
+    assert project_file(root).read_bytes() == before
+    no_network[0].assert_not_called()
+    no_network[1].assert_not_called()
+
+
+def test_link_ads_keeps_existing_landing_slug(registry, write_project, root, no_network):
+    write_project(LANDING_ONLY_PROJECT)
+    registry.link_ads(registry.load("atlas-api"), AdsConfig(customer_id="1234567890"))
+    assert registry.load("atlas-api").config.ads == AdsConfig(customer_id="1234567890", landing_slug="atlas-landing")
+    assert yaml.safe_load(project_file(root).read_text())["ads"] == {
+        "customer_id": "1234567890", "login_customer_id": None, "landing_slug": "atlas-landing",
+    }
+    no_network[0].assert_not_called()
+
+
+def test_changing_customer_id_never_clears_landing_slug(registry, write_project, no_network):
+    write_project(NEW_PROJECT)
+    registry.link_landing(registry.load("atlas-api"), "atlas-landing")
+    registry.link_ads(registry.load("atlas-api"), AdsConfig(customer_id="2222222222"))
+    assert registry.load("atlas-api").config.ads == AdsConfig(customer_id="2222222222", landing_slug="atlas-landing")
+    no_network[0].assert_not_called()
+
+
+def test_link_landing_on_old_file_persists_slug_and_keeps_other_sections(registry, write_project, root, no_network):
+    write_project(OLD_PROJECT)
+    registry.link_landing(registry.load("atlas-api"), "atlas-landing")
+    reloaded = registry.load("atlas-api")
+    assert reloaded.config.ads == AdsConfig(landing_slug="atlas-landing")
+    assert yaml.safe_load(project_file(root).read_text()) == {
+        **yaml.safe_load(OLD_PROJECT), "ads": {"customer_id": None, "login_customer_id": None, "landing_slug": "atlas-landing"},
+    }
+    assert reloaded.config.linear == registry.load("atlas-api").config.linear
+    no_network[0].assert_not_called()
+    no_network[1].assert_not_called()
+
+
+def test_link_landing_keeps_existing_account(registry, write_project, root, no_network):
+    write_project(NEW_PROJECT)
+    registry.link_landing(registry.load("atlas-api"), "atlas-landing")
+    assert registry.load("atlas-api").config.ads == AdsConfig(
+        customer_id="1234567890", login_customer_id="9876543210", landing_slug="atlas-landing",
+    )
+    no_network[0].assert_not_called()
+
+
+def test_landing_only_project_show_is_account_free(invoke, write_project, no_network):
+    write_project(LANDING_ONLY_PROJECT)
+    output = invoke("ads", "show", "atlas-api")
+    assert "not linked" in output and "atlas-landing" in output
+    no_network[0].assert_not_called()
+    no_network[1].assert_not_called()

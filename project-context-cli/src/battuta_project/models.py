@@ -4,7 +4,7 @@ from pathlib import Path
 import re
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
 
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
@@ -40,8 +40,15 @@ class ObsidianConfig(Model):
 
 
 class AdsConfig(Model):
-    customer_id: Text
+    customer_id: Text | None = None
     login_customer_id: Text | None = None
+    landing_slug: Text | None = None  # artifact slug of the project's landing page
+
+    @model_validator(mode="after")
+    def account_or_landing(self):
+        if self.customer_id is None and self.landing_slug is None:
+            raise ValueError("ads section needs a customer_id, a landing_slug, or both")
+        return self
 
     @field_validator("customer_id", "login_customer_id", mode="before")
     @classmethod

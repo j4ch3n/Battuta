@@ -136,6 +136,12 @@ def test_explain_reports_ads_not_linked_without_ads_section(project):
     assert "Google Ads login customer ID" not in output
 
 
+def test_explain_reports_not_linked_for_landing_only_project(project):
+    output = render("explain.md.j2", explain_project(with_ads(project, landing_slug="atlas-landing")))
+    assert "Google Ads customer ID: not linked" in output
+    assert "Google Ads login customer ID" not in output
+
+
 def test_explain_with_ads_makes_no_network_client_calls(project):
     unlinked = with_ads(project, customer_id="1234567890", login_customer_id="9876543210")
     with patch("httpx.Client") as http_client, patch("battuta_project.linear.LinearClient") as linear_client:

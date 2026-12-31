@@ -1,7 +1,10 @@
-{% if ads %}
+{% if ads and ads.customer_id %}
 Google Ads for project: {{ project }}
 Customer ID: {{ ads.customer_id }}
 Login customer ID: {{ ads.login_customer_id or "not set" }}
 {% else %}
 Google Ads not linked for project: {{ project }}
+{% endif %}
+{% if ads and ads.landing_slug %}
+Landing page: {{ ads.landing_slug }}
 {% endif %}

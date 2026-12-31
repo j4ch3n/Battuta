@@ -250,6 +250,16 @@ def ads_link(project_name: str, customer_id: str, login_customer_id: str | None)
     click.echo(render("ads.md.j2", AdsResult(project=project.name, ads=project.config.ads)))
 
 
+@ads.command("landing")
+@click.argument("project_name")
+@click.argument("slug", callback=_trimmed)
+def ads_landing(project_name: str, slug: str):
+    """Record the project's landing page artifact slug; no Google Ads account is needed."""
+    registry = ProjectRegistry()
+    project = registry.link_landing(registry.load(project_name), slug)
+    click.echo(render("ads.md.j2", AdsResult(project=project.name, ads=project.config.ads)))
+
+
 @ads.command("show")
 @click.argument("project_name")
 @click.option("--json", "as_json", is_flag=True, help="Return the link as JSON.")
