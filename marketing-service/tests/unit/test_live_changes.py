@@ -13,7 +13,7 @@ import pytest
 from adloop.safety.preview import get_plan
 from fakes import SocketBlocked, campaign
 
-from battuta_marketing import changes, tools
+from battuta_marketing import plans, tools
 
 pytestmark = pytest.mark.usefixtures("no_sockets")
 
@@ -156,13 +156,13 @@ def test_without_the_owner_yes_the_call_reads_google_previews_its_content_and_wr
 @pytest.mark.parametrize("name", PREVIEW_TOOLS)
 def test_a_preview_retires_its_plan_so_nothing_can_apply_it(name, account, monkeypatch):
     retired = []
-    real_remove_plan = changes.remove_plan
+    real_remove_plan = plans.remove_plan
 
     def spy_remove_plan(plan_id):
         retired.append(plan_id)
         return real_remove_plan(plan_id)
 
-    monkeypatch.setattr(changes, "remove_plan", spy_remove_plan)
+    monkeypatch.setattr(plans, "remove_plan", spy_remove_plan)
 
     tools.call_tool(name, {**REQUESTS[name], "owner_confirmed": False})
 

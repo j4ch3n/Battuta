@@ -13,6 +13,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from battuta_marketing.rows import CampaignStatusRow
+
 
 class Status(StrEnum):
     """Each status string the service returns or compares. AdLoop sets the DRY_RUN_SUCCESS, APPLIED, PARTIAL_APPLY and
@@ -185,22 +187,11 @@ class CampaignUnconfirmed(Result):
     message: str
 
 
-class CampaignRow(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    id: int | str
-    name: str
-    status: str
-    start_date: str
-    end_date: str
-    total_budget: float
-
-
 class CampaignStatusReport(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     customer_id: str
-    campaigns: list[CampaignRow]
+    campaigns: list[CampaignStatusRow]
 
 
 class CampaignSpend(BaseModel):

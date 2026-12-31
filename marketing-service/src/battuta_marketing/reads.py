@@ -6,9 +6,8 @@ Each reads Google Ads through AdLoop and changes nothing. A refusal raises Value
 from typing import Any
 
 from adloop.ads.forecast import discover_keywords, estimate_budget
-from adloop.ads.gaql import execute_query
 
-from battuta_marketing import landing
+from battuta_marketing import landing, rows
 from battuta_marketing.accounts import config_for, login_customer_id
 from battuta_marketing.results import (
     AdLoopReport,
@@ -21,15 +20,6 @@ from battuta_marketing.results import (
 )
 from battuta_marketing.values import parse_account_id, parse_day
 
-_CAMPAIGN_METRICS = (
-    "SELECT campaign.id, campaign.name, metrics.cost_micros, metrics.clicks, metrics.conversions FROM campaign "
-    "WHERE segments.date BETWEEN '{start}' AND '{end}'"
-)
-_SEARCH_TERMS = (
-    "SELECT search_term_view.search_term, search_term_view.status, campaign.id, campaign.name, ad_group.id, "
-    "ad_group.name, metrics.clicks, metrics.impressions, metrics.cost_micros, metrics.conversions "
-    "FROM search_term_view WHERE segments.date BETWEEN '{start}' AND '{end}' ORDER BY metrics.cost_micros DESC"
-)
 # Only given options are passed on, so AdLoop's own defaults apply to the rest.
 _IDEA_OPTIONS = ("geo_target_id", "language_id")
 _ESTIMATE_OPTIONS = ("daily_budget", "geo_target_id", "language_id", "forecast_days")
@@ -43,29 +33,21 @@ def _window(arguments: dict[str, Any]) -> tuple[str, str]:
     return start.isoformat(), end.isoformat()
 
 
-def _window_rows(arguments: dict[str, Any], query: str) -> tuple[str, list[dict[str, Any]]]:
-    """The customer ID, and the query's rows for the window."""
-    customer_id = parse_account_id(arguments.get("customer_id"), "customer_id")
-    start, end = _window(arguments)
-    config = config_for(customer_id, login_customer_id(arguments))
-    return customer_id, execute_query(config, customer_id, query.format(start=start, end=end))
-
-
 def _total(values: list[int | float]) -> int | float:
     """The sum of the values, rounded to cents. A sum of no values is 0, an int, as it always has been."""
     return round(sum(values), 2)
 
 
 def spend(arguments: dict[str, Any]) -> SpendReport:
-    customer_id, rows = _window_rows(arguments, _CAMPAIGN_METRICS)
+    customer_id = parse_account_id(arguments.get("customer_id"), "customer_id")
+    start, end = _window(arguments)
+    config = config_for(customer_id, login_customer_id(arguments))
+    metric_rows = rows.campaign_metrics(config, customer_id, start, end)
     totals: dict[str, dict[str, Any]] = {}
-    for row in rows:
-        entry = totals.setdefault(
-            str(row["campaign.id"]),
-            {"id": row["campaign.id"], "name": row["campaign.name"], "spend": 0, "clicks": 0},
-        )
-        entry["spend"] += int(row["metrics.cost_micros"]) / 1_000_000
-        entry["clicks"] += int(row["metrics.clicks"])
+    for row in metric_rows:
+        entry = totals.setdefault(str(row.id), {"id": row.id, "name": row.name, "spend": 0, "clicks": 0})
+        entry["spend"] += row.cost_micros / 1_000_000
+        entry["clicks"] += row.clicks
     campaigns = [
         CampaignSpend(id=entry["id"], name=entry["name"], spend=round(entry["spend"], 2), clicks=round(entry["clicks"]))
         for entry in totals.values()
@@ -81,34 +63,32 @@ def spend(arguments: dict[str, Any]) -> SpendReport:
 def search_terms(arguments: dict[str, Any]) -> SearchTermsReport:
     """The search terms that triggered a campaign's ads in the window, with Google's status for each term: one entry
     per term, ad group and campaign, totalled over the window's daily rows, costliest first."""
-    customer_id, rows = _window_rows(arguments, _SEARCH_TERMS)
+    customer_id = parse_account_id(arguments.get("customer_id"), "customer_id")
+    start, end = _window(arguments)
+    config = config_for(customer_id, login_customer_id(arguments))
+    term_rows = rows.search_terms(config, customer_id, start, end)
     totals: dict[tuple, dict[str, Any]] = {}
-    for row in rows:
-        key = (
-            row["search_term_view.search_term"],
-            row["search_term_view.status"],
-            row["campaign.id"],
-            row["ad_group.id"],
-        )
+    for row in term_rows:
+        key = (row.search_term, row.status, row.campaign_id, row.ad_group_id)
         entry = totals.setdefault(
             key,
             {
-                "search_term": row["search_term_view.search_term"],
-                "status": row["search_term_view.status"],
-                "campaign_id": row["campaign.id"],
-                "campaign_name": row["campaign.name"],
-                "ad_group_id": row["ad_group.id"],
-                "ad_group_name": row["ad_group.name"],
+                "search_term": row.search_term,
+                "status": row.status,
+                "campaign_id": row.campaign_id,
+                "campaign_name": row.campaign_name,
+                "ad_group_id": row.ad_group_id,
+                "ad_group_name": row.ad_group_name,
                 "clicks": 0,
                 "impressions": 0,
                 "spend": 0.0,
                 "google_recorded_conversions": 0.0,
             },
         )
-        entry["clicks"] += int(row["metrics.clicks"])
-        entry["impressions"] += int(row["metrics.impressions"])
-        entry["spend"] += int(row["metrics.cost_micros"]) / 1_000_000
-        entry["google_recorded_conversions"] += float(row["metrics.conversions"])
+        entry["clicks"] += row.clicks
+        entry["impressions"] += row.impressions
+        entry["spend"] += row.cost_micros / 1_000_000
+        entry["google_recorded_conversions"] += row.conversions
     terms = [
         SearchTerm(
             **{
@@ -128,14 +108,14 @@ def sign_up_count(arguments: dict[str, Any]) -> SignUpReport:
     substituted for each other. The landing count covers all time unless landing_page_start_date is given."""
     start = arguments.get("landing_page_start_date")
     landing_start = None if start is None else parse_day(start, "landing_page_start_date")
-    customer_id, rows = _window_rows(arguments, _CAMPAIGN_METRICS)
+    customer_id = parse_account_id(arguments.get("customer_id"), "customer_id")
+    window_start, window_end = _window(arguments)
+    config = config_for(customer_id, login_customer_id(arguments))
+    metric_rows = rows.campaign_metrics(config, customer_id, window_start, window_end)
     totals: dict[str, dict[str, Any]] = {}
-    for row in rows:
-        entry = totals.setdefault(
-            str(row["campaign.id"]),
-            {"id": row["campaign.id"], "name": row["campaign.name"], "google_recorded_conversions": 0},
-        )
-        entry["google_recorded_conversions"] += float(row["metrics.conversions"])
+    for row in metric_rows:
+        entry = totals.setdefault(str(row.id), {"id": row.id, "name": row.name, "google_recorded_conversions": 0})
+        entry["google_recorded_conversions"] += row.conversions
     campaigns = [
         ConversionCampaign(
             id=entry["id"],

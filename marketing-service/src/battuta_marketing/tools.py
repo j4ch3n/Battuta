@@ -4,24 +4,15 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from adloop.ads.gaql import execute_query
 from pydantic import BaseModel
 
-from battuta_marketing import changes, inputs, reads, startup
+from battuta_marketing import ads, budget, inputs, keywords, reads, rows, startup, status
 from battuta_marketing.accounts import config_for, login_customer_id
 from battuta_marketing.campaigns import apply_search_campaign, create_search_campaign
-from battuta_marketing.results import CampaignRow, CampaignStatusReport
+from battuta_marketing.results import CampaignStatusReport
 from battuta_marketing.values import parse_account_id
 
 # Google Ads is the only source of campaign state, so this reads it live and stores nothing.
-CAMPAIGN_STATUS_QUERY = """
-    SELECT campaign.id, campaign.name, campaign.status, campaign.start_date_time, campaign.end_date_time,
-           campaign_budget.total_amount_micros
-    FROM campaign
-    WHERE campaign.status != 'REMOVED'
-"""
-
-
 class UnknownToolError(LookupError):
     """The name is not one of this service's tools."""
 
@@ -29,19 +20,7 @@ class UnknownToolError(LookupError):
 def _campaign_status(arguments: dict[str, Any]) -> CampaignStatusReport:
     customer_id = parse_account_id(arguments.get("customer_id"), "customer_id")
     config = config_for(customer_id, login_customer_id(arguments))
-    rows = execute_query(config, customer_id, CAMPAIGN_STATUS_QUERY)
-    campaigns = [
-        CampaignRow(
-            id=row["campaign.id"],
-            name=row["campaign.name"],
-            status=row["campaign.status"],
-            start_date=str(row["campaign.start_date_time"])[:10],
-            end_date=str(row["campaign.end_date_time"])[:10],
-            total_budget=int(row["campaign_budget.total_amount_micros"]) / 1_000_000,
-        )
-        for row in rows
-    ]
-    return CampaignStatusReport(customer_id=customer_id, campaigns=campaigns)
+    return CampaignStatusReport(customer_id=customer_id, campaigns=rows.campaign_status(config, customer_id))
 
 
 @dataclass(frozen=True)
@@ -144,7 +123,7 @@ _TOOLS = (
             "would enable, and changes nothing."
         ),
         request=inputs.EnableCampaignInput,
-        handler=changes.enable_campaign,
+        handler=status.enable_campaign,
     ),
     _Tool(
         name="ads_pause_campaign",
@@ -153,7 +132,7 @@ _TOOLS = (
             "need the owner's yes, so it takes no owner_confirmed flag."
         ),
         request=inputs.PauseCampaignInput,
-        handler=changes.pause_campaign,
+        handler=status.pause_campaign,
     ),
     _Tool(
         name="ads_raise_total_budget",
@@ -166,7 +145,7 @@ _TOOLS = (
             "current total and returns the current and new totals, and changes nothing."
         ),
         request=inputs.RaiseTotalBudgetInput,
-        handler=changes.raise_total_budget,
+        handler=budget.raise_total_budget,
     ),
     _Tool(
         name="ads_add_ads",
@@ -176,7 +155,7 @@ _TOOLS = (
             "owner_confirmed false it only reads the ad group and returns the ad it would add, and changes nothing."
         ),
         request=inputs.AddAdsInput,
-        handler=changes.add_ads,
+        handler=ads.add_ads,
     ),
     _Tool(
         name="ads_add_keywords",
@@ -188,7 +167,7 @@ _TOOLS = (
             "nothing."
         ),
         request=inputs.AddKeywordsInput,
-        handler=changes.add_keywords,
+        handler=keywords.add_keywords,
     ),
     _Tool(
         name="ads_add_negative_keywords",
@@ -199,7 +178,7 @@ _TOOLS = (
             "it would add, and changes nothing."
         ),
         request=inputs.AddNegativeKeywordsInput,
-        handler=changes.add_negative_keywords,
+        handler=keywords.add_negative_keywords,
     ),
 )
 _BY_NAME = {tool.name: tool for tool in _TOOLS}

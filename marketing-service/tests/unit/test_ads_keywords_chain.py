@@ -9,7 +9,7 @@ network or spend.
 import pytest
 from fakes import campaign
 
-from battuta_marketing import changes, tools
+from battuta_marketing import ads, keywords, tools
 
 pytestmark = pytest.mark.usefixtures("no_sockets")
 
@@ -128,22 +128,22 @@ def test_keyword_preview_shows_its_own_text_and_match_type(account):
 
 
 @pytest.mark.parametrize(
-    "name, request_for, draft_name",
+    "name, request_for, module, draft_name",
     [
-        pytest.param("ads_add_ads", ads_request, "draft_responsive_search_ad", id="ads"),
-        pytest.param("ads_add_keywords", keywords_request, "draft_keywords", id="keywords"),
+        pytest.param("ads_add_ads", ads_request, ads, "draft_responsive_search_ad", id="ads"),
+        pytest.param("ads_add_keywords", keywords_request, keywords, "draft_keywords", id="keywords"),
     ],
 )
-def test_each_add_reads_google_before_it_drafts(name, request_for, draft_name, account, monkeypatch):
+def test_each_add_reads_google_before_it_drafts(name, request_for, module, draft_name, account, monkeypatch):
     """The draft is recorded in the same ordered call trace as the Google calls, so the read must come before it."""
     ad_group_id = create_campaign(account)
-    real_draft = getattr(changes, draft_name)
+    real_draft = getattr(module, draft_name)
 
     def spy_draft(*args, **kwargs):
         account.calls.append("draft")
         return real_draft(*args, **kwargs)
 
-    monkeypatch.setattr(changes, draft_name, spy_draft)
+    monkeypatch.setattr(module, draft_name, spy_draft)
     calls_before = len(account.calls)
 
     result = tools.call_tool(name, request_for(ad_group_id))

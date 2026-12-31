@@ -4,7 +4,20 @@ import socket
 import pytest
 from fakes import FakeGoogleAds, FakeLandingPage, SocketBlocked
 
-from battuta_marketing import campaigns, changes, tools
+from battuta_marketing import (
+    ads,
+    budget,
+    campaigns,
+    keywords,
+    landing,
+    outcomes,
+    plans,
+    reads,
+    results,
+    rows,
+    status,
+    tools,
+)
 
 
 @pytest.fixture
@@ -48,13 +61,13 @@ def fresh_process(monkeypatch):
     """Returns restart(), which makes the next call run as a fresh process: the campaign, change and tool modules are
     reloaded, so any in-process state is gone. Google, the fake client, keeps what it holds.
 
-    Reload order matters: changes and tools import from campaigns, and tools holds handler references from changes.
+    Reload order matters: each module is reloaded after the modules it imports from, so the model classes that results
+    and rows define are the same ones every later module holds, and tools holds the handler references last.
     """
 
     def restart() -> None:
-        importlib.reload(campaigns)
-        importlib.reload(changes)
-        importlib.reload(tools)
+        for module in (rows, results, outcomes, landing, campaigns, plans, status, budget, ads, keywords, reads, tools):
+            importlib.reload(module)
 
     return restart
 

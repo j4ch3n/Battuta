@@ -30,6 +30,7 @@ from adloop.safety.preview import ChangePlan, get_plan, remove_plan, store_plan
 from battuta_marketing import settings
 from battuta_marketing.accounts import config_for, login_customer_id
 from battuta_marketing.outcomes import UNCONFIRMED_STATUSES, read_or_error, unclear_if_unread
+from battuta_marketing import rows
 from battuta_marketing.results import (
     AdLoopResult,
     AlreadyInPlace,
@@ -40,6 +41,7 @@ from battuta_marketing.results import (
     Result,
     Status,
 )
+from battuta_marketing.rows import CampaignRef, CampaignState
 from battuta_marketing.values import parse_account_id, parse_criterion_id, parse_day, parse_money
 
 OPERATION = "battuta_marketing_create_search_campaign"
@@ -50,23 +52,6 @@ _BIDDING_STRATEGY = "TARGET_SPEND"  # Google's name for Maximise clicks, the onl
 _LOCATION_OPTION = "PRESENCE"  # people in the location, not people who only show interest in it
 _GEO_NAMES = {"2826": "United Kingdom"}
 _LANGUAGE_NAMES = {"1000": "English"}
-_READ_CAMPAIGN = (
-    "SELECT campaign.id, campaign.name, campaign.status, campaign.start_date_time, "
-    "campaign.end_date_time, campaign.bidding_strategy_type, campaign.target_spend.cpc_bid_ceiling_micros, "
-    "campaign.geo_target_type_setting.positive_geo_target_type, campaign_budget.total_amount_micros "
-    "FROM campaign WHERE campaign.id = {campaign_id}"
-)
-_READ_AD_GROUPS = (
-    "SELECT ad_group.id, ad_group.name, ad_group.status, ad_group.campaign FROM ad_group "
-    "WHERE campaign.id = {campaign_id}"
-)
-_READ_CRITERIA = (
-    "SELECT campaign_criterion.campaign, campaign_criterion.location.geo_target_constant, "
-    "campaign_criterion.language.language_constant FROM campaign_criterion WHERE campaign.id = {campaign_id}"
-)
-_FIND_BY_NAME = "SELECT campaign.id, campaign.name, campaign.status FROM campaign WHERE campaign.name = '{name}'"
-
-
 @dataclass(frozen=True)
 class CreateRequest:
     customer_id: str
@@ -287,60 +272,21 @@ def _preview(plan: ChangePlan) -> dict[str, Any]:
     }
 
 
-def read_campaign(config: AdLoopConfig, customer_id: str, campaign_id: int) -> dict[str, Any] | None:
-    rows = execute_query(config, customer_id, _READ_CAMPAIGN.format(campaign_id=campaign_id))
-    if not rows:
-        return None
-    row = rows[0]
-    # Each query's WHERE clause already names this campaign for Google. The check here keeps the read correct
-    # for any rows the query returns, and it is what matches the ad group and criteria to this campaign.
-    resource = f"customers/{customer_id}/campaigns/{campaign_id}"
-    ad_groups = execute_query(config, customer_id, _READ_AD_GROUPS.format(campaign_id=campaign_id))
-    criteria = execute_query(config, customer_id, _READ_CRITERIA.format(campaign_id=campaign_id))
-    criteria = [criterion for criterion in criteria if criterion["campaign_criterion.campaign"] == resource]
-    return {
-        "campaign_id": row["campaign.id"],
-        "name": row["campaign.name"],
-        "status": row["campaign.status"],
-        "start_date": str(row["campaign.start_date_time"])[:10],
-        "end_date": str(row["campaign.end_date_time"])[:10],
-        "total_budget_micros": row["campaign_budget.total_amount_micros"],
-        "bidding_strategy": row["campaign.bidding_strategy_type"],
-        "max_cpc_micros": row["campaign.target_spend.cpc_bid_ceiling_micros"],
-        "location_option": row["campaign.geo_target_type_setting.positive_geo_target_type"],
-        "location_ids": [
-            criterion["campaign_criterion.location.geo_target_constant"].rsplit("/", 1)[-1]
-            for criterion in criteria
-            if criterion["campaign_criterion.location.geo_target_constant"]
-        ],
-        "language_ids": [
-            criterion["campaign_criterion.language.language_constant"].rsplit("/", 1)[-1]
-            for criterion in criteria
-            if criterion["campaign_criterion.language.language_constant"]
-        ],
-        "ad_groups": [
-            {"ad_group_id": group["ad_group.id"], "name": group["ad_group.name"], "status": group["ad_group.status"]}
-            for group in ad_groups
-            if group["ad_group.campaign"] == resource
-        ],
-    }
-
-
-def _matches(changes: dict[str, Any], read: dict[str, Any] | None, ad_group_id: int) -> bool:
+def _matches(changes: dict[str, Any], read: CampaignState | None, ad_group_id: int) -> bool:
     if read is None:
         return False
     return (
-        read["name"],
-        read["status"],
-        read["start_date"],
-        read["end_date"],
-        read["total_budget_micros"],
-        read["bidding_strategy"],
-        read["max_cpc_micros"],
-        read["location_option"],
-        sorted(read["location_ids"]),
-        read["language_ids"],
-        [(group["ad_group_id"], group["name"]) for group in read["ad_groups"]],
+        read.name,
+        read.status,
+        read.start_date,
+        read.end_date,
+        read.total_budget_micros,
+        read.bidding_strategy,
+        read.max_cpc_micros,
+        read.location_option,
+        sorted(read.location_ids),
+        read.language_ids,
+        [(group.ad_group_id, group.name) for group in read.ad_groups],
     ) == (
         changes["campaign_name"],
         _CREATED_STATUS,
@@ -356,19 +302,11 @@ def _matches(changes: dict[str, Any], read: dict[str, Any] | None, ad_group_id: 
     )
 
 
-def _find_by_name(config: AdLoopConfig, customer_id: str, name: str) -> list[dict[str, Any]]:
-    escaped = name.replace("\\", "\\\\").replace("'", "\\'")
-    return [
-        {"id": row["campaign.id"], "name": row["campaign.name"], "status": row["campaign.status"]}
-        for row in execute_query(config, customer_id, _FIND_BY_NAME.format(name=escaped))
-    ]
-
-
 def _already_in_place(config: AdLoopConfig, customer_id: str, name: str) -> AlreadyInPlace | None:
     """A campaign of this name that is not removed is already in the account, so a create would duplicate it. Returns it
     with its id, name and status. Its settings are not compared with the request. None when there is no such campaign.
     A failed lookup raises, so nothing is created then."""
-    campaigns = [found for found in _find_by_name(config, customer_id, name) if found["status"] != "REMOVED"]
+    campaigns = [found for found in rows.find_campaigns_by_name(config, customer_id, name) if found.status != "REMOVED"]
     if not campaigns:
         return None
     return AlreadyInPlace(
@@ -430,7 +368,7 @@ def apply_search_campaign(arguments: dict[str, Any]) -> Result:
     if applied["status"] == Status.APPLIED:
         campaign_id = applied["result"]["campaign_id"]
         ad_group_id = applied["result"]["ad_group_id"]
-        read_back, read_error = read_or_error(lambda: read_campaign(config, plan.customer_id, campaign_id))
+        read_back, read_error = read_or_error(lambda: rows.campaign_state(config, plan.customer_id, campaign_id))
         if read_error is not None:
             return CreatedNotReadBack(
                 status=Status.APPLIED_NOT_READ_BACK,
@@ -454,7 +392,7 @@ def apply_search_campaign(arguments: dict[str, Any]) -> Result:
     if applied["status"] in UNCONFIRMED_STATUSES:
         # Google may already hold the campaign. Read it here, before anything is retried. Nothing is retried here.
         google_read, read_error = read_or_error(
-            lambda: {"campaigns": _find_by_name(config, plan.customer_id, plan.changes["campaign_name"])}
+            lambda: {"campaigns": rows.find_campaigns_by_name(config, plan.customer_id, plan.changes["campaign_name"])}
         )
         return CampaignUnconfirmed(
             status=unclear_if_unread(Status(applied["status"]), read_error),

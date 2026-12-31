@@ -10,7 +10,7 @@ import pytest
 from fakes import campaign
 from google.ads.googleads.v25.services.types import google_ads_service as gas
 
-from battuta_marketing import changes, tools
+from battuta_marketing import rows, status, tools
 
 pytestmark = pytest.mark.usefixtures("no_sockets")
 
@@ -92,13 +92,13 @@ def account(fake_google):
 def drafted(monkeypatch):
     """Records each item the enable drafts, in order, as (entity type, entity id). The draft itself is unchanged."""
     order: list[tuple[str, str]] = []
-    real_enable_entity = changes.enable_entity
+    real_enable_entity = status.enable_entity
 
     def spy(config, **kwargs):
         order.append((kwargs["entity_type"], kwargs["entity_id"]))
         return real_enable_entity(config, **kwargs)
 
-    monkeypatch.setattr(changes, "enable_entity", spy)
+    monkeypatch.setattr(status, "enable_entity", spy)
     return order
 
 
@@ -267,8 +267,8 @@ def test_a_lost_apply_stops_the_sequence_and_a_repeat_reads_first_then_enables_t
 def test_a_read_after_an_apply_that_finds_nothing_is_unclear_and_stops(account, drafted, monkeypatch):
     add_ad_group(account, 555, "PAUSED")
     add_ad(account, 555, 9001, "PAUSED")
-    real_read_ad_group = changes._read_ad_group
-    monkeypatch.setattr(changes, "_read_ad_group", lambda *args: None)
+    real_read_ad_group = rows.ad_group_ref
+    monkeypatch.setattr(rows, "ad_group_ref", lambda *args: None)
 
     result = tools.call_tool("ads_enable_campaign", yes())
 
@@ -276,7 +276,7 @@ def test_a_read_after_an_apply_that_finds_nothing_is_unclear_and_stops(account, 
     assert account.calls.count("apply") == 2
     assert result["google_read"] is not None
 
-    monkeypatch.setattr(changes, "_read_ad_group", real_read_ad_group)
+    monkeypatch.setattr(rows, "ad_group_ref", real_read_ad_group)
     repeat = tools.call_tool("ads_enable_campaign", yes())
 
     assert repeat["status"] == "CHANGED"
