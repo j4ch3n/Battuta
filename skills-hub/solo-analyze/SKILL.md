@@ -1,6 +1,6 @@
 ---
 name: solo-analyze
-description: Use when the owner describes a business or startup idea and wants it checked against success and failure patterns from 101 solo-founder interviews: where the idea comes from, strengths, risks, and how to validate it.
+description: "Use when the owner describes a business or startup idea and wants it checked against success and failure patterns from 101 solo-founder interviews: where the idea comes from, strengths, risks, and how to validate it."
 ---
 
 # Solo analyze

@@ -1,6 +1,6 @@
 ---
 name: search-test
-description: Use when drafting a Google Ads search test for an assignment: search keywords, a budget estimate and a campaign preview for the owner to approve. Creates the live campaign only when the assignment quotes the owner's yes for its exact parameters.
+description: "Use when drafting a Google Ads search test for an assignment: search keywords, a budget estimate and a campaign preview for the owner to approve. Creates the live campaign only when the assignment quotes the owner's yes for its exact parameters."
 ---
 
 # Search test draft
