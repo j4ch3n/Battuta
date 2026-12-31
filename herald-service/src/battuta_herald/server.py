@@ -315,6 +315,7 @@ def create_app(engine: HeraldEngine) -> Starlette:
                     "drill_not_ready",
                     f"Drill {req.drill_id!r} is not ready (status={drill.status})",
                 )
+            req = tools.with_drill_default_enabled(req, payload, drill)
             if req.timeout_seconds > engine.settings.max_timeout_seconds:
                 raise HeraldError(
                     "invalid_timeout",
