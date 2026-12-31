@@ -160,7 +160,7 @@ def sign_up_count(request: SignUpCountInput) -> SignUpReport:
         customer_id=customer_id,
         campaigns=campaigns,
         total_google_recorded_conversions=_total([campaign.google_recorded_conversions for campaign in campaigns]),
-        landing_page_sign_ups=landing.read_sign_ups(landing_start),
+        landing_page_sign_ups=landing.read_sign_ups(request.project, landing_start),
     )
 
 
@@ -290,7 +290,7 @@ def ad_test_result(request: AdTestResultInput) -> AdTestResult:
             message=f"No verdict: {error}.",
             read_error=error.read_error,
         )
-    landing_page = landing.read_sign_ups(date.fromisoformat(figures.campaign.start_date))
+    landing_page = landing.read_sign_ups(request.project, date.fromisoformat(figures.campaign.start_date))
     sign_ups = landing_page.sign_ups
     rate = checks.sign_up_rate(figures.clicks, sign_ups)
     return AdTestResult(

@@ -1,17 +1,29 @@
 """Read tools: spend, sign-up count, keyword ideas and budget estimate. Each reads Google Ads and changes nothing."""
 
-import urllib.error
-
 import pytest
-from fakes import campaign_row, search_term_row
+from fakes import campaign_row, make_app_database, search_term_row, write_settings_file
 
-from battuta_marketing import tools
+from battuta_marketing import env_file, tools
+from battuta_marketing.d1 import D1Error
 
 pytestmark = pytest.mark.usefixtures("no_sockets")
 
 ADS_ID = "123-456-7890"
 CUSTOMER_ID = "1234567890"
 WINDOW = {"date_range_start": "2026-12-01", "date_range_end": "2026-12-31"}
+PROJECT = "water-purifier"
+
+
+@pytest.fixture
+def named_project(d1_database, tmp_path, commands):
+    """The project water-purifier, linked to a landing slug whose app database holds two sign-ups, with the read-only key."""
+    write_settings_file(
+        ["BATTUTA_CLOUDFLARE_ACCOUNT_ID=acct-test-0001", "BATTUTA_CLOUDFLARE_D1_READ_TOKEN=read-only-token-test"]
+    )
+    env_file.load()
+    commands.link(PROJECT, "water-landing", "db-water")
+    d1_database.databases["db-water"] = make_app_database(tmp_path / "water.sqlite3", ["ann@x.test", "bob@x.test"])
+    return d1_database
 
 
 def test_spend_adds_each_campaigns_daily_cost_for_the_window(fake_google):
@@ -92,57 +104,50 @@ def test_sign_up_count_adds_each_campaigns_conversions_for_the_window(fake_googl
     assert result["total_google_recorded_conversions"] == 5.0
 
 
-def test_sign_up_count_reports_the_landing_page_count_next_to_googles_conversions(
-    fake_google, landing_address, landing_page
-):
+def test_sign_up_count_reports_the_named_projects_total_next_to_googles_conversions(fake_google, named_project):
     fake_google.rows = [campaign_row(1, "Water purifier - UK", "ENABLED", conversions=5.0)]
-    landing_page.body = b'{"count": 7}'
 
-    result = tools.call_tool("ads_sign_up_count", {"customer_id": ADS_ID, **WINDOW})
+    result = tools.call_tool("ads_sign_up_count", {"customer_id": ADS_ID, **WINDOW, "project": PROJECT})
 
-    assert "landing_page_sign_ups" in result
     assert result["total_google_recorded_conversions"] == 5.0
     assert result["landing_page_sign_ups"]["status"] == "READ"
-    assert result["landing_page_sign_ups"]["sign_ups"] == 7
+    assert result["landing_page_sign_ups"]["sign_ups"] == 2
 
 
-def test_an_unconfigured_landing_page_is_not_replaced_by_googles_conversions(fake_google, landing_page):
+def test_no_project_named_is_unreadable_and_not_replaced_by_googles_conversions(fake_google, named_project):
     fake_google.rows = [campaign_row(1, "Water purifier - UK", "ENABLED", conversions=5.0)]
 
     result = tools.call_tool("ads_sign_up_count", {"customer_id": ADS_ID, **WINDOW})
 
-    assert "landing_page_sign_ups" in result
-    assert result["landing_page_sign_ups"]["status"] == "NOT_CONFIGURED"
+    assert result["landing_page_sign_ups"]["status"] == "UNREADABLE"
     assert result["landing_page_sign_ups"]["sign_ups"] is None
     assert result["total_google_recorded_conversions"] == 5.0
     assert fake_google.calls == ["search"]
-    assert landing_page.requests == []
+    assert named_project.calls == []
 
 
-def test_an_unreadable_landing_page_is_not_replaced_by_googles_conversions(
-    fake_google, landing_address, landing_page
-):
+def test_an_unreadable_landing_page_is_not_replaced_by_googles_conversions(fake_google, named_project):
     fake_google.rows = [campaign_row(1, "Water purifier - UK", "ENABLED", conversions=5.0)]
-    landing_page.error = urllib.error.HTTPError(landing_address, 500, "Server Error", {}, None)
+    named_project.error = D1Error("HTTP 500")
 
-    result = tools.call_tool("ads_sign_up_count", {"customer_id": ADS_ID, **WINDOW})
+    result = tools.call_tool("ads_sign_up_count", {"customer_id": ADS_ID, **WINDOW, "project": PROJECT})
 
-    assert "landing_page_sign_ups" in result
     assert result["landing_page_sign_ups"]["status"] == "UNREADABLE"
     assert result["landing_page_sign_ups"]["sign_ups"] is None
     assert result["total_google_recorded_conversions"] == 5.0
 
 
 def test_a_bad_landing_page_start_date_is_refused_before_google_or_the_landing_page_is_called(
-    fake_google, landing_address, landing_page
+    fake_google, named_project
 ):
     with pytest.raises(ValueError):
         tools.call_tool(
-            "ads_sign_up_count", {"customer_id": ADS_ID, **WINDOW, "landing_page_start_date": "2026/12/01"}
+            "ads_sign_up_count",
+            {"customer_id": ADS_ID, **WINDOW, "project": PROJECT, "landing_page_start_date": "2026/12/01"},
         )
 
     assert fake_google.calls == []
-    assert landing_page.requests == []
+    assert named_project.calls == []
 
 
 @pytest.mark.parametrize(

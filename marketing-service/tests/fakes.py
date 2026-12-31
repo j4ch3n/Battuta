@@ -1,4 +1,4 @@
-"""Fake Google Ads client for tests: stands in for the google-ads client at AdLoop's client boundary.
+"""Fakes for tests: the Google Ads client at AdLoop's client boundary, and Cloudflare D1 backed by real SQLite files.
 
 No account, network call or credential is involved. Requests and rows use the google-ads v25 proto
 types AdLoop pins, so a field the real client would reject is rejected here too. Of a query's WHERE
@@ -7,13 +7,19 @@ a caller that needs one resource matches it itself.
 """
 
 import itertools
+import json
 import re
+import sqlite3
+import sys
+from pathlib import Path
 from types import SimpleNamespace
 
 from google.ads.googleads.v25.common import types as common_types
 from google.ads.googleads.v25.enums import types as enum_types
 from google.ads.googleads.v25.services import types as service_types
 from google.ads.googleads.v25.services.types import google_ads_service as gas
+
+from battuta_marketing.d1 import D1Error
 
 _ID_CLAUSE = re.compile(r"campaign\.id = (\d+)")
 _NAME_CLAUSE = re.compile(r"campaign\.name = '((?:[^'\\]|\\.)*)'")
@@ -408,39 +414,134 @@ def campaign(campaign_id: int, name: str, status: str, *, total_micros: int = 0)
     }
 
 
-class _Body:
-    """A response body: read() gives the bytes, and it works as a context manager."""
+class FakeD1:
+    """Stands in for battuta_marketing.d1.query. Each database ID maps to a SQLite file holding that app's tables, and
+    each query runs on that real SQLite file. A query SQLite refuses raises D1Error, as the D1 endpoint's refusal does.
+    Every call is recorded, so a test can check the account, token, database and query text that were used."""
 
-    def __init__(self, body: bytes):
-        self._body = body
-
-    def read(self) -> bytes:
-        return self._body
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc) -> None:
-        return None
-
-
-class FakeLandingPage:
-    """The landing page's HTTPS opener, as urllib.request.build_opener gives it. Records each handler class given to
-    build_opener and each request opened. It serves a canned body, or raises a canned error. No socket is opened."""
-
-    def __init__(self):
-        self.handlers: list = []
-        self.requests: list = []
-        self.body: bytes = b'{"count": 7}'
+    def __init__(self) -> None:
+        self.databases: dict[str, Path] = {}
+        self.calls: list[dict] = []
         self.error: Exception | None = None
 
-    def build_opener(self, *handlers):
-        self.handlers.extend(handlers)
-        return self
-
-    def open(self, request, timeout=None):
-        self.requests.append(request)
+    def query(self, account_id, token, database_id, sql, params):
+        self.calls.append(
+            {"account_id": account_id, "token": token, "database_id": database_id, "sql": sql, "params": list(params)}
+        )
         if self.error is not None:
             raise self.error
-        return _Body(self.body)
+        path = self.databases.get(database_id)
+        if path is None:
+            raise D1Error("database not found")
+        connection = sqlite3.connect(path)
+        try:
+            cursor = connection.execute(sql, params)
+            columns = [column[0] for column in cursor.description]
+            return [dict(zip(columns, row)) for row in cursor.fetchall()]
+        except sqlite3.Error as error:
+            raise D1Error(str(error)) from error
+        finally:
+            connection.close()
+
+
+# The app's opt-in sign_ups table, from artifact-service's migration: the test database is built from it, not a copy.
+SIGN_UPS_MIGRATION = (
+    Path(__file__).resolve().parents[2] / "artifact-service/src/battuta_artifacts/starters/signups/migrations/0002_sign_ups.sql"
+)
+DEFAULT_CREATED_AT = "2026-12-15 10:00:00"
+
+
+def make_app_database(path: Path, sign_ups=(), *, sign_ups_table: bool = True) -> Path:
+    """An app's SQLite database. With sign_ups_table, it has the sign_ups table from the migration. Each sign-up is an
+    email, or an (email, created_at) pair; a repeat of an email already present is ignored, as the app's own insert is."""
+    connection = sqlite3.connect(path)
+    try:
+        if sign_ups_table:
+            connection.executescript(SIGN_UPS_MIGRATION.read_text(encoding="utf-8"))
+        else:
+            connection.execute("CREATE TABLE notes (id INTEGER PRIMARY KEY)")
+        for item in sign_ups:
+            email, created_at = (item, DEFAULT_CREATED_AT) if isinstance(item, str) else item
+            connection.execute("INSERT OR IGNORE INTO sign_ups (email, created_at) VALUES (?, ?)", (email, created_at))
+        connection.commit()
+    finally:
+        connection.close()
+    return path
+
+
+_FAKE_COMMAND = """#!{python}
+import json
+import sys
+import time
+from pathlib import Path
+
+root = Path({root!r})
+argv = sys.argv[1:]
+with (root / "calls.jsonl").open("a", encoding="utf-8") as log:
+    log.write(json.dumps(argv) + "\\n")
+answers = json.loads((root / "answers.json").read_text(encoding="utf-8"))
+answer = answers.get(" ".join(argv), {{"stdout": "", "code": 2, "stderr": "no answer is set for this command"}})
+time.sleep(answer.get("sleep", 0))
+sys.stdout.write(answer.get("stdout", ""))
+sys.stderr.write(answer.get("stderr", ""))
+sys.exit(answer.get("code", 0))
+"""
+
+
+class FakeCommand:
+    """A stand-in for a battuta command, as an executable on PATH. It records each argument list it is run with and
+    answers with what the test set for that exact argument list: stdout, an exit status, stderr and a delay. An argument
+    list with no answer exits 2. The command is run as a real process, so the argument list, the exit status, the
+    timeout and the missing-command case are the real subprocess behaviour."""
+
+    def __init__(self, bin_dir: Path, name: str) -> None:
+        self.name = name
+        self.path = bin_dir / name
+        self.root = bin_dir / f".{name}-fake"
+        self.root.mkdir(parents=True, exist_ok=True)
+        self._answers = self.root / "answers.json"
+        self._answers.write_text("{}", encoding="utf-8")
+        self.path.write_text(_FAKE_COMMAND.format(python=sys.executable, root=str(self.root)), encoding="utf-8")
+        self.path.chmod(0o755)
+
+    def answer(self, argv: str, stdout: str = "", code: int = 0, stderr: str = "", sleep: float = 0) -> None:
+        """Sets the answer for one exact argument list, written as the words after the command name."""
+        answers = json.loads(self._answers.read_text(encoding="utf-8"))
+        answers[argv] = {"stdout": stdout, "code": code, "stderr": stderr, "sleep": sleep}
+        self._answers.write_text(json.dumps(answers), encoding="utf-8")
+
+    def remove(self) -> None:
+        """Makes the command missing: it is no longer on PATH."""
+        self.path.unlink()
+
+    @property
+    def calls(self) -> list[list[str]]:
+        log = self.root / "calls.jsonl"
+        if not log.exists():
+            return []
+        return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+
+
+class ProjectCommands:
+    """The two battuta commands the marketing read calls, as fakes on PATH: battuta-project (ads show) and battuta-artifact
+    (show). link() sets the answers a project with a landing page gives, in the JSON shape those commands print."""
+
+    def __init__(self, bin_dir: Path) -> None:
+        self.project = FakeCommand(bin_dir, "battuta-project")
+        self.artifact = FakeCommand(bin_dir, "battuta-artifact")
+
+    def link(self, project: str, slug: str, database_id: str | None) -> None:
+        shown = {"project": project, "ads": {"customer_id": "123-456-7890", "landing_slug": slug}}
+        self.project.answer(f"ads show --json -- {project}", stdout=json.dumps(shown))
+        artifact = {"slug": slug, "d1_database_id": database_id, "has_database": database_id is not None}
+        self.artifact.answer(f"show --json -- {slug}", stdout=json.dumps({"ok": True, "artifact": artifact}))
+
+
+def write_settings_file(lines: list[str], mode: int = 0o600) -> Path:
+    """The temporary private settings file, ~/.battuta/.env.marketer, with the given lines and mode."""
+    path = Path.home() / ".battuta" / ".env.marketer"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    path.chmod(mode)
+    return path
 

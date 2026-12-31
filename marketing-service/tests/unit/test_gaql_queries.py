@@ -20,8 +20,51 @@ _ROW = importlib.import_module(
 _FIELD = r"[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+"
 _CLAUSE = re.compile(r"\b(SELECT|FROM|WHERE|ORDER\s+BY|LIMIT)\b")
 _CLAUSE_ORDER = re.compile(r"SELECT FROM( WHERE)?( ORDER BY)?( LIMIT)?")
-_GAQL_TEXT = re.compile(r"\bSELECT\b.{0,400}?\bFROM\b", re.DOTALL)
+# The Google Ads resources a GAQL query reads from: the ones gaql_queries uses, plus the others a query could name. A SELECT
+# that reads from one of these outside gaql_queries is GAQL text in the wrong place. Other SQL, such as the D1 sign-up
+# count, names other tables and is not matched.
+_GOOGLE_RESOURCES = (
+    "ad_group",
+    "ad_group_ad",
+    "ad_group_criterion",
+    "campaign",
+    "campaign_budget",
+    "campaign_criterion",
+    "customer",
+    "keyword_plan",
+    "keyword_view",
+    "search_term_view",
+)
+_GAQL_TEXT = re.compile(r"\bSELECT\b.{0,400}?\bFROM\s+(?:" + "|".join(_GOOGLE_RESOURCES) + r")\b", re.DOTALL)
 _SOURCE = pathlib.Path(battuta_marketing.__file__).parent
+
+
+def _gaql_outside(text: str) -> bool:
+    return _GAQL_TEXT.search(text) is not None
+
+
+@pytest.mark.parametrize(
+    ("text", "leaks"),
+    [
+        ("SELECT campaign.id, campaign.name FROM campaign WHERE campaign.id = 1", True),
+        ("query = 'SELECT ad_group.id FROM ad_group'", True),
+        ("SELECT COUNT(*) AS total FROM sign_ups", False),
+        ("SELECT COUNT(*) AS total FROM sign_ups WHERE created_at >= ?", False),
+    ],
+)
+def test_the_leak_check_flags_google_ads_query_text_and_not_other_sql(text, leaks):
+    assert _gaql_outside(text) is leaks
+
+
+def test_the_leak_check_covers_every_resource_gaql_queries_reads_from():
+    used = {
+        resource
+        for name, value in vars(gaql_queries).items()
+        if not name.startswith("_") and isinstance(value, str)
+        for resource in re.findall(r"\bFROM\s+(\w+)", value)
+    }
+
+    assert used <= set(_GOOGLE_RESOURCES)
 
 
 def _field_exists(path: list[str]) -> bool:
