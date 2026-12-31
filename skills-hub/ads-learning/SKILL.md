@@ -28,6 +28,7 @@ When the file is written, send Manager one short brief with `report_execution_re
 - a one-line result;
 - the main suggestion;
 - anything missing or unreadable;
+- that the job's target_role is set at job creation, and the job stays disabled until the owner's yes;
 - the file location: the path that `battuta-project ads learning new` printed, or, in the upload fallback, the stable bucket path the upload returned.
 
 Do not paste the learning text into the brief. If you are blocked, tell Manager at once with `ask_manager`.

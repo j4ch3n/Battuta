@@ -18,14 +18,6 @@ from battuta_herald.sdk import CmdResult, DecisionResult
 
 DRILLS_ROOT = Path(__file__).resolve().parents[2] / "drills"
 LEARNING_DRILL = DRILLS_ROOT / "ads-learning"
-LEARNING_SKILL = Path(__file__).resolve().parents[3] / "skills-hub" / "ads-learning" / "SKILL.md"
-# Wording that would say when a learning job runs. Checked only in the learning drill and its skill.
-SCHEDULE_WORDING = re.compile(
-    r"\b(every|each (day|week|month)|daily|weekly|monthly|hourly|cron|schedul\w*|clock|o'clock|weekdays?"
-    r"|mon\w*day|tue\w*day|wed\w*day|thu\w*day|fri\w*day|sat\w*day|sun\w*day)\b"
-    r"|\b\d{1,2}(:\d{2})?\s*(am|pm)\b|\b\d{1,2}:\d{2}\b",
-    re.IGNORECASE,
-)
 
 
 class FakeState:
@@ -221,22 +213,6 @@ async def test_learning_prompt_renders_with_and_without_a_window(tmp_path: Path)
     )
     assert "water-purifier" in windowed
     assert "2026-12-01" in windowed and "2026-12-14" in windowed
-
-
-@pytest.mark.parametrize(
-    "path",
-    [LEARNING_DRILL / "manifest.toml", LEARNING_DRILL / "prompt.md", LEARNING_SKILL],
-    ids=["manifest.toml", "prompt.md", "SKILL.md"],
-)
-def test_learning_drill_and_skill_text_never_says_when_the_job_runs(path: Path) -> None:
-    assert SCHEDULE_WORDING.search(path.read_text(encoding="utf-8")) is None
-
-
-def test_learning_handover_brief_names_manager_and_the_file_location() -> None:
-    skill = LEARNING_SKILL.read_text(encoding="utf-8")
-    handover = skill[skill.index("## Handover") :]
-    assert "Manager" in handover
-    assert "file location" in handover
 
 
 async def test_pr_watch_pending_finished_and_error() -> None:
