@@ -1,7 +1,9 @@
 """Generate explicit user units without starting or enabling any service."""
 
+import grp
 import os
 from pathlib import Path
+import pwd
 import re
 import shlex
 import shutil
@@ -16,6 +18,32 @@ from bot_setup.instances import deployment_workers, worker_environment
 from .runtime import check_node
 
 LITELLM_INSTALL_HINT = "Install litellm[proxy]==1.115.1 with uv tool before installing the main services"
+
+
+def _docker_primary_group() -> str | None:
+    """Return the name of this user's primary group when the docker group exists and lists the user as a member.
+
+    A primary-group match alone does not count: sg docker needs the user listed in the group.
+    """
+    try:
+        docker = grp.getgrnam("docker")
+        account = pwd.getpwuid(os.getuid())
+        primary = grp.getgrgid(account.pw_gid).gr_name
+    except KeyError:
+        return None
+    return primary if account.pw_name in docker.gr_mem else None
+
+
+def _docker_execstart(command: str, primary_group: str) -> str:
+    """Run script with the primary group restored after sg adds docker.
+
+    systemd unquotes the outer double quotes, so backslashes and quotes are escaped for it. The shell that
+    sg docker starts runs exec sg <primary group>, and that shell runs script. % is left alone: the worker unit uses %i.
+    """
+    script = f'/usr/bin/script -q -e -c "{command}" /dev/null'
+    inner = f"exec sg {shlex.quote(primary_group)} -c {shlex.quote(script)}"
+    escaped = inner.replace("\\", "\\\\").replace('"', '\\"')
+    return f'/usr/bin/sg docker -c "{escaped}"'
 
 
 def install_services(root: Path, *, env_file: Path, node: Path, replace: bool = False, deployment: str = "main") -> None:
@@ -71,8 +99,13 @@ def install_services(root: Path, *, env_file: Path, node: Path, replace: bool = 
     bots = [("worker@", "worker-%i", "")]
     if deployment == "main":
         bots = [("cos", "cos-bot", "cos-bot"), ("manager", "manager-bot", "manager-bot"), *bots]
+    docker_group = _docker_primary_group()
     for name, bot, profile in bots:
         command = shlex.join([str(executable), "run-bot", "--root", str(root), "--bot", bot, "--env-file", str(env_file), "--node", str(node), "--mode", "service"])
+        execstart = f'/usr/bin/script -q -e -c "{command}" /dev/null'
+        if docker_group and name in ("cos", "worker@"):
+            # Docker access is for CoS and workers only; Manager's unit keeps the plain form.
+            execstart = _docker_execstart(command, docker_group)
         dependencies = "network-online.target battuta-memory.service battuta-herald.service" if deployment == "main" else "network-online.target"
         units[f"battuta-{name}.service"] = f'''[Unit]
 Description=Battuta {name} bot
@@ -84,7 +117,7 @@ Type=simple
 WorkingDirectory={root / "bots" / profile}
 Environment="PATH={path_value}"
 UMask=0077
-ExecStart=/usr/bin/script -q -e -c "{command}" /dev/null
+ExecStart={execstart}
 Restart=on-failure
 RestartSec=5
 
