@@ -1,9 +1,18 @@
 # Drafts search campaigns and reports from read and draft marketing tools; it does not delegate.
 extends = "../worker-base/base.toml"
 
+[setup]
+steps = ["browser"]
+
+[packages]
+pi = [
+  "npm:@amaster.ai/pi-browser-use@0.1.47",
+]
+
 [skills]
 include = [
   "draft-writing",
   "ads-learning",
   "search-test",
+  "browser-evidence",
 ]
