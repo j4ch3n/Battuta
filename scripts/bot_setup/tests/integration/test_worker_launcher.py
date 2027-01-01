@@ -174,3 +174,25 @@ def test_missing_shared_mcp_stops_before_launch_with_configuration_command(check
     assert "--role worker" in result.stderr
     assert "private-sentinel" not in result.stderr
     assert not (bot / ".pi/mcp.json").exists()
+
+
+def test_existing_instance_without_browser_section_gets_it_on_launch(checkout, home):
+    root = checkout
+    bot = home / ".battuta/pi-bots/worker-1"
+    (bot / ".pi").mkdir(parents=True)
+    (bot / ".pi/settings.json").write_text(json.dumps({"defaultThinkingLevel": "medium", "skills": []}))
+    (bot / ".pi/mcp.json").write_text("{}")
+    (bot / ".pi/web-search.json").write_text("{}")
+    seed_catalog(bot / ".pi")
+    write_manifest(root / "bots/worker-marketer", "worker", [], "marketer")
+    write_delegate_templates(root / "bots/worker-marketer")
+    stub_command(root, "node", "#!/bin/sh\necho launched\n")
+    stub_command(root, "chromium-browser", "#!/bin/sh\necho Chromium placeholder\n")
+    env_file = root / ".env"
+    env_file.write_text("BATTUTA_WORKER_1_TYPE=marketer\nSUPABASE_URL=http://127.0.0.1:54321\nSUPABASE_SECRET_KEY=placeholder-secret\n")
+    result = launch(root, with_stubs(root), "--bot-dir", str(bot), "--env-file", str(env_file))
+    assert result.returncode == 0, result.stderr
+    settings = json.loads((bot / ".pi/settings.json").read_text())
+    assert settings["defaultThinkingLevel"] == "medium"
+    assert settings["pi-browser-use"]["executablePath"] == "${CHROME_PATH}"
+    assert (bot / ".pi/browser-research").is_dir()
