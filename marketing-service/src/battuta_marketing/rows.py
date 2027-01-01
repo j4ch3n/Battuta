@@ -284,7 +284,10 @@ def negatives(config: AdLoopConfig, customer_id: str, campaign_id: str, names: l
             negative=row["campaign_criterion.negative"],
         )
         for row in rows
-        if names is None or row["campaign_criterion.resource_name"] in names
+        # The query filters to negative criteria. Only a keyword has text, so a negative location or device is left out.
+        if row["campaign_criterion.negative"]
+        and row["campaign_criterion.keyword.text"]
+        and (names is None or row["campaign_criterion.resource_name"] in names)
     ]
 
 

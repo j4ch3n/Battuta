@@ -55,7 +55,8 @@ KEYWORDS = (
 
 NEGATIVES = (
     "SELECT campaign_criterion.resource_name, campaign_criterion.negative, campaign_criterion.keyword.text, "
-    "campaign_criterion.keyword.match_type FROM campaign_criterion WHERE campaign.id = {campaign_id}"
+    "campaign_criterion.keyword.match_type FROM campaign_criterion "
+    "WHERE campaign.id = {campaign_id} AND campaign_criterion.negative = TRUE"
 )
 
 

@@ -6,8 +6,11 @@ does not hold. Fake client only: no account, network or spend.
 
 import pytest
 from fakes import campaign
+from google.ads.googleads.v25.enums import types as enum_types
+from google.ads.googleads.v25.services.types import google_ads_service as gas
 
-from battuta_marketing import tools
+from battuta_marketing import rows, tools
+from battuta_marketing.accounts import config_for
 
 pytestmark = pytest.mark.usefixtures("no_sockets")
 
@@ -247,3 +250,27 @@ def test_the_owner_yes_after_a_negative_keyword_preview_adds_what_the_preview_re
     assert result["missing_keywords"] == [NEGATIVE_FREE, NEGATIVE_CHEAP]
     assert [call for call in account.calls[calls_before:] if call != "search"] == ["validate", "apply"]
     assert created_negative_texts(account) == ["free", "cheap"]
+
+
+def test_the_negatives_read_returns_only_the_campaigns_negative_keywords(fake_google):
+    """Google returns every criterion of the campaign: location, language and device criteria, a negative location and
+    one negative keyword. The read returns only the negative keyword."""
+    location, language, device, negative_location, negative = (gas.GoogleAdsRow() for _ in range(5))
+    location.campaign_criterion.resource_name = f"customers/{CUSTOMER_ID}/campaignCriteria/2826"
+    location.campaign_criterion.location.geo_target_constant = "geoTargetConstants/2826"
+    language.campaign_criterion.resource_name = f"customers/{CUSTOMER_ID}/campaignCriteria/1000"
+    language.campaign_criterion.language.language_constant = "languageConstants/1000"
+    device.campaign_criterion.resource_name = f"customers/{CUSTOMER_ID}/campaignCriteria/30001"
+    device.campaign_criterion.device.type_ = enum_types.DeviceEnum.Device.MOBILE
+    negative_location.campaign_criterion.resource_name = f"customers/{CUSTOMER_ID}/campaignCriteria/2276"
+    negative_location.campaign_criterion.negative = True
+    negative_location.campaign_criterion.location.geo_target_constant = "geoTargetConstants/2276"
+    negative.campaign_criterion.resource_name = f"customers/{CUSTOMER_ID}/campaignCriteria/9001"
+    negative.campaign_criterion.negative = True
+    negative.campaign_criterion.keyword.text = "free"
+    negative.campaign_criterion.keyword.match_type = enum_types.KeywordMatchTypeEnum.KeywordMatchType.PHRASE
+    fake_google.rows = [location, language, device, negative_location, negative]
+
+    found = rows.negatives(config_for(CUSTOMER_ID), CUSTOMER_ID, "1", None)
+
+    assert [(row.text, row.match_type, row.negative) for row in found] == [("free", "PHRASE", True)]
