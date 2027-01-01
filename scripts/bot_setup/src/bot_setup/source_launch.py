@@ -5,7 +5,7 @@ from pathlib import Path
 
 import click
 
-from .browser import validate_browser, configure_browser
+from .browser import browser_configured, validate_browser, configure_browser
 from .env import read_env, required
 from .instances import acquire_instance_lock, agy_home_environment, worker_names, instance_paths, worker_environment, validate_mobile_device
 from .manifest import has_step, load_profile
@@ -58,9 +58,8 @@ def run_source_bot(root: Path, *, bot: str, env_file: Path) -> None:
     values = read_env(env_file)
     for key in ("SUPABASE_URL", "SUPABASE_SECRET_KEY", "LINEAR_API_TOKEN", *(["SPARK_LOCAL_TOKEN"] if role == "cos" else [])):
         required(values, key, env_file)
-    fresh = not (private / ".pi/settings.json").exists()
     initialize_settings_if_missing(private / ".pi", manifest.defaults)
-    if fresh and "browser" in manifest.setup.steps:
+    if "browser" in manifest.setup.steps and not browser_configured(Path.home(), bot, private):
         configure_browser(profile, private, home=Path.home(), bot=bot)
     env = {**os.environ, **values, "AGENT_ROLE": role, "AGENT_ID": role, "PI_CODING_AGENT_DIR": str(private / ".pi"), **agy_home_environment(manifest.packages.pi, private / ".pi")}
     env.update(assignment_environment(Path.home()))

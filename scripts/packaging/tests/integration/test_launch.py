@@ -261,3 +261,51 @@ def test_cos_launch_without_spark_token_fails_by_name(installed, monkeypatch, la
             launch.run_bot(root, bot="cos-bot", env_file=env_file, node=node, mode="service")
         else:
             source_launch.run_source_bot(root, bot="cos-bot", env_file=env_file)
+
+
+def test_existing_worker_without_browser_section_gets_browser_on_run_bot(installed):
+    root, home, env_file, node = installed
+    private = home / ".battuta/pi-bots/worker-1"
+    settings = private / ".pi/settings.json"
+    settings.write_text(json.dumps({"defaultThinkingLevel": "medium", "skills": []}))
+    env = launch_env(installed, "worker-1")
+    written = json.loads(settings.read_text())
+    assert written["defaultThinkingLevel"] == "medium"
+    assert written["pi-browser-use"]["userDataDir"] == str(private / ".pi/browser-research")
+    assert written["pi-browser-use"]["executablePath"] == "${CHROME_PATH}"
+    assert env["CHROME_PATH"] == str(home / "bin/chromium-browser")
+
+
+@pytest.mark.parametrize("bot", ["worker-1", "cos-bot"])
+def test_configured_browser_settings_stay_byte_identical_on_run_bot(installed, bot):
+    root, home, env_file, node = installed
+    settings = home / ".battuta/pi-bots" / bot / ".pi/settings.json"
+    before = settings.read_bytes()
+    launch_env(installed, bot)
+    assert settings.read_bytes() == before
+
+
+def test_existing_cos_without_browser_section_gets_browser_on_source_launch(installed, monkeypatch):
+    from bot_setup import source_launch
+    root, home, env_file, node = installed
+    private = home / ".battuta/pi-bots/cos-bot"
+    (private / ".pi/settings.json").write_text(json.dumps({"skills": []}))
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("PATH", str(home / "bin") + os.pathsep + os.environ["PATH"])
+    monkeypatch.chdir(home)
+    monkeypatch.setattr(os, "umask", lambda mask: 0)
+    captured = {}
+
+    class Executed(Exception):
+        pass
+
+    def execve(path, args, env):
+        captured["env"] = env
+        raise Executed
+
+    monkeypatch.setattr(os, "execve", execve)
+    with pytest.raises(Executed):
+        source_launch.run_source_bot(root, bot="cos-bot", env_file=env_file)
+    written = json.loads((private / ".pi/settings.json").read_text())
+    assert written["pi-browser-use"]["userDataDir"] == str(private / ".pi/browser-research")
+    assert captured["env"]["CHROME_PATH"] == str(home / "bin/chromium-browser")
