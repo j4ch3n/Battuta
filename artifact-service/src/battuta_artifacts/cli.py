@@ -310,9 +310,11 @@ def setup(ctx, json_output):
 @click.option("--subdomain", help="Public host label for an app; requires --kind app.")
 @click.option("--database", is_flag=True, help="Give the app a D1 database and migrations/ folder; requires --kind app.")
 @click.option("--storage", is_flag=True, help="Give the app its own R2 file bucket (off by default); requires --kind app.")
+@click.option("--signups", is_flag=True,
+              help="Add the sign_ups table migration for email sign-ups (off by default); requires --kind app and --database.")
 @json_option
 @click.pass_context
-def init(ctx, name, project, slug, vendors, title, description, kind, gateways, subdomain, database, storage,
+def init(ctx, name, project, slug, vendors, title, description, kind, gateways, subdomain, database, storage, signups,
          json_output):
     """Initialize a vendor-selected HTML starter or an app as a private draft."""
     from .bundles import app_worker_name, initialize
@@ -328,13 +330,17 @@ def init(ctx, name, project, slug, vendors, title, description, kind, gateways, 
             raise click.UsageError("--database requires --kind app.")
         if storage:
             raise click.UsageError("--storage requires --kind app.")
+        if signups:
+            raise click.UsageError("--signups requires --kind app.")
+    elif signups and not database:
+        raise click.UsageError("--signups requires --database.")
     if subdomain is not None:
         validate_subdomain(subdomain)
         settings, client = public_client()
         check_host(settings, client, subdomain, owner=app_worker_name(slug))
     output(ctx, json_output, **initialize(registry(), project=project, name=name, slug=slug, vendors=vendors,
                                           title=title, description=description, kind=kind, gateways=gateways,
-                                          subdomain=subdomain, database=database, storage=storage))
+                                          subdomain=subdomain, database=database, storage=storage, signups=signups))
 
 
 @main.command()

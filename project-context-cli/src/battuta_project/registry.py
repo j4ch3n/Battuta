@@ -96,7 +96,13 @@ class ProjectRegistry:
 
     @staticmethod
     def _write_project(directory: Path, config: ProjectConfig) -> None:
-        exclude = {"ads"} if config.ads is None else None  # keep project files without ads unchanged
+        # Keep project files unchanged: no ads section without ads, and no landing_slug key until one is set.
+        if config.ads is None:
+            exclude = {"ads"}
+        elif config.ads.landing_slug is None:
+            exclude = {"ads": {"landing_slug"}}
+        else:
+            exclude = None
         atomic_write(directory / "project.yaml", yaml.safe_dump(config.model_dump(mode="json", exclude=exclude), sort_keys=False))
 
     def link_linear(self, project: ProjectContext, linear: LinearConfig) -> ProjectContext:
@@ -109,6 +115,21 @@ class ProjectRegistry:
     def link_ads(self, project: ProjectContext, ads: AdsConfig) -> ProjectContext:
         with file_errors():
             project = self.load(project.name)
+            if project.config.ads is not None and project.config.ads.landing_slug is not None:
+                ads = ads.model_copy(update={"landing_slug": project.config.ads.landing_slug})
+            config = project.config.model_copy(update={"ads": ads})
+            self._write_project(project.root, config)
+            return project.model_copy(update={"config": config})
+
+    def link_landing(self, project: ProjectContext, slug: str) -> ProjectContext:
+        with file_errors():
+            project = self.load(project.name)
+            current = project.config.ads
+            ads = AdsConfig(
+                customer_id=current.customer_id if current else None,
+                login_customer_id=current.login_customer_id if current else None,
+                landing_slug=slug,
+            )
             config = project.config.model_copy(update={"ads": ads})
             self._write_project(project.root, config)
             return project.model_copy(update={"config": config})

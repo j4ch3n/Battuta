@@ -1,5 +1,6 @@
-"""Herald script drill that reports each configured campaign's spend and clicks for a day, and the landing page's own
-sign-up count for the same window. Google's conversions are never reported as sign-ups.
+"""Herald script drill that reports each configured campaign's spend and clicks for a day, and the sign-up total of the
+project named by `project` for the same window. The sign-up total is read only when a project is named, so it is off by
+default. Google's conversions are never reported as sign-ups.
 
 It drafts negative keywords as text only, for the owner to review. It never adds a keyword and calls no live tool.
 """
@@ -52,6 +53,8 @@ async def _call(ctx: Any, tool: str, arguments: dict[str, Any]) -> tuple[dict[st
         return payload, None
     error = payload.get("error") if isinstance(payload, dict) else None
     kind = error.get("type") if isinstance(error, dict) else None
+    if kind == "NotLinked":
+        return None, f"{tool} not linked: run battuta-project ads link <project> <customer_id>"
     return None, f"{tool} failed ({kind or 'no result'})"
 
 
@@ -89,9 +92,7 @@ def _landing_page(sign_up: dict[str, Any] | None, failure: str | None) -> dict[s
         return {"sign_ups": None, "window": "", "unreadable": "the reading has no landing page count"}
     count = landing.get("sign_ups")
     if landing.get("status") != "READ" or isinstance(count, bool) or not isinstance(count, int):
-        reason = landing.get("read_error") or (
-            "not configured" if landing.get("status") == "NOT_CONFIGURED" else "no count"
-        )
+        reason = landing.get("read_error") or "no count"
         return {"sign_ups": None, "window": "", "unreadable": str(reason)}
     return {"sign_ups": count, "window": str(landing.get("window") or ""), "unreadable": None}
 
@@ -130,13 +131,14 @@ def _campaign_report(
 async def invoke(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     customer_id = str(params.get("customer_id") or "").strip()
     campaign_ids = [str(item).strip() for item in params.get("campaign_ids") or [] if str(item).strip()]
-    if not customer_id or not campaign_ids:
+    if not campaign_ids:
         return {
             "status": "error",
             "error_code": "missing_params",
-            "message": "customer_id and campaign_ids are required",
+            "message": "campaign_ids are required",
         }
 
+    project = str(params.get("project") or "").strip()
     yesterday = (date.today() - timedelta(days=1)).isoformat()
     start = str(params.get("date_range_start") or yesterday)
     end = str(params.get("date_range_end") or start)
@@ -144,9 +146,15 @@ async def invoke(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     # The reads cover the whole account, so each is made once and filtered to each configured campaign.
     spend, spend_failure = await _call(ctx, "ads_spend", window)
     terms, terms_failure = await _call(ctx, "ads_search_terms", window)
-    # The landing page's count from the window's start; the same call's Google conversions are not reported.
-    sign_up, sign_up_failure = await _call(ctx, "ads_sign_up_count", window | {"landing_page_start_date": start})
-    landing_page = _landing_page(sign_up, sign_up_failure)
+    if project:
+        # The project's total from the window's start; the same call's Google conversions are not reported.
+        sign_up, sign_up_failure = await _call(
+            ctx, "ads_sign_up_count", window | {"landing_page_start_date": start, "project": project}
+        )
+        landing_page = _landing_page(sign_up, sign_up_failure)
+    else:
+        # Off by default: the sign-up total is read only for a project named explicitly.
+        landing_page = _landing_page(None, "no project was named, so the sign-ups were not read")
 
     campaigns = [
         _campaign_report(campaign_id, spend, spend_failure, terms, terms_failure) for campaign_id in campaign_ids

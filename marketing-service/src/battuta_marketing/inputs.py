@@ -122,7 +122,7 @@ class BudgetCheckInput(CampaignRequest):
 
 
 class AdTestResultInput(CampaignRequest):
-    pass
+    project: TextInput = None
 
 
 class CreateSearchCampaignInput(AccountRequest):
@@ -166,6 +166,7 @@ class SearchTermsInput(WindowRequest):
 
 
 class SignUpCountInput(WindowRequest):
+    project: TextInput = None
     landing_page_start_date: Day = None
 
 

@@ -54,6 +54,8 @@ async def _call(ctx: Any, tool: str, arguments: dict[str, Any]) -> tuple[dict[st
         return payload, None
     error = payload.get("error") if isinstance(payload, dict) else None
     kind = error.get("type") if isinstance(error, dict) else None
+    if kind == "NotLinked":
+        return None, f"{tool} not linked: run battuta-project ads link <project> <customer_id>"
     return None, f"{tool} failed ({kind or 'no result'})"
 
 
@@ -96,11 +98,11 @@ async def _check_campaign(ctx: Any, customer_id: str, campaign_id: str) -> dict[
 async def invoke(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     customer_id = str(params.get("customer_id") or "").strip()
     campaign_ids = [str(item).strip() for item in params.get("campaign_ids") or [] if str(item).strip()]
-    if not customer_id or not campaign_ids:
+    if not campaign_ids:
         return {
             "status": "error",
             "error_code": "missing_params",
-            "message": "customer_id and campaign_ids are required",
+            "message": "campaign_ids are required",
         }
 
     actions: list[dict[str, Any]] = []

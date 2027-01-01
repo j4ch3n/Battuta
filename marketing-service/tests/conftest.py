@@ -1,8 +1,9 @@
 import importlib
 import socket
+from pathlib import Path
 
 import pytest
-from fakes import FakeGoogleAds, FakeLandingPage, SocketBlocked
+from fakes import FakeD1, FakeGoogleAds, ProjectCommands, SocketBlocked
 
 from battuta_marketing import (
     ads,
@@ -33,20 +34,11 @@ def fake_google(monkeypatch, tmp_path) -> FakeGoogleAds:
     return fake
 
 
-LANDING_ADDRESS = "https://landing.example.test/sign-ups"
-LANDING_ADDRESS_VARIABLE = "BATTUTA_MARKETING_SIGN_UP_COUNT_URL"
-
-
-@pytest.fixture(autouse=True)
-def no_landing_address(monkeypatch):
-    """No test reads the landing page address from the environment it runs in."""
-    monkeypatch.delenv(LANDING_ADDRESS_VARIABLE, raising=False)
-
-
 @pytest.fixture(autouse=True)
 def isolated_settings_file(monkeypatch, tmp_path):
-    """No test reads the real settings file (~/.battuta/.env.marketer) or the settings variables of the environment it runs
-    in: the home folder is a temporary one. A variable the settings file sets during a test is removed when it ends."""
+    """No test reads the real settings file (~/.battuta/.env.marketer), project files or artifact registry, or the settings
+    variables of the environment it runs in: the home folder is a temporary one. A variable the settings file sets during a
+    test is removed when it ends."""
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     for name in env_file.SETTINGS_VARIABLES:
         monkeypatch.setenv(name, "")
@@ -54,17 +46,26 @@ def isolated_settings_file(monkeypatch, tmp_path):
 
 
 @pytest.fixture
-def landing_address(monkeypatch) -> str:
-    monkeypatch.setenv(LANDING_ADDRESS_VARIABLE, LANDING_ADDRESS)
-    return LANDING_ADDRESS
+def cli_bin(monkeypatch, tmp_path) -> Path:
+    """A folder that is the only PATH entry, so a battuta command runs only if a test installs a fake for it."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    monkeypatch.setenv("PATH", str(bin_dir))
+    return bin_dir
 
 
 @pytest.fixture
-def landing_page(monkeypatch) -> FakeLandingPage:
-    """Replaces urllib's opener factory, so the landing page is never reached over a real socket."""
-    page = FakeLandingPage()
-    monkeypatch.setattr("urllib.request.build_opener", page.build_opener)
-    return page
+def commands(cli_bin) -> ProjectCommands:
+    """The fake battuta-project and battuta-artifact commands on PATH."""
+    return ProjectCommands(cli_bin)
+
+
+@pytest.fixture
+def d1_database(monkeypatch) -> FakeD1:
+    """Replaces the D1 query endpoint's client with a fake that runs each query on a temporary SQLite database."""
+    fake = FakeD1()
+    monkeypatch.setattr("battuta_marketing.d1.query", fake.query)
+    return fake
 
 
 @pytest.fixture

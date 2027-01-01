@@ -23,7 +23,7 @@ def add_ad_group(google, group_id: int, status: str) -> None:
     row = gas.GoogleAdsRow()
     row.ad_group.resource_name = f"customers/{CUSTOMER}/adGroups/{group_id}"
     row.ad_group.id = group_id
-    row.ad_group.name = "Water filters"
+    row.ad_group.name = "Desk lamps"
     row.ad_group.status = status
     row.ad_group.campaign = CAMPAIGN_RESOURCE
     google.created.append(("ad_group", row))
@@ -46,13 +46,13 @@ def yes_for(campaign_id: int = 1, **values) -> dict:
 
 @pytest.fixture
 def paused_campaign(fake_google):
-    fake_google.campaigns = [campaign(1, "Water purifier - UK", "PAUSED", total_micros=500_000_000)]
+    fake_google.campaigns = [campaign(1, "Desk lamp - UK", "PAUSED", total_micros=500_000_000)]
     return fake_google
 
 
 @pytest.fixture
 def enabled_campaign(fake_google):
-    fake_google.campaigns = [campaign(1, "Water purifier - UK", "ENABLED", total_micros=500_000_000)]
+    fake_google.campaigns = [campaign(1, "Desk lamp - UK", "ENABLED", total_micros=500_000_000)]
     return fake_google
 
 

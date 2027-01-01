@@ -78,9 +78,10 @@ _TOOLS = (
         name="ads_sign_up_count",
         description=(
             "Conversions per campaign for a date window that Google records, read live from Google. These are "
-            "Google's conversions, not the landing page's sign-ups. Also returns the landing page's own sign-up "
-            "count as landing_page_sign_ups, read over HTTPS: all time unless landing_page_start_date is given. The "
-            "two are never substituted for each other. Read-only."
+            "Google's conversions, not the landing page's sign-ups. Also returns the sign-up total of the project named "
+            "by project as landing_page_sign_ups, counted in its landing page's database: all time unless "
+            "landing_page_start_date is given. Without a project the total is UNREADABLE. The two are never "
+            "substituted for each other. Read-only."
         ),
         request=inputs.SignUpCountInput,
         handler=reads.sign_up_count,
@@ -101,10 +102,10 @@ _TOOLS = (
         name="ads_test_result",
         description=(
             "Judge a campaign's test. Clicks are Google's for the campaign from its start date to today; sign-ups are "
-            "the landing page's own count from the same start date, never Google's conversions. The sign-up rate is "
-            "sign-ups over clicks. Verdict NOT_ENOUGH_CLICKS below 100 clicks; otherwise CONTINUE at a rate of 0.05 or "
-            "more, OWNER_DECIDES from 0.02 to below 0.05, STOP_OR_CHANGE below 0.02. UNREADABLE, with no verdict, when "
-            "the landing page's count or Google's clicks cannot be read. Read-only."
+            "the sign-up total of the project named by project, from the same start date, never Google's conversions. "
+            "The sign-up rate is sign-ups over clicks. Verdict NOT_ENOUGH_CLICKS below 100 clicks; otherwise CONTINUE at "
+            "a rate of 0.05 or more, OWNER_DECIDES from 0.02 to below 0.05, STOP_OR_CHANGE below 0.02. UNREADABLE, with "
+            "no verdict, when no project is named, the project's count or Google's clicks cannot be read. Read-only."
         ),
         request=inputs.AdTestResultInput,
         handler=reads.ad_test_result,
@@ -206,6 +207,16 @@ def list_tools() -> list[dict[str, Any]]:
         {"name": tool.name, "description": tool.description, "inputSchema": inputs.tool_schema(tool.request)}
         for tool in _TOOLS
     ]
+
+
+def missing_account(name: str, arguments: dict[str, Any]) -> bool:
+    """True when the tool needs a Google Ads account and the call gives no customer_id, or a blank one. An unknown tool
+    is not this check's concern: call_tool refuses it."""
+    tool = _BY_NAME.get(name)
+    if tool is None or not issubclass(tool.request, inputs.AccountRequest):
+        return False
+    customer_id = arguments.get("customer_id")
+    return customer_id is None or (isinstance(customer_id, str) and not customer_id.strip())
 
 
 def call_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[str, Any]:

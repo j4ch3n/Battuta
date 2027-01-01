@@ -1,9 +1,9 @@
 """The service's private settings file, ~/.battuta/.env.marketer, read by the service itself on each call.
 
 It holds only the settings this service reads from its environment: GOOGLE_APPLICATION_CREDENTIALS (the absolute path to
-the service-account key, which is not read here) and BATTUTA_MARKETING_SIGN_UP_COUNT_URL (optional). A variable already in
-the process environment wins. A missing file is not an error. A file readable by its group or others is refused; the error
-names the path and never a value.
+the service-account key, which is not read here), and the Cloudflare account ID and read-only D1 token for the sign-up
+totals (never the publishing token). A variable already in the process environment wins. A missing file is not an error.
+A file readable by its group or others is refused; the error names the path and never a value.
 """
 
 import os
@@ -11,7 +11,11 @@ import stat
 from pathlib import Path
 
 ENV_FILE_NAME = ".env.marketer"
-SETTINGS_VARIABLES = ("GOOGLE_APPLICATION_CREDENTIALS", "BATTUTA_MARKETING_SIGN_UP_COUNT_URL")
+SETTINGS_VARIABLES = (
+    "GOOGLE_APPLICATION_CREDENTIALS",
+    "BATTUTA_CLOUDFLARE_ACCOUNT_ID",
+    "BATTUTA_CLOUDFLARE_D1_READ_TOKEN",
+)
 
 
 class SettingsFileError(RuntimeError):

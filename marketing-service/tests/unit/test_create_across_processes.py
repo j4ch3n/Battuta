@@ -17,7 +17,7 @@ RUNNER = Path(__file__).resolve().parents[1] / "cli_with_fake_google.py"
 ADS_ID = "123-456-7890"
 ARGUMENTS = {
     "customer_id": ADS_ID,
-    "campaign_name": "water-purifier - UK",
+    "campaign_name": "Desk lamp - UK",
     "total_budget": 300,
     "start_date": "2027-01-10",
     "end_date": "2027-02-09",

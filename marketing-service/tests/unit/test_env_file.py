@@ -1,6 +1,7 @@
-"""The private settings file, ~/.battuta/.env.marketer: the two settings it gives the service, the process environment that
-wins over it, a missing file, a file readable by its group or others (refused, naming the path and never a value), and its
-use by a tool call. The home folder is temporary (conftest), so the real file is never read and no key file is opened.
+"""The private settings file, ~/.battuta/.env.marketer: the settings it gives the service (the credentials path, and the
+Cloudflare account ID and read-only token), the process environment that wins over it, a missing file, a file readable by
+its group or others (refused, naming the path and never a value), and its use by a tool call. The home folder is temporary
+(conftest), so the real file is never read and no key file is opened.
 """
 
 import io
@@ -14,7 +15,8 @@ import pytest
 from battuta_marketing import cli, env_file, settings, startup
 
 KEY_PATH = "/keys/marketing-service-account.json"
-SIGN_UP_URL = "https://counts.example.test/sign-ups"
+ACCOUNT_ID = "acct-test-0001"
+READ_TOKEN = "read-only-token-test"
 
 
 def write_settings(lines: list[str], mode: int = 0o600) -> Path:
@@ -29,7 +31,8 @@ def write_settings(lines: list[str], mode: int = 0o600) -> Path:
     "name, value",
     [
         pytest.param("GOOGLE_APPLICATION_CREDENTIALS", KEY_PATH, id="credentials-path"),
-        pytest.param("BATTUTA_MARKETING_SIGN_UP_COUNT_URL", SIGN_UP_URL, id="sign-up-count-url"),
+        pytest.param("BATTUTA_CLOUDFLARE_ACCOUNT_ID", ACCOUNT_ID, id="cloudflare-account-id"),
+        pytest.param("BATTUTA_CLOUDFLARE_D1_READ_TOKEN", READ_TOKEN, id="cloudflare-read-token"),
     ],
 )
 def test_a_settings_variable_is_set_from_the_file_when_the_environment_lacks_it(name, value):
@@ -64,7 +67,7 @@ def test_a_missing_file_is_not_an_error():
     env_file.load()
 
     assert "GOOGLE_APPLICATION_CREDENTIALS" not in os.environ
-    assert "BATTUTA_MARKETING_SIGN_UP_COUNT_URL" not in os.environ
+    assert "BATTUTA_CLOUDFLARE_D1_READ_TOKEN" not in os.environ
 
 
 @pytest.mark.parametrize("mode", [0o640, 0o604, 0o644], ids=["group-readable", "other-readable", "both-readable"])
@@ -80,11 +83,12 @@ def test_a_file_readable_by_its_group_or_others_is_refused_and_its_values_are_no
 
 
 def test_the_startup_of_a_tool_call_reads_the_file(monkeypatch):
-    write_settings([f"BATTUTA_MARKETING_SIGN_UP_COUNT_URL={SIGN_UP_URL}"])
+    write_settings([f"BATTUTA_CLOUDFLARE_ACCOUNT_ID={ACCOUNT_ID}", f"BATTUTA_CLOUDFLARE_D1_READ_TOKEN={READ_TOKEN}"])
 
     startup.start()
 
-    assert settings.load().landing_page_address == SIGN_UP_URL
+    assert settings.load().cloudflare_account_id == ACCOUNT_ID
+    assert settings.load().cloudflare_read_token == READ_TOKEN
 
 
 def test_the_cli_refuses_an_unsafe_file_and_names_only_its_path(monkeypatch, capsys):

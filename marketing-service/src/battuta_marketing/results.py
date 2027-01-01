@@ -51,7 +51,6 @@ class Status(StrEnum):
     CHANGED = "CHANGED"
     CREATED = "CREATED"
     DRY_RUN_SUCCESS = "DRY_RUN_SUCCESS"
-    NOT_CONFIGURED = "NOT_CONFIGURED"
     NOTHING_TO_ENABLE = "NOTHING_TO_ENABLE"
     PARTIAL_APPLY = "PARTIAL_APPLY"
     PREVIEW = "PREVIEW"
@@ -332,11 +331,11 @@ class ConversionCampaign(BaseModel):
 
 
 class LandingSignUps(BaseModel):
-    """The landing page's own sign-up count. read_error is set only when the page could not be read."""
+    """A project's sign-up total from its landing page's app database. read_error is set only when it could not be read."""
 
     model_config = ConfigDict(extra="forbid")
 
-    status: Literal[Status.NOT_CONFIGURED, Status.READ, Status.UNREADABLE]
+    status: Literal[Status.READ, Status.UNREADABLE]
     sign_ups: int | None
     window: str
     message: str

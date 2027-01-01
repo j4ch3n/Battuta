@@ -62,7 +62,7 @@ def test_campaign_status_reads_live_campaigns_from_google(fake_google):
     fake_google.rows = [
         campaign_row(
             1,
-            "Water purifier - UK",
+            "Desk lamp - UK",
             "ENABLED",
             start_date_time="2027-01-10 00:00:00",
             end_date_time="2027-02-09 23:59:59",
@@ -78,7 +78,7 @@ def test_campaign_status_reads_live_campaigns_from_google(fake_google):
         "campaigns": [
             {
                 "id": 1,
-                "name": "Water purifier - UK",
+                "name": "Desk lamp - UK",
                 "status": "ENABLED",
                 "start_date": "2027-01-10",
                 "end_date": "2027-02-09",

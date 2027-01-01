@@ -1,4 +1,4 @@
 kind = "script"
 default_enabled = false
 description = "Report each configured campaign's 100-click test verdict from its clicks and landing-page sign-ups."
-params_schema = {type = "object", required = ["customer_id", "campaign_ids"], properties = {customer_id = {type = "string", description = "Google Ads customer ID (ten digits)"}, campaign_ids = {type = "array", items = {type = "string"}, minItems = 1, description = "Campaign IDs to judge"}}}
+params_schema = {type = "object", required = ["customer_id", "campaign_ids"], properties = {customer_id = {type = "string", description = "Google Ads customer ID (ten digits)"}, campaign_ids = {type = "array", items = {type = "string"}, minItems = 1, description = "Campaign IDs to judge"}, project = {type = "string", description = "Project whose landing page sign-up total judges the test; no verdict is given without it"}}}

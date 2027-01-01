@@ -1,7 +1,8 @@
 """Herald script drill that reports each configured campaign's test verdict from the marketing CLI.
 
-The verdict is judged by the marketing service on Google's clicks and the landing page's own sign-up count. Nothing
-is changed in Google. An unreadable read gives no verdict.
+The verdict is judged by the marketing service on Google's clicks and the sign-up total of the project named by `project`.
+Nothing is changed in Google. No verdict is judged without a project named, which keeps the check off by default, and an
+unreadable read gives no verdict.
 """
 
 from __future__ import annotations
@@ -55,6 +56,8 @@ async def _call(ctx: Any, tool: str, arguments: dict[str, Any]) -> tuple[dict[st
         return payload, None
     error = payload.get("error") if isinstance(payload, dict) else None
     kind = error.get("type") if isinstance(error, dict) else None
+    if kind == "NotLinked":
+        return None, f"{tool} not linked: run battuta-project ads link <project> <customer_id>"
     return None, f"{tool} failed ({kind or 'no result'})"
 
 
@@ -77,16 +80,22 @@ def _verdict_report(campaign_id: str, result: dict[str, Any] | None, failure: st
 async def invoke(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     customer_id = str(params.get("customer_id") or "").strip()
     campaign_ids = [str(item).strip() for item in params.get("campaign_ids") or [] if str(item).strip()]
-    if not customer_id or not campaign_ids:
+    if not campaign_ids:
         return {
             "status": "error",
             "error_code": "missing_params",
-            "message": "customer_id and campaign_ids are required",
+            "message": "campaign_ids are required",
         }
 
+    project = str(params.get("project") or "").strip()
     campaigns: list[dict[str, Any]] = []
     for campaign_id in campaign_ids:
-        result, failure = await _call(ctx, "ads_test_result", {"customer_id": customer_id, "campaign_id": campaign_id})
+        if not project:
+            # Off by default: no verdict is judged without the project whose sign-up total it needs.
+            campaigns.append(_verdict_report(campaign_id, None, "no project was named, so no verdict was judged"))
+            continue
+        arguments = {"customer_id": customer_id, "campaign_id": campaign_id, "project": project}
+        result, failure = await _call(ctx, "ads_test_result", arguments)
         campaigns.append(_verdict_report(campaign_id, result, failure))
     message = _TEMPLATES.get_template("test-result.j2").render(customer_id=customer_id, campaigns=campaigns)
     return {"status": "ok", "notify": True, "kind": "message", "message": message, "data": {"campaigns": campaigns}}

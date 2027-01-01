@@ -1,6 +1,6 @@
 ---
 name: artifacts
-description: "Use when creating or revising a project-owned HTML page, web page, website, self-contained HTML file, explanation, report, diagram or slide deck, an interactive app, private or public, that keeps data in the browser or a database, stores uploaded files, signs users in with Google, when asked to publish, when publishing or managing an artifact, or serving existing Markdown. A standalone hand-written HTML deliverable is not an acceptable substitute for this workflow."
+description: "Use when creating or revising a project-owned HTML page, web page, website, self-contained HTML file, explanation, report, diagram or slide deck, an interactive app, private or public, that keeps data in the browser or a database, stores uploaded files, signs users in with Google, collects sign-ups, a waitlist, an interest list, pre-orders or registrations (sign-up, waitlist, interest list, pre-orders, register), when asked to publish, when publishing or managing an artifact, or serving existing Markdown. A standalone hand-written HTML deliverable is not an acceptable substitute for this workflow."
 ---
 
 # Artifacts
@@ -72,6 +72,7 @@ needs, with the flag shown.
 | Client routes and server functions      | No          | Yes         | Yes        | `init --kind app`                           | [server functions](references/server-functions.md)                     |
 | Light personal data in one browser      | No          | Yes         | Yes        | `init --kind app`                           | [browser storage](references/browser-storage.md)                       |
 | Shared records for several people (D1)  | No          | Yes         | Yes        | `init --kind app --database`                | [database](references/database.md)                                     |
+| Sign-up, waitlist or interest list with a count | No | No | Yes | `init --kind app --database --signups` | [database](references/database.md) |
 | Files the app keeps (R2), 25 MB each recommended | No | Yes      | Yes        | `init --kind app --storage`                 | [file storage](references/file-storage.md)                             |
 | Files the owner asks to keep in Drive   | No          | Yes         | Yes        | `--gateway gdrive`                          | [Drive files](references/gdrive.md)                                    |
 | Google sign-in and `currentUser()`      | No          | No          | Yes        | `--gateway auth` with `--subdomain`         | [sign-in](references/sign-in.md)                                       |
@@ -97,6 +98,7 @@ API keys.
   with [sign-in](references/sign-in.md) and the [database](references/database.md).
   Sign-in is what ties each record to a person. Without it, the app cannot tell
   people apart.
+- **Sign-ups, a waitlist or an interest list with a count**: a public app with `init --kind app --database --signups`, [database](references/database.md). Visitors only leave an email, so no Google sign-in is needed. The app only collects and counts sign-ups. Sending is done later by a separate email marketing tool, not by the app or Battuta code. Agree the consent wording with the owner before the form collects anything.
 - **Files the app keeps** (uploads that must come back on a later visit, in any
   browser): app file storage (R2), `init --kind app --storage`,
   [file storage](references/file-storage.md). **25 MB per file is the recommended

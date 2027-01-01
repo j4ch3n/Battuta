@@ -14,16 +14,16 @@ pytestmark = pytest.mark.usefixtures("no_sockets")
 
 ADS_ID = "123-456-7890"
 LOGIN_ID = "987-654-3210"
-CAMPAIGN_NAME = "Water purifier - UK"
+CAMPAIGN_NAME = "Desk lamp - UK"
 WINDOW = {"date_range_start": "2026-12-01", "date_range_end": "2026-12-31"}
 AD = {
-    "headlines": ["Clean water", "Filter today", "Free delivery"],
+    "headlines": ["Bright light", "Filter today", "Free delivery"],
     "descriptions": ["Certified filters for the whole home", "Order before 3pm"],
     "final_url": "https://example.com/filters",
-    "path1": "water",
+    "path1": "lamp",
     "path2": "filters",
 }
-KEYWORDS = [{"text": "water filter", "match_type": "PHRASE"}, {"text": "uk water purifier", "match_type": "EXACT"}]
+KEYWORDS = [{"text": "desk lamp", "match_type": "PHRASE"}, {"text": "uk desk lamp", "match_type": "EXACT"}]
 CAMPAIGN = {"customer_id": ADS_ID, "login_customer_id": LOGIN_ID, "campaign_id": 1}
 
 # One full argument set per tool, with every optional field.
@@ -54,7 +54,7 @@ EXAMPLES = {
     "ads_keyword_ideas": {
         "customer_id": ADS_ID,
         "login_customer_id": LOGIN_ID,
-        "seed_keywords": ["water filter"],
+        "seed_keywords": ["desk lamp"],
         "url": "https://example.com/filters",
         "geo_target_id": "2826",
         "language_id": "1000",
@@ -62,7 +62,7 @@ EXAMPLES = {
     "ads_estimate": {
         "customer_id": ADS_ID,
         "login_customer_id": LOGIN_ID,
-        "keywords": [{"text": "water filter", "match_type": "PHRASE", "max_cpc": 1.5}],
+        "keywords": [{"text": "desk lamp", "match_type": "PHRASE", "max_cpc": 1.5}],
         "daily_budget": 5,
         "geo_target_id": "2826",
         "language_id": "1000",

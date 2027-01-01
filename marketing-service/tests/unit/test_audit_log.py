@@ -35,7 +35,7 @@ def test_live_safety_creates_the_audit_folder_owner_only_and_the_file_owner_read
 
 def test_adloop_writes_to_the_audit_log_only_after_it_is_owner_only(fake_google, private_log, monkeypatch):
     """Records the file's mode at each write AdLoop makes, and checks it is 0600 and its folder 0700 at that moment."""
-    fake_google.campaigns = [campaign(1, "Water purifier - UK", "ENABLED", total_micros=500_000_000)]
+    fake_google.campaigns = [campaign(1, "Desk lamp - UK", "ENABLED", total_micros=500_000_000)]
     seen: list[tuple[int, int]] = []
     real_record = FileAuditSink.record
 

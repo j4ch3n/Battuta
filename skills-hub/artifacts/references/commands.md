@@ -9,6 +9,8 @@ battuta-artifact init sizing --project procurement --title "VRAM sizing" \
   --description "Sizing assumptions and evidence" --vendor chartjs --slug procurement-sizing --json
 ```
 
+`--signups` (app only, requires `--database`) adds `migrations/0002_sign_ups.sql`, which creates the `sign_ups` table; see [database](database.md#sign-ups-and-counts). It is accepted only at `init`: no command adds it to an app created without it, so create a new app with the flag instead. After the app exists, `battuta-project ads landing <project> <slug>` records its slug so the marketing tools can read the total; no Google Ads account is needed.
+
 `--kind static|app` selects the artifact kind; the default is `static`. `--database` (app only) gives the app a D1 database and `migrations/`; see [database](database.md). `--storage` (app only, off by default) gives the app its own R2 file bucket and file routes; see [file storage](file-storage.md). `--vendor NAME` (repeatable) is required for `static`, with at least one, and optional for `app`. `--gateway NAME` (repeatable) and `--subdomain S` are accepted only with `app`. An app is private unless `--subdomain` is given. `--gateway auth` is refused without `--subdomain`. For an app, `init` runs `pnpm add --save-exact` for each selected vendor; without vendors it runs `pnpm install --frozen-lockfile`. See [apps](app.md), and the gateway references [Drive files](gdrive.md) and [sign-in](sign-in.md).
 
 ```sh

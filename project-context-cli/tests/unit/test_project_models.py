@@ -69,3 +69,39 @@ def test_ads_login_customer_id_outside_google_formats_is_refused(value):
 def test_ads_section_rejects_unknown_key():
     with pytest.raises(ValidationError):
         ProjectConfig.model_validate({"version": 1, "ads": {"customer_id": "1234567890", "budget": 10}})
+
+
+def test_ads_section_with_landing_slug_only_loads_without_customer_id():
+    config = ProjectConfig.model_validate({"version": 1, "ads": {"landing_slug": "atlas-landing"}})
+    assert config.ads.customer_id is None
+    assert config.ads.login_customer_id is None
+    assert config.ads.landing_slug == "atlas-landing"
+
+
+def test_ads_section_with_customer_id_and_landing_slug_loads():
+    config = ProjectConfig.model_validate(
+        {"version": 1, "ads": {"customer_id": "1234567890", "landing_slug": "atlas-landing"}}
+    )
+    assert config.ads.customer_id == "1234567890"
+    assert config.ads.landing_slug == "atlas-landing"
+
+
+def test_ads_section_without_landing_slug_keeps_it_unset():
+    config = ProjectConfig.model_validate({"version": 1, "ads": {"customer_id": "1234567890"}})
+    assert config.ads.landing_slug is None
+
+
+@pytest.mark.parametrize(
+    "ads",
+    [
+        {},
+        {"login_customer_id": "0987654321"},
+        {"customer_id": None, "landing_slug": None},
+        {"landing_slug": ""},
+        {"landing_slug": "   "},
+    ],
+    ids=["empty", "login-only", "both-null", "empty-slug", "blank-slug"],
+)
+def test_ads_section_needs_customer_id_or_landing_slug(ads):
+    with pytest.raises(ValidationError):
+        ProjectConfig.model_validate({"version": 1, "ads": ads})

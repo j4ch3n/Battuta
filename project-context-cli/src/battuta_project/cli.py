@@ -250,6 +250,16 @@ def ads_link(project_name: str, customer_id: str, login_customer_id: str | None)
     click.echo(render("ads.md.j2", AdsResult(project=project.name, ads=project.config.ads)))
 
 
+@ads.command("landing")
+@click.argument("project_name")
+@click.argument("slug", callback=_trimmed)
+def ads_landing(project_name: str, slug: str):
+    """Record the project's landing page artifact slug; no Google Ads account is needed."""
+    registry = ProjectRegistry()
+    project = registry.link_landing(registry.load(project_name), slug)
+    click.echo(render("ads.md.j2", AdsResult(project=project.name, ads=project.config.ads)))
+
+
 @ads.command("show")
 @click.argument("project_name")
 @click.option("--json", "as_json", is_flag=True, help="Return the link as JSON.")
@@ -258,7 +268,9 @@ def ads_show(project_name: str, as_json: bool):
     project = ProjectRegistry().load(project_name)
     result = AdsResult(project=project.name, ads=project.config.ads)
     if as_json:
-        click.echo(json.dumps(result.model_dump(mode="json"), ensure_ascii=False))
+        # Projects without a landing page keep the pre-landing JSON shape: no landing_slug key until one is set.
+        exclude = {"ads": {"landing_slug"}} if result.ads is not None and result.ads.landing_slug is None else None
+        click.echo(json.dumps(result.model_dump(mode="json", exclude=exclude), ensure_ascii=False))
         return
     click.echo(render("ads.md.j2", result))
 
