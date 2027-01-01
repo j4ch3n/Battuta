@@ -107,3 +107,7 @@ export const addSignUp = createServerFn({ method: "POST" })
 - Extra answers go in the page's own tables, not in `sign_ups`.
 - Never show the list or the emails on the page.
 - Leave the standard `sign_ups` table unchanged so the count works.
+
+In preview, the form runs the real code against a local database, so test sign-ups never reach the published list or its count. Use made-up addresses such as `test@example.com`.
+
+In preview, avoid `;` and `--` inside SQL strings, and triggers: the dev migration splitter splits on `;` after removing comments.
