@@ -31,6 +31,21 @@ confirm the manifest's model is listed. Exit without sending a message.
 The catalog snapshot is stored in the agent directory. Until it exists, launch
 fails with `Model "claude-directsdk/<id>" not found`.
 
+To fill the model list, clear `PI_OFFLINE` in the environment, do not pass
+`--offline`, open `/model`, and confirm the model named in the bot's manifest is
+listed. The message “Model catalogs refreshed” alone is not proof that the model
+is listed.
+
+### Existing workers gaining the browser step
+
+An existing worker whose type gains the browser step (for example, a marketer
+worker that predates the browser step) runs this once, after the upgrade and
+before starting the worker:
+
+```sh
+battuta-bot-setup configure-browser --profile <installed profile> --bot-dir <private bot directory> --bot worker-<N>
+```
+
 ### Non-launch installation checks
 
 ```sh
