@@ -41,8 +41,32 @@ def test_remove_installs_clears_tool_and_runtime_trees_but_keeps_logs(tmp_path):
 
     remove_installs(tmp_path)
 
-    assert not any((tmp_path / name).exists() for name in ("tools", "bin", "battuta", "cache", "data", "home"))
+    runtime = ("tools", "bin", "cache", "data", "home/.npm/_cacache", "battuta/latest/bots/cos-bot/node_modules")
+    assert not any((tmp_path / name).exists() for name in runtime)
+    assert (tmp_path / "home/.battuta/herald/drills/d.md").read_text() == "drill\n"
+    assert (tmp_path / "home/.cache/pnpm/m.json").read_text() == "{}\n"
     assert (tmp_path / "config/systemd/user/battuta.service").read_text() == "[Unit]\n"
     assert (tmp_path / "stubs/claude").read_text() == "#!/bin/sh\n"
     assert (tmp_path / ".env.prod").read_text() == "KEY=value\n"
     assert log.read_text() == "mcp\n"
+
+
+def test_remove_installs_keeps_config_under_home_and_bots(tmp_path):
+    configs = {
+        "home/.battuta/.env.litellm": "PLACEHOLDER=1\n",
+        "home/.battuta/pi-bots/worker-2/.pi/mcp.json": "PLACEHOLDER=1\n",
+        "battuta/latest/bots/release.json": "PLACEHOLDER=1\n",
+        "battuta/latest/bots/cos-bot/settings.json": "PLACEHOLDER=1\n",
+    }
+    for name, content in configs.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(content)
+    (tmp_path / "battuta/latest/bots/cos-bot/node_modules/pkg").mkdir(parents=True)
+    (tmp_path / "battuta/latest/bots/cos-bot/node_modules/pkg/index.js").write_text("module.exports = {}\n")
+    (tmp_path / "home/.npm/_cacache/x").mkdir(parents=True)
+    (tmp_path / "home/.npm/_cacache/x/y.bin").write_bytes(b"cache")
+
+    remove_installs(tmp_path)
+
+    for name, content in configs.items():
+        assert (tmp_path / name).read_text() == content, name
