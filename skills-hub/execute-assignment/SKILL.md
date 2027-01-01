@@ -169,7 +169,7 @@ names the project, the spec folder (`--spec`) and the confirmed spec version.
    Local scratch files are not synchronized. Include sufficient
    findings/deliverable content in the persisted result for Manager to review;
    inaccessible required content is a blocker, not a successful remote delivery.
-4. Submit `report_execution_result` for the bound TODO using the contract below.
+4. Before submitting, remove only the temporary installs this assignment's runs created under its work folder, `~/.battuta/projects/<project>/work/<assignment-id>/`: `node_modules/`, `.venv/` and `venv/` directories at any depth, `scratch/uv-venv/`, and `scratch/pytest-base*/`. Keep notes, reports, logs, code, other scratch files and uncommitted changes; never remove uv or pnpm caches or other folders. Submit `report_execution_result` for the bound TODO using the contract below.
    Correct malformed input if rejected. The report is recorded at once; the next
    TODO, if any, arrives as a message. Manager evaluates evidence and decides
    recovery.
