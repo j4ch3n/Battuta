@@ -396,6 +396,21 @@ test("a present package logs nothing", async () => {
   expect(log).not.toHaveBeenCalled();
 });
 
+test("a missing package logs nothing for a worker type that declares no delegation", async () => {
+  await fs.rm(join(profileDir, "npm"), { recursive: true });
+  const log = vi.fn();
+  const handle = await registerProjectDelegate({} as unknown as ExtensionAPI, {
+    profileDir,
+    projectsRoot: fixture.projectsRoot,
+    log,
+    limits: () => undefined,
+    delegate: () => undefined,
+    declaresDelegation: false,
+  });
+  expect(handle).toBeUndefined();
+  expect(log).not.toHaveBeenCalled();
+});
+
 test("a missing jiti logs at error level and registers nothing, so the rest of the extension still loads", async () => {
   vi.resetModules();
   // jiti is unavailable: loading it fails before any package file is read.

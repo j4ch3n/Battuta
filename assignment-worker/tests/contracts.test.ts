@@ -9,6 +9,7 @@ import {
   parseBinding,
   parseExecutionResult,
   parseValue,
+  declaresDelegation,
   parseWorkerType,
   validEarlierNotes,
 } from "../contracts.ts";
@@ -216,4 +217,14 @@ test("saved bindings keep earlier notes", () => {
     earlier_notes: "text",
   };
   expect(parseBinding(saved, "/current").earlier_notes).toBe("text");
+});
+
+test("only coder, researcher and ml declare delegation; unknown worker types declare nothing", () => {
+  expect(declaresDelegation("coder")).toBe(true);
+  expect(declaresDelegation("researcher")).toBe(true);
+  expect(declaresDelegation("ml")).toBe(true);
+  expect(declaresDelegation("marketer")).toBe(false);
+  expect(declaresDelegation("influencer")).toBe(false);
+  expect(declaresDelegation(undefined)).toBeUndefined();
+  expect(declaresDelegation("unknown")).toBeUndefined();
 });
