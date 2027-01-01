@@ -443,7 +443,6 @@ export async function registerProjectDelegate(
     launcherPath,
     limits,
     delegate,
-    declaresDelegation,
   }: {
     profileDir: string;
     projectsRoot: string;
@@ -458,18 +457,14 @@ export async function registerProjectDelegate(
     limits: () => { maxRuns: number; inactivityMs: number } | undefined;
     /** The delegate settings table and the worker's type; undefined while the settings are not loaded. */
     delegate: DelegateTable;
-    /** False for a worker type that declares no delegation, so its missing package is expected and not logged. */
-    declaresDelegation?: boolean;
   },
 ): Promise<RunTracker | undefined> {
   const entry = join(profileDir, PACKAGE_ENTRY);
   if (!(await exists(entry))) {
-    // Error level, and the worker keeps running without delegation: a missing package must never pass silently,
-    // unless the worker type declares no delegation, in which case its absence is expected.
-    if (declaresDelegation !== false)
-      log(
-        `pi-harness-delegate is not installed at ${entry}: delegate and delegate_modes are NOT registered, so no delegated run can start.`,
-      );
+    // Error level, and the worker keeps running without delegation: a missing package must never pass silently.
+    log(
+      `pi-harness-delegate is not installed at ${entry}: delegate and delegate_modes are NOT registered, so no delegated run can start.`,
+    );
     return;
   }
   // Node cannot import a .ts file under node_modules natively, so load it with jiti as pi loads extensions.

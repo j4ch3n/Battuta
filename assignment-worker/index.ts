@@ -17,7 +17,6 @@ import { createCoordinator } from "./coordinator.ts";
 import {
   ExecutionResultParameters,
   currentBinding,
-  declaresDelegation,
   parseWorkerType,
   type WorkerType,
 } from "./contracts.ts";
@@ -450,7 +449,5 @@ export default async function worker(pi: ExtensionAPI) {
         inactivityMs: settings.delegate.inactivity_timeout * 1000,
       },
     delegate: () => settings && workerType && { settings: settings.delegate, workerType },
-    // Read from the environment: the settings load later, but the worker type is already known here.
-    declaresDelegation: declaresDelegation(process.env.BATTUTA_WORKER_TYPE),
   });
 }

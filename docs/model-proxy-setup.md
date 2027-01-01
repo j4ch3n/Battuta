@@ -27,16 +27,24 @@ not Pi's `anthropic` provider. Models use `claude-directsdk/<model-id>`.
 Before the first launch of a Claude-default bot, start Pi interactively with that
 bot's agent directory. Open `/model`, wait for “Model catalogs refreshed”, and
 confirm the manifest's model is listed. Exit without sending a message.
-For this step, clear `PI_OFFLINE` and do not pass `--offline`.
 
 The catalog snapshot is stored in the agent directory. Until it exists, launch
-fails with `Model "claude-directsdk/<id>" not found`. A source worker launch checks
-the snapshot first and stops with a catalog message naming this step when the
-`claude-directsdk` list in `models-store.json` is empty or missing. A non-empty list
-that lacks the manifest model is accepted, and Pi's own fallback applies.
+fails with `Model "claude-directsdk/<id>" not found`.
 
-`pi update --models` does not fill this provider: it loads no extension providers,
-so it leaves the snapshot empty. Use the interactive step above.
+To fill the model list, clear `PI_OFFLINE` in the environment, do not pass
+`--offline`, open `/model`, and confirm the model named in the bot's manifest is
+listed. The message “Model catalogs refreshed” alone is not proof that the model
+is listed.
+
+### Existing workers gaining the browser step
+
+An existing worker whose type gains the browser step (for example, a marketer
+worker that predates the browser step) runs this once, after the upgrade and
+before starting the worker:
+
+```sh
+battuta-bot-setup configure-browser --profile <installed profile> --bot-dir <private bot directory> --bot worker-<N>
+```
 
 ### Non-launch installation checks
 

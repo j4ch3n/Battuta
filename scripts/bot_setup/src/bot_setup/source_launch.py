@@ -5,12 +5,12 @@ from pathlib import Path
 
 import click
 
-from .browser import browser_configured, validate_browser, configure_browser
+from .browser import validate_browser, configure_browser
 from .env import read_env, required
 from .instances import acquire_instance_lock, agy_home_environment, worker_names, instance_paths, worker_environment, validate_mobile_device
 from .manifest import has_step, load_profile
 from .setup_mcp import assignment_environment
-from .runtime import check_claude_catalog, initialize_settings_if_missing, model_args
+from .runtime import initialize_settings_if_missing, model_args
 from .workers import prepare_launch_worker
 
 
@@ -36,7 +36,6 @@ def run_source_worker(root: Path, *, bot_dir: Path, env_file: Path, node: Path) 
         validate_mobile_device(env)
     acquire_instance_lock(bot_dir)
     prepare_launch_worker(root, profile, bot_dir, bot=bot)
-    check_claude_catalog(bot_dir / ".pi", manifest.defaults.model)
     env.update(AGENT_ROLE="worker", AGENT_ID=bot, PI_CODING_AGENT_DIR=str(bot_dir / ".pi"), **agy_home_environment(manifest.packages.pi, bot_dir / ".pi"))
     env.update(assignment_environment(Path.home()))
     env.update(worker_type)
@@ -58,8 +57,9 @@ def run_source_bot(root: Path, *, bot: str, env_file: Path) -> None:
     values = read_env(env_file)
     for key in ("SUPABASE_URL", "SUPABASE_SECRET_KEY", "LINEAR_API_TOKEN", *(["SPARK_LOCAL_TOKEN"] if role == "cos" else [])):
         required(values, key, env_file)
+    fresh = not (private / ".pi/settings.json").exists()
     initialize_settings_if_missing(private / ".pi", manifest.defaults)
-    if "browser" in manifest.setup.steps and not browser_configured(Path.home(), bot, private):
+    if fresh and "browser" in manifest.setup.steps:
         configure_browser(profile, private, home=Path.home(), bot=bot)
     env = {**os.environ, **values, "AGENT_ROLE": role, "AGENT_ID": role, "PI_CODING_AGENT_DIR": str(private / ".pi"), **agy_home_environment(manifest.packages.pi, private / ".pi")}
     env.update(assignment_environment(Path.home()))

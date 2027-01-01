@@ -62,18 +62,6 @@ def browser_settings(profile: Path, private: Path, *, home: Path, bot: str) -> d
     return {**settings, "pi-browser-use": {**settings.get("pi-browser-use", {}), **owned}}
 
 
-def browser_configured(home: Path, bot: str, private: Path) -> bool:
-    """True when the private settings carry a browser section for this instance and its directories exist.
-
-    An instance created before the browser step has no section, or a non-object one; it needs configuring on launch.
-    """
-    directories = browser_directories(home, bot, private)
-    section = read_config(private / ".pi/settings.json").get("pi-browser-use")
-    if not isinstance(section, dict):
-        return False
-    return section.get("userDataDir") == str(directories[0]) and all(item.is_dir() for item in directories)
-
-
 def configure_browser(profile: Path, private: Path, *, home: Path, bot: str) -> None:
     settings = browser_settings(profile, private, home=home, bot=bot)
     for directory in browser_directories(home, bot, private):

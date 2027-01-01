@@ -5,7 +5,7 @@ from pathlib import Path
 
 import click
 
-from .browser import browser_configured, browser_settings, configure_browser
+from .browser import browser_settings, configure_browser
 from .json_config import read_config, write_config
 from .manifest import has_step, load_manifest
 from .runtime import initialize_settings_if_missing
@@ -54,9 +54,7 @@ def prepare_launch_worker(root: Path, profile: Path, private: Path, *, bot: str)
         )
     prepare_files(root, profile, private, [rule for rule in manifest.files if rule.destination == "private"])
     initialize_settings_if_missing(private / ".pi", manifest.defaults, initial_settings=settings)
-    # An existing instance from before the browser step has no browser section, and validate_browser would stop its
-    # launch. Configure it once; a configured instance keeps its private settings file byte for byte.
-    if has_step(manifest, "browser") and not browser_configured(Path.home(), bot, private):
+    if fresh and has_step(manifest, "browser"):
         configure_browser(profile, private, home=Path.home(), bot=bot)
 
 

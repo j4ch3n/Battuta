@@ -5,7 +5,7 @@ from pathlib import Path
 import subprocess
 
 import click
-from bot_setup.browser import browser_configured, validate_browser, configure_browser
+from bot_setup.browser import validate_browser, configure_browser
 from bot_setup.env import read_env, required
 from bot_setup.instances import acquire_instance_lock, agy_home_environment, instance_paths, worker_names, worker_environment, validate_mobile_device
 from bot_setup.release import validate_private_home
@@ -56,8 +56,9 @@ def run_bot(root: Path, *, bot: str, env_file: Path, node: Path, mode: str) -> N
             if (ancestor / name).exists():
                 raise click.ClickException(f"Unexpected ancestor instructions: {ancestor / name}")
     acquire_instance_lock(private)
+    fresh = not (private / ".pi/settings.json").exists()
     initialize_settings_if_missing(private / ".pi", manifest.defaults)
-    if has_step(manifest, "browser") and not browser_configured(Path.home(), bot, private):
+    if fresh and has_step(manifest, "browser"):
         configure_browser(profile, private, home=Path.home(), bot=bot)
     env = {**os.environ, **values, "AGENT_ROLE": role, "AGENT_ID": bot if role == "worker" else role, "PI_CODING_AGENT_DIR": str(private / ".pi"), **agy_home_environment(manifest.packages.pi, private / ".pi")}
     env.update(assignment_environment(Path.home()))

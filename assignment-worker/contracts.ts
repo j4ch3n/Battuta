@@ -308,13 +308,6 @@ export const ExecutionResultParameters = Type.Object(
 );
 export const WORKER_TYPES = ["coder", "researcher", "influencer", "ml", "marketer"] as const;
 export type WorkerType = (typeof WORKER_TYPES)[number];
-/** The worker types whose delegate settings declare models; the others never start delegated runs. */
-export const DELEGATING_WORKER_TYPES: readonly WorkerType[] = ["coder", "researcher", "ml"];
-/** Whether a worker type declares delegation; undefined for a value that is not a known worker type. */
-export function declaresDelegation(value: unknown): boolean | undefined {
-  if (!WORKER_TYPES.includes(value as WorkerType)) return undefined;
-  return DELEGATING_WORKER_TYPES.includes(value as WorkerType);
-}
 /** The worker's own type; it claims only assignments made for this type. */
 export function parseWorkerType(value: unknown): WorkerType {
   if (!WORKER_TYPES.includes(value as WorkerType))

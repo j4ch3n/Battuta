@@ -42,11 +42,6 @@ def checkout(tmp_path):
     return root
 
 
-def seed_catalog(agent_dir):
-    """A prepared private agent directory already holds the Claude catalog snapshot for the manifest model."""
-    (agent_dir / "models-store.json").write_text(json.dumps({"claude-directsdk": {"models": [{"id": "claude-haiku-5-5"}], "checkedAt": 1}}))
-
-
 def stub_command(root, name, body):
     path = root / "bin" / name
     path.write_text(body)
@@ -67,7 +62,6 @@ def test_launch_exports_worker_context_without_telegram(checkout, home):
     (bot / ".pi").mkdir(parents=True)
     (bot / ".pi/settings.json").write_text("{}")
     (bot / ".pi/mcp.json").write_text("{}")
-    seed_catalog(bot / ".pi")
     write_manifest(root / "bots/worker-coder", "worker", [])
     write_delegate_templates(root / "bots/worker-coder")
     configure_browser(root / "bots/worker-coder", bot, home=home, bot="worker-1")
@@ -118,7 +112,6 @@ def test_first_launch_keeps_generated_mcp_and_rebases_shared_settings(checkout, 
     (root / ".env").write_text("BATTUTA_WORKER_1_TYPE=coder\nSUPABASE_URL=http://127.0.0.1:54321\nSUPABASE_SECRET_KEY=private-sentinel\n")
     bot = home / ".battuta/pi-bots/worker-1/runtime"
     configure_bot_mcp(bot, ["assignments", "assignment-files"], role="worker", supabase_url="http://127.0.0.1:54321")
-    seed_catalog(bot / ".pi")
     env = with_stubs(root)
     first = launch(root, env, "--bot-dir", str(bot))
     assert first.returncode == 0, first.stderr
@@ -174,25 +167,3 @@ def test_missing_shared_mcp_stops_before_launch_with_configuration_command(check
     assert "--role worker" in result.stderr
     assert "private-sentinel" not in result.stderr
     assert not (bot / ".pi/mcp.json").exists()
-
-
-def test_existing_instance_without_browser_section_gets_it_on_launch(checkout, home):
-    root = checkout
-    bot = home / ".battuta/pi-bots/worker-1"
-    (bot / ".pi").mkdir(parents=True)
-    (bot / ".pi/settings.json").write_text(json.dumps({"defaultThinkingLevel": "medium", "skills": []}))
-    (bot / ".pi/mcp.json").write_text("{}")
-    (bot / ".pi/web-search.json").write_text("{}")
-    seed_catalog(bot / ".pi")
-    write_manifest(root / "bots/worker-marketer", "worker", [], "marketer")
-    write_delegate_templates(root / "bots/worker-marketer")
-    stub_command(root, "node", "#!/bin/sh\necho launched\n")
-    stub_command(root, "chromium-browser", "#!/bin/sh\necho Chromium placeholder\n")
-    env_file = root / ".env"
-    env_file.write_text("BATTUTA_WORKER_1_TYPE=marketer\nSUPABASE_URL=http://127.0.0.1:54321\nSUPABASE_SECRET_KEY=placeholder-secret\n")
-    result = launch(root, with_stubs(root), "--bot-dir", str(bot), "--env-file", str(env_file))
-    assert result.returncode == 0, result.stderr
-    settings = json.loads((bot / ".pi/settings.json").read_text())
-    assert settings["defaultThinkingLevel"] == "medium"
-    assert settings["pi-browser-use"]["executablePath"] == "${CHROME_PATH}"
-    assert (bot / ".pi/browser-research").is_dir()
