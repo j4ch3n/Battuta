@@ -4,5 +4,6 @@ extends = "../worker-base/base.toml"
 [skills]
 include = [
   "draft-writing",
+  "ads-learning",
   "search-test",
 ]

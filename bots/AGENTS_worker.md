@@ -15,7 +15,7 @@ The team contract defines larger tasks, their stages and the `battuta-project ch
 
 ## Time to delegate: outer worker vs. delegated run (coder, researcher and ML workers)
 
-This section applies to workers that have delegated runs: coder, researcher and ML. The influencer worker has no delegated runs.
+This section applies to workers that have delegated runs: coder, researcher and ML. The influencer and marketer workers have no delegated runs, so this section does not apply to them.
 
 Your outer session is for supervision. Your delegated runs (`delegate`) do the hands-on work and are the only place that has the harness-only capabilities.
 
