@@ -14,6 +14,7 @@ import pytest
 from bot_setup.configure import configure_source, configure_worker
 from bot_setup.manifest import load_manifest
 from bot_setup.setup_mcp import configure_bot_mcp, write_harness_config
+from bot_setup.workers import prepare_launch_worker
 from skill_fixtures import write_delegate_templates, write_manifest
 from unit.test_install import fake_web_access_install, packed_defuddle
 
@@ -254,3 +255,16 @@ def test_source_studio_access_matrix(tmp_path, profile, role, pi_studio, harness
     write_harness_config(tmp_path / ".pi", harness.mcp if harness else [])
     written = {server["name"] for server in json.loads((tmp_path / ".pi/harness-mcp.json").read_text())["servers"]}
     assert ("studio" in written) == harness_studio
+
+
+def test_launch_check_stops_with_the_browser_message_for_a_non_object_browser_section(worker):
+    worker.prepare()
+    with patch("bot_setup.configure.run"):
+        configure_worker(worker.root, profile=worker.profile, bot_dir=worker.bot, env_file=worker.env)
+    path = worker.bot / ".pi/settings.json"
+    settings = json.loads(path.read_text())
+    settings["pi-browser-use"] = "broken"
+    path.write_text(json.dumps(settings))
+    with pytest.raises(click.ClickException, match="pi-browser-use must be a JSON object"):
+        prepare_launch_worker(worker.root, worker.profile, worker.bot, bot=worker.bot.name)
+    assert json.loads(path.read_text())["pi-browser-use"] == "broken"
