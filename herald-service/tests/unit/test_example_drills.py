@@ -450,7 +450,7 @@ async def test_email_watch_reports_missing_gog() -> None:
 
 ADS_CUSTOMER = "1234567890"
 ADS_PARAMS = {"customer_id": ADS_CUSTOMER, "campaign_ids": ["CMP1"]}
-PROJECT = "water-purifier"
+PROJECT = "sample-shop"
 PROJECT_PARAMS = ADS_PARAMS | {"project": PROJECT}
 ADS_WINDOW = {"date_range_start": "2026-12-30", "date_range_end": "2026-12-30"}
 Calls = list[tuple[str, dict[str, Any]]]

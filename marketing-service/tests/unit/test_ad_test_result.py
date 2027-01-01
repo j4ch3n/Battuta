@@ -16,7 +16,7 @@ ADS_ID = "123-456-7890"
 CAMPAIGN_ID = 1
 CAMPAIGN_START = "2027-01-10"
 GOOGLE_CONVERSIONS = 999.0
-PROJECT = "water-purifier"
+PROJECT = "sample-shop"
 
 
 @pytest.fixture(autouse=True)
@@ -27,18 +27,18 @@ def today(monkeypatch):
 
 @pytest.fixture
 def named_project(d1_database, tmp_path, commands):
-    """The project water-purifier, linked to a landing slug, with the read-only key. Returns holds(count), which gives its
+    """The project sample-shop, linked to a landing slug, with the read-only key. Returns holds(count), which gives its
     landing page's database that many sign-ups."""
     write_settings_file(
         ["BATTUTA_CLOUDFLARE_ACCOUNT_ID=acct-test-0001", "BATTUTA_CLOUDFLARE_D1_READ_TOKEN=read-only-token-test"]
     )
     env_file.load()
-    commands.link(PROJECT, "water-landing", "db-water")
+    commands.link(PROJECT, "sample-landing", "db-sample")
 
     def holds(count: int) -> None:
         # Signed up after the campaign starts, so the check's window from its start date counts them.
         sign_ups = [(f"user{number}@x.test", "2027-01-15 10:00:00") for number in range(count)]
-        d1_database.databases["db-water"] = make_app_database(tmp_path / "water.sqlite3", sign_ups)
+        d1_database.databases["db-sample"] = make_app_database(tmp_path / "sample.sqlite3", sign_ups)
 
     holds.d1 = d1_database
     return holds
@@ -46,7 +46,7 @@ def named_project(d1_database, tmp_path, commands):
 
 def use_campaign(fake_google, clicks: int) -> None:
     fake_google.rows = [
-        campaign_row(CAMPAIGN_ID, "Water purifier - UK", "ENABLED", clicks=clicks, conversions=GOOGLE_CONVERSIONS)
+        campaign_row(CAMPAIGN_ID, "Desk lamp - UK", "ENABLED", clicks=clicks, conversions=GOOGLE_CONVERSIONS)
     ]
 
 

@@ -14,7 +14,7 @@ from battuta_marketing.d1 import D1Error
 pytestmark = pytest.mark.usefixtures("no_sockets")
 
 ACCOUNT = "acct-test-0001"
-DATABASE = "db-water"
+DATABASE = "db-sample"
 TOKEN = "read-only-token-test"
 SQL = "SELECT COUNT(*) AS total FROM sign_ups WHERE created_at >= ?"
 

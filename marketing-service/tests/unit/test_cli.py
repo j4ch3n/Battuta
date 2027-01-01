@@ -24,7 +24,7 @@ def run_call(monkeypatch, capsys, tool: str, stdin: str) -> tuple[int, dict]:
 
 
 def test_a_successful_call_prints_the_tool_result_and_exits_zero(fake_google, monkeypatch, capsys):
-    fake_google.rows = [campaign_row(1, "Water purifier - UK", "ENABLED", total_amount_micros=300_000_000)]
+    fake_google.rows = [campaign_row(1, "Desk lamp - UK", "ENABLED", total_amount_micros=300_000_000)]
 
     code, output = run_call(monkeypatch, capsys, "ads_campaign_status", json.dumps({"customer_id": ADS_ID}))
 

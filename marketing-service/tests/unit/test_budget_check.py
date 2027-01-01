@@ -38,7 +38,7 @@ def check(campaign_id: int = CAMPAIGN_ID) -> dict:
 def test_verdict_at_each_threshold(fake_google, spend_micros, verdict):
     fake_google.rows = [
         campaign_row(
-            CAMPAIGN_ID, "Water purifier - UK", "ENABLED", total_amount_micros=TOTAL_MICROS, cost_micros=spend_micros
+            CAMPAIGN_ID, "Desk lamp - UK", "ENABLED", total_amount_micros=TOTAL_MICROS, cost_micros=spend_micros
         )
     ]
 
@@ -54,7 +54,7 @@ def test_verdict_at_each_threshold(fake_google, spend_micros, verdict):
 def test_only_this_campaigns_spend_counts(fake_google):
     fake_google.rows = [
         campaign_row(
-            CAMPAIGN_ID, "Water purifier - UK", "ENABLED", total_amount_micros=TOTAL_MICROS, cost_micros=10_000_000
+            CAMPAIGN_ID, "Desk lamp - UK", "ENABLED", total_amount_micros=TOTAL_MICROS, cost_micros=10_000_000
         ),
         campaign_row(2, "Old test", "PAUSED", total_amount_micros=TOTAL_MICROS, cost_micros=90_000_000),
     ]
@@ -66,7 +66,7 @@ def test_only_this_campaigns_spend_counts(fake_google):
 
 
 def test_zero_total_is_unreadable_with_no_ratio(fake_google):
-    fake_google.rows = [campaign_row(CAMPAIGN_ID, "Water purifier - UK", "ENABLED", cost_micros=50_000_000)]
+    fake_google.rows = [campaign_row(CAMPAIGN_ID, "Desk lamp - UK", "ENABLED", cost_micros=50_000_000)]
 
     result = check()
 
@@ -89,7 +89,7 @@ def test_a_campaign_not_in_the_account_is_unreadable(fake_google):
 @pytest.mark.parametrize("status", ["ENABLED", "PAUSED"])
 def test_the_campaigns_status_is_returned_with_the_verdict(fake_google, status):
     fake_google.rows = [
-        campaign_row(CAMPAIGN_ID, "Water purifier - UK", status, total_amount_micros=TOTAL_MICROS, cost_micros=10_000_000)
+        campaign_row(CAMPAIGN_ID, "Desk lamp - UK", status, total_amount_micros=TOTAL_MICROS, cost_micros=10_000_000)
     ]
 
     result = check()
@@ -117,7 +117,7 @@ def test_a_google_failure_is_unreadable_not_raised(fake_google):
 
 
 def test_the_check_only_reads(fake_google):
-    fake_google.rows = [campaign_row(CAMPAIGN_ID, "Water purifier - UK", "ENABLED", total_amount_micros=TOTAL_MICROS)]
+    fake_google.rows = [campaign_row(CAMPAIGN_ID, "Desk lamp - UK", "ENABLED", total_amount_micros=TOTAL_MICROS)]
 
     check()
 

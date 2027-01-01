@@ -17,7 +17,7 @@ pytestmark = pytest.mark.usefixtures("no_sockets")
 ADS_ID = "123-456-7890"
 CUSTOMER = "1234567890"
 CAMPAIGN_RESOURCE = f"customers/{CUSTOMER}/campaigns/1"
-CAMPAIGN_NAME = "Water purifier - UK"
+CAMPAIGN_NAME = "Desk lamp - UK"
 
 
 def request(**values) -> dict:
@@ -28,7 +28,7 @@ def yes() -> dict:
     return request(owner_confirmed=True)
 
 
-def add_ad_group(google, group_id: int, status: str, name: str = "Water filters") -> None:
+def add_ad_group(google, group_id: int, status: str, name: str = "Desk lamps") -> None:
     row = gas.GoogleAdsRow()
     row.ad_group.resource_name = f"customers/{CUSTOMER}/adGroups/{group_id}"
     row.ad_group.id = group_id
@@ -105,7 +105,7 @@ def drafted(monkeypatch):
 def test_preview_reads_the_whole_campaign_as_google_holds_it(account):
     add_ad_group(account, 555, "PAUSED")
     add_ad(account, 555, 9001, "PAUSED")
-    add_keyword(account, 555, 7001, "water filter", "ENABLED")
+    add_keyword(account, 555, 7001, "desk lamp", "ENABLED")
 
     result = tools.call_tool("ads_enable_campaign", request(owner_confirmed=False))
 
@@ -123,7 +123,7 @@ def test_preview_reads_the_whole_campaign_as_google_holds_it(account):
     assert group["ads"] == [
         {"id": 9001, "resource_name": f"customers/{CUSTOMER}/adGroupAds/555~9001", "status": "PAUSED"}
     ]
-    assert [(keyword["text"], keyword["status"]) for keyword in group["keywords"]] == [("water filter", "ENABLED")]
+    assert [(keyword["text"], keyword["status"]) for keyword in group["keywords"]] == [("desk lamp", "ENABLED")]
 
 
 def test_preview_lists_exactly_what_the_enable_would_turn_on(account):

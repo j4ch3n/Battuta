@@ -26,19 +26,19 @@ REQUESTS = {
     "ads_raise_total_budget": {"campaign_id": 1, "total_budget": 900},
     "ads_add_ads": {
         "ad_group_id": AD_GROUP_ID,
-        "headlines": ["Clean water", "Filter today", "Free delivery"],
+        "headlines": ["Bright light", "Filter today", "Free delivery"],
         "descriptions": ["Certified filters for the whole home", "Order before 3pm"],
         "final_url": "https://example.com/filters",
     },
     "ads_add_keywords": {
         "ad_group_id": AD_GROUP_ID,
-        "keywords": [{"text": "water filter", "match_type": "PHRASE"}],
+        "keywords": [{"text": "desk lamp", "match_type": "PHRASE"}],
     },
     "ads_add_negative_keywords": {"campaign_id": 1, "keywords": ["free"], "match_type": "PHRASE"},
 }
 CREATE = {
     "customer_id": ADS_ID,
-    "campaign_name": "Water filters - UK",
+    "campaign_name": "Desk lamps - UK",
     "total_budget": 300,
     "start_date": "2027-01-10",
     "end_date": "2027-02-09",
@@ -54,7 +54,7 @@ def reachable_landing_pages(monkeypatch):
 
 @pytest.fixture
 def account(fake_google):
-    fake_google.campaigns = [campaign(1, "Water purifier - UK", "ENABLED", total_micros=500_000_000)]
+    fake_google.campaigns = [campaign(1, "Desk lamp - UK", "ENABLED", total_micros=500_000_000)]
     return fake_google
 
 

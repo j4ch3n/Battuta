@@ -14,13 +14,13 @@ pytestmark = pytest.mark.usefixtures("no_sockets")
 ADS_ID = "123-456-7890"
 CUSTOMER_ID = "1234567890"
 AD_GROUP_ID = "555"
-WATER_FILTER = {"text": "water filter", "match_type": "PHRASE"}
-PURIFIER = {"text": "uk water purifier", "match_type": "EXACT"}
+DESK_LAMP = {"text": "desk lamp", "match_type": "PHRASE"}
+UK_DESK_LAMP = {"text": "uk desk lamp", "match_type": "EXACT"}
 AD = {
-    "headlines": ["Clean water", "Filter today", "Free delivery"],
+    "headlines": ["Bright light", "Filter today", "Free delivery"],
     "descriptions": ["Certified filters for the whole home", "Order before 3pm"],
     "final_url": "https://example.com/filters",
-    "path1": "water",
+    "path1": "lamp",
     "path2": "filters",
 }
 
@@ -33,7 +33,7 @@ def reachable_landing_pages(monkeypatch):
 
 @pytest.fixture
 def account(fake_google):
-    fake_google.campaigns = [campaign(1, "Water purifier - UK", "ENABLED", total_micros=500_000_000)]
+    fake_google.campaigns = [campaign(1, "Desk lamp - UK", "ENABLED", total_micros=500_000_000)]
     return fake_google
 
 
@@ -63,47 +63,47 @@ def set_status(account, field: str, status: str) -> None:
 
 
 def test_keyword_add_reports_which_requested_keywords_are_missing_and_adds_only_those(account):
-    tools.call_tool("ads_add_keywords", keywords_request([WATER_FILTER]))
+    tools.call_tool("ads_add_keywords", keywords_request([DESK_LAMP]))
 
-    result = tools.call_tool("ads_add_keywords", keywords_request([WATER_FILTER, PURIFIER]))
+    result = tools.call_tool("ads_add_keywords", keywords_request([DESK_LAMP, UK_DESK_LAMP]))
 
     assert result["status"] == "CHANGED"
-    assert result["missing_keywords"] == [PURIFIER]
-    assert created_keyword_texts(account) == ["water filter", "uk water purifier"]
+    assert result["missing_keywords"] == [UK_DESK_LAMP]
+    assert created_keyword_texts(account) == ["desk lamp", "uk desk lamp"]
 
 
 def test_keyword_preview_reports_the_missing_keywords_and_writes_nothing(account):
-    tools.call_tool("ads_add_keywords", keywords_request([WATER_FILTER]))
+    tools.call_tool("ads_add_keywords", keywords_request([DESK_LAMP]))
     calls_before = len(account.calls)
 
-    result = tools.call_tool("ads_add_keywords", keywords_request([WATER_FILTER, PURIFIER], owner_confirmed=False))
+    result = tools.call_tool("ads_add_keywords", keywords_request([DESK_LAMP, UK_DESK_LAMP], owner_confirmed=False))
 
     assert result["status"] == "PREVIEW"
-    assert result["missing_keywords"] == [PURIFIER]
-    assert [(row["text"], row["match_type"]) for row in result["content"]["keywords"]] == [("uk water purifier", "EXACT")]
+    assert result["missing_keywords"] == [UK_DESK_LAMP]
+    assert [(row["text"], row["match_type"]) for row in result["content"]["keywords"]] == [("uk desk lamp", "EXACT")]
     assert "apply" not in account.calls[calls_before:]
-    assert created_keyword_texts(account) == ["water filter"]
+    assert created_keyword_texts(account) == ["desk lamp"]
 
 
 def test_keywords_already_in_the_group_are_reported_in_place_and_nothing_is_applied(account):
-    tools.call_tool("ads_add_keywords", keywords_request([WATER_FILTER, PURIFIER]))
+    tools.call_tool("ads_add_keywords", keywords_request([DESK_LAMP, UK_DESK_LAMP]))
 
-    result = tools.call_tool("ads_add_keywords", keywords_request([WATER_FILTER, PURIFIER]))
+    result = tools.call_tool("ads_add_keywords", keywords_request([DESK_LAMP, UK_DESK_LAMP]))
 
     assert result["status"] == "ALREADY_IN_PLACE"
     assert result["missing_keywords"] == []
     assert account.calls.count("apply") == 1
-    assert created_keyword_texts(account) == ["water filter", "uk water purifier"]
+    assert created_keyword_texts(account) == ["desk lamp", "uk desk lamp"]
 
 
 def test_a_removed_keyword_is_not_counted_as_present_so_it_is_reported_missing(account):
-    tools.call_tool("ads_add_keywords", keywords_request([WATER_FILTER]))
+    tools.call_tool("ads_add_keywords", keywords_request([DESK_LAMP]))
     set_status(account, "ad_group_criterion", "REMOVED")
 
-    result = tools.call_tool("ads_add_keywords", keywords_request([WATER_FILTER]))
+    result = tools.call_tool("ads_add_keywords", keywords_request([DESK_LAMP]))
 
     assert result["status"] == "CHANGED"
-    assert result["missing_keywords"] == [WATER_FILTER]
+    assert result["missing_keywords"] == [DESK_LAMP]
     assert account.calls.count("apply") == 2
 
 
@@ -117,7 +117,7 @@ def test_an_identical_ad_already_in_the_group_is_reported_in_place_with_its_cont
     assert ad["headlines"] == AD["headlines"]
     assert ad["descriptions"] == AD["descriptions"]
     assert ad["final_urls"] == [AD["final_url"]]
-    assert (ad["path1"], ad["path2"]) == ("water", "filters")
+    assert (ad["path1"], ad["path2"]) == ("lamp", "filters")
     assert account.calls.count("apply") == 1
 
 

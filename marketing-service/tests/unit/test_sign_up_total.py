@@ -22,9 +22,9 @@ WINDOW = {"date_range_start": "2026-12-01", "date_range_end": "2026-12-31"}
 ACCOUNT_ID = "acct-test-0001"
 READ_TOKEN = "read-only-token-test"
 PUBLISH_TOKEN = "publishing-token-test"
-PROJECT = "water-purifier"
-SLUG = "water-landing"
-DATABASE_ID = "db-water"
+PROJECT = "sample-shop"
+SLUG = "sample-landing"
+DATABASE_ID = "db-sample"
 
 
 class World:
@@ -62,24 +62,24 @@ def world(d1_database, tmp_path, commands, monkeypatch) -> World:
 
 def test_two_projects_sharing_one_ad_account_each_get_their_own_total(world, fake_google):
     world.keys()
-    world.app(project="water-purifier", slug="water-landing", database_id="db-water", sign_ups=["ann@x.test", "bob@x.test"])
+    world.app(project="sample-shop", slug="sample-landing", database_id="db-sample", sign_ups=["ann@x.test", "bob@x.test"])
     world.app(
-        project="air-filter",
+        project="sample-shop-b",
         slug="air-landing",
-        database_id="db-air",
+        database_id="db-sample-b",
         sign_ups=["cy@x.test", "dee@x.test", "eve@x.test"],
     )
-    fake_google.rows = [campaign_row(1, "Water purifier - UK", "ENABLED"), campaign_row(2, "Air filter - UK", "ENABLED")]
+    fake_google.rows = [campaign_row(1, "Desk lamp - UK", "ENABLED"), campaign_row(2, "Table lamp - UK", "ENABLED")]
 
     totals = {
         name: tools.call_tool("ads_sign_up_count", {"customer_id": ADS_ID, **WINDOW, "project": name})[
             "landing_page_sign_ups"
         ]["sign_ups"]
-        for name in ("water-purifier", "air-filter")
+        for name in ("sample-shop", "sample-shop-b")
     }
 
-    assert totals == {"water-purifier": 2, "air-filter": 3}
-    assert [call["database_id"] for call in world.d1.calls] == ["db-water", "db-air"]
+    assert totals == {"sample-shop": 2, "sample-shop-b": 3}
+    assert [call["database_id"] for call in world.d1.calls] == ["db-sample", "db-sample-b"]
 
 
 def test_each_total_is_read_with_the_read_token_and_the_account_id(world):
@@ -223,7 +223,7 @@ def _project_has_no_landing_slug(world):
 
 def _project_answers_for_another_project(world):
     _ready(world)
-    shown = {"project": "air-filter", "ads": {"customer_id": ADS_ID, "landing_slug": SLUG}}
+    shown = {"project": "sample-shop-b", "ads": {"customer_id": ADS_ID, "landing_slug": SLUG}}
     world.commands.project.answer(f"ads show --json -- {PROJECT}", stdout=json.dumps(shown))
     return PROJECT
 
@@ -345,7 +345,7 @@ def test_a_project_without_a_landing_slug_reads_as_before_with_only_its_sign_ups
     world.keys()
     shown = {"project": PROJECT} if ads is None else {"project": PROJECT, "ads": ads}
     world.commands.project.answer(f"ads show --json -- {PROJECT}", stdout=json.dumps(shown))
-    fake_google.rows = [campaign_row(1, "Water purifier - UK", "ENABLED", conversions=2.0)]
+    fake_google.rows = [campaign_row(1, "Desk lamp - UK", "ENABLED", conversions=2.0)]
 
     sign_up = tools.call_tool("ads_sign_up_count", {"customer_id": ADS_ID, **WINDOW, "project": PROJECT})
     spend = tools.call_tool("ads_spend", {"customer_id": ADS_ID, **WINDOW})

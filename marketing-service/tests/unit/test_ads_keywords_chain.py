@@ -15,14 +15,14 @@ pytestmark = pytest.mark.usefixtures("no_sockets")
 
 ADS_ID = "123-456-7890"
 CUSTOMER_ID = "1234567890"
-HEADLINES = ["Clean water", "Filter today", "Free delivery"]
-OTHER_HEADLINES = ["Water filters", "Same day", "Trusted brand"]
+HEADLINES = ["Bright light", "Filter today", "Free delivery"]
+OTHER_HEADLINES = ["Desk lamps", "Same day", "Trusted brand"]
 DESCRIPTIONS = ["Certified filters for the whole home", "Order before 3pm"]
 FINAL_URL = "https://example.com/filters"
-PATH1 = "water"
+PATH1 = "lamp"
 PATH2 = "filters"
-KEYWORDS = [{"text": "water filter", "match_type": "PHRASE"}, {"text": "uk water purifier", "match_type": "EXACT"}]
-MORE_KEYWORDS = [{"text": "rain water filter", "match_type": "BROAD"}]
+KEYWORDS = [{"text": "desk lamp", "match_type": "PHRASE"}, {"text": "uk desk lamp", "match_type": "EXACT"}]
+MORE_KEYWORDS = [{"text": "led desk lamp", "match_type": "BROAD"}]
 
 
 @pytest.fixture(autouse=True)
@@ -33,13 +33,13 @@ def reachable_landing_pages(monkeypatch):
 
 @pytest.fixture
 def account(fake_google):
-    fake_google.campaigns = [campaign(1, "Water purifier - UK", "ENABLED", total_micros=500_000_000)]
+    fake_google.campaigns = [campaign(1, "Desk lamp - UK", "ENABLED", total_micros=500_000_000)]
     return fake_google
 
 
 CREATE = {
     "customer_id": ADS_ID,
-    "campaign_name": "Water filters - UK",
+    "campaign_name": "Desk lamps - UK",
     "total_budget": 300,
     "start_date": "2027-01-10",
     "end_date": "2027-02-09",
@@ -122,8 +122,8 @@ def test_keyword_preview_shows_its_own_text_and_match_type(account):
     result = tools.call_tool("ads_add_keywords", keywords_request(ad_group_id))
 
     assert sorted((row["text"], row["match_type"]) for row in result["content"]["keywords"]) == [
-        ("uk water purifier", "EXACT"),
-        ("water filter", "PHRASE"),
+        ("desk lamp", "PHRASE"),
+        ("uk desk lamp", "EXACT"),
     ]
 
 
@@ -162,8 +162,8 @@ def test_keyword_add_reads_back_what_google_held_before_it(account):
 
     assert second["status"] == "CHANGED"
     assert sorted((row["text"], row["match_type"]) for row in second["google_before"]) == [
-        ("uk water purifier", "EXACT"),
-        ("water filter", "PHRASE"),
+        ("desk lamp", "PHRASE"),
+        ("uk desk lamp", "EXACT"),
     ]
 
 
@@ -220,8 +220,8 @@ def test_preview_of_ad_and_keywords_shows_their_content_and_writes_nothing(accou
     assert ads["content"]["path1"] == PATH1
     assert ads["content"]["path2"] == PATH2
     assert sorted((row["text"], row["match_type"]) for row in keywords["content"]["keywords"]) == [
-        ("uk water purifier", "EXACT"),
-        ("water filter", "PHRASE"),
+        ("desk lamp", "PHRASE"),
+        ("uk desk lamp", "EXACT"),
     ]
     new_calls = account.calls[calls_before:]
     assert "validate" not in new_calls

@@ -20,7 +20,7 @@ from battuta_marketing.accounts import config_for
 
 ADS_ID = "123-456-7890"
 CUSTOMER_ID = "1234567890"
-CAMPAIGN_NAME = "battuta Water purifier - UK"
+CAMPAIGN_NAME = "battuta Desk lamp - UK"
 START = "2027-01-10"
 TOTAL_BUDGET = 300
 MAX_CPC = 1.5
@@ -103,7 +103,7 @@ def criterion_ids(fake_google, kind: str) -> list[str]:
         pytest.param({**arguments(), "language_id": ""}, id="empty-language"),
         pytest.param({**arguments(), "language_id": None}, id="null-language"),
         pytest.param({**arguments(), "bidding_strategy": "MANUAL_CPC"}, id="bidding-strategy-not-a-field"),
-        pytest.param({**arguments(), "keywords": ["water filter"]}, id="keywords-not-a-field"),
+        pytest.param({**arguments(), "keywords": ["desk lamp"]}, id="keywords-not-a-field"),
         pytest.param(arguments(daily_budget=20), id="unknown-field-not-dropped"),
     ],
 )
@@ -274,7 +274,7 @@ def test_unclear_outcome_is_read_from_google_by_name_and_not_retried(fake_google
     assert fake_google.calls == ["search", "validate", "search", "apply", "search"]
     [campaign] = fake_google.campaigns
     assert [found["id"] for found in result["google_read"]["campaigns"]] == [campaign["id"]]
-    assert fake_google.searches[-1][1].endswith("campaign.name = 'battuta Water purifier - UK'")
+    assert fake_google.searches[-1][1].endswith("campaign.name = 'battuta Desk lamp - UK'")
     assert "plan_id" not in result
 
     again = create_and_apply()

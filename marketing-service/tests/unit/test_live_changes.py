@@ -40,7 +40,7 @@ REQUESTS = {
     "ads_add_ads": {
         "customer_id": ADS_ID,
         "ad_group_id": AD_GROUP_ID,
-        "headlines": ["Clean water", "Filter today", "Free delivery"],
+        "headlines": ["Bright light", "Filter today", "Free delivery"],
         "descriptions": ["Certified filters for the whole home", "Order before 3pm"],
         "final_url": "https://example.com/filters",
     },
@@ -48,8 +48,8 @@ REQUESTS = {
         "customer_id": ADS_ID,
         "ad_group_id": AD_GROUP_ID,
         "keywords": [
-            {"text": "water filter", "match_type": "PHRASE"},
-            {"text": "uk water purifier", "match_type": "EXACT"},
+            {"text": "desk lamp", "match_type": "PHRASE"},
+            {"text": "uk desk lamp", "match_type": "EXACT"},
         ],
     },
     "ads_add_negative_keywords": {
@@ -83,7 +83,7 @@ def reachable_landing_pages(monkeypatch):
 
 @pytest.fixture
 def account(fake_google):
-    fake_google.campaigns = [campaign(1, "Water purifier - UK", "ENABLED", total_micros=500_000_000)]
+    fake_google.campaigns = [campaign(1, "Desk lamp - UK", "ENABLED", total_micros=500_000_000)]
     return fake_google
 
 
@@ -344,8 +344,8 @@ def test_add_keywords_adds_each_keyword_and_reads_it_back(account):
 
     assert result["status"] == "CHANGED"
     assert sorted((row["text"], row["match_type"]) for row in result["read_back"]) == [
-        ("uk water purifier", "EXACT"),
-        ("water filter", "PHRASE"),
+        ("desk lamp", "PHRASE"),
+        ("uk desk lamp", "EXACT"),
     ]
     assert result["matches_request"] is True
 

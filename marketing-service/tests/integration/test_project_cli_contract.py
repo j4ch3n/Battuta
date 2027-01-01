@@ -14,8 +14,8 @@ pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("no_sockets")]
 
 REPO = Path(__file__).resolve().parents[3]
 REAL_PROJECT_CLI = REPO / "project-context-cli" / ".venv" / "bin" / "battuta-project"
-PROJECT = "water-purifier"
-SLUG = "water-landing"
+PROJECT = "sample-shop"
+SLUG = "sample-landing"
 
 
 @pytest.fixture
@@ -38,8 +38,8 @@ def test_the_real_project_cli_gives_the_landing_slug_the_read_expects(real_proje
     write_settings_file(["BATTUTA_CLOUDFLARE_ACCOUNT_ID=acct-test-0001", "BATTUTA_CLOUDFLARE_D1_READ_TOKEN=read-only-token-test"])
     env_file.load()
     artifact = FakeCommand(real_project_cli, "battuta-artifact")
-    artifact.answer(f"show --json -- {SLUG}", stdout='{"ok": true, "artifact": {"d1_database_id": "db-water"}}')
-    d1_database.databases["db-water"] = make_app_database(tmp_path / "water.sqlite3", ["ann@x.test", "bob@x.test"])
+    artifact.answer(f"show --json -- {SLUG}", stdout='{"ok": true, "artifact": {"d1_database_id": "db-sample"}}')
+    d1_database.databases["db-sample"] = make_app_database(tmp_path / "sample.sqlite3", ["ann@x.test", "bob@x.test"])
 
     result = landing.read_sign_ups(PROJECT, None)
 
