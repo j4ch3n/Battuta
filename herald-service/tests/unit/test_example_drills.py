@@ -1026,3 +1026,22 @@ async def test_the_100_click_drill_judges_no_verdict_and_reads_nothing_without_a
     assert calls == []
     assert campaign["verdict"] is None
     assert campaign["reason"]
+
+
+ADS_READ_TOOLS = ("ads_test_result", "ads_budget_check", "ads_spend", "ads_search_terms", "ads_sign_up_count")
+
+
+@pytest.mark.parametrize("drill_id", ["ads-test-result", "ads-spend-check", "ads-daily-report"])
+async def test_blank_customer_id_reaches_the_cli_and_reports_not_linked(drill_id: str) -> None:
+    invoke = _load_drill_invoke(drill_id)
+    calls: Calls = []
+    handlers = {tool: lambda _args: _cli_failed("NotLinked") for tool in ADS_READ_TOOLS}
+    handlers["ads_pause_campaign"] = PAUSED
+    ctx = FakeContext(drill_id, DRILLS_ROOT / drill_id, _marketing(handlers, calls))
+
+    result = InvokeResult.model_validate(await invoke(ctx, PROJECT_PARAMS | {"customer_id": ""}))
+
+    assert calls and all(arguments["customer_id"] == "" for _, arguments in calls)
+    assert result.status == "ok"
+    assert "not linked" in (result.message or "")
+    assert all(tool != "ads_pause_campaign" for tool, _ in calls)

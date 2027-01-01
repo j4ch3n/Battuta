@@ -19,9 +19,11 @@ SLUG = "water-landing"
 
 
 @pytest.fixture
-def real_project_cli(cli_bin):
+def real_project_cli(cli_bin, monkeypatch):
     if not REAL_PROJECT_CLI.exists():
         pytest.skip("project-context-cli is not installed in its locked environment")
+    # Literal dummy: the ads/landing read path makes no Linear call, so it never reaches the network.
+    monkeypatch.setenv("LINEAR_API_TOKEN", "test-token")
     (cli_bin / "battuta-project").symlink_to(REAL_PROJECT_CLI)
     return cli_bin
 

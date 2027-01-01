@@ -131,11 +131,11 @@ def _campaign_report(
 async def invoke(ctx: Any, params: dict[str, Any]) -> dict[str, Any]:
     customer_id = str(params.get("customer_id") or "").strip()
     campaign_ids = [str(item).strip() for item in params.get("campaign_ids") or [] if str(item).strip()]
-    if not customer_id or not campaign_ids:
+    if not campaign_ids:
         return {
             "status": "error",
             "error_code": "missing_params",
-            "message": "customer_id and campaign_ids are required",
+            "message": "campaign_ids are required",
         }
 
     project = str(params.get("project") or "").strip()
