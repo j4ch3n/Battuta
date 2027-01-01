@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import shutil
 import tomllib
 from dataclasses import dataclass, field
@@ -16,6 +17,7 @@ from battuta_herald.schemas import InvokeResult
 from battuta_herald.sdk import CmdResult, DecisionResult
 
 DRILLS_ROOT = Path(__file__).resolve().parents[2] / "drills"
+LEARNING_DRILL = DRILLS_ROOT / "ads-learning"
 
 
 class FakeState:
@@ -105,6 +107,7 @@ async def test_all_drills_register_ready_and_pass_ast_and_zero_deps(tmp_path: Pa
     synced = await reg.sync_drills()
     expected_ids = [
         "ads-daily-report",
+        "ads-learning",
         "ads-spend-check",
         "ads-test-result",
         "email-watch",
@@ -117,7 +120,7 @@ async def test_all_drills_register_ready_and_pass_ast_and_zero_deps(tmp_path: Pa
     ]
     assert [p.drill_id for p in synced] == expected_ids
     assert all(p.status == "ready" and p.errors == [] for p in synced)
-    for disabled_by_default in ("ads-daily-report", "ads-spend-check", "ads-test-result", "email-watch"):
+    for disabled_by_default in ("ads-daily-report", "ads-learning", "ads-spend-check", "ads-test-result", "email-watch"):
         assert reg.get_drill(disabled_by_default).default_enabled is False
 
     for script_id in (
@@ -183,6 +186,33 @@ async def test_prompt_drills_render_expected_parameters(tmp_path: Path) -> None:
     with pytest.raises(HeraldError) as exc:
         reg.render_prompt("timed-nudge", {"event": "Board sync"})
     assert exc.value.code == "prompt_render_error"
+
+
+def test_learning_drill_is_disabled_prompts_manager_and_has_no_run_time_field() -> None:
+    manifest = tomllib.loads((LEARNING_DRILL / "manifest.toml").read_text(encoding="utf-8"))
+    assert manifest["kind"] == "prompt"
+    assert manifest["default_enabled"] is False
+    assert set(manifest) == {"kind", "default_enabled", "description", "params_schema"}
+    fields = manifest["params_schema"]["properties"]
+    assert not [name for name in fields if re.search(r"time|run|sched|cron|hour|when|_at$", name)]
+    assert "Recipient: Manager" in (LEARNING_DRILL / "prompt.md").read_text(encoding="utf-8")
+
+
+async def test_learning_prompt_renders_with_and_without_a_window(tmp_path: Path) -> None:
+    copied = tmp_path / "drills"
+    shutil.copytree(DRILLS_ROOT, copied)
+
+    reg = DrillRegistry(copied, uv_bin="true")
+    await reg.sync_drills()
+
+    bare = reg.render_prompt("ads-learning", {"project": "sample-shop"})
+    assert "sample-shop" in bare
+    windowed = reg.render_prompt(
+        "ads-learning",
+        {"project": "sample-shop", "start": "2026-12-01", "end": "2026-12-14"},
+    )
+    assert "sample-shop" in windowed
+    assert "2026-12-01" in windowed and "2026-12-14" in windowed
 
 
 async def test_pr_watch_pending_finished_and_error() -> None:

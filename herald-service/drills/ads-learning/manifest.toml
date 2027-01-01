@@ -1,0 +1,4 @@
+kind = "prompt"
+default_enabled = false
+description = "Start one Google Ads learning for a project: Manager has the marketer write the learning file and passes the brief to CoS."
+params_schema = {type = "object", required = ["project"], properties = {project = {type = "string", description = "Project name, as battuta-project knows it"}, start = {type = "string", description = "Optional first day of the learning window, YYYY-MM-DD"}, end = {type = "string", description = "Optional last day of the learning window, YYYY-MM-DD"}}}
