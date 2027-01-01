@@ -209,6 +209,16 @@ def list_tools() -> list[dict[str, Any]]:
     ]
 
 
+def missing_account(name: str, arguments: dict[str, Any]) -> bool:
+    """True when the tool needs a Google Ads account and the call gives no customer_id, or a blank one. An unknown tool
+    is not this check's concern: call_tool refuses it."""
+    tool = _BY_NAME.get(name)
+    if tool is None or not issubclass(tool.request, inputs.AccountRequest):
+        return False
+    customer_id = arguments.get("customer_id")
+    return customer_id is None or (isinstance(customer_id, str) and not customer_id.strip())
+
+
 def call_tool(name: str, arguments: dict[str, Any] | None = None) -> dict[str, Any]:
     tool = _BY_NAME.get(name)
     if tool is None:

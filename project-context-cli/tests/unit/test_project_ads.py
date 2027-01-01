@@ -227,3 +227,12 @@ def test_blank_landing_slug_is_refused_and_leaves_project_unchanged(runner, invo
     assert "Traceback" not in result.output
     assert (root / "atlas" / "project.yaml").read_text() == before
     no_network.assert_not_called()
+
+
+def test_explain_landing_only_project_says_not_linked_and_exits_zero(invoke, memory_call, no_network):
+    invoke("init", "atlas")
+    invoke("ads", "landing", "atlas", "atlas-landing")
+    output = invoke("explain", "atlas")
+    assert "Google Ads customer ID: not linked" in output
+    assert "Traceback" not in output
+    no_network.assert_not_called()

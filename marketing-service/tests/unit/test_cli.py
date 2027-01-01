@@ -8,11 +8,13 @@ import sys
 import pytest
 from fakes import campaign_row
 
-from battuta_marketing import cli
+from battuta_marketing import cli, tools
 
 pytestmark = pytest.mark.usefixtures("no_sockets")
 
 ADS_ID = "123-456-7890"
+# Every tool in the service routes through a Google Ads customer_id, so each one is an account-needing command.
+ACCOUNT_TOOLS = [tool["name"] for tool in tools.list_tools()]
 
 
 def run_call(monkeypatch, capsys, tool: str, stdin: str) -> tuple[int, dict]:
@@ -76,3 +78,32 @@ def test_a_failure_message_with_credential_text_is_not_printed(fake_google, monk
     assert code == cli.EXIT_FAILED
     assert "SECRET-TOKEN-123" not in raw
     assert json.loads(raw) == {"error": {"type": "RuntimeError", "message": cli.FAILED_MESSAGE}}
+
+
+def assert_not_linked(code, raw, tool, fake_google):
+    assert code == cli.EXIT_FAILED
+    lines = raw.splitlines()
+    assert len(lines) == 1
+    assert lines[0].startswith("not linked:")
+    assert tool in lines[0]
+    assert "battuta-project ads link <project> <customer_id>" in lines[0]
+    assert "Traceback" not in raw
+    assert fake_google.calls == []
+
+
+@pytest.mark.parametrize("tool", ACCOUNT_TOOLS)
+def test_a_call_without_customer_id_prints_one_not_linked_line(fake_google, monkeypatch, capsys, tool):
+    monkeypatch.setattr(sys, "stdin", io.StringIO("{}"))
+
+    code = cli.main(["call", tool])
+
+    assert_not_linked(code, capsys.readouterr().out, tool, fake_google)
+
+
+@pytest.mark.parametrize("tool", ACCOUNT_TOOLS)
+def test_a_call_with_a_blank_customer_id_prints_one_not_linked_line(fake_google, monkeypatch, capsys, tool):
+    monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({"customer_id": "   "})))
+
+    code = cli.main(["call", tool])
+
+    assert_not_linked(code, capsys.readouterr().out, tool, fake_google)
