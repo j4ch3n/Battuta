@@ -15,8 +15,8 @@ human acceptance, not agent-run setup checks.
 
 Ask the owner which bundle to set up if not specified. Each bundle has its own
 platform archive and install instructions: main uses `oracle-ampere`, influencer uses
-`raspberry-pi`. Each bundle installs only its wheels: main needs all ten tool wheels, and
-influencer omits `battuta-artifacts`, `battuta-memory`, `battuta-studio`, `battuta-doc`, `battuta-location`, `battuta-herald`, `battuta-colab`, `battuta-redact`, `herald-drills.zip`, and the NotebookLM, LiteLLM and Caravan services. The bundle controls private
+`raspberry-pi`. Each bundle installs only its wheels: main needs all eleven tool wheels, and
+influencer omits `battuta-artifacts`, `battuta-memory`, `battuta-studio`, `battuta-doc`, `battuta-location`, `battuta-herald`, `battuta-colab`, `battuta-marketing`, `battuta-redact`, `herald-drills.zip`, and the NotebookLM, LiteLLM and Caravan services. The bundle controls private
 configuration and generated services, not the files included in the archive. Only the main archive includes the Caravan link reader; the influencer archive has no Caravan files.
 
 | Bundle             | `deployment` | Configured bots                                         | Services to activate after approval                                                                                           | Setup validation                                                                           |
@@ -145,7 +145,7 @@ keep using that download directory and its verified assets:
 
 - `battuta-vX.Y.Z-<platform>-arm64.tar.gz` and its `.sha256`, for your platform.
 - Wheels for your bundle (filenames use underscores): `battuta-project`, `battuta-bot-setup`,
-  and `battuta-packaging`; main also needs `battuta-artifacts`, `battuta-memory`, `battuta-studio`, `battuta-doc`, `battuta-location`, `battuta-herald`, and `battuta-colab`.
+  and `battuta-packaging`; main also needs `battuta-artifacts`, `battuta-memory`, `battuta-studio`, `battuta-doc`, `battuta-location`, `battuta-herald`, `battuta-colab`, and `battuta-marketing`.
   Main also downloads `battuta-redact`, a library wheel with no command; `battuta-herald` and `battuta-artifacts` install it automatically as a dependency, so do not install it as a tool.
 - Main also needs the pinned upstream NotebookLM tool, which is not a Battuta wheel; see [NotebookLM setup](docs/notebooklm-setup.md).
 - Main also needs the pinned upstream LiteLLM proxy tool, which is not a Battuta wheel; see [LiteLLM setup](docs/litellm-setup.md).
@@ -192,7 +192,7 @@ for that install; do not replace an incompatible existing environment blindly.
 
 ```bash
 case "$deployment" in
-  main) packages="battuta-project battuta-artifacts battuta-memory battuta-studio battuta-doc battuta-location battuta-herald battuta-colab battuta-bot-setup battuta-packaging" ;;
+  main) packages="battuta-project battuta-artifacts battuta-memory battuta-studio battuta-doc battuta-location battuta-herald battuta-colab battuta-marketing battuta-bot-setup battuta-packaging" ;;
   influencer) packages="battuta-project battuta-bot-setup battuta-packaging" ;;
 esac
 for package in $packages; do

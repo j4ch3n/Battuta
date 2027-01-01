@@ -1,5 +1,8 @@
 """Installers must obtain exact runtime requirements from wheel metadata alone."""
 
+from pathlib import Path
+import tomllib
+
 import click
 import pytest
 
@@ -19,11 +22,19 @@ def test_commit_pinned_git_source_is_kept():
 
 
 @pytest.mark.parametrize("requirement", ["click>=8", "click", "-e ../source", "thing @ file:///source", "thing @ https://example.com/unknown.whl", "click==8.*",
-                                         "thing @ git+https://github.com/example/thing@main", "thing @ git+https://github.com/example/thing@2648ba02"],
-                         ids=["range", "bare", "editable", "file-url", "unknown-wheel-url", "wildcard", "git-branch", "git-short-sha"])
+                                         "thing @ git+https://github.com/example/thing@main", "thing @ git+https://github.com/example/thing@2648ba02",
+                                         "thing @ git+https://github.com/example/thing", "thing @ git+https://github.com/example/thing@v1.0.0"],
+                         ids=["range", "bare", "editable", "file-url", "unknown-wheel-url", "wildcard", "git-branch", "git-short-sha", "git-no-ref", "git-tag"])
 def test_unpinned_or_local_requirements_fail(requirement):
     with pytest.raises(click.ClickException):
         wheels.release_requirements(requirement, release_url="https://example.com/v1.2.3", tool_version="1.2.3+gabc1234")
+
+
+def test_marketing_wheel_is_registered_and_keeps_adloop_commit_pin():
+    project = Path(__file__).resolve().parents[4] / wheels.PROJECTS["battuta-marketing"]
+    assert tomllib.loads((project / "pyproject.toml").read_text())["project"]["name"] == "battuta-marketing"
+    adloop = "adloop @ git+https://github.com/kLOsk/adloop@4b28b20a37d59079885aa37cd806625578b40b4d"
+    assert wheels.release_requirements(adloop, release_url="https://example.com/v1.2.3", tool_version="1.2.3") == [adloop]
 
 
 def test_internal_wheel_pin_conflicts_fail_closed():
