@@ -43,13 +43,14 @@ No list was printed. The expected empty list was NOT observed. Step 1 is blocked
 
 Each read used the fake state file above. Date read: 2027-01-01 (session clock, GMT).
 
-| Tool | Argument JSON | Figure | Date read |
-|---|---|---|---|
-| `ads_spend` | `{"customer_id":"1234567890","date_range_start":"2026-12-01","date_range_end":"2026-12-14"}` | Campaign 1001: spend 0.0, clicks 0. Total spend 0.0, total clicks 0. **Fake artefact, not a measured figure:** the wrapper seeds campaigns but no metric rows, so every window reads zero. | 2027-01-01 |
-| `ads_test_result` | `{"customer_id":"1234567890","campaign_id":"1001"}` | Verdict UNREADABLE. Clicks 0 (same artefact). Rate: `missing: landing page sign-up count not read; BATTUTA_MARKETING_SIGN_UP_COUNT_URL is not set`. | 2027-01-01 |
+| Tool                | Argument JSON                                                                                | Figure                                                                                                                                                                                                                                                                         | Date read  |
+| ------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------- |
+| `ads_spend`         | `{"customer_id":"1234567890","date_range_start":"2026-12-01","date_range_end":"2026-12-14"}` | Campaign 1001: spend 0.0, clicks 0. Total spend 0.0, total clicks 0. **Fake artefact, not a measured figure:** the wrapper seeds campaigns but no metric rows, so every window reads zero.                                                                                     | 2027-01-01 |
+| `ads_test_result`   | `{"customer_id":"1234567890","campaign_id":"1001"}`                                          | Verdict UNREADABLE. Clicks 0 (same artefact). Rate: `missing: landing page sign-up count not read; BATTUTA_MARKETING_SIGN_UP_COUNT_URL is not set`.                                                                                                                            | 2027-01-01 |
 | `ads_sign_up_count` | `{"customer_id":"1234567890","date_range_start":"2026-12-01","date_range_end":"2026-12-14"}` | Google-recorded conversions 0.0 (recorded for reference only; never used as sign-ups). Sign-ups: `missing: BATTUTA_MARKETING_SIGN_UP_COUNT_URL is not set, so the landing page's sign-up count was not read` (status NOT_CONFIGURED; window "all time", no start date passed). | 2027-01-01 |
 
 Mapping to the learning template (as written in section 6):
+
 - Spend: 0.0 (fake artefact, not a measured figure).
 - Clicks: 0 (fake artefact, not a measured figure).
 - Sign-ups: missing: BATTUTA_MARKETING_SIGN_UP_COUNT_URL is not set.
@@ -105,7 +106,6 @@ missing: research not run in the C3 handover (fake-reading run). Keyword ideas w
 - Yes or no: set BATTUTA_MARKETING_SIGN_UP_COUNT_URL and re-read the sign-up count before judging this test?
 
 ## Owner's decision
-
 ```
 
 Checks on the file (fake reads only): its Spend (0.0) and Clicks (0) lines match the `ads_spend` totals; its Sign-ups and Sign-up rate lines match the NOT_CONFIGURED status of `ads_sign_up_count` and `ads_test_result`; its Time read is 2027-01-01; the six section headings match the template's headings; the file name matches the CLI's date pattern.

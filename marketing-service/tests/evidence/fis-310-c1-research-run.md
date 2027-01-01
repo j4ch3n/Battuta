@@ -30,24 +30,24 @@ Customer ID: none was supplied. The run used `1234567890`, the fake client's tes
 
 All prices below were read from pages on 2027-01-01. Where a page states its own price date, that date is given. No offer end dates were shown on any page.
 
-| Product | Seller / source | Price (GBP) | Offer or note | Link |
-|---|---|---|---|---|
-| TAPP Water Countertop Reverse Osmosis Water Purifier | Natural Dispensary | RRP £499.00 | No sale price shown. The page says "this product will ship after 27 October 2026", a date already past. No filter cost stated. | https://naturaldispensary.co.uk/countertop-reverse-osmosis-water-purifier |
-| AquaTru Classic (RO countertop) | Hard Water Guide (countertop and RO guides) | £404 (usually £475) | Page prices "checked 15 December 2026". Filters about £100–120 a year. Alkaline filter £70, "on pre-order when we checked". | https://www.hardwaterguide.co.uk/water-filters/countertop/ ; https://www.hardwaterguide.co.uk/water-filters/reverse-osmosis/ |
-| Waterdrop K19-HG | Hard Water Guide | £309 (£239 in the sale, per the RO guide) | Filter K19RFG £89, lasts up to 12 months or 2,000 litres. | both Hard Water Guide pages above |
-| Waterdrop C1H | Hard Water Guide (countertop guide) | £299.99 | Cartridge C1RF £49.99, lasts 12 months; 2-year pack £76.99. | https://www.hardwaterguide.co.uk/water-filters/countertop/ |
-| Waterdrop CT01 | Hard Water Guide (countertop guide) | £229 | Filter lasts six months or 300 gallons; page estimates about £100 a year. | https://www.hardwaterguide.co.uk/water-filters/countertop/ |
-| Waterdrop A2 | Hard Water Guide (countertop guide) | £449 | Filter A2RF £70, lasts 12 months or about 2,000 litres. | https://www.hardwaterguide.co.uk/water-filters/countertop/ |
-| Waterdrop X12 | Hard Water Guide (RO guide) | £1,299 (£1,099 with a £200-off code) | About £174 a year in filters. | https://www.hardwaterguide.co.uk/water-filters/reverse-osmosis/ |
-| Waterdrop G3P600 | Hard Water Guide (RO guide) | £549.98 (sale £379.99) | About £148 a year; remineralising filter £34. | https://www.hardwaterguide.co.uk/water-filters/reverse-osmosis/ |
-| Waterdrop G3P800 | Hard Water Guide (RO guide) | £999.98 (sale £699.99) | About £163 a year to run; two-year membrane £139.99. | https://www.hardwaterguide.co.uk/water-filters/reverse-osmosis/ |
-| UK Water Filters RO-UKWFC | Hard Water Guide (RO guide) | £189 (usual £378) | Filters about £106–119 a year. | https://www.hardwaterguide.co.uk/water-filters/reverse-osmosis/ |
-| Aquaphor RO-101S | Hard Water Guide (RO guide) | £249.99 | About £125–135 a year; membrane replaced roughly every 18 months to two years. Prices checked 2 December 2026. | https://www.hardwaterguide.co.uk/water-filters/reverse-osmosis/ |
-| British Berkefeld 8.5L (Doulton) | Hard Water Guide (countertop guide) | £180.95 | Ultra Sterasyl 2 × £45.95 every 6 months; about £92 a year. Gravity type. | https://www.hardwaterguide.co.uk/water-filters/countertop/ |
-| Doulton Ceramic System (gravity) | Rosebourne Plumbing | £235–265 | "6 months filter life"; £50–100 a year. **Stale:** prices "last compiled in January 2025". | https://rosebourneplumbing.co.uk/blog/drinking-water-filter-reviews-comparison-uk-2025 |
-| Water2 Pod 2.0 | Rosebourne Plumbing | £129 | £99 a year; filters "£99-198". **Stale** (January 2025). | same as above |
-| Brita mypure P1 | Rosebourne Plumbing | £150–200 typical retail | £45 a year; 12 months filter life. **Stale** (January 2025). | same as above |
-| TAPP EcoPro | Rosebourne Plumbing | £70 | £100–150 a year; 3 months filter life. **Stale** (January 2025). | same as above |
+| Product                                              | Seller / source                             | Price (GBP)                               | Offer or note                                                                                                                  | Link                                                                                                                         |
+| ---------------------------------------------------- | ------------------------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| TAPP Water Countertop Reverse Osmosis Water Purifier | Natural Dispensary                          | RRP £499.00                               | No sale price shown. The page says "this product will ship after 27 October 2026", a date already past. No filter cost stated. | https://naturaldispensary.co.uk/countertop-reverse-osmosis-water-purifier                                                    |
+| AquaTru Classic (RO countertop)                      | Hard Water Guide (countertop and RO guides) | £404 (usually £475)                       | Page prices "checked 15 December 2026". Filters about £100–120 a year. Alkaline filter £70, "on pre-order when we checked".    | https://www.hardwaterguide.co.uk/water-filters/countertop/ ; https://www.hardwaterguide.co.uk/water-filters/reverse-osmosis/ |
+| Waterdrop K19-HG                                     | Hard Water Guide                            | £309 (£239 in the sale, per the RO guide) | Filter K19RFG £89, lasts up to 12 months or 2,000 litres.                                                                      | both Hard Water Guide pages above                                                                                            |
+| Waterdrop C1H                                        | Hard Water Guide (countertop guide)         | £299.99                                   | Cartridge C1RF £49.99, lasts 12 months; 2-year pack £76.99.                                                                    | https://www.hardwaterguide.co.uk/water-filters/countertop/                                                                   |
+| Waterdrop CT01                                       | Hard Water Guide (countertop guide)         | £229                                      | Filter lasts six months or 300 gallons; page estimates about £100 a year.                                                      | https://www.hardwaterguide.co.uk/water-filters/countertop/                                                                   |
+| Waterdrop A2                                         | Hard Water Guide (countertop guide)         | £449                                      | Filter A2RF £70, lasts 12 months or about 2,000 litres.                                                                        | https://www.hardwaterguide.co.uk/water-filters/countertop/                                                                   |
+| Waterdrop X12                                        | Hard Water Guide (RO guide)                 | £1,299 (£1,099 with a £200-off code)      | About £174 a year in filters.                                                                                                  | https://www.hardwaterguide.co.uk/water-filters/reverse-osmosis/                                                              |
+| Waterdrop G3P600                                     | Hard Water Guide (RO guide)                 | £549.98 (sale £379.99)                    | About £148 a year; remineralising filter £34.                                                                                  | https://www.hardwaterguide.co.uk/water-filters/reverse-osmosis/                                                              |
+| Waterdrop G3P800                                     | Hard Water Guide (RO guide)                 | £999.98 (sale £699.99)                    | About £163 a year to run; two-year membrane £139.99.                                                                           | https://www.hardwaterguide.co.uk/water-filters/reverse-osmosis/                                                              |
+| UK Water Filters RO-UKWFC                            | Hard Water Guide (RO guide)                 | £189 (usual £378)                         | Filters about £106–119 a year.                                                                                                 | https://www.hardwaterguide.co.uk/water-filters/reverse-osmosis/                                                              |
+| Aquaphor RO-101S                                     | Hard Water Guide (RO guide)                 | £249.99                                   | About £125–135 a year; membrane replaced roughly every 18 months to two years. Prices checked 2 December 2026.                 | https://www.hardwaterguide.co.uk/water-filters/reverse-osmosis/                                                              |
+| British Berkefeld 8.5L (Doulton)                     | Hard Water Guide (countertop guide)         | £180.95                                   | Ultra Sterasyl 2 × £45.95 every 6 months; about £92 a year. Gravity type.                                                      | https://www.hardwaterguide.co.uk/water-filters/countertop/                                                                   |
+| Doulton Ceramic System (gravity)                     | Rosebourne Plumbing                         | £235–265                                  | "6 months filter life"; £50–100 a year. **Stale:** prices "last compiled in January 2025".                                     | https://rosebourneplumbing.co.uk/blog/drinking-water-filter-reviews-comparison-uk-2025                                       |
+| Water2 Pod 2.0                                       | Rosebourne Plumbing                         | £129                                      | £99 a year; filters "£99-198". **Stale** (January 2025).                                                                       | same as above                                                                                                                |
+| Brita mypure P1                                      | Rosebourne Plumbing                         | £150–200 typical retail                   | £45 a year; 12 months filter life. **Stale** (January 2025).                                                                   | same as above                                                                                                                |
+| TAPP EcoPro                                          | Rosebourne Plumbing                         | £70                                       | £100–150 a year; 3 months filter life. **Stale** (January 2025).                                                               | same as above                                                                                                                |
 
 Not confirmed (search snippet only, source page not read; not reported as fact):
 
@@ -161,13 +161,13 @@ Ad suggestions (drafted by me and labelled as drafted; not sent anywhere). They 
     "total_budget": 30.0,
     "start_date": "2027-02-01",
     "end_date": "2027-02-14",
-    "bidding": {"strategy": "TARGET_SPEND", "max_cpc": 0.8},
-    "locations": [{"geo_target_id": "2826", "name": "United Kingdom"}],
+    "bidding": { "strategy": "TARGET_SPEND", "max_cpc": 0.8 },
+    "locations": [{ "geo_target_id": "2826", "name": "United Kingdom" }],
     "location_option": "PRESENCE",
-    "language": {"language_id": "1000", "name": "English"},
+    "language": { "language_id": "1000", "name": "English" },
     "ad_group_name": "water-purifier - UK sample (FIS-310 C1)"
   },
-  "checks": {"validated_calls": 1},
+  "checks": { "validated_calls": 1 },
   "message": "Nothing was created. ..."
 }
 ```
@@ -199,19 +199,19 @@ Ad suggestions (drafted by me and labelled as drafted; not sent anywhere). They 
 
 Every URL cited in this file, with whether I re-read it in this run and the result. "Re-read" means a read-only fetch on 2027-01-01 through a web-fetch sub-agent.
 
-| URL | Re-read this run? | Result |
-|---|---|---|
-| https://example.com/ | Yes | HTTP 200. "Example Domain" placeholder page. No product, offer, price or CTA. |
-| https://naturaldispensary.co.uk/countertop-reverse-osmosis-water-purifier | Yes | HTTP 200. RRP £499.00; no sale; ships after 27 October 2026 (stale); no date on the page. |
-| https://www.hardwaterguide.co.uk/water-filters/countertop/ | Yes | HTTP 200. "Updated 15 December 2026"; prices checked 15 December 2026. |
-| https://www.hardwaterguide.co.uk/water-filters/reverse-osmosis/ | Yes (two fetches, second for the remainder of the page) | HTTP 200. "Updated 15 December 2026"; prices checked 15–19 December 2026, and 2 December 2026 for Aquaphor. |
-| https://www.trustpilot.com/review/zerowater.co.uk | Yes | HTTP 200. Newest review 20 Oct 2026. Profile "Culligan with ZeroWater Technology". |
-| https://uk.trustpilot.com/review/doulton.com | Yes | HTTP 200. Newest review 24 Dec 2026. |
-| https://www.trustpilot.com/review/brita.net | Yes | HTTP 200. Newest review 29 Dec 2026. |
-| https://rosebourneplumbing.co.uk/blog/drinking-water-filter-reviews-comparison-uk-2025 | Yes | HTTP 200. Prices last compiled January 2025 (stale). Title says 2026. |
-| https://www.currys.co.uk/products/tappwater-reverse-osmosis-countertop-water-purifier-grey-and-white-10293733.html | Attempted; not read | HTTP 403 (permanent refusal; not retried). Cited only as a search hit. |
-| https://otherwater.co.uk/products/nova-100-countertop-reverse-osmosis-water-purifier | Attempted; not read | HTTP 429 twice (Retry-After 60). Cited only as a search hit. |
-| https://www.amazon.co.uk/reverse-osmosis-water-filter-countertop/s?k=reverse+osmosis+water+filter+countertop | Attempted; not read | HTTP 503 twice. Cited only as a search hit. |
+| URL                                                                                                                | Re-read this run?                                       | Result                                                                                                      |
+| ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| https://example.com/                                                                                               | Yes                                                     | HTTP 200. "Example Domain" placeholder page. No product, offer, price or CTA.                               |
+| https://naturaldispensary.co.uk/countertop-reverse-osmosis-water-purifier                                          | Yes                                                     | HTTP 200. RRP £499.00; no sale; ships after 27 October 2026 (stale); no date on the page.                   |
+| https://www.hardwaterguide.co.uk/water-filters/countertop/                                                         | Yes                                                     | HTTP 200. "Updated 15 December 2026"; prices checked 15 December 2026.                                      |
+| https://www.hardwaterguide.co.uk/water-filters/reverse-osmosis/                                                    | Yes (two fetches, second for the remainder of the page) | HTTP 200. "Updated 15 December 2026"; prices checked 15–19 December 2026, and 2 December 2026 for Aquaphor. |
+| https://www.trustpilot.com/review/zerowater.co.uk                                                                  | Yes                                                     | HTTP 200. Newest review 20 Oct 2026. Profile "Culligan with ZeroWater Technology".                          |
+| https://uk.trustpilot.com/review/doulton.com                                                                       | Yes                                                     | HTTP 200. Newest review 24 Dec 2026.                                                                        |
+| https://www.trustpilot.com/review/brita.net                                                                        | Yes                                                     | HTTP 200. Newest review 29 Dec 2026.                                                                        |
+| https://rosebourneplumbing.co.uk/blog/drinking-water-filter-reviews-comparison-uk-2025                             | Yes                                                     | HTTP 200. Prices last compiled January 2025 (stale). Title says 2026.                                       |
+| https://www.currys.co.uk/products/tappwater-reverse-osmosis-countertop-water-purifier-grey-and-white-10293733.html | Attempted; not read                                     | HTTP 403 (permanent refusal; not retried). Cited only as a search hit.                                      |
+| https://otherwater.co.uk/products/nova-100-countertop-reverse-osmosis-water-purifier                               | Attempted; not read                                     | HTTP 429 twice (Retry-After 60). Cited only as a search hit.                                                |
+| https://www.amazon.co.uk/reverse-osmosis-water-filter-countertop/s?k=reverse+osmosis+water+filter+countertop       | Attempted; not read                                     | HTTP 503 twice. Cited only as a search hit.                                                                 |
 
 Search-result URLs that I did not read and do not cite as fact are not listed above.
 
@@ -230,10 +230,10 @@ Search-result URLs that I did not read and do not cite as fact are not listed ab
 - **Outcome:** Success. The command exited 0. The driver reported `google_calls=[]` (no calls through the fake Google client). The tool returned two ideas, with `total_ideas` 2.
 - **Fake readings (FAKE, not Google data):**
 
-  | Keyword | Monthly searches | Competition | Competition index | Top-of-page bid |
-  |---|---|---|---|---|
-  | `water purifier` | 1900 (FAKE) | MEDIUM (FAKE) | 45 (FAKE) | null |
-  | `water filter jug` | 880 (FAKE) | LOW (FAKE) | 20 (FAKE) | null |
+  | Keyword            | Monthly searches | Competition   | Competition index | Top-of-page bid |
+  | ------------------ | ---------------- | ------------- | ----------------- | --------------- |
+  | `water purifier`   | 1900 (FAKE)      | MEDIUM (FAKE) | 45 (FAKE)         | null            |
+  | `water filter jug` | 880 (FAKE)       | LOW (FAKE)    | 20 (FAKE)         | null            |
 
 - **HARD STOP:** Not triggered. The run reached no credential lookup, made no REST call other than the patched one, and contacted no external Google host. It returned normally with no credential error.
 - **Fake REST posts in `ideas.jsonl`:** 1 (file `/tmp/fis310-c1b/ideas.jsonl`, one line).
@@ -245,22 +245,23 @@ Search-result URLs that I did not read and do not cite as fact are not listed ab
 
 One read-only web fetch per URL, no retries, no sign-in, no forms. Run 4 was a read-only review run (claude-sonnet-5-6 per its session). It reports what the web-fetch agent returned, not raw page bytes. "Supports" means the cited finding still appears on the page as reported.
 
-| URL | Fetch result (2027-01-01) | Supports the cited finding | Note |
-|---|---|---|---|
-| https://example.com/ | 200 | yes | "Example Domain" placeholder; no product, price or call to action. |
-| https://naturaldispensary.co.uk/countertop-reverse-osmosis-water-purifier | 200 | yes | TAPP Water countertop RO, RRP £499.00, no sale price, "ship after 27 October 2026". |
-| https://otherwater.co.uk/products/nova-100-countertop-reverse-osmosis-water-purifier | blocked: 429 (Retry-After 60) | not verified | Nova 100 price not read in this check. |
-| https://rosebourneplumbing.co.uk/blog/drinking-water-filter-reviews-comparison-uk-2025 | 200 | yes | Doulton £235–265, Water2 £129, Brita £150–200, TAPP £70, leak complaint and "January 2025" prices present. |
-| https://uk.trustpilot.com/review/doulton.com | 200 | yes | Order-not-received, tap picture and tap-fit complaints present (first page only). |
-| https://www.amazon.co.uk/reverse-osmosis-water-filter-countertop/s?k=reverse+osmosis+water+filter+countertop | blocked: 403 | not verified | £88.64 listing not read. Section 10 recorded 503 earlier; this check got 403. |
-| https://www.currys.co.uk/products/tappwater-reverse-osmosis-countertop-water-purifier-grey-and-white-10293733.html | blocked: 503 | not verified | TAPPWATER listing not read. Section 10 recorded 403 earlier; this check got 503. |
-| https://www.hardwaterguide.co.uk/water-filters/countertop/ | 200 | yes | AquaTru £404, K19 £309, C1H £299.99, CT01 £229, A2 £449, Berkefeld £180.95. |
-| https://www.hardwaterguide.co.uk/water-filters/reverse-osmosis/ | 200, truncated | yes (in part) | Cited prices present, including X12 £1,299 and Aquaphor £249.99. The Aquaphor "checked 2 December 2026" date was past the truncation point and is not verified. |
-| https://www.trustpilot.com/review/brita.net | 200 | yes | Filter stopped, cartridges did not work, indicator and timer failures, "waste of money". |
-| https://www.trustpilot.com/review/zerowater.co.uk | 200 | yes | All ten cited complaints present; mainly short filter life, cost, damage and refunds. |
+| URL                                                                                                                | Fetch result (2027-01-01)     | Supports the cited finding | Note                                                                                                                                                            |
+| ------------------------------------------------------------------------------------------------------------------ | ----------------------------- | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| https://example.com/                                                                                               | 200                           | yes                        | "Example Domain" placeholder; no product, price or call to action.                                                                                              |
+| https://naturaldispensary.co.uk/countertop-reverse-osmosis-water-purifier                                          | 200                           | yes                        | TAPP Water countertop RO, RRP £499.00, no sale price, "ship after 27 October 2026".                                                                             |
+| https://otherwater.co.uk/products/nova-100-countertop-reverse-osmosis-water-purifier                               | blocked: 429 (Retry-After 60) | not verified               | Nova 100 price not read in this check.                                                                                                                          |
+| https://rosebourneplumbing.co.uk/blog/drinking-water-filter-reviews-comparison-uk-2025                             | 200                           | yes                        | Doulton £235–265, Water2 £129, Brita £150–200, TAPP £70, leak complaint and "January 2025" prices present.                                                      |
+| https://uk.trustpilot.com/review/doulton.com                                                                       | 200                           | yes                        | Order-not-received, tap picture and tap-fit complaints present (first page only).                                                                               |
+| https://www.amazon.co.uk/reverse-osmosis-water-filter-countertop/s?k=reverse+osmosis+water+filter+countertop       | blocked: 403                  | not verified               | £88.64 listing not read. Section 10 recorded 503 earlier; this check got 403.                                                                                   |
+| https://www.currys.co.uk/products/tappwater-reverse-osmosis-countertop-water-purifier-grey-and-white-10293733.html | blocked: 503                  | not verified               | TAPPWATER listing not read. Section 10 recorded 403 earlier; this check got 503.                                                                                |
+| https://www.hardwaterguide.co.uk/water-filters/countertop/                                                         | 200                           | yes                        | AquaTru £404, K19 £309, C1H £299.99, CT01 £229, A2 £449, Berkefeld £180.95.                                                                                     |
+| https://www.hardwaterguide.co.uk/water-filters/reverse-osmosis/                                                    | 200, truncated                | yes (in part)              | Cited prices present, including X12 £1,299 and Aquaphor £249.99. The Aquaphor "checked 2 December 2026" date was past the truncation point and is not verified. |
+| https://www.trustpilot.com/review/brita.net                                                                        | 200                           | yes                        | Filter stopped, cartridges did not work, indicator and timer failures, "waste of money".                                                                        |
+| https://www.trustpilot.com/review/zerowater.co.uk                                                                  | 200                           | yes                        | All ten cited complaints present; mainly short filter life, cost, damage and refunds.                                                                           |
 
 Summary: 8 links support their cited findings as reported. 3 are not verified (429, 403 and 503 blocks), and the findings that depend on them stay unconfirmed. No redirects or page instructions were reported.
 
 Open items from this check:
+
 - The Berkefeld row in section 3 has no date. The countertop page reportedly dates some sections 21 November and Berkefeld 27 November; section 3 gives only "prices checked 15 December 2026". This is not changed here.
 - The run also wrote a plan-mode note outside the repository (`/home/opc/.claude/plans/`). It is not part of this commit.
