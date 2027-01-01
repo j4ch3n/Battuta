@@ -1,5 +1,6 @@
 """Worker selection must apply before source launch or private provisioning."""
 
+import json
 import os
 from pathlib import Path
 
@@ -53,6 +54,9 @@ def test_launch_checks_follow_selected_profile_steps(tmp_path, monkeypatch, kind
     monkeypatch.setattr(source_launch, "validate_browser", lambda *args, **kwargs: checks.append("browser") or {})
     monkeypatch.setattr(os, "chdir", lambda path: selected.append(path))
     monkeypatch.setattr(os, "execve", lambda *args: None)
+    # A prepared worker already holds the Claude catalog snapshot for its manifest model.
+    (private / ".pi").mkdir(parents=True)
+    (private / ".pi/models-store.json").write_text(json.dumps({"claude-directsdk": {"models": [{"id": "claude-haiku-5-5"}], "checkedAt": 1}}))
     run_source_worker(root, bot_dir=private, env_file=env_file, node=Path("/node"))
     assert selected == [root / f"bots/worker-{kind}"] * 2
     assert checks == ["android"] * android + ["browser"] * browser
@@ -66,3 +70,22 @@ def test_unselected_worker_stops_before_provisioning(tmp_path, monkeypatch, sele
     with pytest.raises(click.ClickException, match="BATTUTA_WORKER"):
         run_source_worker(root, bot_dir=bot, env_file=env_file, node=Path("/node"))
     assert not bot.exists()
+
+
+def test_fresh_worker_without_catalog_snapshot_stops_before_exec(tmp_path, monkeypatch):
+    root = tmp_path / "source"
+    write_manifest(root / "bots/worker-marketer", "worker", [], "marketer")
+    cli = root / "assignment-worker/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js"
+    cli.parent.mkdir(parents=True)
+    cli.touch()
+    env_file = root / ".env"
+    env_file.write_text("SUPABASE_URL=https://example.com\nSUPABASE_SECRET_KEY=fixture\nBATTUTA_WORKER_1_TYPE=marketer\n")
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
+    private = tmp_path / "home/.battuta/pi-bots/worker-1"
+    monkeypatch.setattr(source_launch, "worker_environment", lambda *args: {})
+    monkeypatch.setattr(source_launch, "acquire_instance_lock", lambda *args: None)
+    monkeypatch.setattr(source_launch, "prepare_launch_worker", lambda *args, **kwargs: None)
+    monkeypatch.setattr(source_launch, "assignment_environment", lambda *args: {})
+    monkeypatch.setattr(os, "execve", lambda *args: pytest.fail("Pi started without a catalog snapshot"))
+    with pytest.raises(click.ClickException, match="catalog preparation"):
+        run_source_worker(root, bot_dir=private, env_file=env_file, node=Path("/node"))

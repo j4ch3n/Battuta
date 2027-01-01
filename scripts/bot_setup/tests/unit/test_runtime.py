@@ -8,7 +8,7 @@ import pytest
 from pydantic import ValidationError
 
 from bot_setup.manifest import parse_manifest, Defaults
-from bot_setup.runtime import resolve_agent_dir, initialize_settings_if_missing, model_args
+from bot_setup.runtime import check_claude_catalog, resolve_agent_dir, initialize_settings_if_missing, model_args
 
 
 def manifest(directory, role="cos"):
@@ -104,3 +104,27 @@ def test_defaults_model_must_be_provider_and_id(model):
 def test_defaults_reject_difficulty():
     with pytest.raises(ValidationError):
         Defaults(difficulty="easy", model="anthropic/claude-haiku-5-5", thinking="low")
+
+
+def _catalog(path, provider, models):
+    (path / "models-store.json").write_text(json.dumps({provider: {"models": models, "checkedAt": 1}}), encoding="utf-8")
+
+
+def test_claude_catalog_check_stops_when_the_snapshot_is_missing(tmp_path):
+    with pytest.raises(click.ClickException, match="catalog preparation"):
+        check_claude_catalog(tmp_path, "claude-directsdk/claude-haiku-5-5")
+
+
+def test_claude_catalog_check_stops_when_the_model_is_absent(tmp_path):
+    _catalog(tmp_path, "claude-directsdk", [{"id": "claude-opus-5-6"}])
+    with pytest.raises(click.ClickException, match="claude-directsdk/claude-haiku-5-5"):
+        check_claude_catalog(tmp_path, "claude-directsdk/claude-haiku-5-5")
+
+
+def test_claude_catalog_check_passes_when_the_model_is_listed(tmp_path):
+    _catalog(tmp_path, "claude-directsdk", [{"id": "claude-opus-5-6"}, {"id": "claude-haiku-5-5"}])
+    check_claude_catalog(tmp_path, "claude-directsdk/claude-haiku-5-5")
+
+
+def test_claude_catalog_check_ignores_other_providers(tmp_path):
+    check_claude_catalog(tmp_path, "anthropic/claude-haiku-5-5")

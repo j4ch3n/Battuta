@@ -48,6 +48,32 @@ def initialize_settings_if_missing(agent_dir: Path, defaults: Defaults, *, initi
     return True
 
 
+CLAUDE_DIRECTSDK = "claude-directsdk"
+
+
+def check_claude_catalog(agent_dir: Path, model: str) -> None:
+    """Stop before launch when a claude-directsdk model is missing from the private catalog snapshot.
+
+    Pi fails with a generic model-not-found error in that case. The snapshot is written only by the owner's
+    interactive catalog refresh (docs/model-proxy-setup.md), so name that step here.
+    """
+    provider, _, model_id = model.partition("/")
+    if provider != CLAUDE_DIRECTSDK:
+        return
+    store = agent_dir / "models-store.json"
+    try:
+        data = json.loads(store.read_text(encoding="utf-8")) if store.is_file() else {}
+    except (OSError, ValueError) as error:
+        raise click.ClickException(f"Cannot read the model catalog snapshot {store}: {error}") from error
+    entry = data.get(provider) if isinstance(data, dict) else None
+    models = entry.get("models") if isinstance(entry, dict) else None
+    if not isinstance(models, list) or not any(isinstance(item, dict) and item.get("id") == model_id for item in models):
+        raise click.ClickException(
+            f'Model "{model}" is not in the private catalog snapshot {store}. '
+            "Run the owner catalog preparation in docs/model-proxy-setup.md before launching."
+        )
+
+
 def model_args(defaults: Defaults) -> list[str]:
     """The manifest model is passed on every launch; settings.json is never the source."""
     return ["--model", defaults.model]

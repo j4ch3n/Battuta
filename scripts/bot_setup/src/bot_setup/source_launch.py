@@ -10,7 +10,7 @@ from .env import read_env, required
 from .instances import acquire_instance_lock, agy_home_environment, worker_names, instance_paths, worker_environment, validate_mobile_device
 from .manifest import has_step, load_profile
 from .setup_mcp import assignment_environment
-from .runtime import initialize_settings_if_missing, model_args
+from .runtime import check_claude_catalog, initialize_settings_if_missing, model_args
 from .workers import prepare_launch_worker
 
 
@@ -36,6 +36,7 @@ def run_source_worker(root: Path, *, bot_dir: Path, env_file: Path, node: Path) 
         validate_mobile_device(env)
     acquire_instance_lock(bot_dir)
     prepare_launch_worker(root, profile, bot_dir, bot=bot)
+    check_claude_catalog(bot_dir / ".pi", manifest.defaults.model)
     env.update(AGENT_ROLE="worker", AGENT_ID=bot, PI_CODING_AGENT_DIR=str(bot_dir / ".pi"), **agy_home_environment(manifest.packages.pi, bot_dir / ".pi"))
     env.update(assignment_environment(Path.home()))
     env.update(worker_type)

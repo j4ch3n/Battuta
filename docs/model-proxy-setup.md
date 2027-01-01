@@ -29,7 +29,12 @@ bot's agent directory. Open `/model`, wait for “Model catalogs refreshed”, a
 confirm the manifest's model is listed. Exit without sending a message.
 
 The catalog snapshot is stored in the agent directory. Until it exists, launch
-fails with `Model "claude-directsdk/<id>" not found`.
+fails with `Model "claude-directsdk/<id>" not found`. A source worker launch checks
+the snapshot first and stops with a catalog message naming this step when the
+manifest model is missing from `models-store.json`.
+
+`pi update --models` does not fill this provider: it loads no extension providers,
+so it leaves the snapshot empty. Use the interactive step above.
 
 ### Non-launch installation checks
 
