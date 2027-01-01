@@ -111,17 +111,17 @@ Not found: Mumsnet and Reddit threads (searched; none returned). No independent 
 
 **Keyword ideas: not returned.** `ads_keyword_ideas` was called once, with seeds and the URL. It stopped with an error before returning any ideas. See section 9. So there are no Keyword Planner monthly searches or competition values.
 
-Keyword list for owner approval (drafted by me from buyer words in section 4; no volumes or competition; none blank). The buyer words come from unconfirmed sources in section 4 and are not relied on:
+Keyword list for owner approval. All five are our own wording, drafted by us (not from buyers, and no volumes or competition; none blank). Section 4's buyer sources are unconfirmed and not relied on, so no keyword below is supported by a buyer source:
 
-1. `hard water filter` (buyers' "hard water areas", Source A)
-2. `replacement water filter` (buyers on replacement and filter cost, Sources A and C)
-3. `gravity water filter` (buyer wording, Source B)
-4. `water filter jug` (buyer wording, Sources A and C)
-5. `countertop water filter` (our wording, not from buyers; flagged)
+1. `hard water filter` (our wording, not from buyers)
+2. `replacement water filter` (our wording, not from buyers)
+3. `gravity water filter` (our wording, not from buyers)
+4. `water filter jug` (our wording, not from buyers)
+5. `countertop water filter` (our wording, not from buyers)
 
 These same five words were used as estimate keywords in section 7.
 
-Ad suggestions (drafted by me and labelled as drafted; not sent anywhere). They use buyers' words, but the landing page in section 6 does not support any claim in them:
+Ad suggestions (drafted by me and labelled as drafted; not sent anywhere). They use our own wording, not buyers' words, and the landing page in section 6 does not support any claim in them:
 
 - Headline 1 (drafted): "Replacement Filter Costs Compared"
 - Headline 2 (drafted): "Countertop Filter for Hard Water"
