@@ -54,6 +54,8 @@ async def _call(ctx: Any, tool: str, arguments: dict[str, Any]) -> tuple[dict[st
         return payload, None
     error = payload.get("error") if isinstance(payload, dict) else None
     kind = error.get("type") if isinstance(error, dict) else None
+    if kind == "NotLinked":
+        return None, f"{tool} not linked: run battuta-project ads link <project> <customer_id>"
     return None, f"{tool} failed ({kind or 'no result'})"
 
 

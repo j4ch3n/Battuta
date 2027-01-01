@@ -460,8 +460,8 @@ def _ok(payload: dict[str, Any]) -> CmdResult:
     return CmdResult(returncode=0, stdout=json.dumps(payload), stderr="")
 
 
-def _cli_failed() -> CmdResult:
-    error = {"error": {"type": "RuntimeError", "message": "tool call failed; see the service log"}}
+def _cli_failed(error_type: str = "RuntimeError") -> CmdResult:
+    error = {"error": {"type": error_type, "message": "tool call failed; see the service log"}}
     return CmdResult(returncode=1, stdout=json.dumps(error), stderr="")
 
 
@@ -589,6 +589,28 @@ async def test_unreadable_google_read_is_reported_and_never_paused(mode: str) ->
     assert result.notify is True
     assert [item["action"] for item in (result.data or {})["actions"]] == ["unreadable"]
     assert (result.data or {})["actions"][0]["campaign_id"] == "CMP1"
+    assert all(tool != "ads_pause_campaign" for tool, _ in calls)
+
+
+NOT_LINKED_OR_FAILED = [
+    pytest.param("NotLinked", "not linked", "failed (", id="not-linked"),
+    pytest.param("RuntimeError", "failed (RuntimeError)", "not linked", id="tool-failed"),
+]
+
+
+@pytest.mark.parametrize(("error_type", "shown", "hidden"), NOT_LINKED_OR_FAILED)
+async def test_spend_check_shows_not_linked_or_failed_and_never_pauses(
+    error_type: str, shown: str, hidden: str
+) -> None:
+    invoke = _load_drill_invoke("ads-spend-check")
+    calls: Calls = []
+    ctx = _spend_ctx({"ads_budget_check": lambda _args: _cli_failed(error_type)}, calls)
+
+    result = InvokeResult.model_validate(await invoke(ctx, ADS_PARAMS))
+
+    reason = (result.data or {})["actions"][0]["reason"]
+    assert shown in reason and hidden not in reason
+    assert shown in result.message and hidden not in result.message
     assert all(tool != "ads_pause_campaign" for tool, _ in calls)
 
 
@@ -857,6 +879,21 @@ async def test_daily_report_says_the_landing_page_sign_ups_are_unreadable(sign_u
     assert (result.data or {})["landing_page_sign_ups"]["sign_ups"] is None
 
 
+@pytest.mark.parametrize(("error_type", "shown", "hidden"), NOT_LINKED_OR_FAILED)
+async def test_daily_report_shows_not_linked_or_failed_for_the_spend_read(
+    error_type: str, shown: str, hidden: str
+) -> None:
+    invoke = _load_drill_invoke("ads-daily-report")
+    handlers = _report_handlers([_term("CMP1", "cheap widgets", 2.0, 0)])
+    handlers["ads_spend"] = lambda _args: _cli_failed(error_type)
+
+    result = InvokeResult.model_validate(await invoke(_report_ctx(handlers, []), ADS_WINDOW | ADS_PARAMS))
+
+    unreadable = (result.data or {})["campaigns"][0]["unreadable"]
+    assert len(unreadable) == 1 and shown in unreadable[0] and hidden not in unreadable[0]
+    assert shown in result.message and hidden not in result.message
+
+
 @pytest.mark.parametrize("recorded", [False, True], ids=["none-recorded", "some-recorded"])
 async def test_negative_drafts_are_labelled_as_spent_money_without_a_conversion(recorded: bool) -> None:
     invoke = _load_drill_invoke("ads-daily-report")
@@ -951,6 +988,21 @@ async def test_unreadable_read_gives_no_test_verdict(mode: str) -> None:
     assert result.notify is True
     assert campaign["verdict"] is None
     assert campaign["reason"]
+
+
+@pytest.mark.parametrize(("error_type", "shown", "hidden"), NOT_LINKED_OR_FAILED)
+async def test_test_result_shows_not_linked_or_failed_and_gives_no_verdict(
+    error_type: str, shown: str, hidden: str
+) -> None:
+    invoke = _load_drill_invoke("ads-test-result")
+    handlers = {"ads_test_result": lambda _args: _cli_failed(error_type)}
+
+    result = InvokeResult.model_validate(await invoke(_test_ctx(handlers, []), PROJECT_PARAMS))
+
+    campaign = (result.data or {})["campaigns"][0]
+    assert campaign["verdict"] is None
+    assert shown in campaign["reason"] and hidden not in campaign["reason"]
+    assert shown in result.message and hidden not in result.message
 
 
 async def test_test_result_only_reads_and_changes_nothing_in_google() -> None:

@@ -45,7 +45,7 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as error:  # the input is the caller's own: a ValueError (bad JSON, not an object) shows its text
         return _failed(error, str(error) if isinstance(error, ValueError) else FAILED_MESSAGE)
     if tools.missing_account(options.tool, arguments):
-        print(NOT_LINKED_MESSAGE.format(tool=options.tool))
+        print(json.dumps({"error": {"type": "NotLinked", "message": NOT_LINKED_MESSAGE.format(tool=options.tool)}}))
         return EXIT_FAILED
     try:
         result = tools.call_tool(options.tool, arguments)

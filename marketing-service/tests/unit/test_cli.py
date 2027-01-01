@@ -84,15 +84,19 @@ def assert_not_linked(code, raw, tool, fake_google):
     assert code == cli.EXIT_FAILED
     lines = raw.splitlines()
     assert len(lines) == 1
-    assert lines[0].startswith("not linked:")
-    assert tool in lines[0]
-    assert "battuta-project ads link <project> <customer_id>" in lines[0]
     assert "Traceback" not in raw
+    output = json.loads(lines[0])
+    assert set(output) == {"error"}
+    assert output["error"]["type"] == "NotLinked"
+    message = output["error"]["message"]
+    assert message.startswith("not linked:")
+    assert tool in message
+    assert "battuta-project ads link <project> <customer_id>" in message
     assert fake_google.calls == []
 
 
 @pytest.mark.parametrize("tool", ACCOUNT_TOOLS)
-def test_a_call_without_customer_id_prints_one_not_linked_line(fake_google, monkeypatch, capsys, tool):
+def test_a_call_without_customer_id_prints_one_not_linked_error_object(fake_google, monkeypatch, capsys, tool):
     monkeypatch.setattr(sys, "stdin", io.StringIO("{}"))
 
     code = cli.main(["call", tool])
@@ -101,9 +105,17 @@ def test_a_call_without_customer_id_prints_one_not_linked_line(fake_google, monk
 
 
 @pytest.mark.parametrize("tool", ACCOUNT_TOOLS)
-def test_a_call_with_a_blank_customer_id_prints_one_not_linked_line(fake_google, monkeypatch, capsys, tool):
+def test_a_call_with_a_blank_customer_id_prints_one_not_linked_error_object(fake_google, monkeypatch, capsys, tool):
     monkeypatch.setattr(sys, "stdin", io.StringIO(json.dumps({"customer_id": "   "})))
 
     code = cli.main(["call", tool])
 
     assert_not_linked(code, capsys.readouterr().out, tool, fake_google)
+
+
+def test_a_not_linked_call_output_parses_as_json_with_type_not_linked(fake_google, monkeypatch, capsys):
+    monkeypatch.setattr(sys, "stdin", io.StringIO("{}"))
+
+    cli.main(["call", "ads_campaign_status"])
+
+    assert json.loads(capsys.readouterr().out)["error"]["type"] == "NotLinked"
