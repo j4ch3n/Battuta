@@ -11,7 +11,7 @@ import zipfile
 
 import pytest
 
-from release_install_env import tool_environment
+from release_install_env import remove_installs, tool_environment
 
 pytestmark = [
     pytest.mark.integration,
@@ -40,6 +40,14 @@ def wheel_metadata(wheel):
         return message_from_bytes(archive.read(next(name for name in archive.namelist() if name.endswith("/METADATA"))))
 
 
+@pytest.fixture
+def installs_removed(tmp_path):
+    """Remove the tool and runtime installs this test creates, on pass or fail; logs and stubs stay in tmp_path."""
+    yield
+    remove_installs(tmp_path)
+
+
+@pytest.mark.usefixtures("installs_removed")
 def test_verified_artifacts_install_without_source_or_constraints(tmp_path):
     assets = Path(os.environ["BATTUTA_RELEASE_ASSETS"]).resolve()
     tag = os.environ["BATTUTA_RELEASE_TAG"]

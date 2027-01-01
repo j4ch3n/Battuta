@@ -108,7 +108,9 @@ def bundle(tmp_path, monkeypatch):
     created = Bundle(home, registry)
     created.code.mkdir(parents=True)
     migrate(created.store.path)
-    return created
+    yield created
+    # initialize installs the app's pnpm dependencies into its bundle directory; remove only that install.
+    shutil.rmtree(created.directory / "node_modules", ignore_errors=True)
 
 
 def write_build_output(cwd: Path) -> None:
