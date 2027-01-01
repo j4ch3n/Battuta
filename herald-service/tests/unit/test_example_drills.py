@@ -205,13 +205,13 @@ async def test_learning_prompt_renders_with_and_without_a_window(tmp_path: Path)
     reg = DrillRegistry(copied, uv_bin="true")
     await reg.sync_drills()
 
-    bare = reg.render_prompt("ads-learning", {"project": "water-purifier"})
-    assert "water-purifier" in bare
+    bare = reg.render_prompt("ads-learning", {"project": "sample-shop"})
+    assert "sample-shop" in bare
     windowed = reg.render_prompt(
         "ads-learning",
-        {"project": "water-purifier", "start": "2026-12-01", "end": "2026-12-14"},
+        {"project": "sample-shop", "start": "2026-12-01", "end": "2026-12-14"},
     )
-    assert "water-purifier" in windowed
+    assert "sample-shop" in windowed
     assert "2026-12-01" in windowed and "2026-12-14" in windowed
 
 
