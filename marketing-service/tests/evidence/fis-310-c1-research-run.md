@@ -105,28 +105,40 @@ Leads not verified (from search-result summaries, source page not read or not ma
 - Brita YOURCE Cool: "Filters need replacing every month".
 - Water2 Pod 2.0 filters: "Filters expensive to replace (£99-198)" is from the Rosebourne page and is stated there, but is not a reviewer quote.
 
-Not found: Mumsnet and Reddit threads (searched; none returned). No independent lab or consumer-body test (Which?) was checked.
+**Source E (readable, verbatim quotes): PissedConsumer, AquaTru reviews** (https://aquatru.pissedconsumer.com/review.html). Read 2027-01-01 by a direct HTTP fetch (HTTP 200). Saved text: `/tmp/fis310-c1-sources/aquatru_pissedconsumer.txt` (raw HTML: `aquatru_pissedconsumer_raw.html`). These are reviews of the AquaTru range, which includes the AquaTru Classic in section 3, not only that model. Quotes are verbatim from the saved text; the posting date is the one the page shows under each review:
+
+- Jul 04, 2024 (review #5965598): "My machine has been turning off after a small amount of water gets filtered."
+- Dec 23, 2024 (review #6329357): "We had frequent issues with the filter parts and replaced the faulty manifold and filters multiple times"
+- Dec 23, 2024 (review #6329357): "Waste of money buying this filter and the parts. We will replace with another brand."
+- Sep 05, 2025 (review #6845291): "Months after purchasing the Aqua Tru countertop system, it broke"
+- Jun 25, 2026 (review #7284790): "purchased 11 month ago , unit wont run or filter water."
+
+**Source F (readable, paraphrase only, no quotes): Tap Sorted, Waterdrop CT01 review** (https://tapsorted.co.uk/reviews/waterdrop-ct01/). Read 2027-01-01 by a direct HTTP fetch (HTTP 200). Saved text: `/tmp/fis310-c1-sources/tapsorted_ct01.txt` (raw: `tapsorted_ct01_raw.html`). The CT01 is a countertop filter dispenser (section 3). The site paraphrases two one-star Trustpilot owner reviews of the CT01: one reports no water after a filter flush, and both say support stopped replying. These are the site's paraphrases, not owner quotes, and the Trustpilot pages themselves were not read.
+
+**Sites tried in this bounded attempt (about 30 minutes, 2027-01-01):** forums.moneysavingexpert.com (HTTP 403, not read); cookipedia.co.uk (HTTP 200, a Brita jug thread, excluded: jug, not a countertop purifier); pistonheads.com (HTTP 200, a jug discussion, excluded: not a countertop purifier); bos-water.com (HTTP 200, a lab-style test review with no buyer quotes, excluded); aquatru.pissedconsumer.com (HTTP 200, Source E, used); tapsorted.co.uk (HTTP 200, Source F, used as paraphrase). Not rechecked, per instruction: the Trustpilot pages for ZeroWater, Doulton and Brita (Sources A to C, still not relied on). Earlier runs saw Amazon UK (HTTP 503 or 403), Currys (HTTP 403) and otherwater (HTTP 429).
+
+So the buyer-complaint part of C1 rests on Sources E and F. Source E is the only verbatim source for countertop purifiers, and it covers a single brand. Mumsnet and Reddit threads were not found. No independent lab or consumer-body test (Which?) was checked.
 
 ## 5. Keyword ideas and ad suggestions
 
 **Keyword ideas: not returned.** `ads_keyword_ideas` was called once, with seeds and the URL. It stopped with an error before returning any ideas. See section 9. So there are no Keyword Planner monthly searches or competition values.
 
-Keyword list for owner approval. All five are our own wording, drafted by us (not from buyers, and no volumes or competition; none blank). Section 4's buyer sources are unconfirmed and not relied on, so no keyword below is supported by a buyer source:
+Keyword list for owner approval (no volumes or competition; none blank). Two keywords are based on Source E quotes and named below; the other three are our own wording:
 
-1. `hard water filter` (our wording, not from buyers)
-2. `replacement water filter` (our wording, not from buyers)
-3. `gravity water filter` (our wording, not from buyers)
-4. `water filter jug` (our wording, not from buyers)
+1. `countertop water purifier stops working` (based on Source E, Jun 25, 2026 quote "unit wont run or filter water." and Jul 04, 2024 quote "My machine has been turning off")
+2. `replacement water filter parts` (based on Source E, Dec 23, 2024 quote "frequent issues with the filter parts")
+3. `hard water filter` (our wording, not from buyers)
+4. `gravity water filter` (our wording, not from buyers)
 5. `countertop water filter` (our wording, not from buyers)
 
-These same five words were used as estimate keywords in section 7.
+Section 7's estimate used an earlier five-word draft (`hard water filter`, `replacement water filter`, `gravity water filter`, `water filter jug`, `countertop water filter`). Keywords 1 and 2 above were not estimated in section 7.
 
-Ad suggestions (drafted by me and labelled as drafted; not sent anywhere). They use our own wording, not buyers' words, and the landing page in section 6 does not support any claim in them:
+Ad suggestions (drafted by me and labelled as drafted; not sent anywhere). Headlines 1 and 2 and Description 1 are our own wording. Description 2 is based on a Source E quote. The landing page in section 6 does not support any claim in them:
 
 - Headline 1 (drafted): "Replacement Filter Costs Compared"
 - Headline 2 (drafted): "Countertop Filter for Hard Water"
 - Description 1 (drafted): "Compare yearly filter costs before you buy. Prices checked Dec 2026."
-- Description 2 (drafted): "Buyer reviews flag filter life. Check it on the product page." Unconfirmed, not relied on: based on unconfirmed buyer reviews.
+- Description 2 (drafted, based on Source E, Dec 23, 2024 quote "frequent issues with the filter parts"): "Filter parts can fail. Check support before you buy."
 
 ## 6. Landing page check
 
