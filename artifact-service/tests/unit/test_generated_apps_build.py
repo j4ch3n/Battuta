@@ -21,6 +21,14 @@ STEPS = [
 ]
 
 
+@pytest.fixture
+def app_install_removed(tmp_path):
+    """Remove the copied app's pnpm install after the test, pass or fail; its sources stay in tmp_path."""
+    yield
+    shutil.rmtree(tmp_path / "app/node_modules", ignore_errors=True)
+
+
+@pytest.mark.usefixtures("app_install_removed")
 @pytest.mark.parametrize(("gateways", "database"), CASES)
 def test_fresh_storage_app_installs_typechecks_tests_and_builds(bundle, tmp_path, gateways, database):
     if shutil.which("pnpm") is None:
