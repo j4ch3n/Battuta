@@ -106,7 +106,7 @@ Fixture file: marketing-service/tests/evidence/fis-310-c1-fixture-page.html (lin
 
 # FIS-310 C1 landing check, run 2 (web search with linked sources, per skills-hub/search-test/SKILL.md steps 2-3)
 
-Status: the landing-page check passed its mismatch test; the public product search found no confirmed match for the advertised product. Competitor and buyer-complaint research (skill step 2) was not run: the assignment limited the search to the product in the ad.
+Status: SUPERSEDED for its web findings. The web findings in this run (the sources table and the correction below it) are not relied on. Only its landing-page result is kept (see the landing-page check section). The landing-page check passed its mismatch test; the public product search found no confirmed match for the advertised product. Competitor and buyer-complaint research (skill step 2) was not run: the assignment limited the search to the product in the ad.
 
 - Run: delegated review run-1, session 0a61f7bc-ea27-4fc2-831e-ee3ecd260330, cwd worktrees/fis-310-learning at 6f72ddc. Transcript: /home/opc/.battuta/pi-bots/worker-4/.pi/delegate/outputs/claude/2027-01-01T01-07-58-275Z-review.md
 - Model: the delegate reported claude-sonnet-5-6 (review mode's configured model), but the transcript header records claude-haiku-5-5. Same discrepancy as run 1 above; not resolved here.
