@@ -27,6 +27,7 @@ not Pi's `anthropic` provider. Models use `claude-directsdk/<model-id>`.
 Before the first launch of a Claude-default bot, start Pi interactively with that
 bot's agent directory. Open `/model`, wait for “Model catalogs refreshed”, and
 confirm the manifest's model is listed. Exit without sending a message.
+For this step, clear `PI_OFFLINE` and do not pass `--offline`.
 
 The catalog snapshot is stored in the agent directory. Until it exists, launch
 fails with `Model "claude-directsdk/<id>" not found`. A source worker launch checks
