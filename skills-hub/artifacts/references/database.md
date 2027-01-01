@@ -62,3 +62,48 @@ export const listNotes = createServerFn({ method: "GET" }).handler(async () => {
   `--delete-data` deletes the data permanently; use it only when the owner asks.
   An app with `--storage` also reports its file bucket under `buckets_kept`; see
   [file storage](file-storage.md). See [app](app.md#withdrawal).
+
+## Sign-ups and counts
+
+For a sign-up, waitlist or interest list, use a public app with `init --kind app --database --signups`. The app adds `migrations/0002_sign_ups.sql`, which creates:
+
+```sql
+CREATE TABLE sign_ups (
+  id INTEGER PRIMARY KEY,
+  email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+```
+
+`created_at` is UTC. Visitors only leave an email, so no Google sign-in is needed. The app only collects and counts sign-ups. Sending is done later by a separate email marketing tool, not by the app or Battuta code, and the app must not promise an automatic confirmation email.
+
+The form must say plainly, before the visitor submits, what they will be emailed about and that they can unsubscribe. The owner agrees that exact text for each page; do not present a sample as approved.
+
+```ts
+// src/server/signups.ts
+import { createServerFn } from "@tanstack/react-start";
+import { db } from "./db";
+
+const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export const addSignUp = createServerFn({ method: "POST" })
+  .validator((input: { email: string }) => {
+    const email = input.email.trim().toLowerCase();
+    if (email.length > 254 || !emailPattern.test(email)) throw new Error("Enter a valid email address.");
+    return { email };
+  })
+  .handler(async ({ data }) => {
+    const database = await db();
+    await database
+      .prepare("INSERT INTO sign_ups (email) VALUES (?) ON CONFLICT(email) DO NOTHING")
+      .bind(data.email)
+      .run();
+    return { ok: true };
+  });
+```
+
+- Validate the email before saving it.
+- A repeat sign-up is success, not an error: the statement above does nothing for an email already on the list.
+- Extra answers go in the page's own tables, not in `sign_ups`.
+- Never show the list or the emails on the page.
+- Leave the standard `sign_ups` table unchanged so the count works.

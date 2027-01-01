@@ -10,6 +10,15 @@ const migrations = import.meta.glob("/migrations/*.sql", {
 
 let devReady: Promise<void> | undefined;
 
+// shortcut: drops -- comments, then splits on ';'; a ';' or '--' inside a string literal breaks it. The starter migrations have neither.
+function statementsOf(sql: string): string[] {
+  return sql
+    .replace(/--.*$/gm, "")
+    .split(";")
+    .map((statement) => statement.trim())
+    .filter((statement) => statement.length > 0);
+}
+
 // Dev only: applies the migrations to the local D1 once, recording them in the d1_migrations table Wrangler uses.
 async function applyDevMigrations(database: D1Database): Promise<void> {
   await database
@@ -22,7 +31,7 @@ async function applyDevMigrations(database: D1Database): Promise<void> {
   for (const path of Object.keys(migrations).sort()) {
     const name = path.slice(path.lastIndexOf("/") + 1);
     if (done.has(name)) continue;
-    await database.exec(migrations[path]);
+    for (const statement of statementsOf(migrations[path])) await database.prepare(statement).run();
     await database.prepare("INSERT INTO d1_migrations (name) VALUES (?)").bind(name).run();
   }
 }
