@@ -7,7 +7,7 @@ import shlex
 
 from pydantic import ValidationError
 
-from . import memory, obsidian as vault, worktrees
+from . import learnings, memory, obsidian as vault, worktrees
 from . import checklist_items, checklist_review, checklist_unlock
 from .checklist_state import spec_folder
 from .explain import explain_project
@@ -261,6 +261,43 @@ def ads_show(project_name: str, as_json: bool):
         click.echo(json.dumps(result.model_dump(mode="json"), ensure_ascii=False))
         return
     click.echo(render("ads.md.j2", result))
+
+
+@ads.group("learning")
+def ads_learning():
+    """Create and list dated Google Ads learning files in the project's Obsidian folder; no Google calls."""
+
+
+@ads_learning.command("new")
+@click.argument("project_name")
+@click.option("--start", required=True, callback=_trimmed, metavar="<date>", help="First day of the test, YYYY-MM-DD.")
+@click.option("--end", required=True, callback=_trimmed, metavar="<date>", help="Last day of the test, YYYY-MM-DD.")
+def ads_learning_new(project_name: str, start: str, end: str):
+    """Create the learning file from the template, or return the existing path unchanged."""
+    path, created = learnings.create(ProjectRegistry().load(project_name), start, end)
+    if not created:
+        click.echo(f"Learning file already exists (unchanged): {path}")
+        return
+    click.echo(f"Created learning file: {path}\n"
+               "Fill in each section from the figures read for this test and from the research. "
+               'Write a figure that cannot be read as "missing: <reason>"; never guess a figure. '
+               "Leave the owner's decision empty.")
+
+
+@ads_learning.command("list")
+@click.argument("project_name")
+@click.option("--json", "as_json", is_flag=True, help="Return the paths as JSON.")
+def ads_learning_list(project_name: str, as_json: bool):
+    """List the project's learning file paths, newest test first."""
+    paths = learnings.listing(ProjectRegistry().load(project_name))
+    if as_json:
+        click.echo(json.dumps({"learnings": [str(path) for path in paths]}, ensure_ascii=False))
+        return
+    if not paths:
+        click.echo(f"No learnings for project: {project_name}")
+        return
+    for path in paths:
+        click.echo(str(path))
 
 
 @main.group()

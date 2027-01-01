@@ -42,3 +42,6 @@ coverage/
 # Local exploration (upstream source, data, and tooling)
 /.memory-spike/
 /spikes/
+
+# FIS-310 evidence folder is kept out of the repo
+**/tests/evidence/

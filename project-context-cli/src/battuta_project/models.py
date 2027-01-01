@@ -122,6 +122,13 @@ class AdsResult(Model):
     ads: AdsConfig | None = None
 
 
+class AdsLearning(Model):
+    """Values rendered into a learning file's template."""
+    project: str
+    start: str
+    end: str
+
+
 class ObsidianNote(Model):
     path: str
     type: str | None = None

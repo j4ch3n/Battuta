@@ -437,6 +437,9 @@ It prints the exact reload/activation commands for the configured count, but doe
 not execute them. Conflicting units, symlinks, and excess running workers stop setup.
 `--replace` requires explicit approval and stopped affected services; review custom
 unit edits and drop-ins rather than silently discarding them.
+This release changes the CoS and worker units. On a host where the docker group applies, upgrading
+needs `install-services --replace`; the new unit text takes effect only after `daemon-reload` and a
+restart of those units.
 
 **Only after owner approval**, execute the printed `daemon-reload` and
 `enable --now` commands. Workers may immediately claim queued work. Verify each

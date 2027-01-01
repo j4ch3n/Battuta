@@ -1,5 +1,6 @@
 """Service generation selects workers without activating or exposing credentials."""
 
+import shlex
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import ANY, MagicMock
@@ -20,6 +21,8 @@ def deployment(tmp_path, monkeypatch):
     monkeypatch.setattr(services, "deployment_workers", MagicMock(return_value=["worker-1", "worker-2", "worker-3"]))
     monkeypatch.setattr(services, "worker_environment", MagicMock(return_value={"BATTUTA_WORKER_TYPE": "coder"}))
     monkeypatch.setattr(services, "required", MagicMock())
+    # By default the host has no docker group; docker_host() overrides it per test.
+    monkeypatch.setattr(services, "grp", SimpleNamespace(getgrnam=MagicMock(side_effect=KeyError("docker"))))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     monkeypatch.setattr(services, "check_node", lambda *a: {})
     monkeypatch.setattr(services.subprocess, "check_output", lambda *a, **k: str(tmp_path / "tool-bin") + "\n")
@@ -213,3 +216,85 @@ def test_influencer_installs_no_caravan_unit_even_with_the_reader_present(deploy
     _caravan_proxy_file()
     services.install_services(root, env_file=env, node=node, deployment="influencer")
     assert not (units / "battuta-caravan.service").exists()
+
+
+@pytest.fixture
+def docker_host(monkeypatch):
+    """Stub the docker group and the login packaging runs as; member=False keeps the group without the user."""
+
+    def configure(*, member: bool, gid: int = 999, primary: str = "opc") -> None:
+        docker_group = SimpleNamespace(gr_gid=gid, gr_mem=["opc"] if member else ["someone-else"])
+        account = SimpleNamespace(pw_name="opc", pw_gid=1000)
+        primary_group = SimpleNamespace(gr_name=primary)
+        monkeypatch.setattr(services, "grp", SimpleNamespace(getgrnam=MagicMock(return_value=docker_group), getgrgid=MagicMock(return_value=primary_group)))
+        monkeypatch.setattr(services, "pwd", SimpleNamespace(getpwuid=MagicMock(return_value=account)))
+
+    return configure
+
+
+def _exec_start(units: Path, name: str) -> str:
+    lines = (units / f"battuta-{name}.service").read_text().splitlines()
+    return next(line for line in lines if line.startswith("ExecStart="))
+
+
+def _command(units: Path, root: Path, env: Path, node: Path, bot: str) -> str:
+    tools = units.parents[2] / "tool-bin"
+    return shlex.join([str(tools / "battuta-packaging"), "run-bot", "--root", str(root.resolve()), "--bot", bot, "--env-file", str(env.resolve()), "--node", str(node.resolve()), "--mode", "service"])
+
+
+def _script_argv(exec_start: str, group: str = "opc") -> list[str]:
+    """Undo systemd's quoting, then the two shell layers that sg docker and sg <primary group> start."""
+    outer = shlex.split(exec_start.removeprefix("ExecStart="))
+    assert outer[:3] == ["/usr/bin/sg", "docker", "-c"]
+    inner = shlex.split(outer[3])
+    assert inner[:4] == ["exec", "sg", group, "-c"]
+    return shlex.split(inner[4])
+
+
+def test_cos_and_worker_units_reach_docker_through_sg_keeping_the_login_group(deployment, docker_host):
+    root, env, node, units = deployment
+    docker_host(member=True)
+    services.install_services(root, env_file=env, node=node)
+    for name, bot in (("cos", "cos-bot"), ("worker@", "worker-%i")):
+        assert _script_argv(_exec_start(units, name)) == ["/usr/bin/script", "-q", "-e", "-c", _command(units, root, env, node, bot), "/dev/null"]
+
+
+def test_manager_unit_keeps_plain_exec_start_even_when_docker_is_available(deployment, docker_host):
+    root, env, node, units = deployment
+    docker_host(member=True)
+    services.install_services(root, env_file=env, node=node)
+    assert _exec_start(units, "manager") == f'ExecStart=/usr/bin/script -q -e -c "{_command(units, root, env, node, "manager-bot")}" /dev/null'
+
+
+@pytest.mark.parametrize("member", [None, False], ids=["no-docker-group", "not-a-member"])
+def test_hosts_without_docker_membership_keep_plain_units(deployment, docker_host, member):
+    root, env, node, units = deployment
+    if member is not None:
+        docker_host(member=member)
+    services.install_services(root, env_file=env, node=node)
+    for name, bot in (("cos", "cos-bot"), ("manager", "manager-bot"), ("worker@", "worker-%i")):
+        assert _exec_start(units, name) == f'ExecStart=/usr/bin/script -q -e -c "{_command(units, root, env, node, bot)}" /dev/null'
+        assert "sg docker" not in (units / f"battuta-{name}.service").read_text()
+
+
+def test_primary_group_alone_keeps_units_identical_to_the_no_group_output(deployment, docker_host):
+    root, env, node, units = deployment
+    services.install_services(root, env_file=env, node=node)
+    without_group = {p.name: p.read_bytes() for p in units.iterdir()}
+    docker_host(member=False, gid=1000)
+    services.install_services(root, env_file=env, node=node)
+    assert {p.name: p.read_bytes() for p in units.iterdir()} == without_group
+    assert "sg docker" not in "".join(text.decode() for text in without_group.values())
+
+
+def test_inner_sg_uses_the_primary_group_name_not_the_login(deployment, docker_host):
+    root, env, node, units = deployment
+    docker_host(member=True, primary="users")
+    services.install_services(root, env_file=env, node=node)
+    services.grp.getgrgid.assert_called_with(1000)
+    for name, bot in (("cos", "cos-bot"), ("worker@", "worker-%i")):
+        command = _command(units, root, env, node, bot)
+        script = f'/usr/bin/script -q -e -c "{command}" /dev/null'
+        escaped = f"exec sg users -c {shlex.quote(script)}".replace("\\", "\\\\").replace('"', '\\"')
+        assert _exec_start(units, name) == f'ExecStart=/usr/bin/sg docker -c "{escaped}"'
+        assert _script_argv(_exec_start(units, name), group="users") == ["/usr/bin/script", "-q", "-e", "-c", command, "/dev/null"]
