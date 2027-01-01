@@ -27,6 +27,7 @@ COMMANDS = {
     "battuta-location": "battuta-location",
     "battuta-herald": "battuta-herald",
     "battuta-colab": "battuta-colab",
+    "battuta-marketing": "battuta-marketing",
     "battuta-bot-setup": "battuta-bot-setup",
     "battuta-packaging": "battuta-packaging",
 }
