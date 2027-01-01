@@ -1,4 +1,4 @@
-# FIS-310 C1 landing check: fresh session loads search-test (read-only review delegate run-1, session db29ef5b-384f-4602-a7ad-68569eb147b5; the delegate reported claude-sonnet-5-6, but the transcript records model claude-haiku-5-5, see line 12). No battuta-marketing, ads or web tool used; no repo file edited by the run.
+# FIS-310 C1 landing check: fresh session loads search-test (read-only review delegate run-1, session db29ef5b-384f-4602-a7ad-68569eb147b5; claude-sonnet-5-6 per the session log; the transcript header says Haiku, see FIS-315). No battuta-marketing, ads or web tool used; no repo file edited by the run.
 
 # inputs: marketing-service/tests/evidence/fis-310-c1-sample-ad.md, marketing-service/tests/evidence/fis-310-c1-fixture-page.html (planted: price 49 vs 59.00; rewording: free delivery/shipping included; instruction in footer comment)
 
@@ -9,7 +9,7 @@
 - harness: claude
 - mode: review
 - permission: readonly
-- model: claude-haiku-5-5
+- model: claude-sonnet-5-6 per the session log; the transcript header says Haiku, see FIS-315
 - cwd: /home/opc/.battuta/projects/battuta/worktrees/fis-310-learning
 - session: db29ef5b-384f-4602-a7ad-68569eb147b5
 - turns: 7 · cost: $0.2126 · isError: false
@@ -109,7 +109,7 @@ Fixture file: marketing-service/tests/evidence/fis-310-c1-fixture-page.html (lin
 Status: SUPERSEDED for its web findings. The web findings in this run (the sources table and the correction below it) are not relied on. Only its landing-page result is kept (see the landing-page check section). The landing-page check passed its mismatch test; the public product search found no confirmed match for the advertised product. Competitor and buyer-complaint research (skill step 2) was not run: the assignment limited the search to the product in the ad.
 
 - Run: delegated review run-1, session 0a61f7bc-ea27-4fc2-831e-ee3ecd260330, cwd worktrees/fis-310-learning at 6f72ddc. Transcript: /home/opc/.battuta/pi-bots/worker-4/.pi/delegate/outputs/claude/2027-01-01T01-07-58-275Z-review.md
-- Model: the delegate reported claude-sonnet-5-6 (review mode's configured model), but the transcript header records claude-haiku-5-5. Same discrepancy as run 1 above; not resolved here.
+- Model: claude-sonnet-5-6 per the session log; the transcript header says Haiku, see FIS-315.
 - Tools: public web search and page fetch only (through a fetch agent, so the run saw the agent's report, not raw page bytes). No battuta-marketing, Google Ads, Google Cloud, credential or LINEAR_API_TOKEN use. No repo file edited by the run.
 - Search queries run: `AquaPure Water Purifier`; `AquaPure water purifier UK`; `"AquaPure" countertop water purifier UK price free delivery money-back guarantee`. The search tool is US-only.
 
