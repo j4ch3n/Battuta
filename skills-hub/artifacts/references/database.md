@@ -43,8 +43,23 @@ export const listNotes = createServerFn({ method: "GET" }).handler(async () => {
 
 - Bind every value with `.bind(...)`. Never build SQL by joining user input into the string.
 - Call `db()` inside each function; do not keep the database in a module variable.
-- In preview, the migrations are applied to a local database automatically. No cloud
-  access is needed.
+- In preview, any app with `--database` gets a local D1 (SQLite) database, the migrations
+  are applied to it automatically, and the app runs the real code. No cloud access is
+  needed.
+- Rows written in preview are test data. They never reach the published database.
+- In preview, avoid `;` and `--` inside SQL strings, and triggers: the dev migration
+  splitter splits on `;` after removing comments.
+- Where preview data is kept: the local D1 under the artifact's draft folder, in
+  `.cloudflare/state/v3/d1`. It stays there between previews: a restarted preview
+  still has its rows.
+- To clear test data (only when wanted, for a clean test, or after editing a migration
+  that has never been published, because preview skips files it has already recorded):
+  stop this app's preview by the `pid` that `preview --json` returned; from the absolute
+  draft directory returned by `init`, move `.cloudflare/state/v3/d1` aside (`mv`, rather
+  than deleting it); then preview again, so the migrations run on an empty database.
+  Delete the moved copy only when it is no longer needed.
+- Clearing removes local test data only. It does not touch the published database or
+  the local R2 files in `.cloudflare/state/v3/r2`. Never use `--delete-data` for this.
 
 ## Schema changes
 
@@ -108,6 +123,4 @@ export const addSignUp = createServerFn({ method: "POST" })
 - Never show the list or the emails on the page.
 - Leave the standard `sign_ups` table unchanged so the count works.
 
-In preview, the form runs the real code against a local database, so test sign-ups never reach the published list or its count. Use made-up addresses such as `test@example.com`.
-
-In preview, avoid `;` and `--` inside SQL strings, and triggers: the dev migration splitter splits on `;` after removing comments.
+Test sign-ups in preview are local test data; see [the general notes](#use-it-from-server-code) on preview. Use made-up addresses such as `test@example.com`.
