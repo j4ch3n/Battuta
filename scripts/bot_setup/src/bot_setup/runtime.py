@@ -52,12 +52,13 @@ CLAUDE_DIRECTSDK = "claude-directsdk"
 
 
 def check_claude_catalog(agent_dir: Path, model: str) -> None:
-    """Stop before launch when a claude-directsdk model is missing from the private catalog snapshot.
+    """Stop before launch when the private catalog snapshot has no claude-directsdk models at all.
 
-    Pi fails with a generic model-not-found error in that case. The snapshot is written only by the owner's
-    interactive catalog refresh (docs/model-proxy-setup.md), so name that step here.
+    Pi fails with a generic model-not-found error when the provider's list is empty or missing. The snapshot is
+    written only by the owner's interactive catalog refresh (docs/model-proxy-setup.md), so name that step here.
+    A non-empty list that lacks the manifest model is accepted; Pi's own fallback applies to that case.
     """
-    provider, _, model_id = model.partition("/")
+    provider = model.partition("/")[0]
     if provider != CLAUDE_DIRECTSDK:
         return
     store = agent_dir / "models-store.json"
@@ -67,9 +68,9 @@ def check_claude_catalog(agent_dir: Path, model: str) -> None:
         raise click.ClickException(f"Cannot read the model catalog snapshot {store}: {error}") from error
     entry = data.get(provider) if isinstance(data, dict) else None
     models = entry.get("models") if isinstance(entry, dict) else None
-    if not isinstance(models, list) or not any(isinstance(item, dict) and item.get("id") == model_id for item in models):
+    if not isinstance(models, list) or not models:
         raise click.ClickException(
-            f'Model "{model}" is not in the private catalog snapshot {store}. '
+            f'The private catalog snapshot {store} has no claude-directsdk models for "{model}". '
             "Run the owner catalog preparation in docs/model-proxy-setup.md before launching."
         )
 

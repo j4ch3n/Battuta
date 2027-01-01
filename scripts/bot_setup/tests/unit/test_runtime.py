@@ -115,10 +115,15 @@ def test_claude_catalog_check_stops_when_the_snapshot_is_missing(tmp_path):
         check_claude_catalog(tmp_path, "claude-directsdk/claude-haiku-5-5")
 
 
-def test_claude_catalog_check_stops_when_the_model_is_absent(tmp_path):
-    _catalog(tmp_path, "claude-directsdk", [{"id": "claude-opus-5-6"}])
-    with pytest.raises(click.ClickException, match="claude-directsdk/claude-haiku-5-5"):
+def test_claude_catalog_check_stops_when_the_provider_list_is_empty(tmp_path):
+    _catalog(tmp_path, "claude-directsdk", [])
+    with pytest.raises(click.ClickException, match="no claude-directsdk models"):
         check_claude_catalog(tmp_path, "claude-directsdk/claude-haiku-5-5")
+
+
+def test_claude_catalog_check_passes_when_other_models_are_listed_without_the_manifest_model(tmp_path):
+    _catalog(tmp_path, "claude-directsdk", [{"id": "claude-opus-5-6"}])
+    check_claude_catalog(tmp_path, "claude-directsdk/claude-haiku-5-5")
 
 
 def test_claude_catalog_check_passes_when_the_model_is_listed(tmp_path):

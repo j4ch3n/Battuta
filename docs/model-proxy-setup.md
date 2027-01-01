@@ -31,7 +31,8 @@ confirm the manifest's model is listed. Exit without sending a message.
 The catalog snapshot is stored in the agent directory. Until it exists, launch
 fails with `Model "claude-directsdk/<id>" not found`. A source worker launch checks
 the snapshot first and stops with a catalog message naming this step when the
-manifest model is missing from `models-store.json`.
+`claude-directsdk` list in `models-store.json` is empty or missing. A non-empty list
+that lacks the manifest model is accepted, and Pi's own fallback applies.
 
 `pi update --models` does not fill this provider: it loads no extension providers,
 so it leaves the snapshot empty. Use the interactive step above.
