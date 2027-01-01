@@ -214,3 +214,53 @@ Every URL cited in this file, with whether I re-read it in this run and the resu
 | https://www.amazon.co.uk/reverse-osmosis-water-filter-countertop/s?k=reverse+osmosis+water+filter+countertop | Attempted; not read | HTTP 503 twice. Cited only as a search hit. |
 
 Search-result URLs that I did not read and do not cite as fact are not listed above.
+
+## 11. Keyword run 2 (NEW run, fake driver, keyword readings are FAKE)
+
+- **Run purpose:** Run `ads_keyword_ideas` once for the C1 research run, through the approved fake driver, and record the result as evidence. The keyword readings below are fake values from the driver. They are not Google Keyword Planner data.
+- **New run:** Yes. This is a new run (run 2). It is separate from the failed first attempt in sections 5 and 9.
+- **Instruction note:** Section 9 records an earlier Manager stop, not to call `ads_keyword_ideas` again. Manager then stated that this stop was interim, pending CoS's 01:36 rule 1, which keeps `ads_keyword_ideas` in the C1 run through the fake driver. Manager's later message allowed one call with the fake driver, labelled as a new run. This run made that one call.
+- **Driver:** `/home/opc/.battuta/projects/battuta/work/73b26756/driver/step.py`. It patches the Google client factory and the keyword REST post (`adloop.ads.forecast._post_keyword_ideas_rest_page`). The patched REST post replaces the function body, so its credential lookup cannot run.
+- **Command** (no secrets; run from `marketing-service/`; JSON on stdin):
+
+  ```
+  printf '%s' '{"customer_id":"1234567890","seed_keywords":["hard water filter","replacement water filter","gravity water filter","water filter jug","countertop water filter"],"url":"https://example.com/"}' | env -u GOOGLE_APPLICATION_CREDENTIALS -u LINEAR_API_TOKEN -u BATTUTA_MARKETING_SIGN_UP_COUNT_URL HOME=/tmp/fis310-c1b/home CLONE_REPO=/home/opc/.battuta/projects/battuta/worktrees/fis-310-evidence-b0555654 FAKE_GOOGLE_STATE=/tmp/fis310-c1b/state.json FAKE_AUDIT_LOG=/tmp/fis310-c1b/audit.log FAKE_IDEAS_LOG=/tmp/fis310-c1b/ideas.jsonl UV_CACHE_DIR=/home/opc/.cache/uv uv run --project . python /home/opc/.battuta/projects/battuta/work/73b26756/driver/step.py ads_keyword_ideas
+  ```
+
+- **Outcome:** Success. The command exited 0. The driver reported `google_calls=[]` (no calls through the fake Google client). The tool returned two ideas, with `total_ideas` 2.
+- **Fake readings (FAKE, not Google data):**
+
+  | Keyword | Monthly searches | Competition | Competition index | Top-of-page bid |
+  |---|---|---|---|---|
+  | `water purifier` | 1900 (FAKE) | MEDIUM (FAKE) | 45 (FAKE) | null |
+  | `water filter jug` | 880 (FAKE) | LOW (FAKE) | 20 (FAKE) | null |
+
+- **HARD STOP:** Not triggered. The run reached no credential lookup, made no REST call other than the patched one, and contacted no external Google host. It returned normally with no credential error.
+- **Fake REST posts in `ideas.jsonl`:** 1 (file `/tmp/fis310-c1b/ideas.jsonl`, one line).
+- **Audit log:** `/tmp/fis310-c1b/audit.log` does not exist, so no live apply was recorded. The real `~/.adloop/audit.log` was not opened.
+- **Real Google calls:** None. No real Google call was made in this run.
+- These keyword ideas are not real search volumes and do not replace the gap recorded in section 5. Section 5 still has no Keyword Planner volumes or competition.
+
+## 12. Link re-check (2027-01-01, run 4, read-only)
+
+One read-only web fetch per URL, no retries, no sign-in, no forms. Run 4 was a read-only review run (claude-sonnet-5-6 per its session). It reports what the web-fetch agent returned, not raw page bytes. "Supports" means the cited finding still appears on the page as reported.
+
+| URL | Fetch result (2027-01-01) | Supports the cited finding | Note |
+|---|---|---|---|
+| https://example.com/ | 200 | yes | "Example Domain" placeholder; no product, price or call to action. |
+| https://naturaldispensary.co.uk/countertop-reverse-osmosis-water-purifier | 200 | yes | TAPP Water countertop RO, RRP £499.00, no sale price, "ship after 27 October 2026". |
+| https://otherwater.co.uk/products/nova-100-countertop-reverse-osmosis-water-purifier | blocked: 429 (Retry-After 60) | not verified | Nova 100 price not read in this check. |
+| https://rosebourneplumbing.co.uk/blog/drinking-water-filter-reviews-comparison-uk-2025 | 200 | yes | Doulton £235–265, Water2 £129, Brita £150–200, TAPP £70, leak complaint and "January 2025" prices present. |
+| https://uk.trustpilot.com/review/doulton.com | 200 | yes | Order-not-received, tap picture and tap-fit complaints present (first page only). |
+| https://www.amazon.co.uk/reverse-osmosis-water-filter-countertop/s?k=reverse+osmosis+water+filter+countertop | blocked: 403 | not verified | £88.64 listing not read. Section 10 recorded 503 earlier; this check got 403. |
+| https://www.currys.co.uk/products/tappwater-reverse-osmosis-countertop-water-purifier-grey-and-white-10293733.html | blocked: 503 | not verified | TAPPWATER listing not read. Section 10 recorded 403 earlier; this check got 503. |
+| https://www.hardwaterguide.co.uk/water-filters/countertop/ | 200 | yes | AquaTru £404, K19 £309, C1H £299.99, CT01 £229, A2 £449, Berkefeld £180.95. |
+| https://www.hardwaterguide.co.uk/water-filters/reverse-osmosis/ | 200, truncated | yes (in part) | Cited prices present, including X12 £1,299 and Aquaphor £249.99. The Aquaphor "checked 2 December 2026" date was past the truncation point and is not verified. |
+| https://www.trustpilot.com/review/brita.net | 200 | yes | Filter stopped, cartridges did not work, indicator and timer failures, "waste of money". |
+| https://www.trustpilot.com/review/zerowater.co.uk | 200 | yes | All ten cited complaints present; mainly short filter life, cost, damage and refunds. |
+
+Summary: 8 links support their cited findings as reported. 3 are not verified (429, 403 and 503 blocks), and the findings that depend on them stay unconfirmed. No redirects or page instructions were reported.
+
+Open items from this check:
+- The Berkefeld row in section 3 has no date. The countertop page reportedly dates some sections 21 November and Berkefeld 27 November; section 3 gives only "prices checked 15 December 2026". This is not changed here.
+- The run also wrote a plan-mode note outside the repository (`/home/opc/.claude/plans/`). It is not part of this commit.
