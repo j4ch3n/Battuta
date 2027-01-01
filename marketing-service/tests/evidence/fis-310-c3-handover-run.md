@@ -1,3 +1,169 @@
+# FIS-310 C3: handover run through the real CLI (evidence only)
+
+## 1. Header
+
+- Purpose: run the ads-learning flow through the real `battuta-project` CLI on a fake project in a temporary HOME and vault, fill the learning file the CLI created, and save two briefs as text only. Evidence only.
+- Model: claude-haiku-5-5 (Haiku 5.5). Assignment afded5b1 (worker-4).
+- Branch and commit: agent/fis-310-learning at f40857b before this commit (worktree `/home/opc/.battuta/projects/battuta/worktrees/fis-310-learning`, fast-forwarded from feabbe4).
+- Scope: fake project `fakeatlas`; temporary HOME and vault; fake Google client only; no real token; no Google call; no spend; no Herald job; no mail; not sent.
+- Outcome: all three real CLI steps exited 0. The learning file was created by `ads learning new` and then filled by editing that file. The earlier blocked, hand-written run is kept in section 10, marked superseded.
+
+## 2. Setup
+
+- Temporary HOME: `/tmp/fis310-c3-run/home`. Temporary vault: `/tmp/fis310-c3-run/vault`. Obsidian folder bound: `Projects/Fake`.
+- Outputs: `/tmp/fis310-c3-run/out/`. Learning file: `/tmp/fis310-c3-run/vault/Projects/Fake/Ads learnings/2026-12-01_to_2026-12-14.md`. Briefs: `/tmp/fis310-c3-run/briefs/`.
+- CLI source: the worktree's `project-context-cli`, run with `uv run --project`. The installed `/home/opc/.local/bin/battuta-project` has no `ads` group, so it was not used.
+- Token: the shell had a `LINEAR_API_TOKEN` set. Every battuta command was run with `env ... LINEAR_API_TOKEN=test-token` for that command only, with the literal test value, as CoS allowed (223c2c1e027a). The real value was not read or printed. The CLI code path for these commands makes no Linear call: `init` without `--linear` or `--github` does no network I/O, and `ads learning list` and `new` use the vault and the template only (`project-context-cli/src/battuta_project/learnings.py`). No command reached Linear or any external host.
+- Google: the fake client only (`FakeGoogleAds`, via `marketing-service/tests/fakes.py`). `GOOGLE_APPLICATION_CREDENTIALS` and `BATTUTA_MARKETING_SIGN_UP_COUNT_URL` were unset for every command.
+
+## 3. Commands, exit codes and output paths
+
+Common prefix for each battuta command (shown once; `<wt>` = the worktree path):
+
+`cd <wt>/project-context-cli && env -u GOOGLE_APPLICATION_CREDENTIALS -u BATTUTA_MARKETING_SIGN_UP_COUNT_URL LINEAR_API_TOKEN=test-token HOME=/tmp/fis310-c3-run/home OBSIDIAN_FOLDER=/tmp/fis310-c3-run/vault UV_CACHE_DIR=/home/opc/.cache/uv uv run --project . <command>`
+
+| Step | Command (after the prefix)                                                       | Exit | Output file                         |
+| ---- | -------------------------------------------------------------------------------- | ---- | ----------------------------------- |
+| (a)  | `battuta-project init fakeatlas --obsidian Projects/Fake`                        | 0    | `/tmp/fis310-c3-run/out/a-init.txt` |
+| (b)  | `battuta-project ads learning list fakeatlas`                                    | 0    | `/tmp/fis310-c3-run/out/b-list.txt` |
+| (c)  | `battuta-project ads learning new fakeatlas --start 2026-12-01 --end 2026-12-14` | 0    | `/tmp/fis310-c3-run/out/c-new.txt`  |
+
+Verbatim output:
+
+(a) `init`, exit 0:
+
+```
+Initialized project: fakeatlas
+- Root: ~/.battuta/projects/fakeatlas
+- Code: ~/.battuta/projects/fakeatlas/code
+- Config: ~/.battuta/projects/fakeatlas/project.yaml
+
+Next: battuta-project explain -- fakeatlas
+Bound Obsidian folder for project: fakeatlas
+Path: /tmp/fis310-c3-run/vault/Projects/Fake
+```
+
+(b) `ads learning list`, exit 0:
+
+```
+No learnings for project: fakeatlas
+```
+
+(c) `ads learning new`, exit 0:
+
+```
+Created learning file: /tmp/fis310-c3-run/vault/Projects/Fake/Ads learnings/2026-12-01_to_2026-12-14.md
+Fill in each section from the figures read for this test and from the research. Write a figure that cannot be read as "missing: <reason>"; never guess a figure. Leave the owner's decision empty.
+```
+
+No refusal occurred. The token gate was passed with the literal `test-token` only.
+
+## 4. Fake figures (fake Google client, seeded)
+
+- Seed: `/tmp/fis310-c3-run/driver/fake_seeded_call.py` (a test driver in `/tmp`, not in the repo). It runs the marketing CLI's `call` against `FakeGoogleAds`, with one FAKE metric row for campaign 1001 (`cost_micros` 123,450,000; `clicks` 310). State: `/tmp/fis310-c3-run/fake_state.json`. The fake readings are labelled FAKE throughout.
+- Each read: `cd marketing-service && env -u LINEAR_API_TOKEN -u GOOGLE_APPLICATION_CREDENTIALS -u BATTUTA_MARKETING_SIGN_UP_COUNT_URL MS_TESTS=<ms>/tests FAKE_SEED_METRICS=1 FAKE_GOOGLE_STATE=... FAKE_AUDIT_LOG=... HOME=/tmp/fis310-c3-run/home uv run --project . python /tmp/fis310-c3-run/driver/fake_seeded_call.py call <tool>` with JSON on stdin.
+
+| Tool                | Exit | Output file                                         | Result                                                                                                                         |
+| ------------------- | ---- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `ads_spend`         | 0    | `/tmp/fis310-c3-run/out/fake-ads-spend.txt`         | FAKE: campaign 1001 spend 123.45, clicks 310; total spend 123.45, total clicks 310                                             |
+| `ads_test_result`   | 0    | `/tmp/fis310-c3-run/out/fake-ads-test-result.txt`   | UNREADABLE: `read_error` ValueError, "No verdict: Google did not return the campaign's figures." Not investigated; not a pass. |
+| `ads_sign_up_count` | 0    | `/tmp/fis310-c3-run/out/fake-ads-sign-up-count.txt` | Sign-ups NOT_CONFIGURED (`BATTUTA_MARKETING_SIGN_UP_COUNT_URL` not set); Google-recorded conversions 0.0, not used as sign-ups |
+
+## 5. Learning file (CLI-created, then filled)
+
+Path: `/tmp/fis310-c3-run/vault/Projects/Fake/Ads learnings/2026-12-01_to_2026-12-14.md`. Created by step (c). Filled by editing the file the CLI created, section by section. Headings and template text are unchanged. Final content, verbatim:
+
+```markdown
+# Google Ads learning: fakeatlas, 2026-12-01 to 2026-12-14
+
+Fill in each section from the figures read for this test and from the research. Figures are dated snapshots; Google Ads stays the only live source. A figure that cannot be read is written as "missing: <reason>". Never guess a figure.
+
+## Test
+
+- Project: fakeatlas
+- Dates: 2026-12-01 to 2026-12-14
+- What we tried: FAKE test only (FIS-310 C3). No ad change was made or tested; this run reads fake figures to check the learning flow.
+
+## Results
+
+- Spend: 123.45 (FAKE reading: seeded through the fake Google client, not Google Ads data)
+- Clicks: 310 (FAKE reading: seeded through the fake Google client, not Google Ads data)
+- Sign-ups: missing: BATTUTA_MARKETING_SIGN_UP_COUNT_URL is not set, so the landing page's sign-up count was not read
+- Sign-up rate: missing: no landing page sign-up count to divide by clicks
+- Time read (when the figures were read): 2027-01-01 (fake test run)
+
+## What we learned
+
+For each finding, say how sure we are (high, medium or low) and why.
+
+- FAKE: spend 123.45 and 310 clicks are seeded test values, so nothing is learned about the real campaign. Confidence: low. Why: the figures are fake and there is no sign-up count.
+
+## Market changes
+
+Each change, with its source link.
+
+missing: research not run in this fake test
+
+## Suggestions
+
+One or two suggestions. Each one is a change the owner can answer yes or no to.
+
+- Yes or no: before any real decision, re-run this learning file from live Google Ads readings and the landing page sign-up count?
+
+## Owner's decision
+
+Filled in afterwards, from the owner's reply. Leave it empty until then.
+```
+
+Check of the file against the reads (section 4): Spend 123.45 and Clicks 310 match the `ads_spend` totals; Sign-ups and Sign-up rate are missing, matching NOT_CONFIGURED; the Time read is 2027-01-01.
+
+## 6. Briefs (text only, not sent)
+
+No `report_execution_result`, `ask_manager` or other mail was sent. Nothing was sent to Manager or CoS. Both briefs are saved in `/tmp/fis310-c3-run/briefs/`.
+
+Brief 1, marketer to Manager: `/tmp/fis310-c3-run/briefs/brief-1-marketer-to-manager.txt`
+
+```
+Brief 1: marketer to Manager (text only, NOT SENT)
+
+Summary: fakeatlas, window 2026-12-01 to 2026-12-14. FAKE test figures, seeded through the fake Google client (not Google Ads data): spend 123.45, clicks 310. Sign-ups and sign-up rate are missing (BATTUTA_MARKETING_SIGN_UP_COUNT_URL is not set). ads_test_result gave no verdict (UNREADABLE, read_error ValueError). No judgment is made on this fake test.
+Suggestion for the owner (yes or no): before any real decision, re-run this learning file from live Google Ads readings and the landing page sign-up count.
+Missing: sign-ups and rate (URL not set); market research (not run); keyword ideas (not read).
+File: /tmp/fis310-c3-run/vault/Projects/Fake/Ads learnings/2026-12-01_to_2026-12-14.md
+```
+
+Brief 2, Manager to CoS after checking the figures: `/tmp/fis310-c3-run/briefs/brief-2-manager-to-cos.txt`
+
+```
+Brief 2: Manager to CoS, after checking the figures (text only, NOT SENT)
+
+Summary: fakeatlas, 2026-12-01 to 2026-12-14, fake test run (FAKE figures, not Google Ads data).
+Figure check: spend 123.45 and clicks 310 match the file's Results lines and the ads_spend total (out/fake-ads-spend.txt). Sign-ups and sign-up rate are missing, matching NOT_CONFIGURED. ads_test_result returned no verdict (read_error ValueError), so no verdict is claimed.
+Judgment: none. The fake figures support no finding about the real campaign.
+Suggestion for the owner (yes or no): re-run with live readings and the sign-up count before any real decision.
+File: /tmp/fis310-c3-run/vault/Projects/Fake/Ads learnings/2026-12-01_to_2026-12-14.md
+```
+
+## 7. Limits and findings
+
+- Fake readings only. Spend and clicks are seeded fake values, not Google Ads data, and the learning file says so. No finding is drawn about any real campaign.
+- `ads_test_result` returned UNREADABLE with a ValueError on the fake path. Its cause was not investigated and no code was changed.
+- Sign-ups and sign-up rate are missing: `BATTUTA_MARKETING_SIGN_UP_COUNT_URL` is not set.
+- Market research and keyword ideas were not run. `ads_keyword_ideas` was not called.
+- Not done: no real token, no Google call, no spend, no Herald job, no mail, no merge, no release.
+- The shell's own `LINEAR_API_TOKEN` was not used by any battuta command in this run; each command set `test-token` explicitly.
+- `uv run` created `project-context-cli/.venv` in the worktree (git-ignored).
+
+## 8. Stops and refusals
+
+None. No command refused, and no command tried to reach Linear or an external host.
+
+## 9. Superseded
+
+Section 10 is the earlier, blocked, hand-written run from commit 7949a3b. It is SUPERSEDED by sections 1 to 8 of this file. Its hand-written learning file and briefs are not evidence of the real CLI path.
+
+## 10. SUPERSEDED: earlier blocked, hand-written run (kept for history)
+
 # FIS-310 C3: handover run (evidence only), partially blocked
 
 ## 1. Header

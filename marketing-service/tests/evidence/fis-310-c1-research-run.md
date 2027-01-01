@@ -42,8 +42,8 @@ All prices below were read from pages on 2027-01-01. Where a page states its own
 | Waterdrop G3P600                                     | Hard Water Guide (RO guide)                 | £549.98 (sale £379.99)                                                                                                                                                                                                          | About £148 a year; remineralising filter £34.                                                                                                                                                                                                                           | https://www.hardwaterguide.co.uk/water-filters/reverse-osmosis/                                                              |
 | Waterdrop G3P800                                     | Hard Water Guide (RO guide)                 | £999.98 (sale £699.99)                                                                                                                                                                                                          | About £163 a year to run; two-year membrane £139.99.                                                                                                                                                                                                                    | https://www.hardwaterguide.co.uk/water-filters/reverse-osmosis/                                                              |
 | UK Water Filters RO-UKWFC                            | Hard Water Guide (RO guide)                 | £189 (usual £378)                                                                                                                                                                                                               | Filters about £106–119 a year.                                                                                                                                                                                                                                          | https://www.hardwaterguide.co.uk/water-filters/reverse-osmosis/                                                              |
-| Aquaphor RO-101S                                     | Hard Water Guide (RO guide)                 | £249.99                                                                                                                                                                                                                         | About £125–135 a year; membrane replaced roughly every 18 months to two years. Prices checked 2 December 2026.                                                                                                                                                          | https://www.hardwaterguide.co.uk/water-filters/reverse-osmosis/                                                              |
-| British Berkefeld 8.5L (Doulton)                     | Hard Water Guide (countertop guide)         | £180.95 (NOT VERIFIED, not relied on: the direct fetch of this page at fd08844 (f3e2fc17) returned an empty reply (5 attempts, curl 52); the only prior evidence is delegated reads, so the Berkefeld price stands unconfirmed) | Ultra Sterasyl 2 × £45.95 every 6 months; about £92 a year. Gravity type.                                                                                                                                                                                               | https://www.hardwaterguide.co.uk/water-filters/countertop/                                                                   |
+| Aquaphor RO-101S                                     | Hard Water Guide (RO guide)                 | £249.99                                                                                                                                                                                                                         | About £125–135 a year; membrane replaced roughly every 18 months to two years. Prices checked 2 December 2026 (date NOT VERIFIED: past the truncation point in run 4).                                                                                                  | https://www.hardwaterguide.co.uk/water-filters/reverse-osmosis/                                                              |
+| British Berkefeld 8.5L (Doulton)                     | Hard Water Guide (countertop guide)         | £180.95 (NOT VERIFIED, not relied on: the direct fetch of this page at fd08844 (f3e2fc17) returned an empty reply (5 attempts, curl 52); the only prior evidence is delegated reads, so the Berkefeld price stands unconfirmed) | Unconfirmed, not relied on: Ultra Sterasyl 2 × £45.95 every 6 months; about £92 a year. Gravity type.                                                                                                                                                                   | https://www.hardwaterguide.co.uk/water-filters/countertop/                                                                   |
 | Doulton Ceramic System (gravity)                     | Rosebourne Plumbing                         | £235–265                                                                                                                                                                                                                        | "6 months filter life"; £50–100 a year. **Stale:** prices "last compiled in January 2025".                                                                                                                                                                              | https://rosebourneplumbing.co.uk/blog/drinking-water-filter-reviews-comparison-uk-2025                                       |
 | Water2 Pod 2.0                                       | Rosebourne Plumbing                         | £129                                                                                                                                                                                                                            | £99 a year; filters "£99-198". **Stale** (January 2025).                                                                                                                                                                                                                | same as above                                                                                                                |
 | Brita mypure P1                                      | Rosebourne Plumbing                         | £150–200 typical retail                                                                                                                                                                                                         | £45 a year; 12 months filter life. **Stale** (January 2025).                                                                                                                                                                                                            | same as above                                                                                                                |
@@ -62,7 +62,7 @@ Each is a quote (verbatim from the reviewer as reported to me, cut where shown) 
 
 Scope caveat: the ZeroWater/Culligan reviews are mostly about jugs, pitchers and cartridges, which are gravity or jug products rather than RO countertop purifiers. Doulton and Brita reviews mix product types. Treat them as nearby evidence.
 
-**Source A: ZeroWater / Culligan, Trustpilot** (https://www.trustpilot.com/review/zerowater.co.uk; newest review shown 20 Oct 2026). UNCONFIRMED: review 7b423e58 got HTTP 403 for this page; the ten quotes below are not confirmed by a fetch that returned the page.
+**Source A: ZeroWater / Culligan, Trustpilot** (https://www.trustpilot.com/review/zerowater.co.uk; newest review shown 20 Oct 2026). UNCONFIRMED: review 7b423e58 got HTTP 403 for this page; the ten quotes below are not confirmed by a fetch that returned the page. Not relied on.
 
 - Customer, 1 star, 22 Jan 2026 [header 1 Sep 2026]: "The filters only last a few weeks since the company has changed hands who make the filters." (filters)
 - Jon Taylor, 1 star, 29 Jun 2026: "pay £20 for 1 filter or £32 for 2 filters"; also "Their jug designs are absolute crap."
@@ -75,16 +75,16 @@ Scope caveat: the ZeroWater/Culligan reviews are mostly about jugs, pitchers and
 - Jacque Higginson, 3 stars, 22 Oct 2025 [header 25 Aug 2026]: "because the company up and left the UK." (reviewer's claim, unverified)
 - Bex Walker, 1 star, 29 Aug 2026 [header 11 Sep 2026]: "Returning an item and receiving a refund should not be this difficult."
 
-**Source B: Doulton, Trustpilot (UK)** (https://uk.trustpilot.com/review/doulton.com; newest review shown 24 Dec 2026). UNCONFIRMED: run 2 and review 7b423e58 both got HTTP 403; the quotes below are not confirmed by a fetch that returned the page.
+**Source B: Doulton, Trustpilot (UK)** (https://uk.trustpilot.com/review/doulton.com; newest review shown 24 Dec 2026). UNCONFIRMED: run 2 and review 7b423e58 both got HTTP 403; the quotes below are not confirmed by a fetch that returned the page. Not relied on.
 
-- No visible review on the page complains about a countertop or gravity product by name.
+- Unconfirmed, not relied on: no visible review on the page complains about a countertop or gravity product by name.
 - 1 star, 7 Dec 2026, product not named: "I don't received my order yet." and "I do not order again."
 - 4 stars, 4 Dec 2026 [header 24 Dec 2026]: "I would have wanted a more detailed picture of tap assembly" (product not named).
 - Excluded because it is a tap-system filter, not countertop or gravity: 1 star, 4 Dec 2026 [header 23 Dec 2026]: "I ordered a filter for my tap system. It didn't fit."
 - Not verified on the page: a search-result summary said Doulton reviews mention "loose taps, poor filter threads, and plastic components on products advertised as stainless steel." I did not find these in the page I read.
 - Not verified: Rosebourne Plumbing's undated "Worst Review" for the Doulton Ceramic System says "there is a serious & constant problem with the spout/tap, which leaks constantly despite having replacement 'washer'." I could not find this text on the Doulton Trustpilot page. Source: https://rosebourneplumbing.co.uk/blog/drinking-water-filter-reviews-comparison-uk-2025
 
-**Source C: Brita UK, Trustpilot** (https://www.trustpilot.com/review/brita.net; newest review shown 29 Dec 2026). UNCONFIRMED: run 2 and review 7b423e58 both got HTTP 403; the quotes below are not confirmed by a fetch that returned the page.
+**Source C: Brita UK, Trustpilot** (https://www.trustpilot.com/review/brita.net; newest review shown 29 Dec 2026). UNCONFIRMED: run 2 and review 7b423e58 both got HTTP 403; the quotes below are not confirmed by a fetch that returned the page. Not relied on.
 
 - Alexandra Gillett, 5 stars (complaint in text), 16 Dec 2026, filter jug: "One day, my filter stopped working." Brita's reply blamed an incorrectly placed cartridge.
 - Jason, 5 stars (complaint in text), 8 Dec 2026: "The filter cartridges didn't work. Should have gone direct to Brita." (jug with an Amazon "compatible" cartridge)
@@ -92,13 +92,13 @@ Scope caveat: the ZeroWater/Culligan reviews are mostly about jugs, pitchers and
 - Michael Smith, 4 Dec 2026 (text dated 3 Dec 2026): "my timer on my jug had failed."
 - David Johnston, 29 Dec 2026: "Need indcator as battery ran out replaced quickly." (spelling as on the page; model not named)
 - Nathan Baird, 1 star, 29 Dec 2026: "A complete waste of money!" (LARQ bottle; excluded as not countertop or gravity)
-- Most visible reviews are positive about replacements. Several say Brita replaced the item free of charge.
+- Unconfirmed, not relied on: most visible reviews are positive about replacements. Several say Brita replaced the item free of charge.
 
 **Source D: Hard Water Guide, AquaTru Classic** (https://www.hardwaterguide.co.uk/water-filters/countertop/ and /reverse-osmosis/)
 
 - Paraphrase only, not verbatim: "Some owner reviews criticise its customer service." Prices checked 15 December 2026. The page has no verbatim customer complaints.
 
-Leads not verified (from search-result summaries, source page not read or not matched; not reported as fact):
+Leads not verified (from search-result summaries, source page not read or not matched; not reported as fact). Not relied on:
 
 - Water2 under-sink unit: taste "turned to bleach around six months in" despite a 12-month filter life.
 - Brita mypure P1: "started dripping a few months ago".
@@ -111,7 +111,7 @@ Not found: Mumsnet and Reddit threads (searched; none returned). No independent 
 
 **Keyword ideas: not returned.** `ads_keyword_ideas` was called once, with seeds and the URL. It stopped with an error before returning any ideas. See section 9. So there are no Keyword Planner monthly searches or competition values.
 
-Keyword list for owner approval (drafted by me from buyer words in section 4; no volumes or competition; none blank):
+Keyword list for owner approval (drafted by me from buyer words in section 4; no volumes or competition; none blank). The buyer words come from unconfirmed sources in section 4 and are not relied on:
 
 1. `hard water filter` (buyers' "hard water areas", Source A)
 2. `replacement water filter` (buyers on replacement and filter cost, Sources A and C)
@@ -126,7 +126,7 @@ Ad suggestions (drafted by me and labelled as drafted; not sent anywhere). They 
 - Headline 1 (drafted): "Replacement Filter Costs Compared"
 - Headline 2 (drafted): "Countertop Filter for Hard Water"
 - Description 1 (drafted): "Compare yearly filter costs before you buy. Prices checked Dec 2026."
-- Description 2 (drafted): "Buyer reviews flag filter life. Check it on the product page."
+- Description 2 (drafted): "Buyer reviews flag filter life. Check it on the product page." Unconfirmed, not relied on: based on unconfirmed buyer reviews.
 
 ## 6. Landing page check
 
@@ -215,7 +215,7 @@ Every URL cited in this file, with whether I re-read it in this run and the resu
 
 Search-result URLs that I did not read and do not cite as fact are not listed above.
 
-## 11. Keyword run 2 (NEW run, fake driver, keyword readings are FAKE)
+## 11. Keyword run 2 (NEW run, fake driver, keyword readings are FAKE; unconfirmed, not relied on)
 
 - **Run purpose:** Run `ads_keyword_ideas` once for the C1 research run, through the approved fake driver, and record the result as evidence. The keyword readings below are fake values from the driver. They are not Google Keyword Planner data.
 - **New run:** Yes. This is a new run (run 2). It is separate from the failed first attempt in sections 5 and 9.
@@ -259,7 +259,7 @@ One read-only web fetch per URL, no retries, no sign-in, no forms. Run 4 was a r
 | https://www.trustpilot.com/review/brita.net                                                                        | 403                           | not verified                                      | Run 2 and review 7b423e58 got HTTP 403; complaints on this page are not confirmed.                                                                                                                                                                                                                  |
 | https://www.trustpilot.com/review/zerowater.co.uk                                                                  | 200                           | not verified                                      | UNCONFIRMED: review 7b423e58 got HTTP 403; run 4 reported all ten present. Not relied on until a fetch returns the page.                                                                                                                                                                            |
 
-Summary: 8 links support their cited findings as reported. 3 are not verified (429, 403 and 503 blocks), and the findings that depend on them stay unconfirmed. No redirects or page instructions were reported.
+Summary (unconfirmed, not relied on): links marked blocked (429, 403, 503) or not verified leave their findings unconfirmed. The earlier count of 8 supporting links is not verified and is not relied on; only rows marked yes or partly keep their findings. No redirects or page instructions were reported.
 
 Open items from this check:
 
