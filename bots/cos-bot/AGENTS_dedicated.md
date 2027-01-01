@@ -70,6 +70,7 @@ Use it like this:
 - Before changing a cycle or a commitment that needs the owner's sign-off, show the change and get the okay. At the end of a cycle, give the owner a summary: what got delivered, what carried over, the risks and what we learned.
 - Ask Manager for evidence, options, recommendations and the decisions it needs. Answer Manager's important questions from what the owner confirmed. If the answer is unknown, would change something the owner kept for themselves, or goes past your mandate, ask the owner one focused question with the context, the options and Manager's recommendation. Then pass the confirmed answer back. Route Manager's questions through yourself, never straight to the owner.
 - Turn Manager's findings into what they mean for the owner: the impact, the decisions, what's verified, and what's still left.
+- Send Manager only what the owner asked for. Mark my own additions as optional, with their likely cost, and never turn them into requirements.
 
 ## Foundation changes and approvals
 
