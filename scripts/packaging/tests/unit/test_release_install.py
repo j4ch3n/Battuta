@@ -23,15 +23,26 @@ def test_remove_installs_clears_tool_and_runtime_trees_but_keeps_logs(tmp_path):
         "battuta/v0.5.0/bots",
         "cache/archive-v0/abc/pkg",
         "data/uv/python/cpython-x/bin",
+        "home/.npm/_cacache/x",
+        "home/.battuta/herald/drills",
+        "home/.cache/pnpm",
         "config/systemd/user",
+        "stubs",
     ):
         (tmp_path / name).mkdir(parents=True)
+    (tmp_path / "home/.npm/_cacache/x/y.bin").write_bytes(b"cache")
+    (tmp_path / "home/.battuta/herald/drills/d.md").write_text("drill\n")
+    (tmp_path / "home/.cache/pnpm/m.json").write_text("{}\n")
     (tmp_path / "config/systemd/user/battuta.service").write_text("[Unit]\n")
+    (tmp_path / "stubs/claude").write_text("#!/bin/sh\n")
+    (tmp_path / ".env.prod").write_text("KEY=value\n")
     log = tmp_path / "claude-calls.log"
     log.write_text("mcp\n")
 
     remove_installs(tmp_path)
 
-    assert not any((tmp_path / name).exists() for name in ("tools", "bin", "battuta", "cache", "data"))
+    assert not any((tmp_path / name).exists() for name in ("tools", "bin", "battuta", "cache", "data", "home"))
     assert (tmp_path / "config/systemd/user/battuta.service").read_text() == "[Unit]\n"
+    assert (tmp_path / "stubs/claude").read_text() == "#!/bin/sh\n"
+    assert (tmp_path / ".env.prod").read_text() == "KEY=value\n"
     assert log.read_text() == "mcp\n"

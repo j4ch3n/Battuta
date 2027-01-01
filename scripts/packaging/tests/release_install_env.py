@@ -14,8 +14,8 @@ def tool_environment(env, work, name):
 def remove_installs(work):
     """Delete the uv tool, shim, runtime, cache and data trees an install test created under tmp_path.
 
-    The cache and data directories are the test's own XDG/uv directories under tmp_path (never a shared UV_CACHE_DIR);
-    stubs, logs and config files stay.
+    The home, cache and data directories are the test's own HOME and XDG/uv directories under tmp_path, never a shared
+    cache; stubs, logs and config files stay.
     """
-    for name in ("tools", "bin", "battuta", "cache", "data"):
+    for name in ("tools", "bin", "battuta", "cache", "data", "home"):
         shutil.rmtree(work / name, ignore_errors=True)
